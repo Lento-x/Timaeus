@@ -38,7 +38,7 @@
       cat: 'shortcuts', title: '编辑与查找替换',
       items: [
         { label: '撤销（含跨块拆分/合并/全篇替换）', keys: ['Ctrl', 'Z'] },
-        { label: '重做', keys: ['Ctrl', 'Shift', 'Z'], altKeys: ['Ctrl', 'Y'] },
+        { label: '重做', keys: ['Ctrl', 'Shift', 'Z'], altKeys: ['Ctrl', 'Y'], note: '实时模式和源码模式均可使用这两组快捷键' },
         { label: '查找文本（大小写 Alt+C · 全字 Alt+W · 正则 Alt+R）', keys: ['Ctrl', 'F'] },
         { label: '查找并替换（Enter 替换单处 · Ctrl+Enter 全部替换）', keys: ['Ctrl', 'H'] },
         { label: '跳至下一处 / 上一处匹配', keys: ['F3'], altKeys: ['Shift', 'F3'] },
@@ -58,7 +58,7 @@
         { label: '引用块（再按取消引用）', keys: ['Ctrl', 'Shift', 'Q'] },
         { label: '无序列表', keys: ['Ctrl', 'Shift', ']'] },
         { label: '有序列表', keys: ['Ctrl', 'Shift', '['] },
-        { label: '列表 / 代码缩进与反缩进', keys: ['Tab'], altKeys: ['Shift', 'Tab'] }
+        { label: '列表、代码和源码选区的缩进 / 反缩进', keys: ['Tab'], altKeys: ['Shift', 'Tab'] }
       ]
     },
     {
@@ -78,8 +78,8 @@
     {
       cat: 'shortcuts', title: '视图、主题与阅读模式',
       items: [
-        { label: '切换实时预览 / 源代码模式', keys: ['Ctrl', '/'] },
-        { label: '显示 / 隐藏侧边栏', keys: ['Ctrl', '\\'] },
+        { label: '切换实时模式 / 源码模式', keys: ['Ctrl', '/'], note: '源码模式支持跨段选取、删除和粘贴。用 Ctrl+A 全选源码，用 Ctrl+/ 返回实时模式。' },
+        { label: '显示 / 隐藏侧边栏', keys: ['Ctrl', '\\'], note: '窗口内容宽度超过 900 像素时，打开文档会自动显示侧边栏。' },
         { label: '侧边栏：切换至「大纲」视图', keys: ['Ctrl', 'Shift', '1'] },
         { label: '侧边栏：切换至「文件」树视图', keys: ['Ctrl', 'Shift', '2'] },
         { label: '专注模式（弱化非当前段落）', keys: ['F8'] },
@@ -113,6 +113,25 @@
         { label: '超链接 / 图片', code: '[文本](URL) · ![描述](图片路径)' },
         { label: '脚注引用与脚注定义', code: '[^1] 与行首 [^1]: 说明' },
         { label: '中英文括号选区自动包裹', code: '选中文字后按 【 ( 「 《 “ `' }
+      ]
+    },
+    {
+      cat: 'tips', title: '侧边栏与大纲',
+      items: [
+        { label: '调整侧边栏宽度', code: '拖动右边缘', note: '软件会记住调整后的宽度。双击分界线恢复默认宽度。' },
+        { label: '跳转到标题并定位光标', code: '单击标题文字', note: '光标移到标题文字开头，源码模式会跳过行首的 # 和空格。窄窗口会自动收起侧边栏。' },
+        { label: '展开或收起子标题', code: '单击左侧三角形', note: '收起上级标题后，下级标题各自的折叠状态会保留。' },
+        { label: '全部收起 / 全部展开', code: '单击顶部双箭头', note: '有分支展开时全部收起。所有分支都收起时全部展开。' },
+        { label: '查找折叠中的标题', code: '在大纲顶部筛选', note: '清空筛选框即可恢复原来的折叠状态。' }
+      ]
+    },
+    {
+      cat: 'tips', title: '实时模式下的段落与引用',
+      items: [
+        { label: '为多个段落设置格式', code: '跨段选取后应用格式', note: '用工具栏或快捷键加粗、高亮或添加引用。转换为代码块时，所选段落合在同一块内。' },
+        { label: '将引用拆成两块', keys: ['Backspace'], note: '在引用中间的空行按退格键，将该行移出引用，保留为正文空行。' },
+        { label: '删除引用内部的空行', keys: ['Delete'], note: '在引用中间的空行按删除键，上下两行仍在同一引用块内。' },
+        { label: '在代码块内换行', keys: ['Enter'], note: '按 Ctrl+Enter 离开代码块，在下方另起一段。' }
       ]
     },
     {
@@ -159,17 +178,31 @@
 
   App.prototype.setMode = function (m) {
     if (this.mode === m) return;
-    var anchorBlock = this.editor.isEditing() ? this.editor.editing : (this.virt && this.blocks.length ? this.virt.visibleRange().first : 0);
+    if (m === 'source' && !this.blocks.length) {
+      return this.newFile().then(ok => { if (ok && this.blocks.length) this.setMode(m); });
+    }
+    const anchor = this.editor.isEditing() ? this.editor.editing : this.virt.visibleRange().first;
     if (!this.commitActiveEdit()) return;
     this.editor.clearDocSelection(false);
+    this.hideFloatingBar();
+    const source = m === 'source';
+    const line = source ? this.doc.sourceLineOf(Math.max(0,anchor)) - 1 : this.sourcePane.returnLine();
     this.mode = m;
-    document.body.classList.toggle('source-mode', m === 'source');
-    this.dom.stMode.textContent = m === 'source' ? '源码' : '实时';
-    this.updateChrome();
-    this.virt.setDocument(this.li, this.doc.blocks, true);
-    if (this.blocks.length && anchorBlock > 0) {
-      this.virt.scrollToIndex(Math.min(anchorBlock, this.blocks.length - 1), 'start');
+    document.body.classList.toggle('source-mode', source);
+    this.dom.stMode.textContent = source ? '源码' : '实时';
+    if (source) {
+      this.sourcePane ||= new MF.SourcePane(this);
+      this.sourcePane.load(line,true);
+      this.updateFormatButtons({});
+    } else {
+      this.sourcePane.hide();
+      this.virt.setDocument(this.li,this.doc.blocks,true);
+      if (this.blocks.length) this.virt.scrollToIndex(this.doc.sourceLines.indexAt(line),'start');
     }
+    this.updateChrome();
+    this.updateStatus();
+    this.updateScrollStatus();
+    if (this.finder?.isOpen()) this.finder.paintHighlights();
   };
   App.prototype.toggleSource = function () { this.setMode(this.mode === 'live' ? 'source' : 'live'); };
 
@@ -222,6 +255,7 @@
       this._themeKeys.forEach(function (k) { root.style.setProperty(k, vars[k]); });
     }
     root.setAttribute('data-theme', vars ? 'typora' : t);
+    if (this.sourcePane?.active) this.sourcePane.cm.refresh();
     if (global.mermaid) {
       var theme = vars ? vars['--mermaid-theme'] || 'default' : (/^(dark|nord|terminal)$/.test(t) ? 'dark' : 'default');
       try { global.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme }); } catch (e) {}
@@ -264,11 +298,72 @@
 
   App.prototype.bindSidebar = function () {
     var self = this, d = this.dom;
+    this._folded = new Set();
+    const grip = byId('sidebar-grip');
+    let preferred = 264;
+    try { preferred = Number(localStorage.getItem('timaeus.sidebarWidth')) || preferred; } catch (_) {}
+    const resize = (width, persist) => {
+      const max = Math.max(210, Math.min(innerWidth - 40, innerWidth > 900 ? innerWidth - 560 : 540));
+      const size = Math.round(Math.max(210, Math.min(max, width)));
+      d.outline.style.setProperty('--sidebar-width', size + 'px');
+      grip.setAttribute('aria-valuemin', 210);
+      grip.setAttribute('aria-valuemax', max);
+      grip.setAttribute('aria-valuenow', size);
+      if (persist) {
+        preferred = size;
+        try { localStorage.setItem('timaeus.sidebarWidth', size); } catch (_) {}
+      }
+    };
+    resize(preferred);
+    window.addEventListener('resize', () => resize(preferred));
+    grip.onpointerdown = e => {
+      if (e.button || !e.isPrimary || grip.classList.contains('dragging')) return;
+      e.preventDefault();
+      const start = d.outline.offsetWidth - e.clientX;
+      const drag = new AbortController();
+      const opts = {signal:drag.signal, capture:true};
+      const finish = event => {
+        if (event.pointerId != null && event.pointerId !== e.pointerId) return;
+        drag.abort();
+        grip.classList.remove('dragging');
+        document.body.classList.remove('resizing-sidebar');
+        resize(event.type === 'pointerup' ? start + event.clientX : d.outline.offsetWidth, true);
+      };
+      grip.classList.add('dragging');
+      document.body.classList.add('resizing-sidebar');
+      if (e.buttons) grip.setPointerCapture(e.pointerId);
+      window.addEventListener('pointermove', event => {
+        if (event.pointerId === e.pointerId) resize(start + event.clientX);
+      }, opts);
+      for (const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,finish,{signal:drag.signal});
+      grip.addEventListener('lostpointercapture',finish,opts);
+    };
+    grip.ondblclick = () => resize(264,true);
+    grip.onkeydown = e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      resize(d.outline.offsetWidth + (e.key === 'ArrowLeft' ? -12 : 12), true);
+    };
+    byId('outline-fold').onclick = () => {
+      self.outlineQuery = '';
+      d.outlineFilter.value = '';
+      const branches = self.outline.filter(o => o.branch);
+      const collapse = branches.some(o => !self._folded.has(o.id));
+      self._folded = new Set(collapse ? branches.map(o => o.id) : []);
+      self.renderOutline(true);
+    };
     d.outlineList.addEventListener('click', function (e) {
+      const turn = e.target.closest('button.ol-turn');
+      if (turn) {
+        const key = +turn.dataset.id;
+        if (!self._folded.delete(key)) self._folded.add(key);
+        self.renderOutline(true);
+        d.outlineList.querySelector('button.ol-turn[data-id="' + key + '"]')?.focus({preventScroll:true});
+        return;
+      }
       var it = e.target.closest('.ol-item'); if (!it) return;
       var id = parseInt(it.getAttribute('data-id'), 10);
-      var idx = self.indexOfId(id); if (idx < 0) return;
-      self.virt.scrollToIndex(idx, 'start');
+      if (!self.focusOutlineHeading(id)) return;
       if (self._activeOutlineBtn && self._activeOutlineBtn !== it) {
         self._activeOutlineBtn.classList.remove('active');
         self._activeOutlineBtn.removeAttribute('aria-current');
@@ -311,17 +406,43 @@
     }
   };
 
+  App.prototype.focusOutlineHeading = function (id) {
+    // Committing a draft can move the target. Resolve its stable ID afterwards.
+    if (!this.commitActiveEdit()) return false;
+    const idx = this.indexOfId(id);
+    if (idx < 0 || this.doc.getBlock(idx).type !== 'heading') return false;
+    if (global.innerWidth <= 900 && !this.dom.outline.classList.contains('hidden')) this.toggleOutline();
+    if (this.sourcePane?.active) {
+      const line = this.doc.sourceLineOf(idx) - 1;
+      const text = this.sourcePane.cm.getLine(line);
+      const prefix = this.doc.getBlock(idx).setext ? /^ */ : /^ {0,3}#{1,6}[ \t]*/;
+      this.sourcePane.goto(line,true,text.match(prefix)?.[0].length || 0);
+    } else {
+      this.editor.clearDocSelection(false);
+      const el = this.virt.scrollToIndex(idx,'start');
+      const heading = el?.querySelector('.mf-view > .mf-h');
+      if (!heading) return false;
+      // Start outside any leading link, emphasis or inline object.
+      const range = document.createRange();
+      range.setStart(heading,0);
+      range.collapse(true);
+      this.editor.enter(idx,{range});
+    }
+    return true;
+  };
+
   App.prototype.showSidebarTab = function (tab) {
     this.sidebarTab = tab === 'files' ? 'files' : 'outline';
     this.dom.outline.classList.remove('hidden');
     var isFiles = this.sidebarTab === 'files';
+    byId('outline-fold').classList.toggle('hidden', isFiles);
     this.dom.paneOutline.classList.toggle('hidden', isFiles);
     this.dom.paneFiles.classList.toggle('hidden', !isFiles);
     this.dom.tabOutline.classList.toggle('active', !isFiles);
     this.dom.tabOutline.setAttribute('aria-selected', !isFiles ? 'true' : 'false');
     this.dom.tabFiles.classList.toggle('active', isFiles);
     this.dom.tabFiles.setAttribute('aria-selected', isFiles ? 'true' : 'false');
-    if (!isFiles) this.buildOutline();
+    if (!isFiles) this.renderOutline();
     else this.renderFilesList();
     this.updateChrome();
     this.virt.invalidateAll();
@@ -384,27 +505,42 @@
         out.push({ id: b.id, idx: i, level: b.level || 1, text: b.text || MF.stripInline(MF.blockText(this.li, b)) });
       }
     }
+    const stack = [];
+    for (const item of out) {
+      while (stack.length && stack.at(-1).level >= item.level) stack.pop();
+      item.parent = stack.at(-1);
+      if (item.parent) item.parent.branch = true;
+      item.depth = stack.length;
+      stack.push(item);
+    }
+    this._folded = new Set(out.filter(o => o.branch && this._folded?.has(o.id)).map(o => o.id));
     this.outline = out;
     this.renderOutline();
   };
 
-  App.prototype.renderOutline = function () {
-    var el = this.dom.outlineList;
+  App.prototype.renderOutline = function (keepScroll) {
+    const el = this.dom.outlineList, fold = byId('outline-fold');
     this._outlineBtnById = null;
     this._activeOutlineBtn = null;
-    if (!this.outline.length) { el.innerHTML = '<div class="ol-empty">无标题</div>'; return; }
-    var q = this.outlineQuery;
-    var filtered = q ? this.outline.filter(function (o) { return (o.text || '').toLowerCase().indexOf(q) >= 0; }) : this.outline;
-    if (!filtered.length) { el.innerHTML = '<div class="ol-empty">无匹配标题</div>'; return; }
-    var h = [], cap = Math.min(filtered.length, 4000);
-    var minLevel = 6;
-    for (var m = 0; m < cap; m++) if (filtered[m].level < minLevel) minLevel = filtered[m].level;
-    for (var i = 0; i < cap; i++) {
-      var o = filtered[i];
-      var pad = Math.max(0, o.level - minLevel) * 13;
-      h.push('<button type="button" class="ol-item ol-lvl-' + o.level + '" data-id="' + o.id + '" data-level="' + o.level + '" style="padding-left:' + (10 + pad) + 'px" title="' + MF.escapeHtml(o.text) + '">' + MF.escapeHtml(o.text || '(空)') + '</button>');
+    const branches = this.outline.filter(o => o.branch);
+    const collapse = branches.some(o => !this._folded.has(o.id));
+    fold.disabled = !branches.length;
+    fold.title = collapse ? '全部收起' : '全部展开';
+    fold.setAttribute('aria-label',fold.title);
+    fold.querySelector('path').setAttribute('d',collapse ? 'm7 4 5 5 5-5M7 20l5-5 5 5' : 'm7 9 5-5 5 5M7 15l5 5 5-5');
+    const q = this.outlineQuery, h = [];
+    for (const o of this.outline) {
+      o.hiddenBy = o.parent && (o.parent.hiddenBy || (this._folded.has(o.parent.id) ? o.parent : null));
+      if (q ? !o.text.toLowerCase().includes(q) : o.hiddenBy) continue;
+      const text = MF.escapeHtml(o.text || '(空)');
+      const open = !this._folded.has(o.id);
+      const turn = o.branch && !q ? '<button type="button" class="ol-turn" data-id="' + o.id +
+        '" aria-expanded="' + open + '" aria-label="' + (open ? '收起 ' : '展开 ') + text + '"></button>' : '<span class="ol-turn"></span>';
+      h.push('<div class="ol-row" style="--indent:' + o.depth*13 + 'px">' + turn +
+        '<button type="button" class="ol-item ol-lvl-' + o.level + '" data-id="' + o.id +
+        '" data-level="' + o.level + '" title="' + text + '">' + text + '</button></div>');
     }
-    if (filtered.length > cap) h.push('<div class="ol-empty">… 其余 ' + (filtered.length - cap) + ' 个标题</div>');
+    if (!h.length) h.push('<div class="ol-empty">' + (q ? '无匹配标题' : '无标题') + '</div>');
     el.innerHTML = h.join('');
     var map = new Map();
     var btns = el.querySelectorAll('.ol-item');
@@ -412,10 +548,10 @@
       map.set(+btns[bIdx].getAttribute('data-id'), btns[bIdx]);
     }
     this._outlineBtnById = map;
-    if (this.virt && this.blocks.length) this.updateOutlineActive(this.virt.visibleRange().first);
+    if (this.virt && this.blocks.length) this.updateOutlineActive(this.sourcePane?.firstBlock() ?? this.virt.visibleRange().first, keepScroll);
   };
 
-  App.prototype.updateOutlineActive = function (first) {
+  App.prototype.updateOutlineActive = function (first, keepScroll) {
     if (!this.outline.length || !this.dom.outlineList || !this._outlineBtnById) return;
     if (this.dom.outline && (this.dom.outline.classList.contains('hidden') || this.sidebarTab !== 'outline')) return;
     var lo = 0, hi = this.outline.length - 1, current = null;
@@ -423,6 +559,7 @@
       var mid = (lo + hi) >> 1;
       if (this.outline[mid].idx <= first) { current = this.outline[mid]; lo = mid + 1; } else hi = mid - 1;
     }
+    if (current && !this.outlineQuery && current.hiddenBy) current = current.hiddenBy;
     var activeBtn = current ? (this._outlineBtnById.get(current.id) || null) : null;
     if (this._activeOutlineBtn && this._activeOutlineBtn !== activeBtn) {
       this._activeOutlineBtn.classList.remove('active');
@@ -433,9 +570,9 @@
       activeBtn.setAttribute('aria-current', 'location');
     }
     this._activeOutlineBtn = activeBtn;
-    if (activeBtn) {
+    if (activeBtn && !keepScroll) {
       var listEl = this.dom.outlineList;
-      var top = activeBtn.offsetTop - listEl.offsetTop;
+      var top = activeBtn.offsetTop;
       if (top < listEl.scrollTop || top + activeBtn.offsetHeight > listEl.scrollTop + listEl.clientHeight) {
         activeBtn.scrollIntoView({ block: 'nearest' });
       }
@@ -509,7 +646,8 @@
     var visiblePath = PF.isElectron && this.filePath || '';
     d.stPath.textContent = visiblePath;
     d.stPath.title = visiblePath ? (visiblePath + '（点击在文件夹中显示）') : '';
-    d.stBlocks.textContent = this.blocks.length.toLocaleString() + ' 块';
+    if (this.sourcePane?.active) this.sourcePane.updatePosition();
+    else d.stBlocks.textContent = this.blocks.length.toLocaleString() + ' 块';
     d.stChars.textContent = (this._charCount || 0).toLocaleString() + ' 字符';
     d.stWords.textContent = (this._wordCount || 0).toLocaleString() + ' 词';
     d.stRead.textContent = readMin + ' 分钟';
@@ -539,7 +677,7 @@
   };
 
   App.prototype.updateScrollStatus = function () {
-    this.dom.stScroll.textContent = Math.round(this.virt.progress() * 100) + '%';
+    this.dom.stScroll.textContent = Math.round((this.sourcePane?.active ? this.sourcePane.progress() : this.virt.progress()) * 100) + '%';
     if (this.dom.statsPopover && !this.dom.statsPopover.classList.contains('hidden')) {
       byId('pop-dom').textContent = (this.virt ? this.virt.domNodes() : 0) + ' 个区块节点';
     }
@@ -621,6 +759,11 @@
     var editing = this.editor && this.editor.isEditing();
     d.btnUndo.disabled = editing ? !this.editor.canUndo() : !this.doc.canUndo();
     d.btnRedo.disabled = editing ? !this.editor.canRedo() : !this.doc.canRedo();
+    if (this.sourcePane?.active) {
+      const h = this.sourcePane.cm.historySize();
+      if (h.undo) d.btnUndo.disabled = false;
+      if (h.redo) d.btnRedo.disabled = false;
+    }
     d.btnSave.disabled = !!this._savePromise;
     d.btnSave.title = this._savePromise ? '正在保存…' : (this.dirty ? '保存未保存的修改 (Ctrl+S)' : '保存 (Ctrl+S)');
     d.btnSave.setAttribute('aria-label', this.dirty ? '保存（有未保存修改）' : '保存');
@@ -777,6 +920,10 @@
   };
 
   App.prototype.copySelectionAsMarkdown = function () {
+    if (this.sourcePane?.active) {
+      const cm = this.sourcePane.cm;
+      return navigator.clipboard.writeText(cm.getSelection() || cm.getLine(cm.getCursor().line));
+    }
     var bounds = this.editor.activeDocSelectionBounds();
     if (bounds) {
       if (this.editor.copyDocSelectionDirect(false, true)) {
@@ -815,6 +962,11 @@
     try {
       var text = await navigator.clipboard.readText();
       if (!text) return false;
+      if (this.sourcePane?.active) {
+        this.sourcePane.cm.replaceSelection(text,'end','paste');
+        this.sourcePane.cm.focus();
+        return true;
+      }
       if (!this.editor.isEditing() && this.editor.lastIndex >= 0) this.editor.enter(this.editor.lastIndex);
       if (this.editor.isEditing() && this.editor.rich) {
         var richView = this.editor.activeView();
@@ -975,6 +1127,7 @@
     var r = document.documentElement.style;
     r.setProperty('--font-size', this.settings.fontSize + 'px');
     r.setProperty('--line-width', this.settings.lineWidth + 'px');
+    if (this.sourcePane?.active) this.sourcePane.cm.refresh();
     document.body.classList.toggle('focus-mode', !!this.settings.focusMode);
     document.body.classList.toggle('typewriter-mode', !!this.settings.typewriter);
     if (this.dom.toolbar) this.dom.toolbar.classList.toggle('hidden', this.settings.showToolbar === false);
@@ -1419,7 +1572,7 @@
     return layer.classList.contains('hidden') ? this.openHelp() : this.closeHelp();
   };
 
-  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.4.8') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
+  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.4.9') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
   App.prototype.aboutLarge = function () { this.toast('虚拟化渲染：仅渲染可视区块（约40个节点）；Fenwick 树增量管理高度；编辑只重排当前区块。'); };
 
 

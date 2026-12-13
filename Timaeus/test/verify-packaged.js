@@ -113,6 +113,27 @@ async function runChecks(send, shot) {
   fs.mkdirSync(path.dirname(shot), { recursive: true });
   fs.writeFileSync(shot, image);
   console.log('SHOT_BYTES ' + image.length);
+  const sourceCheck = await send('Runtime.evaluate', {
+    expression: '(' + (() => {
+      const a = window.__app, start = performance.now();
+      a.setMode('source');
+      const cm = a.sourcePane.cm, lines = cm.lineCount(), mid = Math.floor(lines/2);
+      const openMs = Math.round(performance.now() - start);
+      a.sourcePane.goto(mid);
+      const at = cm.indexFromPos({line:mid,ch:0}), before = cm.getValue();
+      cm.replaceSelection('检查\n\n');
+      const raw = a.serialize().replace(/\r\n/g,'\n');
+      const changed = raw === before.slice(0,at) + '检查\n\n' + before.slice(at);
+      const nodes = cm.getWrapperElement().querySelectorAll('.CodeMirror-line').length;
+      a.undo();
+      const restored = cm.getValue() === before;
+      a.setMode('live');
+      return {openMs,lines,nodes,changed,restored,roundTrip:a.serialize() === a.originalText};
+    }).toString() + ')()', returnByValue:true
+  });
+  const source = sourceCheck.result.value;
+  console.log('PACKAGED_SOURCE ' + JSON.stringify(source));
+  if (!source || !source.changed || !source.restored || !source.roundTrip || !source.nodes || source.nodes >= 200) return 12;
   const quotes = await send('Runtime.evaluate', {
     expression: '(' + (async () => {
       const a = window.__app;
@@ -188,6 +209,29 @@ async function runChecks(send, shot) {
       console.log('PACKAGED_PASS ' + name);
     }
   };
+  const pane = await flow.run('(' + (async () => {
+    const a = window.__app;
+    await a.openText('# 甲\n\n## 乙\n\n正文','source.md',null);
+    a.showSidebarTab('outline');
+    document.getElementById('outline-fold').click();
+    const folded = a.dom.outlineList.querySelectorAll('.ol-item').length;
+    document.getElementById('outline-fold').click();
+    const clickHeading = () => a.dom.outlineList.querySelectorAll('.ol-item')[1].click();
+    clickHeading();
+    const view = a.editor.activeView(), sel = getSelection();
+    const liveCaret = view?.textContent === '乙' && view === document.activeElement &&
+      view.contains(sel.anchorNode) && sel.isCollapsed && sel.anchorOffset === 0;
+    a.setMode('source');
+    const cm = a.sourcePane.cm;
+    clickHeading();
+    const sourceCaret = cm.hasFocus() && cm.getCursor().line === 2 && cm.getCursor().ch === 3;
+    const styled = getComputedStyle(cm.getWrapperElement()).position === 'relative' && cm.hasFocus();
+    cm.setSelection({line:0,ch:3},{line:4,ch:0});
+    cm.replaceSelection('\n\n');
+    a.setMode('live');
+    return {folded,liveCaret,sourceCaret,styled,raw:a.serialize()};
+  }).toString() + ')()');
+  flow.rec('continuous source editor and outline', pane.folded === 1 && pane.liveCaret && pane.sourceCaret && pane.styled && pane.raw === '# 甲\n\n正文',pane);
   await require('./writing-flow')(flow);
   await require('./code-editing')(flow);
   for (const [source, pos, expected] of [

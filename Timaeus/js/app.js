@@ -123,7 +123,7 @@
       scroller: d.scroller, content: d.content, blockView: MF.readDocumentData,
       estimate: function (b, k) { return self.estimate(b, k); },
       create: function (b, i, el) { self.createBlock(b, i, el); },
-      onRange: function (first) { self.updateScrollStatus(); self.updateOutlineActive(first); },
+      onRange: function (first) { if (self.mode === 'source') return; self.updateScrollStatus(); self.updateOutlineActive(first); },
       hasDocSelection: function () { return self.editor && self.editor.hasDocSelection(); },
       onRender: function (first, last) {
         if (self.finder && self.finder.isOpen()) self.finder.paintHighlights();
@@ -234,11 +234,13 @@
         forEachMounted: function (fn) { self.virt.forEachMounted(fn); }
       },
       editor: {
-        isEditing: function () { return self.editor.isEditing(); },
+        isEditing: function () { return self.sourcePane?.pending || self.editor.isEditing(); },
+        source: function () { return self.mode === 'source' ? self.sourcePane : null; },
         getEditingIndex: function () { return self.editor.isEditing() ? self.editor.editing : -1; },
         commit: function () { return self.commitActiveEdit(); },
         setLastIndex: function (idx) { self.editor.lastIndex = idx; },
         focusActive: function () {
+          if (self.mode === 'source') return self.sourcePane.cm.focus();
           var el = self.virt.getMountedElement(self.editor.editing);
           var target = el && (el.querySelector('.mf-code-area') || el.querySelector('.mf-math-area') ||
             el.querySelector('.mf-src') || el.querySelector('.mf-view'));
@@ -309,18 +311,6 @@
 
   App.prototype.createBlock = function (b, i, el) {
     el.classList.toggle('mf-empty-block', !!b.empty);
-    el.classList.toggle('mf-src-data-row', this.mode === 'source' && b.type === 'refdef' && b.isDataImg);
-    if (this.mode === 'source') {
-      if (b.empty && !b.raw && this.blocks.length > 1) { el.innerHTML = ''; return; }
-      var srcText = b.empty ? '' : MF.blockText(this.li, b).replace(/\r?\n$/, '');
-      var srcLines = srcText.split('\n');
-      el.innerHTML =
-        '<div class="mf-src-row">' +
-          '<div class="mf-src-gutter" aria-hidden="true">' + this._sourceGutter(i, srcLines.length) + '</div>' +
-          '<pre class="mf-source cm-s-typora-default">' + (MF.highlightSource(srcText) || '\n') + '</pre>' +
-        '</div>';
-      return;
-    }
     if (b.type === 'blank') { el.innerHTML = ''; return; }
     var html = b.empty ? '<p class="mf-p"><br></p>' : MF.renderBlock(this.li, b, this.renderOpts(), 0);
     el.innerHTML = '<div class="mf-view">' + html + '</div>';
@@ -348,23 +338,12 @@
   };
 
   App.prototype.estimate = function (b) {
-    if (b.type === 'blank') {
-      if (this.mode === 'source') {
-        var blankLines = Math.max(1, (b.end || 1) - (b.start || 0));
-        return blankLines * (this.settings.fontSize * 0.9 * 1.65) + 4;
-      }
-      return 0;
-    }
-    if (b.empty) return (this.mode === 'source' && this.blocks.length > 1) ? 0 : (this.settings.fontSize * 1.75 + 16);
+    if (b.type === 'blank') return 0;
+    if (b.empty) return this.settings.fontSize * 1.75 + 16;
     var fs = this.settings.fontSize, lh = fs * 1.75;
     var cpl = Math.max(20, Math.floor(Math.max(200, this.settings.lineWidth) / (fs * 0.52)));
     var len = MF.blockCharLen(this.li, b);
     var lines = Math.max(1, Math.ceil(len / cpl));
-    if (this.mode === 'source') {
-      var rawLines = Math.max(lines, (b.end || 1) - (b.start || 0));
-      var sourceHeight = rawLines * (fs * 0.9 * 1.65) + 4;
-      return b.type === 'refdef' && b.isDataImg ? Math.min(116, sourceHeight) : sourceHeight;
-    }
     switch (b.type) {
       case 'refdef': return b.isDataImg ? 44 : 30;
       case 'paragraph':
@@ -433,6 +412,7 @@
       case 'ctxCut':
       case 'ctxCopy':
         var cut = act === 'ctxCut';
+        if (this.mode === 'source') this.sourcePane.cm.focus();
         if (this.editor.activeDocSelectionBounds() && global.getSelection().isCollapsed) return this.editor.copyDocSelectionDirect(cut);
         document.execCommand(cut ? 'cut' : 'copy');
         return true;
@@ -545,7 +525,7 @@
       if (e.defaultPrevented || self._modalResolve || e.isComposing) return;
       var target = e.target, tag = target && target.tagName;
       var isEditorTextarea = target && target.classList && (target.classList.contains('mf-src') || target.classList.contains('mf-code-area') || target.classList.contains('mf-math-area'));
-      var formInput = /^(INPUT|SELECT|TEXTAREA)$/.test(tag) && !isEditorTextarea;
+      var formInput = /^(INPUT|SELECT|TEXTAREA)$/.test(tag) && !isEditorTextarea && !target.closest('#source-pane');
       var settingsOpen = self.isSettingsOpen();
       if (formInput && !settingsOpen) {
         var mod = e.ctrlKey || e.metaKey, key = (e.key || '').toLowerCase();
@@ -573,7 +553,8 @@
       e.preventDefault(); depth = 0; document.body.classList.remove('dragging-file');
       var f = files[0];
       if (files.length === 1 && /^image\//i.test(f.type || '') && self.blocks.length) {
-        self.editor.pasteImageFile(f);
+        if (self.sourcePane?.active) self.sourcePane.pasteImage(f);
+        else self.editor.pasteImageFile(f);
         return;
       }
       var mdFiles = Array.prototype.filter.call(files, function (item) {

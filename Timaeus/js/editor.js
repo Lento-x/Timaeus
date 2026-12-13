@@ -1731,6 +1731,7 @@
    * Enter & Commit Block Lifecycle
    * ====================================================================== */
   Editor.prototype.enter = function (idx, opts) {
+    if (this.ui.getMode() === 'source') return;
     opts = opts || {};
     if (idx === this.editing) {
       this.clearDocSelection(false);
@@ -2708,20 +2709,20 @@
     ta.dispatchEvent(new Event('input', { bubbles: true }));
   };
 
-  Editor.prototype.applyRawFormat = function (kind) {
-    var el = this.viewport.getMountedElement(this.editing);
-    var ta = el && (el.querySelector('.mf-code-area') || el.querySelector('.mf-math-area') || el.querySelector('.mf-src'));
+  Editor.prototype.applyRawFormat = function (kind, input) {
+    var el = !input && this.viewport.getMountedElement(this.editing);
+    var ta = input || (el && (el.querySelector('.mf-code-area') || el.querySelector('.mf-math-area') || el.querySelector('.mf-src')));
     if (!ta) return false;
     if (ta.classList.contains('mf-code-area') || ta.classList.contains('mf-math-area')) return false;
     var s = ta.selectionStart, e = ta.selectionEnd;
     var selected = ta.value.slice(s, e);
-    if (kind === 'bold') return this.wrapSelection('**');
-    if (kind === 'italic') return this.wrapSelection('*');
-    if (kind === 'underline') return this.wrapSelection('<u>', '</u>');
-    if (kind === 'strike') return this.wrapSelection('~~');
-    if (kind === 'mark') return this.wrapSelection('==');
-    if (kind === 'code') return this.wrapSelection('`');
-    if (kind === 'link') return this.wrapSelection('[', '](https://)');
+    if (kind === 'bold') return this.wrapSelection(ta, '**');
+    if (kind === 'italic') return this.wrapSelection(ta, '*');
+    if (kind === 'underline') return this.wrapSelection(ta, '<u>', '</u>');
+    if (kind === 'strike') return this.wrapSelection(ta, '~~');
+    if (kind === 'mark') return this.wrapSelection(ta, '==');
+    if (kind === 'code') return this.wrapSelection(ta, '`');
+    if (kind === 'link') return this.wrapSelection(ta, '[', '](https://)');
     if (kind === 'footnote') {
       var cleanSel = selected.trim().replace(/^\[\^?/, '').replace(/\]$/, '').replace(/[\s\]]+/g, '');
       var token = '[^' + cleanSel + ']';
@@ -3972,10 +3973,7 @@
     return true;
   };
 
-  Editor.prototype.wrapSelection = function (before, after) {
-    var el = this.viewport.getMountedElement(this.editing);
-    var ta = el && el.querySelector('.mf-src');
-    if (!ta) return false;
+  Editor.prototype.wrapSelection = function (ta, before, after) {
     var s = ta.selectionStart, e = ta.selectionEnd;
     var sel = ta.value.slice(s, e), close = after === undefined ? before : after;
     var toggle = before !== '[' && close.indexOf('](') < 0;

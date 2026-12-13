@@ -263,30 +263,16 @@
   }
 
   /** Resolve all matches inside one mounted block to DOM Ranges and/or fallback elements. */
-  function resolveBlockMatches(el, block, rawSrc, blockMatches, mode, matcher) {
+  function resolveBlockMatches(el, block, rawSrc, blockMatches, matcher) {
     var results = [];
     var extraRanges = [];
     if (!el || !block || !blockMatches || !blockMatches.length) {
       return { results: results, extraRanges: extraRanges };
     }
 
-    // 1. Source mode: .mf-source text matches rawSrc (minus trailing \n) 1-to-1!
-    if (mode === 'source') {
-      var srcPre = el.querySelector('.mf-source');
-      var srcMap = collectTextMap(srcPre, null);
-      for (var s = 0; s < blockMatches.length; s++) {
-        var sm = blockMatches[s];
-        var sStart = Math.min(sm.offset, srcMap.text.length);
-        var sEnd = Math.min(sm.offset + sm.length, srcMap.text.length);
-        var sRange = sEnd > sStart ? rangeFromSpan(srcMap, sStart, sEnd) : null;
-        results.push({ match: sm, range: sRange, element: sRange ? null : (srcPre || el) });
-      }
-      return { results: results, extraRanges: extraRanges };
-    }
-
     var view = el.querySelector('.mf-view');
 
-    // 2. Code blocks in live mode (supports both read view .mf-pre code & live .mf-code-mirror code)
+    // Code blocks in live mode (supports both read view .mf-pre code & live .mf-code-mirror code)
     if (block.type === 'code') {
       var isMermaid = block.lang === 'mermaid';
       var codeEl = el.querySelector('.mf-code-mirror code') || (!isMermaid ? el.querySelector('.mf-pre code') : null);
@@ -879,6 +865,8 @@
 
     this.updateUI(this.done);
 
+    const pane = editor?.source?.();
+    if (pane) return pane.highlight(this,true);
     // 1. Convergent scroll to mount & measure target block reliably
     if (!viewport) return;
     var el = viewport.scrollToIndex(idx, 'center');
@@ -948,6 +936,7 @@
   };
 
   FindReplace.prototype.clearHighlights = function () {
+    this.editor?.source?.()?.clearHits();
     if (this._supportsHighlight) {
       try {
         global.CSS.highlights.delete('mf-find-match');
@@ -967,6 +956,8 @@
       return;
     }
     var doc = this.doc, viewport = this.viewport, editor = this.editor;
+    const pane = editor?.source?.();
+    if (pane) return pane.highlight(this,false);
     var activeMatch = this.matchPos >= 0 ? this.matches[this.matchPos] : null;
     var passiveRanges = [];
     var activeRange = null;
@@ -992,7 +983,7 @@
         }
       }
       if (!resolved) {
-        resolved = resolveBlockMatches(el, block, rawSrc, blockMatches, cacheMode, self.matcher);
+        resolved = resolveBlockMatches(el, block, rawSrc, blockMatches, self.matcher);
         if (canCache) {
           self._highlightCache.set(el, {
             token: cacheToken, rev: cacheRev, mode: cacheMode,

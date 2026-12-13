@@ -684,10 +684,10 @@
     this.doc.applyEdit(idx, combined);
   };
 
-  Editor.prototype.pasteImageFile = async function (file, bounds) {
+  Editor.prototype.pasteImageFile = async function (file, bounds, sourceTarget) {
     var editor = this;
     var block = editor.doc.getBlock(editor.editing);
-    if (!bounds && !block) return false;
+    if (!sourceTarget && !bounds && !block) return false;
     var docId = editor.doc.getDocId(), filePath = editor.window.getFilePath(), rich = editor.rich;
     var session = editor._editSession;
     var mode = bounds && editor.ui.getMode();
@@ -704,6 +704,7 @@
     function isCurrent() {
       if (editor.doc.getDocId() !== docId || editor.window.getFilePath() !== filePath ||
           !editor.window.isCurrentEditor(editor) || session !== editor._editSession) return false;
+      if (sourceTarget) return sourceTarget.isCurrent();
       if (bounds) {
         if (editor.editing >= 0 || editor.ui.getMode() !== mode ||
             editor._docSel !== selection || editor.doc.getLi() !== lineIndex) return false;
@@ -735,16 +736,17 @@
       return false;
     }
     if (!isCurrent()) {
-      if (bounds && saved && !saved.error && saved.src && editor.window.isCurrentEditor(editor)) {
+      if ((bounds || sourceTarget) && saved && !saved.error && saved.src && editor.window.isCurrentEditor(editor)) {
         editor.toastUnusedPastedImage(saved);
       }
       return false;
     }
-    if (!saved || saved.error || (bounds && (typeof saved.src !== 'string' || !saved.src))) {
+    if (!saved || saved.error || ((bounds || sourceTarget) && (typeof saved.src !== 'string' || !saved.src))) {
       editor.ui.toast('保存图片失败：' + (saved && saved.error || ''), 'error');
       return false;
     }
 
+    if (sourceTarget) return sourceTarget.insert(saved.src);
     if (bounds) return editor.replaceDocSelectionWithImage(bounds, saved);
 
     if (rich) {
@@ -815,7 +817,7 @@
   };
 
   Editor.prototype.blockSelectionRoot = function (el) {
-    return el.querySelector('.mf-view') || el.querySelector('.mf-source') || el;
+    return el.querySelector('.mf-view') || el;
   };
 
   function atomText(node) {

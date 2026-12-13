@@ -283,12 +283,9 @@ async function checkThemePersistence() {
       const a = window.__app;
       await a.openText('Theme draft fixture' + String.fromCharCode(10), 'theme-draft.md', null);
       a.setMode('source');
-      a.editor.enter(0, { atStart: false });
-      const node = a.virt.nodes.get(0);
-      const input = node.querySelector('.mf-src');
-      input.value += ' draft';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      window.__themeDraft = { node, input, text: input.value };
+      const input = a.sourcePane.cm;
+      input.replaceRange(' draft',{line:0,ch:null});
+      window.__themeDraft = {input, text:input.getValue()};
     })()`);
 
     const selectedDark = await run('window.__app.setTheme("dark") && window.__app.flushSettings()');
@@ -296,8 +293,7 @@ async function checkThemePersistence() {
     const darkRemote = await waitForTheme(peer, dark);
     const draftPreserved = await peer.webContents.executeJavaScript(`(() => {
       const a = window.__app, draft = window.__themeDraft;
-      return a.editor.isEditing() && a.virt.nodes.get(0) === draft.node &&
-        draft.node.querySelector('.mf-src') === draft.input && draft.input.value === draft.text;
+      return a.sourcePane.cm === draft.input && draft.input.getValue() === draft.text;
     })()`);
     rec('Remote theme updates preserve the active editor node and draft', matches(darkRemote, dark) && draftPreserved, darkRemote);
     peer.destroy();
@@ -445,6 +441,7 @@ async function runSmoke() {
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
   async function editingCases() {
+    await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./writing-flow.js')({run, sendKey, rec});
     await require('./mixed-editing.js')({run, sendKey, rec});
     await require('./code-editing.js')({run, sendKey, rec});
@@ -575,10 +572,10 @@ async function runSmoke() {
 
     const t0 = performance.now();
     a.setMode('source');
-    const src = q('.mf-block-refdef.mf-src-data-row .mf-source');
+    const src = a.sourcePane.cm;
     result.sourceMs = Math.round(performance.now() - t0);
-    result.compactSource = !!src && src.getBoundingClientRect().height <= 111 && src.scrollHeight > src.clientHeight &&
-      src.textContent === '[image1]: <' + largePng + '>';
+    result.compactSource = !src.getOption('lineWrapping') &&
+      src.getValue().includes('[image1]: <' + largePng + '>');
     a.setMode('live');
     return result;
   })()`);
@@ -821,13 +818,24 @@ async function runSmoke() {
       ['reference', '[example]: <https://example.test/old>\r\n', 'old', 'new', '.mf-src'],
       ['reference at EOF', '[example]: <https://example.test/old>', 'old', 'new', '.mf-src'],
       ['clear the raw body', 'delete this\r\n', 'delete this', '', '.mf-src'],
-      ['empty before another block', '\r\nnext\r\n', '', 'new', '.mf-src', 'new\r\n\r\nnext\r\n'],
+      ['empty before another block', '\r\nnext\r\n', '', 'new', '.mf-src', 'new\r\nnext\r\n'],
       ['empty', '', '', 'new', '.mf-src']
     ];
     const results = [];
     for (const [name, original, from, to, selector, expected = original.replace(from, to)] of cases) {
       a.setMode(selector === '.mf-src' ? 'source' : 'live');
       await a.openText(original, 'raw-boundaries.md', null);
+      if (selector === '.mf-src') {
+        const cm = a.sourcePane.cm;
+        const normalized = !cm.getValue().includes('\r');
+        const roundTrip = a.serialize() === original && !a.dirty && !a.undoStack.length;
+        const untouched = a.serialize() === original && !a.dirty;
+        const offset = cm.getValue().indexOf(from);
+        cm.replaceRange(to,cm.posFromIndex(offset),cm.posFromIndex(offset+from.length));
+        const actual = a.serialize();
+        results.push({name,normalized,roundTrip,untouched,actual,expected});
+        continue;
+      }
       editor.enter(0);
       let input = a.virt.nodes.get(0).querySelector(selector);
       const normalized = !input.value.includes('\r');
@@ -967,7 +975,7 @@ async function runSmoke() {
     { tabToReplace, shiftTabToFind });
   await run('window.__app.closeFind()');
 
-  const src = await run('(async()=>{const a=window.__app;a.setMode("source");const isSrc=a.dom.content.innerHTML.indexOf("mf-source")>=0;a.setMode("live");const isLive=a.dom.content.innerHTML.indexOf("mf-view")>=0;return {isSrc,isLive};})()');
+  const src = await run('(async()=>{const a=window.__app;a.setMode("source");const isSrc=a.sourcePane.cm.hasFocus() && !a.sourcePane.root.classList.contains("hidden");a.setMode("live");const isLive=a.dom.content.innerHTML.indexOf("mf-view")>=0;return {isSrc,isLive};})()');
   rec('source/live toggle', src.isSrc && src.isLive, src);
 
   const wys = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText(["# 标题","","普通文本 加粗这里。","","> 引用文本","","| A | B |","|---|---|","| 单元格 | 内容 |",""].join(nl),"wysiwyg.md",null);var hi=a.blocks.findIndex(b=>b.type==="heading");var hv=a.virt.nodes.get(hi).querySelector(".mf-view");var before={size:getComputedStyle(hv).fontSize,family:getComputedStyle(hv).fontFamily};a.editor.enter(hi);var after={size:getComputedStyle(hv).fontSize,family:getComputedStyle(hv).fontFamily};var rich=hv.contentEditable==="true"&&!a.virt.nodes.get(hi).querySelector(".mf-src");a.editor.selectText(hv,"标题");a.action("h2");var heading=a.serialize().indexOf("## 标题")===0;var pi=a.blocks.findIndex(b=>b.type==="paragraph");var count=a.blocks.length;var pv=a.virt.nodes.get(pi).querySelector(".mf-view");a.editor.enter(pi);a.editor.selectText(pv,"加粗这里");a.action("bold");var noAppend=a.blocks.length===count;var text=a.serialize();var bold=text.indexOf("**加粗这里**")>=0;var qi=a.blocks.findIndex(b=>b.type==="quote");var qv=a.virt.nodes.get(qi).querySelector(".mf-view");a.editor.enter(qi);a.editor.selectText(qv,"引用文本");a.action("bold");var quote=a.serialize().indexOf("> **引用文本**")>=0;var ti=a.blocks.findIndex(b=>b.type==="table");var tv=a.virt.nodes.get(ti).querySelector(".mf-view");a.editor.enter(ti);a.editor.selectText(tv,"单元格");a.action("bold");a.editor.selectText(tv,"内容");document.execCommand("insertText",false,"已修改");var tableText=a.serialize();var table=tableText.indexOf("**单元格**")>=0&&tableText.indexOf("已修改")>=0&&tableText.indexOf("| A | B |")>=0;return {rich,before,after,heading,bold,noAppend,quote,table,text,tableText};})()');
@@ -1097,7 +1105,7 @@ async function runSmoke() {
   await run('(function(){var a=window.__app;var idx=a.blocks.findIndex(b=>b.type==="paragraph");a.virt.scrollToIndex(idx,"center");a.editor.enter(idx);return idx;})()');
   await wait(250); await shot('06-editing');
   await run('window.__app.editor.commit(false)');
-  await run('window.__app.toggleOutline()'); await wait(250); await shot('07-outline');
+  await run('window.__app.showSidebarTab("outline")'); await wait(250); await shot('07-outline');
   await run('window.__app.toggleOutline()');
   await run('window.__app.setMode("source")'); await wait(250); await shot('08-source');
   await run('window.__app.setMode("live")');
@@ -1365,7 +1373,7 @@ async function runSmoke() {
   }).toString() + ')()');
   rec('live Mermaid previews reject older requests, documents, blocks, languages and edit sessions',
     Object.values(mermaidDrafts).every(Boolean), mermaidDrafts);
-  const srcTok = await run('(function(){var a=window.__app;a.setMode("source");var has=a.dom.content.innerHTML.indexOf("cm-s-typora-default")>=0 && a.dom.content.innerHTML.indexOf("cm-header")>=0;a.setMode("live");return has;})()');
+  const srcTok = await run('(function(){var a=window.__app;a.setMode("source");var has=!!a.sourcePane.root.querySelector(".cm-header");a.setMode("live");return has;})()');
   rec('source mode uses CodeMirror tokens', srcTok);
   const nb = await run('(async()=>{var a=window.__app;await a.action("new");return {name:a.fileName,blocks:a.blocks.length,dirty:a.dirty,editing:a.editor.isEditing()};})()');
   rec('new file resets document', nb.name === '未命名.md' && !nb.dirty && nb.editing, nb);
@@ -1679,10 +1687,7 @@ async function runSmoke() {
 
     await prepare('top needle\r\n', 'needle', 'done');
     a.setMode('source');
-    editor.enter(0);
-    const draft = a.virt.nodes.get(0).querySelector('.mf-src');
-    draft.value = 'before top needle';
-    draft.dispatchEvent(new Event('input', { bubbles: true }));
+    a.sourcePane.cm.replaceRange('before ',{line:0,ch:0});
     const committed = a.replaceOne() && !editor.isEditing() && a.serialize() === 'before top done\r\n';
     a.setMode('live');
 
@@ -1844,7 +1849,7 @@ async function runSmoke() {
     }
     const live = highlightedWithin('.mf-view');
     a.setMode('source');
-    const source = highlightedWithin('.mf-source');
+    const source = !!a.sourcePane.root.querySelector('.source-current');
     const count = a.replaceAll();
     const replaced = count === 2 && a.serialize() === original.replaceAll('stage-needle', 'changed');
     const undone = a.undoStack.length === 1 && a.undo() && a.serialize() === original && !a.undoStack.length;
@@ -1871,10 +1876,36 @@ async function runSmoke() {
     pasteSpacing.enBold === 'hello **world** test',
     pasteSpacing);
 
-  const helpModalCheck = await run('(async()=>{var a=window.__app;document.dispatchEvent(new KeyboardEvent("keydown",{key:"F1",bubbles:true,cancelable:true}));var opened=!document.getElementById("help-modal").classList.contains("hidden");var totalGroups=document.querySelectorAll("#help-body .help-group").length;var totalRows=document.querySelectorAll("#help-body .help-row").length;document.querySelector("[data-help-cat=syntax]").click();var syntaxGroups=document.querySelectorAll("#help-body .help-group").length;var inp=document.getElementById("help-filter");inp.value="mermaid";inp.dispatchEvent(new Event("input",{bubbles:true}));var filteredRows=document.querySelectorAll("#help-body .help-row").length;inp.value="";inp.dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("[data-help-cat=all]").click();return {opened,totalGroups,totalRows,syntaxGroups,filteredRows};})()');
+  const helpModalCheck = await run('(' + (() => {
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'F1',bubbles:true,cancelable:true}));
+    const opened = !document.getElementById('help-modal').classList.contains('hidden');
+    const body = document.getElementById('help-body'), input = document.getElementById('help-filter');
+    const totalRows = body.querySelectorAll('.help-row').length;
+    const tab = cat => document.querySelector('[data-help-cat=' + cat + ']').click();
+    function search(q) {
+      input.value = q;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      return Array.from(body.querySelectorAll('.help-row'),row => row.textContent).join(' ');
+    }
+    tab('syntax');
+    const syntaxGroups = body.querySelectorAll('.help-group').length;
+    const mermaid = search('mermaid').includes('Mermaid');
+    tab('shortcuts');
+    const redo = search('Ctrl+Shift+Z');
+    const source = search('源码模式').includes('Ctrl+A');
+    tab('tips');
+    const outline = search('侧边栏').includes('全部展开') && search('分界线').includes('双击');
+    const quotes = search('引用').includes('Backspace') && search('引用').includes('Delete');
+    search('');
+    tab('all');
+    return {opened,totalRows,syntaxGroups,mermaid,redo,source,outline,quotes};
+  }).toString() + ')()');
   await wait(150); await shot('24-help-shortcuts');
   await run('window.__app.closeHelp()');
-  rec('in-app operations & shortcuts guide opens via F1, filters by tab and search', helpModalCheck.opened && helpModalCheck.totalGroups === 8 && helpModalCheck.totalRows > 40 && helpModalCheck.syntaxGroups === 2 && helpModalCheck.filteredRows >= 1, helpModalCheck);
+  rec('F1 guide filters syntax, source shortcuts, outline and quote tips',
+    helpModalCheck.opened && helpModalCheck.totalRows > 40 && helpModalCheck.syntaxGroups === 2 &&
+    helpModalCheck.mermaid && helpModalCheck.redo.includes('Ctrl+Y') && helpModalCheck.redo.includes('源码模式') &&
+    helpModalCheck.source && helpModalCheck.outline && helpModalCheck.quotes, helpModalCheck);
 
   const sidebarFiles = await run('(async()=>{var a=window.__app;var doc=await PF.read(' + JSON.stringify(path.join(__dirname, '..', 'samples', 'demo.md')) + ');await a.openDoc(doc);await new Promise(r=>setTimeout(r,200));a.showSidebarTab("files");var items=a.dom.filesList.querySelectorAll(".file-item").length;var newWinBtns=a.dom.filesList.querySelectorAll("[data-open-new-win]").length;return {items,newWinBtns,folder:a.dom.folderName.textContent};})()');
   rec('dual-tab sidebar lists Markdown files with new-window buttons', sidebarFiles.items >= 1 && sidebarFiles.newWinBtns === sidebarFiles.items, sidebarFiles);
@@ -2321,16 +2352,16 @@ async function runSmoke() {
     await a.openText(${JSON.stringify('start\n')}, 'raw-history-bridge.md', null);
     a.setMode('source');
     a.applyEdit(0, ${JSON.stringify('baseline\n')});
-    a.editor.enter(0, { atStart: false });
+    a.sourcePane.cm.setCursor(0,8); a.sourcePane.cm.focus();
   })()`);
   await sendChars('X');
   await sendKey('Z', ['control']);
   const rawUndo = await run(`(() => {
     const a = window.__app;
-    return { value: document.querySelector('.mf-src').value, changed: a.editor.changed, dirty: a.dirty };
+    return { value: a.sourcePane.cm.getLine(0), changed: a.sourcePane.pending, dirty: a.dirty };
   })()`);
   await sendKey('Y', ['control']);
-  const rawRedo = await run("document.querySelector('.mf-src').value");
+  const rawRedo = await run("window.__app.sourcePane.cm.getLine(0)");
   await sendKey('Z', ['control']);
   await sendKey('Z', ['control']);
   const rawDocumentUndo = await run(`(() => {
@@ -2339,7 +2370,7 @@ async function runSmoke() {
     a.setMode('live');
     return state;
   })()`);
-  rec('source textarea native history restores its baseline and falls through to document undo',
+  rec('continuous source history restores its baseline and falls through to document undo',
     rawUndo.value === 'baseline' && !rawUndo.changed && rawUndo.dirty && rawRedo === 'baselineX' &&
     rawDocumentUndo.raw === 'start\n' && !rawDocumentUndo.dirty && rawDocumentUndo.editing === -1,
     { rawUndo, rawRedo, rawDocumentUndo });
@@ -2600,7 +2631,7 @@ async function runSmoke() {
 
     await run('window.__app.setMode("source")');
     await sendKey('A', ['control']);
-    const sourceSelection = await docSelectionState();
+    const sourceSelection = await run('({length:window.__app.sourcePane.cm.getSelection().length,nodes:document.querySelectorAll(".CodeMirror-line").length})');
     clipboard.clear();
     win.webContents.cut();
     await wait(100);
@@ -2609,7 +2640,7 @@ async function runSmoke() {
     await run('window.__app.editor.commit(false); window.__app.undo()');
     const sourceAfterUndo = await run('window.__app.serialize()');
     rec('source-mode Ctrl+A cuts the full virtual document and document undo restores the exact source',
-      sourceSelection.bounds?.start.blockIdx === 0 && sourceSelection.nodes < 80 &&
+      sourceSelection.length === bookMd.length && sourceSelection.nodes < 80 &&
       sourceCut === bookMd && sourceAfterCut === '' && sourceAfterUndo === bookMd,
       { sourceSelection, cutLength: sourceCut.length, restoredLength: sourceAfterUndo.length });
     await run('window.__app.setMode("live")');
@@ -2708,9 +2739,9 @@ async function runSmoke() {
   await wait(25);
   const fnFromSel = await run('window.__app.serialize().trim()');
 
-  await run('window.__app.openText("源码段落"+String.fromCharCode(10),"fn-src.md",null); window.__app.setMode("source"); window.__app.editor.enter(0,{atStart:false}); document.querySelector("#toolbar [data-act=footnote]").click();');
+  await run('window.__app.openText("源码段落"+String.fromCharCode(10),"fn-src.md",null); window.__app.setMode("source"); window.__app.sourcePane.cm.setCursor(0,4); document.querySelector("#toolbar [data-act=footnote]").click();');
   await wait(25);
-  const fnSource = await run('(function(){ var ta=document.querySelector("#write .mf-src"); return {val:ta&&ta.value,s:ta&&ta.selectionStart,e:ta&&ta.selectionEnd}; })()');
+  const fnSource = await run('(function(){ var cm=window.__app.sourcePane.cm; return {val:cm.getLine(0),s:cm.getCursor("from").ch,e:cm.getCursor("to").ch}; })()');
   await run('window.__app.setMode("live")');
 
   rec('brackets stay unescaped, live [^6] renders & backspaces char-by-char, and toolbar inserts editable delimiters',
@@ -3435,7 +3466,7 @@ async function runSmoke() {
     }
     var gap = Math.round(hs[1].getBoundingClientRect().top - hs[0].getBoundingClientRect().bottom);
     a.setMode('source');
-    var srcVisibleLines = Array.from(document.querySelectorAll('#write .mf-src-row')).length;
+    var srcVisibleLines = a.sourcePane.cm.lineCount();
     a.setMode('live');
     return {
       emptyCount: empties.length,
@@ -3459,7 +3490,7 @@ async function runSmoke() {
     hAfterReopen.emptyCount === 2 &&
     hAfterReopen.emptyHeights.every(h => h > 20) &&
     hAfterReopen.gap > hGapBefore + 40 &&
-    hAfterReopen.srcVisibleLines === 6 &&
+    hAfterReopen.srcVisibleLines === hSavedMd.split('\n').length &&
     hAfterReopen.roundTrip &&
     hAfterBs === 1 &&
     hAfterUndo === 2 &&
@@ -3511,9 +3542,8 @@ async function runSmoke() {
       await install('same.md', 20);
       results.reopenHasNewIdentity = a._docId !== oldId;
       a.setMode('source');
-      editor.enter(0);
-      const firstDraft = a.virt.getMountedElement(0).querySelector('.mf-src');
-      editor.replaceRawSelection(firstDraft, 'New draft', 0, firstDraft.value.length);
+      const source = a.sourcePane.cm;
+      source.replaceRange('New draft',{line:0,ch:0},{line:0,ch:null});
       const newSave = a.save();
       results.saveCommitsDraft = !editor.hasUncommittedChanges() && !editor.isEditing() &&
         saves[1].args[1] === 'New draft\n';
@@ -3521,15 +3551,13 @@ async function runSmoke() {
       saves[0].resolve({ path: 'C:/stale/old.md', name: 'old.md', mtime: 11 });
       results.staleSave = !await oldSave && state() === newState && a._savePromise === newSave;
 
-      editor.enter(0, { atStart: false });
-      const source = a.virt.getMountedElement(0).querySelector('.mf-src');
-      editor.replaceRawSelection(source, 'More typing', source.value.length, source.value.length);
-      const draftPending = editor.hasUncommittedChanges() && a.dirty;
+      source.replaceRange('More typing',{line:0,ch:null});
+      const draftPending = a.sourcePane.pending && a.dirty;
       saves[1].resolve({ mtime: 21 });
-      results.typingSurvives = draftPending && await newSave && editor.isEditing() && editor.hasUncommittedChanges() && a.dirty &&
+      results.typingSurvives = draftPending && await newSave && a.sourcePane.pending && a.dirty &&
         a._savedRevision === a.doc.revision && titles.at(-1).startsWith('• ') &&
-        source.value === 'New draftMore typing' && saves[1].args[1] === 'New draft\n' && a.fileMtime === 21;
-      results.cancelAfterSave = editor.commit(true) && !editor.hasUncommittedChanges() && !a.dirty &&
+        source.getLine(0) === 'New draftMore typing' && saves[1].args[1] === 'New draft\n' && a.fileMtime === 21;
+      results.cancelAfterSave = a.undo() && !a.sourcePane.pending && !a.dirty &&
         !titles.at(-1).startsWith('• ') && a.doc.serialize() === 'New draft\n';
       a.setMode('live');
 
@@ -3721,13 +3749,10 @@ async function runSmoke() {
       await a._savePromise;
 
       a.setMode('source');
-      editor.enter(0, { atStart: false });
-      const source = a.virt.nodes.get(0).querySelector('.mf-src');
-      editor.replaceRawSelection(source, 'Draft in editor', 0, source.value.length);
+      const source = a.sourcePane.cm;
+      source.replaceRange('Draft in editor',{line:0,ch:0},{line:0,ch:null});
+      results.waitsForEditor = writes.length === 3 && a.sourcePane.pending;
       advance();
-      await turn();
-      results.waitsForEditor = writes.length === 3 && timers.size === 0 && editor.isEditing();
-      editor.commit(false);
       await turn();
       results.catchesAfterCommit = writes.length === 4 && writes[3].text === 'Draft in editor\n';
       writes[3].resolve({ code: 'external-modified', error: 'fixture' });
@@ -3740,6 +3765,7 @@ async function runSmoke() {
       const retry = a.save();
       writes[4].resolve({ mtime: 4.5 });
       results.resumed = await retry && a._saveWarning.hidden;
+      a.setMode('live');
       a.applyEdit(0, 'After manual save\n');
       a.scheduleAutoSave();
       editor.enter(0, { atStart: true });
@@ -3799,8 +3825,9 @@ async function runSmoke() {
 
     // Outline active button O(1) sync: hidden sidebar skips, visible sidebar updates cleanly
     a.dom.outline.classList.add('hidden');
+    const previous = a._activeOutlineBtn;
     a.updateOutlineActive(a.outline[10].idx);
-    const skippedWhileHidden = a._activeOutlineBtn === null;
+    const skippedWhileHidden = a._activeOutlineBtn === previous;
     a.showSidebarTab('outline');
     a.updateOutlineActive(a.outline[10].idx);
     const active10 = a._activeOutlineBtn && +a._activeOutlineBtn.getAttribute('data-id') === a.outline[10].id;

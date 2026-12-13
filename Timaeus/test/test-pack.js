@@ -21,17 +21,21 @@ const ENTRY_SCRIPTS = [
   'js/height-map.js', 'js/virtualizer.js', 'js/document-model.js', 'js/serializer.js',
   'js/editor.js', 'js/editor-context.js', 'js/editor-structure.js', 'js/editor-quote.js', 'js/editor-widgets.js', 'js/editor-history.js', 'js/editor-selection.js', 'js/format-inline.js', 'js/editor-format.js',
   'js/platform.js', 'js/typora-themes.js', 'node_modules/mermaid/dist/mermaid.min.js',
-  'js/find-replace.js', 'js/document-session.js', 'js/desktop-requests.js', 'js/app.js', 'js/document-view.js', 'js/app-document.js', 'js/app-recovery.js', 'js/app-chrome.js',
+  'js/find-replace.js', 'js/document-session.js', 'js/desktop-requests.js',
+  'node_modules/codemirror/lib/codemirror.js', 'node_modules/codemirror/mode/xml/xml.js',
+  'node_modules/codemirror/mode/markdown/markdown.js', 'node_modules/codemirror/addon/selection/active-line.js',
+  'js/source-pane.js', 'js/app.js', 'js/document-view.js', 'js/app-document.js', 'js/app-recovery.js', 'js/app-chrome.js',
   'js/extra entry.js',
 ];
 const ENTRY_FILES = [...ENTRY_SCRIPTS, 'node_modules/katex/dist/katex.min.css',
-  'css/app.css', 'css/imported.css', 'css/fonts/example.woff2'];
+  'node_modules/codemirror/lib/codemirror.css', 'css/app.css', 'css/imported.css', 'css/fonts/example.woff2'];
 const RUNTIME_FILES = [...ENTRY_FILES, 'electron/preload.js', 'electron/print-preload.js', 'electron/handlers.js',
   'electron/document-ipc.js', 'electron/managed-images.js', 'electron/recovery.js', 'electron/document-store.js', 'electron/text-codec.js', 'electron/quit-coordinator.js', 'electron/desktop-ipc.js',
   'assets/icon.png', 'assets/typora-themes/night.css'];
 const ENTRY_HTML = `<!doctype html>
 <!-- <script src="ignored-comment.js"></script> -->
 <link rel=stylesheet href=node_modules/katex/dist/katex.min.css>
+<link rel=stylesheet href=node_modules/codemirror/lib/codemirror.css>
 <LINK HREF='css/app.css?version=1' rel="alternate stylesheet">
 <link rel="preconnect" href="ignored-link">
 <link rel="stylesheet" href="//example.test/remote.css">

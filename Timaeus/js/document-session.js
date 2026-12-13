@@ -4,7 +4,7 @@
 
   function hasDraft(app) {
     var editor = app.editor;
-    return !!(editor && (editor.composing || (editor.hasUncommittedChanges ? editor.hasUncommittedChanges() : editor.changed)));
+    return !!app.sourcePane?.pending || !!app.sourcePane?.composing || !!(editor && (editor.composing || (editor.hasUncommittedChanges ? editor.hasUncommittedChanges() : editor.changed)));
   }
 
   // Saving may legitimately change a path without changing the source.

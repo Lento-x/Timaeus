@@ -142,10 +142,21 @@
       if (doc.assetBase) this._imageBases.add(doc.assetBase);
       this.baseUrl = baseUrl;
       this._savedRevision = this.doc.revision;
+      if (this.sourcePane?.active) this.sourcePane.load(0,true);
       this.syncDirty();
       if (this.finder) this.finder.onDocumentReset();
       this.editor.lastIndex = -1;
       this._lastOpenMs = performance.now() - t0;
+      this._folded?.clear();
+      this.outlineQuery = '';
+      if (this.dom.outlineFilter) this.dom.outlineFilter.value = '';
+      if (this.dom.outline) {
+        const wide = global.innerWidth > 900 && !!(text || this.filePath);
+        if (wide && this.sidebarTab === 'files' && this.dom.outline.classList.contains('hidden')) {
+          this.showSidebarTab('outline');
+        }
+        this.dom.outline.classList.toggle('hidden', !wide);
+      }
       this.virt.setScrollTop(0);
       this.virt.setDocument(this.li, this.doc.blocks, true);
       if (this.filePath) {
@@ -165,7 +176,7 @@
       this.refreshRecent();
       this.renderFilesList();
       if (this.filePath) this.loadFolderForPath(this.filePath);
-      if (!text) requestAnimationFrame(function () { if (ticket === self._openToken && self.blocks[0]) self.editor.enter(0, { atStart: true }); });
+      if (!text) requestAnimationFrame(function () { if (self.mode !== 'source' && ticket === self._openToken && self.blocks[0]) self.editor.enter(0, { atStart: true }); });
       if (text) this.toast('已打开 ' + this.fileName + ' · ' + this.blocks.length.toLocaleString() + ' 块 · ' + Math.round(this._lastOpenMs) + 'ms');
       return true;
     } catch (err) {
@@ -385,6 +396,7 @@
   };
 
   App.prototype.commitActiveEdit = function () {
+    if (this.sourcePane?.active) return this.sourcePane.commit();
     return !this.editor || !this.editor.isEditing() || this.editor.commit(false);
   };
 
@@ -393,7 +405,7 @@
     return this.doc.serialize();
   };
   App.prototype.syncDirty = function () {
-    this.dirty = this.doc.revision !== this._savedRevision || !!(this.editor && this.editor.hasUncommittedChanges());
+    this.dirty = this.doc.revision !== this._savedRevision || !!this.sourcePane?.pending || !!(this.editor && this.editor.hasUncommittedChanges());
     this.scheduleRecovery?.();
   };
 
@@ -617,6 +629,12 @@
     if (!opts.stage) this.syncDirty();
     try {
       if (this.editor && this.editor.hasDocSelection()) this.editor.clearDocSelection(false);
+      if (this.sourcePane?.active && !opts.fromSource) {
+        const cm = this.sourcePane.cm, pos = cm.getCursor(), scroll = cm.getScrollInfo();
+        this.sourcePane.load(pos.line);
+        cm.setCursor(pos);
+        cm.scrollTo(scroll.left,scroll.top);
+      }
       this._refreshEditedRange(receipt, opts);
     } catch (error) {
       this._outlineClean = false;
@@ -666,14 +684,7 @@
         this.virt.setScrollTop(opts.scrollTop);
         this.virt.render(true);
       }
-      if (this.mode === 'source' && receipt.lineDelta) {
-        var self = this, end = idx + receipt.insertedCount;
-        this.virt.forEachMounted(function (el, i) {
-          if (i < end) return;
-          var gutter = el.querySelector('.mf-src-gutter');
-          if (gutter) gutter.textContent = self._sourceGutter(i, gutter.textContent.split('\n').length);
-        });
-      }
+
     }
   };
 
@@ -771,6 +782,7 @@
   };
 
   App.prototype._replayHistory = function (undo) {
+    if (this.sourcePane?.active && (this.sourcePane.history(undo) || this.sourcePane.pending)) return true;
     if (this.editor && this.editor.isEditing()) return this.editor.nativeHistory(undo ? 'undo' : 'redo');
     var receipt = undo ? this.doc.undo() : this.doc.redo();
     return this._applyModelReceipt(receipt, { history: true });
@@ -779,6 +791,11 @@
   App.prototype.undo = function () { return this._replayHistory(true); };
   App.prototype.redo = function () { return this._replayHistory(false); };
   App.prototype.insertBlock = function (raw) {
+    if (this.sourcePane?.active) {
+      this.sourcePane.cm.replaceSelection(raw,'end','insert');
+      this.sourcePane.cm.focus();
+      return true;
+    }
     if (!/\n$/.test(raw)) raw += '\n';
     if (!this.blocks.length) return false;
     var idx = this.blocks.length - 1, last = this.blocks[idx];
@@ -804,6 +821,7 @@
       this.newFile().then(function (ok) { if (ok) { self.editor.enter(0, { atStart: true }); self.fmt(kind); } });
       return;
     }
+    if (this.sourcePane?.active) return this.sourcePane.format(kind);
     if (this.editor.applyFormat(kind)) return;
     var T = {
       paragraph: '正文', bold: '**粗体**', italic: '*斜体*', underline: '<u>下划线</u>', strike: '~~删除线~~',

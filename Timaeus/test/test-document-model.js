@@ -934,3 +934,34 @@ test('failed grammar repartition leaves the current syntax and line index intact
   assert.equal(doc.syntax, initial);
   assert.equal(doc.partitionEpoch, epoch);
 });
+
+test('source line patches round-trip multiline edits at arbitrary block boundaries', () => {
+  require('../js/editor.js');
+  require('../js/source-pane.js');
+  let seed = 129;
+  const pick = n => (seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) % n;
+  for (const nl of ['\n','\r\n']) {
+    let text = '\n\n# 标题\n\n正文\n\n> 引用\n>\n> 引文\n\n~~~\nx\n~~~\n\n末尾';
+    const doc = load(text.replaceAll('\n',nl));
+    for (let i=0; i<350; i++) {
+      const a = pick(text.length+1), b = a + pick(Math.min(6,text.length-a+1));
+      const next = text.slice(0,a) + ['\n','\n\n','测试','\n> a\n','## x\n','','- a\n'][pick(7)] + text.slice(b);
+      const lines = next.split('\n');
+      const cm = {
+        lineCount: () => lines.length,
+        getRange: (from,to) => lines.slice(from.line,to.line).join('\n') + (to.line < lines.length ? '\n' : '')
+      };
+      const pane = Object.assign(Object.create(MF.SourcePane.prototype),{
+        app:{doc}, cm, eol:nl, pending:true,
+        prefix:text.slice(0,a).split('\n').length-1,
+        suffix:text.slice(b).split('\n').length-1
+      });
+      const expected = next.replaceAll('\n',nl);
+      assert.equal(pane.snapshot(),expected);
+      const p = pane.patch();
+      if (p.old !== p.raw) doc.mergeBlocks(p.first,p.last,p.raw);
+      assert.equal(doc.serialize(),expected);
+      text = next;
+    }
+  }
+});

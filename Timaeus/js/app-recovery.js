@@ -54,7 +54,7 @@
         var editing = this.editor.hasUncommittedChanges();
         var edit = editing && this.editor.snapshotEdit();
         if (editing && !edit) return;
-        var text = this.doc.serializeDraft(edit);
+        var text = this.sourcePane?.active ? this.sourcePane.snapshot() : this.doc.serializeDraft(edit);
         if (new Blob([text]).size > 8388608) throw new Error('草稿超过 8 MiB，未备份');
         var receipt = await request('write', { id: session.id, name: this.fileName,
           source: this.filePath, version: this.fileVersion, revision: this.doc.revision,

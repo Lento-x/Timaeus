@@ -1586,13 +1586,10 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     const app = engine('first\r\n\r\nsecond\r\n\r\nthird');
     const initial = state(app);
     const tail = app.blocks[4], sourceStart = tail.start;
-    const visibleGutter = { textContent: '5' };
-    app.mode = 'source';
-    app.virt.forEachMounted = fn => fn({ querySelector: () => visibleGutter }, 4);
     app.applyEdit(2, 'second\r\ncontinued\r\n');
     const edited = state(app);
     eq('source gutter follows edits above an untouched block', app._sourceGutter(4, 1), '6');
-    eq('already mounted source gutter updates after line insertion', visibleGutter.textContent, '6');
+    eq('source line maps back to its shifted block', app.doc.sourceLines.indexAt(5), 4);
     eq('source ranges remain tied to the opening document', tail.start, sourceStart);
     eq('immutable tail still slices the original bytes', MF.blockText(app.li, tail), 'third');
     app.mergeBlocks(0, 2, 'first and second\r\n');

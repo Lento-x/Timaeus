@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' file: data: blob: https: http:; font-src 'self' file: data:; connect-src 'self' file: https: http:;">
 <title>Timaeus</title>
 <link rel="stylesheet" href="node_modules/katex/dist/katex.min.css">
+<link rel="stylesheet" href="node_modules/codemirror/lib/codemirror.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -138,11 +139,13 @@
 
   <div id="main">
     <aside id="outline" class="hidden" aria-label="侧边栏">
+      <div id="sidebar-grip" role="separator" aria-orientation="vertical" aria-label="调整侧边栏宽度" tabindex="0" title="拖动调整宽度，双击恢复默认"></div>
       <div class="sb-tabs">
         <div class="sb-seg" role="tablist" aria-label="侧边栏切换">
           <button type="button" class="sb-tab active" id="tab-btn-outline" data-act="outlineTab" role="tab" aria-selected="true">大纲</button>
           <button type="button" class="sb-tab" id="tab-btn-files" data-act="filesTab" role="tab" aria-selected="false">文件</button>
         </div>
+        <button type="button" class="tb" id="outline-fold" aria-controls="outline-list" title="全部收起" aria-label="全部收起" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg></button>
         <button type="button" class="tb sb-close" data-act="outline" title="隐藏侧边栏 (Ctrl+\)" aria-label="关闭侧边栏"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
 
@@ -168,6 +171,7 @@
     </aside>
 
     <div id="editor-wrap">
+      <div id="source-pane" class="hidden"></div>
       <div id="scroller" tabindex="-1"><div id="write"></div></div>
 
       <!-- Floating selection mini-bar (Typora quick formatting) -->
@@ -508,6 +512,11 @@
 <script src="js/find-replace.js"></script>
 <script src="js/document-session.js"></script>
 <script src="js/desktop-requests.js"></script>
+<script src="node_modules/codemirror/lib/codemirror.js"></script>
+<script src="node_modules/codemirror/mode/xml/xml.js"></script>
+<script src="node_modules/codemirror/mode/markdown/markdown.js"></script>
+<script src="node_modules/codemirror/addon/selection/active-line.js"></script>
+<script src="js/source-pane.js"></script>
 <script src="js/app.js"></script>
 <script src="js/document-view.js"></script>
 <script src="js/app-document.js"></script>
