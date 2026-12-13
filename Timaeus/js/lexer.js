@@ -324,10 +324,9 @@
     var j = i;
     while (j < hardTo) {
       var l = li.get(j);
-      if (RE.blank.test(l)) {
-        if (j + 1 < hardTo && RE.quote.test(li.get(j + 1))) { j++; continue; }
-        break;
-      }
+      // Only a marked blank line belongs to the quote. An unmarked
+      // blank ends the container even when another quote follows.
+      if (RE.blank.test(l)) break;
       if (RE.quote.test(l)) { j++; continue; }
       if (!startsNewBlock(l, opts) && !RE.bullet.test(l) && !RE.ordered.test(l) &&
           !RE.setext.test(l) && !parseRefDefLine(li, j, l, opts)) { j++; continue; }

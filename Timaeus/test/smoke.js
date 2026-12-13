@@ -1014,7 +1014,7 @@ async function runSmoke() {
   await run('window.__app.toggleOutline()');
   await run('window.__app.setMode("source")'); await wait(250); await shot('08-source');
   await run('window.__app.setMode("live")');
-  const quoteStyle = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText(["# 引用样式","","> 外层引用保留适当的左右留白，让长文阅读更轻松。","","> > 内层引用使用更紧凑的间距和轻微层级差异。",""].join(nl),"quotes.md",null);var q=a.dom.content.querySelector(".mf-quote"),cs=getComputedStyle(q),base=getComputedStyle(q.closest(".mf-view"));return {marginLeft:cs.marginLeft,leftWidth:cs.borderLeftWidth,topWidth:cs.borderTopWidth,rightWidth:cs.borderRightWidth,bottomWidth:cs.borderBottomWidth,padLeft:cs.paddingLeft,padRight:cs.paddingRight,image:cs.backgroundImage,background:cs.backgroundColor,radius:cs.borderRadius,color:cs.color,baseColor:base.color,font:cs.fontFamily,baseFont:base.fontFamily,weight:cs.fontWeight,baseWeight:base.fontWeight,style:cs.fontStyle,baseStyle:base.fontStyle,nested:!!q.querySelector(".mf-quote")};})()');
+  const quoteStyle = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText(["# 引用样式","","> 外层引用保留适当的左右留白，让长文阅读更轻松。",">","> > 内层引用使用更紧凑的间距和轻微层级差异。",""].join(nl),"quotes.md",null);var q=a.dom.content.querySelector(".mf-quote"),cs=getComputedStyle(q),base=getComputedStyle(q.closest(".mf-view"));return {marginLeft:cs.marginLeft,leftWidth:cs.borderLeftWidth,topWidth:cs.borderTopWidth,rightWidth:cs.borderRightWidth,bottomWidth:cs.borderBottomWidth,padLeft:cs.paddingLeft,padRight:cs.paddingRight,image:cs.backgroundImage,background:cs.backgroundColor,radius:cs.borderRadius,color:cs.color,baseColor:base.color,font:cs.fontFamily,baseFont:base.fontFamily,weight:cs.fontWeight,baseWeight:base.fontWeight,style:cs.fontStyle,baseStyle:base.fontStyle,nested:!!q.querySelector(".mf-quote")};})()');
   rec('quotes use only a subtle indented left rule and inherit body typography', parseFloat(quoteStyle.marginLeft) > 0 && parseFloat(quoteStyle.leftWidth) > 0 && quoteStyle.topWidth === '0px' && quoteStyle.rightWidth === '0px' && quoteStyle.bottomWidth === '0px' && parseFloat(quoteStyle.padLeft) > 0 && quoteStyle.padRight === '0px' && quoteStyle.image === 'none' && quoteStyle.background === 'rgba(0, 0, 0, 0)' && quoteStyle.radius === '0px' && quoteStyle.color === quoteStyle.baseColor && quoteStyle.font === quoteStyle.baseFont && quoteStyle.weight === quoteStyle.baseWeight && quoteStyle.style === quoteStyle.baseStyle && quoteStyle.nested, quoteStyle);
   await wait(150); await shot('19-quotes');
   const gfm = await run('(async()=>{const a=window.__app;await a.openDemo();const ti=a.blocks.findIndex(b=>b.type==="table");a.settings.tables=false;a.settings.tasks=false;a.virt.setDocument(a.li,a.blocks);a.virt.scrollToIndex(ti,"center");await new Promise(r=>setTimeout(r,250));const off=a.dom.content.innerHTML.indexOf("<table")<0 && a.dom.content.innerHTML.indexOf("mf-task")<0;a.settings.tables=true;a.settings.tasks=true;a.virt.setDocument(a.li,a.blocks);a.virt.scrollToIndex(ti,"center");await new Promise(r=>setTimeout(r,250));const on=a.dom.content.innerHTML.indexOf("<table")>=0;return {off,on,ti};})()');
@@ -3126,6 +3126,45 @@ async function runSmoke() {
     copyDelimRes);
 
   /* ============ Blockquote Blank Lines Persistence (Visual + Source Round-Trip + Live Editing) ============ */
+  const quoteGaps = await run('(' + (async () => {
+    const a = window.__app;
+    const check = async (gap) => {
+      const md = '> 测试\n' + gap + '\n> 测试';
+      await a.openText(md, 'quotes.md', null);
+      const bars = [...a.dom.content.querySelectorAll('blockquote')];
+      return { bars: bars.length, roundTrip: md === a.serialize(),
+        gap: bars.length === 2 && bars[1].getBoundingClientRect().top > bars[0].getBoundingClientRect().bottom };
+    };
+    return [await check(''), await check('>')];
+  }).toString() + ')()');
+  rec('quote gap separates visible bars only for an unmarked blank',
+    quoteGaps[0].gap && quoteGaps[1].bars === 1 && quoteGaps.every(g => g.roundTrip), quoteGaps);
+  for (const [source, at, expected] of [
+    ['>\n> second\n', 0, '> second\n'],
+    ['> first\n>\n>\n> second\n', 1, '> first\n>\n> second\n'],
+    ['> first\n>\n>\n>\n> second\n', 1, '> first\n>\n>\n> second\n'],
+    ['> >\n> > second\n', 0, '> > second\n']
+  ]) {
+    await run('(' + (async (md, n) => {
+      const a = window.__app;
+      await a.openText(md, 'delete.md', null);
+      a.editor.enter(0);
+      a.editor.placeCaretInQuoteParagraph(a.editor.activeView().querySelectorAll('blockquote p')[n], true);
+    }).toString() + ')(' + JSON.stringify(source) + ',' + at + ')');
+    await sendKey('Delete');
+    const state = await run('(' + ((n) => {
+      const a = window.__app, e = a.editor, view = e.activeView();
+      const ps = [...view.querySelectorAll('blockquote p')];
+      const ok = ps[n].contains(getSelection().anchorNode) && ps.every(p =>
+        p.querySelectorAll(':scope > .mf-quote-marker').length === 1 && p.getBoundingClientRect().height > 10);
+      const undo = e.applyRichHistory('undo') && e.snapshotEdit().text;
+      const redo = e.applyRichHistory('redo') && e.snapshotEdit().text;
+      e.commit(false);
+      return { ok, undo, redo, raw: a.serialize() };
+    }).toString() + ')(' + at + ')');
+    rec('quote Delete preserves caret, markers, undo and Markdown', state.ok &&
+      state.undo === source && state.redo === expected && state.raw === expected, state);
+  }
   const qBlankDoc = '> a\n>\n>\n>\n> b\n\noutside\n';
   await run('window.__app.openText(' + JSON.stringify(qBlankDoc) + ', "quote-blanks.md", null)');
   await wait(60);

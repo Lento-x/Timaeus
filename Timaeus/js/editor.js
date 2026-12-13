@@ -3223,6 +3223,45 @@
     return false;
   };
 
+  // Chromium's forward delete can move an absolutely positioned quote
+  // marker without removing its paragraph. Move the caret before recording history.
+  Editor.prototype.deleteQuoteBoundary = function (view, sel, anchor) {
+    var p = anchor && anchor.closest('p');
+    if (!p || !view.contains(p) || p.parentElement.tagName !== 'BLOCKQUOTE') return false;
+    var next = p.nextElementSibling, prev = p.previousElementSibling;
+    if (isQuoteParagraphEmpty(p)) {
+      if (next && next.tagName === 'P') {
+        p.remove();
+        this.placeCaretInQuoteParagraph(next, true);
+      } else if (!next && prev && prev.tagName === 'P') {
+        p.remove();
+        this.placeCaretInQuoteParagraph(prev, false);
+      } else if (next) {
+        p.remove();
+        this.placeCaret(next, true);
+      } else return false;
+    } else {
+      if (!next || next.tagName !== 'P' || anchor.closest('.mf-quote-marker')) return false;
+      var tail = document.createRange();
+      tail.selectNodeContents(p);
+      tail.setStart(sel.anchorNode, sel.anchorOffset);
+      var rest = tail.cloneContents();
+      rest.querySelectorAll('.mf-delimiter').forEach(function (node) { node.remove(); });
+      if (rest.textContent.replace(/\u200b/g, '') || rest.querySelector(EMBEDDED_CONTENT_SELECTOR + ',br')) return false;
+      var caret = document.createTextNode('\u200b');
+      p.appendChild(caret);
+      if (!isQuoteParagraphEmpty(next)) {
+        var marker = next.querySelector(':scope > .mf-quote-marker');
+        if (marker) marker.remove();
+        while (next.firstChild) p.appendChild(next.firstChild);
+      }
+      next.remove();
+      sel.collapse(caret, 1);
+    }
+    this.markChanged(STRUCTURAL_HISTORY);
+    return true;
+  };
+
   Editor.prototype.onRichKey = function (e, richView) {
     var sel = global.getSelection();
     var anchor = sel && sel.anchorNode;
@@ -3231,6 +3270,12 @@
     // The key handlers below can edit delimiters, selections and block
     // structure without dispatching beforeinput.
     if (/^(Backspace|Delete|Enter|Tab|\[|\])$/.test(e.key)) this.syncRichHistoryCaret(richView);
+
+    if (e.key === 'Delete' && sel && sel.isCollapsed && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+        !this.composing && this.deleteQuoteBoundary(richView, sel, anchorEl)) {
+      e.preventDefault();
+      return;
+    }
 
     // Inline editing inside a footnote reference [^id] or paired inline delimiters (**bold**, *em*, etc.)
     var activeFnDelim = anchorEl && anchorEl.closest ? anchorEl.closest('.mf-delimiter') : null;

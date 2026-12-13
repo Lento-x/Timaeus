@@ -955,6 +955,13 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('unquoted paragraph inside blockquote breaks cleanly with blank line',
     MF.viewToMarkdown({ childNodes: [makeBq([makeQuoteP('quoted', '> '), makeQuoteP('plain', '')])] }, { hadNewline: true }),
     '> quoted\n\nplain\n');
+  for (const gap of ['\n\n', '\r\n \t\r\n', '\n\n\n']) {
+    const separate = MF.lex('> abc' + gap + '> d');
+    eq('unmarked gap separates quote containers ' + JSON.stringify(gap),
+      separate.blocks.map(b => b.type).join(' '), 'quote blank quote');
+    eq('export keeps independent quote bars ' + JSON.stringify(gap),
+      MF.renderDocument(separate.li, separate.blocks, {}).split('<blockquote').length - 1, 2);
+  }
   const qConnected = MF.lex('> abc\n>\n> d\n');
   eq('connected quote lexes as a single quote block', qConnected.blocks.filter(b => b.type !== 'blank').length, 1);
   eq('connected quote renders one blockquote with two paragraphs',
@@ -1554,7 +1561,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     ['unclosed math consumes following blocks to EOF', '# first\nold\n\npart\n\nlast', 1, '$$\n'],
     ['later fence closes the edited opener', 'old\n\nbody\n' + F + '\n\n# tail\n', 0, F + '\n'],
     ['list continues across blank lines', '- first\n\nold\n\n# tail', 2, '- second\n'],
-    ['quote continues across a blank line', '> first\n\nold\n\n# tail', 2, '> second\n'],
+    ['quote stays separate across a blank line', '> first\n\nold\n\n# tail', 2, '> second\n'],
     ['new table delimiter consumes previous header and body', 'header\n# old\nrow\n\nend', 1, '|---|\n'],
     ['ordinary paragraph absorbs following prose', '# old\nnext\n\nend', 0, 'prose\n'],
     ['removed terminator joins the next source line', 'old\n\nnext', 0, 'no newline'],
