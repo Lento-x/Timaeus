@@ -113,6 +113,22 @@ async function runChecks(send, shot) {
   fs.mkdirSync(path.dirname(shot), { recursive: true });
   fs.writeFileSync(shot, image);
   console.log('SHOT_BYTES ' + image.length);
+  const quotes = await send('Runtime.evaluate', {
+    expression: '(' + (async () => {
+      const a = window.__app;
+      await a.openText('甲\n\n乙', 'packaged-quote.md', null);
+      a.editor.selectDocument();
+      a.action('quote');
+      const split = a.dom.content.querySelectorAll('blockquote').length;
+      a.action('bold');
+      const raw = a.serialize();
+      await a.openText('> 甲\n>\n> 乙', 'connected.md', null);
+      return { split, raw, connected: a.dom.content.querySelectorAll('blockquote').length };
+    }).toString() + ')()', awaitPromise: true, returnByValue: true
+  });
+  const q = quotes.result.value;
+  console.log('PACKAGED_QUOTES ' + JSON.stringify(q));
+  if (!q || q.split !== 2 || q.connected !== 1 || q.raw !== '> **甲**\n\n> **乙**') return 10;
   const rich = await send('Runtime.evaluate', { expression: '(async()=>{const a=window.__app;await a.openText("打包 选区"+String.fromCharCode(10),"packaged-edit.md",null);const view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");a.action("bold");const editing=view.contentEditable==="true";const raw=a.serialize();return {editing:editing,raw:raw,ok:raw.indexOf("**选区**")>=0};})()', awaitPromise: true, returnByValue: true });
   console.log('PACKAGED_EDIT ' + JSON.stringify(rich.result.value));
   if (!rich.result.value || !rich.result.value.editing || !rich.result.value.ok) return 6;
@@ -155,7 +171,8 @@ async function main() {
     return await verifyPage(page, shot);
   } finally {
     await stopApp(child);
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+    // Windows may release Chromium's profile handles after taskkill returns.
+    await fs.promises.rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
   }
 }
 
