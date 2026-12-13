@@ -1,0 +1,113 @@
+'use strict';
+
+module.exports = async function ({ run, sendKey, rec }) {
+  const call = (fn, ...args) => run('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
+
+  async function openAt(source, needle, idx = 0) {
+    await call(async (md, text, index) => {
+      const a = window.__app;
+      await a.openText(md, 'quote-boundaries.md', null);
+      a.editor.enter(index, { atStart: true });
+      const view = a.editor.activeView();
+      const walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const at = node.nodeValue.indexOf(text);
+        if (at < 0 || node.parentElement.closest('.mf-quote-marker')) continue;
+        getSelection().collapse(node, at + 1);
+        return;
+      }
+      throw new Error('Missing quote text ' + text);
+    }, source, needle, idx);
+  }
+
+  const draft = () => call(() => {
+    const a = window.__app, e = a.editor, view = e.activeView();
+    const edit = e.isEditing() && e.snapshotEdit();
+    const raw = a.blocks.map((b, i) => edit && i === edit.idx ? edit.text : e.doc.getBlockText(i)).join('');
+    const clean = !view || [...view.querySelectorAll('.mf-quote-marker')].every(marker =>
+      !marker.firstElementChild && /^[>\s\u200b]*$/.test(marker.textContent));
+    return { raw, clean, dirty: a.dirty };
+  });
+  const save = () => run('window.__app.serialize()');
+
+  for (const sibling of ['丁', '# 标题', '- [x] 已完成', '~~~\n> x\n> ~~~',
+    '|甲|乙|\n> |---|---|\n> |一|二|额外单元格|']) {
+    const source = '> 乙丙\n>\n> ' + sibling;
+    const expected = '乙丙\n\n> ' + sibling;
+    await openAt(source, '乙丙');
+    await sendKey('Home');
+    await sendKey('Backspace');
+    const after = await draft();
+    await sendKey('Z', ['control']);
+    const undo = await draft();
+    await sendKey('Z', ['control', 'shift']);
+    const redo = await save();
+    rec('Home+Backspace unquotes only the first paragraph before ' + sibling.split('\n')[0],
+      after.clean && after.raw === expected && undo.raw === source && redo === expected, { after, undo, redo });
+  }
+
+  for (const sibling of ['- 乙丙', '- [x] 乙丙', '> 乙丙', '~~~\n> 乙丙\n> ~~~']) {
+    const source = '> 甲\n>\n> ' + sibling;
+    for (const key of ['Delete', 'Backspace']) {
+      await openAt(source, key === 'Delete' ? '甲' : '乙丙');
+      await sendKey(key === 'Delete' ? 'End' : 'Home');
+      await sendKey(key);
+      const state = await draft();
+      const raw = await save();
+      rec(key + ' preserves a complex quote boundary before ' + sibling.split('\n')[0],
+        state.clean && !state.dirty && raw === source, { state, raw });
+    }
+  }
+
+  for (const key of ['Delete', 'Backspace']) {
+    for (const [nl, tail] of [['\n', ''], ['\n', '\n'], ['\r\n', ''], ['\r\n', '\r\n']]) {
+      const source = '> 甲' + nl + nl + '> 乙' + tail;
+      const connected = '> 甲' + nl + '>' + nl + '> 乙' + tail;
+      const merged = '> 甲乙' + tail;
+      await openAt(source, key === 'Delete' ? '甲' : '乙', key === 'Delete' ? 0 : 2);
+      await sendKey(key === 'Delete' ? 'End' : 'Home');
+      await sendKey(key);
+      const one = await draft();
+      // No caret reset between the keystrokes.
+      await sendKey(key);
+      const two = await draft();
+      await sendKey('Z', ['control']);
+      const undoTwo = await draft();
+      await sendKey('Z', ['control']);
+      const undoOne = await draft();
+      rec(key + ' joins separate quotes in two steps ' + JSON.stringify([nl, tail]),
+        one.clean && one.raw === connected && two.clean && two.raw === merged &&
+        undoTwo.raw === connected && undoOne.raw === source, { one, two, undoTwo, undoOne });
+    }
+  }
+
+  await openAt('> 甲乙', '甲乙');
+  const recovered = await call(() => {
+    const a = window.__app, view = a.editor.activeView();
+    const marker = view.querySelector('.mf-quote-marker');
+    const body = [...marker.parentNode.childNodes].find(n => n.nodeType === 3 && n.textContent.includes('甲乙'));
+    if (!body) throw new Error('Missing quote body before marker recovery test');
+    marker.append(body);
+    marker.append('1>2');
+    const strong = document.createElement('strong');
+    strong.textContent = '丙';
+    const image = document.createElement('img');
+    image.alt = '图';
+    image.setAttribute('data-mf-ref', '原图');
+    marker.append(strong, image);
+    marker.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    return a.serialize();
+  });
+  rec('quote marker preserves absorbed text, formatting and images without changing depth',
+    recovered === '> 甲乙1>2**丙**![图][原图]', recovered);
+
+  await openAt('> 正文', '正文');
+  await call(() => {
+    const marker = window.__app.editor.activeView().querySelector('.mf-quote-marker');
+    getSelection().collapse(marker.firstChild, 0);
+  });
+  await sendKey('Delete');
+  const unquoted = await save();
+  rec('Delete inside the marker still edits the quote prefix', unquoted === '正文', unquoted);
+};

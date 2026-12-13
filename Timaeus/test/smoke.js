@@ -444,6 +444,13 @@ async function runSmoke() {
   rec('app booted', await run('!!(window.__app && window.__app.virt)'));
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
+  async function editingCases() {
+    await require('./quote-boundaries.js')({run, sendKey, rec});
+  }
+  if (process.env.TIMAEUS_SMOKE_EDITING === '1') {
+    await editingCases();
+    return finishSmoke();
+  }
   const am = Menu.getApplicationMenu();
   const fileItem = am && am.items.find(i => /文件/.test(i.label));
   const winMenu = am && am.items.find(i => /窗口/.test(i.label));
@@ -3222,6 +3229,7 @@ async function runSmoke() {
     copyDelimRes);
 
   /* ============ Blockquote Blank Lines Persistence (Visual + Source Round-Trip + Live Editing) ============ */
+  await editingCases();
   const quoteGaps = await run('(' + (async () => {
     const a = window.__app;
     const check = async (gap) => {
@@ -3797,6 +3805,10 @@ async function runSmoke() {
     hotPathCheck.active50 && hotPathCheck.onlyOneActive, hotPathCheck);
   await run('window.__app.openDemo()'); await wait(200);
 
+  return finishSmoke();
+}
+
+async function finishSmoke() {
   const failed = results.filter(r => !r.ok);
   console.log('\n  SMOKE PASS ' + (results.length - failed.length) + '  FAIL ' + failed.length);
   fs.writeFileSync(path.join(SHOTS, 'results.json'), JSON.stringify({ pass: results.length - failed.length, fail: failed.length, results }, null, 2));

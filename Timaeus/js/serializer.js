@@ -102,7 +102,18 @@
     if (node.nodeType !== 1) return '';
     var el = node;
     var tag = el.tagName;
-    if (el.classList.contains('mf-hash') || el.classList.contains('mf-code-bar') || el.classList.contains('mf-delimiter') || el.classList.contains('mf-quote-marker') || el.classList.contains('mf-fn-label') || el.classList.contains('mf-fn-back') || el.classList.contains('mf-table-tools')) return '';
+    if (el.classList.contains('mf-quote-marker')) {
+      var prefix = quoteMarkerPrefix(el);
+      if (!el.firstElementChild && el.textContent === prefix) return '';
+      var copy = el.cloneNode(true);
+      stripQuotePrefix(copy, prefix.length);
+      return Array.from(copy.childNodes, function (child) {
+        if (child.nodeType === 1 && BLOCK_TAGS[child.tagName]) return '\n\n' + block(child, ctx);
+        if (child.nodeType === 1 && child.matches('input.mf-task')) return child.checked ? '[x] ' : '[ ] ';
+        return inline(child, ctx);
+      }).join('');
+    }
+    if (el.classList.contains('mf-hash') || el.classList.contains('mf-code-bar') || el.classList.contains('mf-delimiter') || el.classList.contains('mf-fn-label') || el.classList.contains('mf-fn-back') || el.classList.contains('mf-table-tools')) return '';
     if (el.classList.contains('katex') || el.classList.contains('mf-math') || el.classList.contains('mf-math-inline')) {
       var customTex = el.getAttribute('data-mf-tex');
       var texBody = customTex !== null ? customTex : mathText(el);
@@ -225,9 +236,36 @@
     return fence + (lang || '') + '\n' + body + '\n' + fence + '\n\n';
   }
 
+  // A contenteditable marker can acquire text, images or inline markup during
+  // native editing. Only its leading quote syntax belongs to the editor.
+  function quoteMarkerPrefix(marker) {
+    var text = marker.textContent;
+    if (marker.firstElementChild) {
+      text = '';
+      for (var n = marker.firstChild; n && n.nodeType === 3; n = n.nextSibling) text += n.nodeValue;
+    }
+    if (/^[> \t\u00a0\u200b]*$/.test(text)) return text;
+    return (/^(?:[ \t\u00a0\u200b]*>)*[ \t\u00a0\u200b]?/.exec(text))[0];
+  }
+
+  function stripQuotePrefix(marker, length) {
+    while (length && marker.firstChild && marker.firstChild.nodeType === 3) {
+      var text = marker.firstChild;
+      if (text.length > length) { text.deleteData(0, length); break; }
+      length -= text.length;
+      text.remove();
+    }
+  }
+
+  MF.removeQuoteMarker = function (marker) {
+    stripQuotePrefix(marker, quoteMarkerPrefix(marker).length);
+    while (marker.firstChild) marker.parentNode.insertBefore(marker.firstChild, marker);
+    marker.remove();
+  };
+
   function quoteDepthOf(marker, depth) {
     if (!marker) return depth;
-    return (marker.textContent.match(/>/g) || []).length;
+    return (quoteMarkerPrefix(marker).match(/>/g) || []).length;
   }
 
   function quotePrefixForDepth(d) {
@@ -263,9 +301,8 @@
       if (isInlineNode(child)) {
         if (child.nodeType === 1 && child.classList && child.classList.contains('mf-quote-marker')) {
           inlineDepth = quoteDepthOf(child, depth);
-        } else {
-          inlineBuf.push(inline(child, ctx));
         }
+        inlineBuf.push(inline(child, ctx));
         continue;
       }
       flushInline();
@@ -281,7 +318,9 @@
           segs.push({ text: quotePrefixForDepth(pDepth).trim(), firstDepth: pDepth, lastDepth: pDepth, empty: true });
         }
       } else if (child.nodeType === 1) {
-        var bText = quoteLines(block(child, ctx), quotePrefixForDepth(depth));
+        var body = block(child, ctx);
+        if (child.dataset && body === child.dataset.mfQuoteBaseline) body = child.dataset.mfQuoteSource;
+        var bText = quoteLines(body, quotePrefixForDepth(depth));
         if (bText) segs.push({ text: bText, firstDepth: depth, lastDepth: depth, empty: false });
       }
     }
@@ -326,6 +365,26 @@
     var seg = quoteSegment(node, ctx, depth || 1);
     return seg ? seg.text + '\n\n' : '';
   }
+
+  // Fences and tables have source spelling (and possibly extra table cells)
+  // that the rendered object cannot reconstruct when a sibling is unquoted.
+  MF.snapshotQuoteObjects = function (quote, lines, ctx) {
+    var objects = quote.querySelectorAll(':scope > .mf-code-wrap, :scope > .mf-mermaid, :scope > .mf-table-wrap');
+    if (!objects.length) return;
+    var inner = lines.map(function (line) { return line.replace(/^ {0,3}>[ \t]?/, ''); });
+    var li = new MF.LineIndex(inner.join('\n'));
+    var blocks = MF.scan(li, 0, li.count, [], 1, ctx).filter(function (b) { return b.type === 'code' || b.type === 'table'; });
+    if (objects.length !== blocks.length) return;
+    objects.forEach(function (node, i) {
+      var b = blocks[i];
+      if ((b.type === 'table') !== node.classList.contains('mf-table-wrap')) return;
+      var source = inner.slice(b.start, b.end).join('\n');
+      var baseline = block(node, ctx);
+      if (baseline === source + '\n\n') return;
+      node.dataset.mfQuoteSource = source;
+      node.dataset.mfQuoteBaseline = baseline;
+    });
+  };
 
   function list(node, ctx) {
     var ordered = node.tagName === 'OL';

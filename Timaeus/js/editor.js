@@ -1496,7 +1496,10 @@
   function isQuoteParagraphEmpty(p) {
     var probe = p.cloneNode(true);
     var mNodes = probe.querySelectorAll('.mf-quote-marker, .mf-delimiter');
-    for (var i = 0; i < mNodes.length; i++) mNodes[i].remove();
+    for (var i = 0; i < mNodes.length; i++) {
+      if (mNodes[i].classList.contains('mf-quote-marker')) MF.removeQuoteMarker(mNodes[i]);
+      else mNodes[i].remove();
+    }
     return cleanBoundary(probe.textContent).length === 0 && !probe.querySelector(EMBEDDED_CONTENT_SELECTOR);
   }
 
@@ -1771,6 +1774,9 @@
       if (view.querySelector('table')) this.prepareTableTools(view);
       MF.snapshotReferences(view, this.ui.getRenderOpts());
       if (b.type === 'table') MF.snapshotTable(view.querySelector('table'), MF.blockLinesT(this.doc.getLi(), b), this.ui.getRenderOpts());
+      if (b.type === 'quote' && view.firstElementChild && view.querySelector('.mf-code-wrap, .mf-mermaid, .mf-table-wrap')) {
+        MF.snapshotQuoteObjects(view.firstElementChild, MF.blockLinesT(this.doc.getLi(), b), this.ui.getRenderOpts());
+      }
       MF.snapshotFootnotes(view, this.ui.getRenderOpts());
       if (opts.focus !== false) {
         try { view.focus({ preventScroll: true }); } catch (e) { view.focus(); }
@@ -3223,40 +3229,107 @@
     return false;
   };
 
-  // Chromium's forward delete can move an absolutely positioned quote
-  // marker without removing its paragraph. Move the caret before recording history.
-  Editor.prototype.deleteQuoteBoundary = function (view, sel, anchor) {
-    var p = anchor && anchor.closest('p');
-    if (!p || !view.contains(p) || p.parentElement.tagName !== 'BLOCKQUOTE') return false;
-    var next = p.nextElementSibling, prev = p.previousElementSibling;
-    if (isQuoteParagraphEmpty(p)) {
-      if (next && next.tagName === 'P') {
-        p.remove();
-        this.placeCaretInQuoteParagraph(next, true);
-      } else if (!next && prev && prev.tagName === 'P') {
-        p.remove();
-        this.placeCaretInQuoteParagraph(prev, false);
-      } else if (next) {
-        p.remove();
-        this.placeCaret(next, true);
-      } else return false;
-    } else {
-      if (!next || next.tagName !== 'P' || anchor.closest('.mf-quote-marker')) return false;
-      var tail = document.createRange();
-      tail.selectNodeContents(p);
-      tail.setStart(sel.anchorNode, sel.anchorOffset);
-      var rest = tail.cloneContents();
-      rest.querySelectorAll('.mf-delimiter').forEach(function (node) { node.remove(); });
-      if (rest.textContent.replace(/\u200b/g, '') || rest.querySelector(EMBEDDED_CONTENT_SELECTOR + ',br')) return false;
+  function atQuoteEdge(line, sel, backward) {
+    var range = document.createRange();
+    range.selectNodeContents(line);
+    if (backward) range.setEnd(sel.anchorNode, sel.anchorOffset);
+    else range.setStart(sel.anchorNode, sel.anchorOffset);
+    var rest = range.cloneContents();
+    rest.querySelectorAll('.mf-quote-marker').forEach(MF.removeQuoteMarker);
+    rest.querySelectorAll('.mf-delimiter, .mf-task, .mf-table-tools, .mf-code-bar').forEach(function (el) { el.remove(); });
+    return !rest.textContent.replace(/\u200b/g, '') && !rest.querySelector(EMBEDDED_CONTENT_SELECTOR + ',br');
+  }
+
+  function simpleQuoteLine(raw, opts) {
+    var match = /^ {0,3}>[ \t]?([^\r\n]+)(?:\r\n|\n|\r)?$/.exec(raw);
+    if (!match) return false;
+    var blocks = MF.lex(match[1], opts).blocks;
+    return blocks.length === 1 && blocks[0].type === 'paragraph';
+  }
+
+  Editor.prototype.joinSeparateQuotes = function (backward) {
+    var left = this.editing - (backward ? 2 : 0), right = left + 2;
+    if (left < 0 || right >= this.doc.blockCount() || this.doc.getBlock(left).type !== 'quote' ||
+        this.doc.getBlock(left + 1).type !== 'blank' || this.doc.getBlock(right).type !== 'quote') return false;
+    var gap = this.doc.getBlockText(left + 1);
+    var ending = /^[ \t]*(\r\n|\n|\r)$/.exec(gap);
+    if (!ending) return false;
+    var draft = this.snapshotEdit();
+    if (!draft) return true;
+    var a = backward ? this.doc.getBlockText(left) : draft.text;
+    var b = backward ? draft.text : this.doc.getBlockText(right);
+    var opts = this.ui.getRenderOpts();
+    if (!simpleQuoteLine(a, opts) || !simpleQuoteLine(b, opts)) return false;
+
+    // Commit any prior typing as its own undo step. The actual join changes
+    // only the physical separator, leaving both source lines intact.
+    if (!this.commit(false)) return true;
+    if (right >= this.doc.blockCount() || this.doc.getBlockText(left) !== a ||
+        this.doc.getBlockText(left + 1) !== gap || this.doc.getBlockText(right) !== b) return true;
+    var idx = this.doc.mergeBlocks(left, right, a + '>' + ending[1] + b);
+    if (idx < 0) return true;
+    this.viewport.scrollToIndex(idx, 'nearest');
+    this.enter(idx);
+    var view = this.activeView();
+    if (view) this.placeCaretInQuoteParagraph(view.querySelector(backward ? 'blockquote > p:last-child' : 'blockquote > p:first-child'), backward);
+    return true;
+  };
+
+  // Native editing can absorb a neighbouring paragraph into the editable
+  // marker or flatten a list, table or code object. Own both sides of the seam.
+  Editor.prototype.deleteQuoteBoundary = function (view, sel, anchor, backward) {
+    var quote = anchor && anchor.closest('blockquote');
+    if (!quote || !view.contains(quote)) return false;
+    var line = anchor.closest('p,li,th,td,pre,h1,h2,h3,h4,h5,h6');
+    if (!line || !quote.contains(line)) return true;
+    var marker = anchor.closest('.mf-quote-marker');
+    if (marker) {
+      var inside = document.createRange();
+      inside.selectNodeContents(marker);
+      if (backward) inside.setEnd(sel.anchorNode, sel.anchorOffset);
+      else inside.setStart(sel.anchorNode, sel.anchorOffset);
+      if (inside.toString().length) return false; // Direct editing of the prefix.
+      if (!backward) return true;
+    }
+    var paragraph = line.tagName === 'P' && line.parentElement === quote;
+    var empty = paragraph && isQuoteParagraphEmpty(line);
+    if (!empty && !atQuoteEdge(line, sel, backward)) return false;
+    if (!paragraph) return true;
+
+    var adjacent = backward ? line.previousElementSibling : line.nextElementSibling;
+    var root = quote.parentElement === view;
+    if (!adjacent && root && view.children.length === 1 && quote.children.length === 1 &&
+        this.joinSeparateQuotes(backward)) return true;
+
+    if (!backward && empty && (adjacent || line.previousElementSibling)) {
+      var target = adjacent || line.previousElementSibling;
+      line.remove();
+      if (target.tagName === 'P') this.placeCaretInQuoteParagraph(target, !!adjacent);
+      else sel.collapse(quote, Array.prototype.indexOf.call(quote.childNodes, target) + (adjacent ? 0 : 1));
+    } else if (adjacent && adjacent.tagName === 'P') {
+      var left = backward ? adjacent : line, right = backward ? line : adjacent;
+      var leftMarker = left.querySelector(':scope > .mf-quote-marker');
+      var rightMarker = right.querySelector(':scope > .mf-quote-marker');
+      if (!leftMarker || !rightMarker || leftMarker.textContent !== rightMarker.textContent) return true;
+      if (isQuoteParagraphEmpty(left) && left.lastElementChild && left.lastElementChild.tagName === 'BR') left.lastElementChild.remove();
+      if (isQuoteParagraphEmpty(right) && right.lastElementChild && right.lastElementChild.tagName === 'BR') right.lastElementChild.remove();
+      MF.removeQuoteMarker(rightMarker);
       var caret = document.createTextNode('\u200b');
-      p.appendChild(caret);
-      if (!isQuoteParagraphEmpty(next)) {
-        var marker = next.querySelector(':scope > .mf-quote-marker');
-        if (marker) marker.remove();
-        while (next.firstChild) p.appendChild(next.firstChild);
-      }
-      next.remove();
-      sel.collapse(caret, 1);
+      left.appendChild(caret);
+      while (right.firstChild) left.appendChild(right.firstChild);
+      right.remove();
+      if (isQuoteParagraphEmpty(left)) this.placeCaretInQuoteParagraph(left, true);
+      else sel.collapse(caret, 1);
+    } else if (backward && !adjacent && root) {
+      var prefix = line.querySelector(':scope > .mf-quote-marker');
+      if (prefix) MF.removeQuoteMarker(prefix);
+      quote.before(line);
+      if (!quote.firstChild) quote.remove();
+      this.placeCaretInQuoteParagraph(line, true);
+    } else {
+      // Lists, nested containers, and other non-paragraph neighbours keep
+      // ownership of their children. A boundary key leaves the draft intact.
+      return true;
     }
     this.markChanged(STRUCTURAL_HISTORY);
     return true;
@@ -3271,10 +3344,13 @@
     // structure without dispatching beforeinput.
     if (/^(Backspace|Delete|Enter|Tab|\[|\])$/.test(e.key)) this.syncRichHistoryCaret(richView);
 
-    if (e.key === 'Delete' && sel && sel.isCollapsed && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
-        !this.composing && this.deleteQuoteBoundary(richView, sel, anchorEl)) {
-      e.preventDefault();
-      return;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && sel && sel.isCollapsed &&
+        !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !this.composing) {
+      if (this.deleteQuoteBoundary(richView, sel, anchorEl, e.key === 'Backspace')) {
+        e.preventDefault();
+        return;
+      }
+      if (anchorEl && anchorEl.closest('.mf-quote-marker')) return;
     }
 
     // Inline editing inside a footnote reference [^id] or paired inline delimiters (**bold**, *em*, etc.)
@@ -3888,48 +3964,6 @@
           return true;
         }
       }
-      // Also check if at start of a non-first paragraph inside a blockquote -> merge into previous quote paragraph!
-      var curQP = anchorEl && anchorEl.closest ? anchorEl.closest('blockquote p') : null;
-      if (curQP && view.contains(curQP) && !(anchorEl.closest && anchorEl.closest('.mf-quote-marker'))) {
-        var rQ = document.createRange();
-        rQ.selectNodeContents(curQP);
-        var selQ = global.getSelection();
-        rQ.setEnd(selQ.anchorNode, selQ.anchorOffset);
-        var fQ = rQ.cloneContents();
-        var igQ = fQ.querySelectorAll('.mf-quote-marker,.mf-delimiter');
-        for (var iq = 0; iq < igQ.length; iq++) igQ[iq].remove();
-        if (cleanBoundary(fQ.textContent).length === 0 && !fQ.querySelector('img,.katex,.mf-fnref')) {
-          var prevQP = curQP.previousElementSibling;
-          if (prevQP && prevQP.tagName === 'P') {
-            e.preventDefault();
-            var qmCur = curQP.querySelector(':scope > .mf-quote-marker');
-            if (qmCur) qmCur.remove();
-            if (prevQP.lastChild && prevQP.lastChild.nodeType === 1 && prevQP.lastChild.tagName === 'BR') {
-              prevQP.lastChild.remove();
-            }
-            var joinMarker = document.createTextNode('\u200b');
-            prevQP.appendChild(joinMarker);
-            while (curQP.firstChild) {
-              if (curQP.firstChild.nodeType === 1 && curQP.firstChild.tagName === 'BR' && !curQP.firstChild.nextSibling) {
-                curQP.firstChild.remove();
-              } else {
-                prevQP.appendChild(curQP.firstChild);
-              }
-            }
-            curQP.remove();
-            if (isQuoteParagraphEmpty(prevQP)) {
-              this.placeCaretInQuoteParagraph(prevQP, true);
-            } else {
-              var rJoin = document.createRange();
-              rJoin.setStart(joinMarker, 1);
-              rJoin.collapse(true);
-              selQ.removeAllRanges(); selQ.addRange(rJoin);
-            }
-            this.markChanged();
-            return true;
-          }
-        }
-      }
       return false;
     }
 
@@ -3975,22 +4009,7 @@
       return false;
     }
 
-    // 3. At start of Blockquote -> unwrap to Paragraph
-    if (firstChild.tagName === 'BLOCKQUOTE') {
-      var qFirstP = firstChild.querySelector('p');
-      if (qFirstP && firstChild.querySelectorAll('p').length === 1) {
-        e.preventDefault();
-        var qm = qFirstP.querySelector(':scope > .mf-quote-marker');
-        if (qm) qm.remove();
-        firstChild.replaceWith(qFirstP);
-        this.placeCaret(view, true);
-        this.markChanged();
-        return true;
-      }
-      return false;
-    }
-
-    // 4. At start of Paragraph -> merge into previous block!
+    // At start of Paragraph -> merge into previous block.
     if (firstChild.tagName === 'P') {
       if (this.mergeWithPrevBlock(view)) {
         e.preventDefault();
