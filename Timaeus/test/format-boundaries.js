@@ -54,7 +54,7 @@ module.exports = async function ({run, rec, sendKey}) {
       ['bold', '*甲乙*\n\n丙丁', 1, 1, '*甲__乙__*\n\n**丙**丁'],
       ['quote', '> 甲甲\n>\n> 乙乙\n\n> 丙', 3, Infinity, '> 甲甲\n\n乙乙\n\n丙'],
       ['quote', '> 甲\n\n> 乙乙\n>\n> 丙丙', 0, 1, '甲\n\n乙乙\n\n> 丙丙'],
-      ['quote', '- 甲\n- 乙\n- 丙\n\n丁', 1, Infinity, '- 甲\n\n> - 乙\n> - 丙\n\n> 丁'],
+      ['quote', '- 甲\n- 乙\n- 丙\n\n丁', 1, Infinity, '- 甲\n\n> - 乙\n> - 丙\n>\n> 丁'],
       ['paragraph', '- 甲\n- 乙\n- 丙\n\n丁', 1, Infinity, '- 甲\n\n乙\n\n丙\n\n丁'],
       ['paragraph', '> 甲\n>\n> 乙\n>\n> 丙', 1, 2, '> 甲\n\n乙\n\n> 丙'],
       ['bold', '> 甲\n>\n> 乙乙\n\n丙', 2, Infinity, '> 甲\n>\n> 乙**乙**\n\n**丙**'],

@@ -140,16 +140,16 @@ async function runChecks(send, shot) {
       await a.openText('甲\n\n乙', 'packaged-quote.md', null);
       a.editor.selectDocument();
       a.action('quote');
-      const split = a.dom.content.querySelectorAll('blockquote').length;
+      const joined = a.dom.content.querySelectorAll('blockquote').length;
       a.action('bold');
       const raw = a.serialize();
       await a.openText('> 甲\n>\n> 乙', 'connected.md', null);
-      return { split, raw, connected: a.dom.content.querySelectorAll('blockquote').length };
+      return { joined, raw, connected: a.dom.content.querySelectorAll('blockquote').length };
     }).toString() + ')()', awaitPromise: true, returnByValue: true
   });
   const q = quotes.result.value;
   console.log('PACKAGED_QUOTES ' + JSON.stringify(q));
-  if (!q || q.split !== 2 || q.connected !== 1 || q.raw !== '> **甲**\n\n> **乙**') return 10;
+  if (!q || q.joined !== 1 || q.connected !== 1 || q.raw !== '> **甲**\n>\n> **乙**') return 10;
   const multi = await send('Runtime.evaluate', {
     expression: '(' + (async () => {
       const a = window.__app, e = a.editor;
@@ -209,6 +209,19 @@ async function runChecks(send, shot) {
       console.log('PACKAGED_PASS ' + name);
     }
   };
+  const cells = await flow.run('(' + (async () => {
+    const a = window.__app;
+    const raw = '| A | B |\n|---|---|\n| 前甲 | 乙后 |';
+    await a.openText(raw,'table-format.md',null);
+    a.editor.enter(0);
+    const [left,right] = a.dom.content.querySelectorAll('td');
+    getSelection().setBaseAndExtent(left.firstChild,1,right.firstChild,1);
+    a.action('mark');
+    const after = a.serialize(), marks = a.dom.content.querySelectorAll('td mark').length;
+    a.undo();
+    return {marks,changed:after===raw.replace('甲 | 乙','==甲== | ==乙=='),restored:a.serialize()===raw};
+  }).toString() + ')()');
+  flow.rec('cross-cell highlight and undo',cells.marks===2 && cells.changed && cells.restored,cells);
   const pane = await flow.run('(' + (async () => {
     const a = window.__app;
     await a.openText('# 甲\n\n## 乙\n\n正文','source.md',null);

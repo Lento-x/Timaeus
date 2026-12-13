@@ -410,6 +410,18 @@
     };
   }
 
+  // Original cell boundaries, including padding and surplus GFM cells.
+  function tableCellSpans(raw) {
+    var spans = [], start = raw.search(/\S/);
+    if (raw[start] === '|') start++;
+    for (var i = start; i < raw.length; i++) {
+      if (raw[i] === '\\' && raw[i + 1] === '|') i++;
+      else if (raw[i] === '|') { spans.push([start, i]); start = i + 1; }
+    }
+    if (raw.slice(start).trim() || !spans.length) spans.push([start, raw.length]);
+    return spans;
+  }
+
   // A pipe escaped at the table layer belongs to the cell even inside code spans.
   function splitTableRow(line) {
     var text = line.trim();
@@ -771,6 +783,7 @@
   MF.expandBlankBlocks = expandBlankBlocks;
   MF.scan = scan;
   MF.splitTableRow = splitTableRow;
+  MF.tableCellSpans = tableCellSpans;
   MF.footnoteDefinition = RE.footnoteDef;
   MF.footnoteIndent = RE.indent4;
   MF.blockRaw = blockRaw;

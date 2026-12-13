@@ -441,6 +441,7 @@ async function runSmoke() {
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
   async function editingCases() {
+    await require('./table-format.js')({run,rec,sendKey,sendMouseClick,sendMouseDrag,dialog,shots:SHOTS});
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./writing-flow.js')({run, sendKey, rec});
     await require('./mixed-editing.js')({run, sendKey, rec});
@@ -673,7 +674,7 @@ async function runSmoke() {
   const mf = multiFormat;
   rec('multi-block format via shortcut, toolbar and single undo/redo',
     mf.bold === '**测试**\n\n**测试**\n\n**测试**' && mf.strong === 3 && mf.toggled === '测试\n\n测试\n\n测试' &&
-    mf.quoted === '> 测试\n\n> 测试\n\n> 测试' && mf.bars === 3 && mf.undo === mf.toggled && mf.redo === mf.quoted, mf);
+    mf.quoted === '> 测试\n>\n> 测试\n>\n> 测试' && mf.bars === 1 && mf.undo === mf.toggled && mf.redo === mf.quoted, mf);
   rec('multi-block format toggles inline styles per paragraph',
     ['italic','mark','strike','underline','code'].every(k => mf[k] === true), mf);
   rec('multi-block format reversed partial endpoints and mixed styles',
@@ -683,7 +684,7 @@ async function runSmoke() {
     mf.containers === '## **标题** ##\n\n> **甲**\n>\n> ~~~js\n> x\n> ~~~\n\n- [x] **乙**\n  - **丙**\n\n**正文**' &&
     mf.stack === '==**甲**==\n\n==**乙**==', mf);
   rec('multi-block format respects CRLF, virtual selection and undo',
-    mf.crlf === '> 甲\r\n> 续行\r\n\r\n> 乙\r\n\r\n> 丙\r\n' && mf.virtual && mf.longUndo, mf);
+    mf.crlf === '> 甲\r\n> 续行\r\n>\r\n> 乙\r\n>\r\n> 丙\r\n' && mf.virtual && mf.longUndo, mf);
 
   const splitHistory = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("第一段"+nl,"split-history.md",null);var before=a.serialize(),beforeCount=a.blocks.length;a.applyEdit(0,"第一段"+nl+nl+"第二段"+nl);var split=a.serialize()==="第一段"+nl+nl+"第二段"+nl&&a.blocks.length===beforeCount+2;a.undo();var undone=a.serialize()===before&&!a.dirty;a.redo();var redone=a.serialize()==="第一段"+nl+nl+"第二段"+nl&&a.dirty;return {split:split,undone:undone,redone:redone,count:a.blocks.length,raw:a.serialize()};})()');
   rec('split-block undo/redo restores the whole range and saved state', splitHistory.split && splitHistory.undone && splitHistory.redone, splitHistory);
@@ -2480,7 +2481,7 @@ async function runSmoke() {
     await sendKey('Z', ['control']);
     const shiftUndone = await run('window.__app.serialize()');
     rec('multi-block format real reversed Shift+click and Ctrl+Shift+Q quote only touched paragraphs',
-      shiftQuoted === '> Alpha start\n\n> Bravo anchor\n\nCharlie middle\n\nDelta final\n' && shiftUndone === shiftMd,
+      shiftQuoted === '> Alpha start\n>\n> Bravo anchor\n\nCharlie middle\n\nDelta final\n' && shiftUndone === shiftMd,
       { shiftQuoted, shiftUndone });
 
     const filler = ' A belief asks for reasons, and our reasons in turn invite new questions about what we know.'.repeat(6);

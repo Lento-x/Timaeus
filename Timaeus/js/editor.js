@@ -2476,6 +2476,16 @@
     if (!FORMAT_ACTION.test(kind)) return false;
     var selectionIdx = this.selectionIndex();
     if (selectionIdx === -2) return this.formatSelection(kind);
+    if (selectionIdx >= 0 && !global.getSelection().isCollapsed) {
+      const range = this.currentRange();
+      const node = range?.commonAncestorContainer;
+      const host = node?.nodeType === 1 ? node : node?.parentElement;
+      // Extracting one DOM Range across cells also extracts rows and cells.
+      if (host && !host.closest('td,th') && (host.closest('table.mf-table') ||
+          Array.from(host.querySelectorAll('table.mf-table')).some(t => range.intersectsNode(t)))) {
+        return this.formatSelection(kind);
+      }
+    }
     if (selectionIdx >= 0 && this.ui.getMode() !== 'source' &&
         /^(quote|list)$/.test(this.doc.getBlock(selectionIdx).type) && !global.getSelection().isCollapsed &&
         /^(quote|paragraph|list|olist|tasklist|bold|italic|strike|mark|underline|code|codeblock)$/.test(kind)) {

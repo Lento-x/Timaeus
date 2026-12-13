@@ -458,13 +458,7 @@
     var saved = row.dataset && row.dataset.mfRow;
     if (saved) {
       var pair = JSON.parse(saved), raw = pair[0], original = pair[1];
-      var spans = [], start = raw.search(/\S/);
-      if (raw[start] === '|') start++;
-      for (var i = start; i < raw.length; i++) {
-        if (raw[i] === '\\' && raw[i + 1] === '|') i++;
-        else if (raw[i] === '|') { spans.push([start, i]); start = i + 1; }
-      }
-      if (raw.slice(start).trim() || !spans.length) spans.push([start, raw.length]);
+      var spans = MF.tableCellSpans(raw);
       if (values.length === original.length && values.slice(spans.length).every(function (v) { return !v; })) {
         for (var c = Math.min(values.length, spans.length) - 1; c >= 0; c--) {
           if (values[c] === original[c]) continue;

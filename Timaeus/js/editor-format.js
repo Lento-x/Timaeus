@@ -20,20 +20,53 @@
     return { start, end, reversed: sel.anchorNode === r.endContainer && sel.anchorOffset === r.endOffset };
   }
 
+  // The inline parser sees unescaped pipes, while the document retains
+  // their backslashes. Replace only cell contents, never a delimiter or padding.
+  function tableParts(parts, kind, opts, lines, lineStart, nextSpan, start, end) {
+    const width = MF.splitTableRow(lines[0]).cells.length;
+    for (let row = 0; row < lines.length; row++) {
+      if (row === 1) continue; // column alignment
+      const line = lines[row], cells = MF.tableCellSpans(line);
+      for (let col = 0; col < width; col++) {
+        const span = nextSpan?.();
+        if (nextSpan && (!span || start >= span.end || end <= span.start)) continue;
+        if (!cells[col]) continue; // missing trailing columns render empty
+        const [from, to] = cells[col], padded = line.slice(from, to);
+        const raw = padded.trim();
+        if (!raw) continue;
+        const src = raw.replace(/\\\|/g, '|');
+        const left = span ? Math.max(0, start - span.start) : 0;
+        const right = span ? end - span.start : Infinity;
+        const plan = MF.inlineStylePlan(src, kind, opts, left, right);
+        if (span && plan.length !== span.end - span.start) return false;
+        if (plan.skip) continue;
+        const value = plan.build(plan.active);
+        if (value === null) return false;
+        const changed = value.replace(/\|/g, '\\|');
+        const at = from + padded.indexOf(raw);
+        // Removing a closing style must not turn the next pipe into an escape.
+        if (changed.endsWith('\\') && line[at + raw.length] === '|') return false;
+        parts.push({ at: lineStart(row) + at, length: raw.length, active: plan.active, on: changed, off: changed });
+      }
+    }
+    return true;
+  }
+
   function inlineParts(parts, kind, block, body, start, end, opts, editor, idx) {
     let spans = null, k = 0;
-    if ((start || end !== Infinity) && (block.type === 'list' || block.type === 'quote')) {
+    if ((start || end !== Infinity) && /^(list|quote|table)$/.test(block.type)) {
       const root = editor.docBlockRoot(idx, opts);
-      const elements = [...root.querySelectorAll('p.mf-p,.mf-h')].filter(el =>
-        !el.closest('table,.mf-html,.mf-fn-body') && !el.matches('p:has(> br:only-child)'));
+      const elements = [...root.querySelectorAll('p.mf-p,.mf-h,.mf-table th,.mf-table td')].filter(el =>
+        el.matches('th,td') || (!el.closest('table,.mf-html,.mf-fn-body') && !el.matches('p:has(> br:only-child)')));
       spans = editor.selectionSpans(root, elements);
     }
+    const nextSpan = spans && (() => spans[k++]);
     let offset = 0, safe = true;
     MF.visitTextParagraphs(block, body, opts, ranges => {
       if (!ranges.length) return;
       const src = ranges.map(r => body.slice(r.start, r.end)).join('\n');
       if (spans) {
-        const span = spans[k++];
+        const span = nextSpan();
         if (!span) { safe = false; return; }
         if (start >= span.end || end <= span.start) return;
         offset = span.start;
@@ -52,6 +85,8 @@
       if (lines.length !== ranges.length) { safe = false; return; }
       const changed = lines.map((line, i) => (i ? body.slice(ranges[i - 1].end, ranges[i].start) : '') + line).join('');
       parts.push({at, length, active: plan.active, on: changed, off: changed});
+    }, (lines, lineStart) => {
+      if (!tableParts(parts, kind, opts, lines, lineStart, nextSpan, start, end)) safe = false;
     });
     return safe && (!spans || k === spans.length);
   }
@@ -179,6 +214,27 @@
     editor._selAnchor = bounds.reversed ? z : a;
     editor._docSel = { anchor: editor._selAnchor, focus: bounds.reversed ? a : z };
     editor.syncDocSelectionVisual();
+  }
+
+  // Quote only the separators between affected paragraphs. Leading and
+  // trailing blank lines, and gaps next to skipped objects, stay outside.
+  function joinQuotedParagraphs(records) {
+    let previous = -1;
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+      if (!record.parts.length) {
+        if (record.type !== 'blank' && record.raw) previous = -1;
+        continue;
+      }
+      if (previous >= 0) {
+        for (let j = previous + 1; j < i; j++) {
+          const gap = records[j];
+          gap.raw = gap.raw.replace(/([ \t]*)(\r?\n)/g, (_, spaces, nl) =>
+            (spaces ? '> ' + spaces : '>') + nl);
+        }
+      }
+      previous = i;
+    }
   }
 
   function blockEdit(kind, b, body, number, opts) {
@@ -320,7 +376,7 @@
       const b = this.doc.getBlock(i), raw = this.doc.getBlockText(b);
       const parts = [];
       records.push({ raw, parts, type: b.type });
-      if (b.empty || !/^(paragraph|heading|quote|list)$/.test(b.type)) continue;
+      if (b.empty || (!/^(paragraph|heading|quote|list)$/.test(b.type) && !(b.type === 'table' && inline[kind]))) continue;
       const body = raw.replace(/\r?\n$/, '');
       const left = i === first ? start.charOffset : 0;
       const right = i === last ? end.charOffset : Infinity;
@@ -353,6 +409,7 @@
     if (!hasEdits) return message('选区中没有适用的文本段落。');
     let changed = false;
     let unsafe = false;
+    if (kind === 'quote' && !remove) joinQuotedParagraphs(records);
     const result = records.map(({ raw, parts, type }) => {
       let out = '', pos = 0;
       for (const edit of parts) {

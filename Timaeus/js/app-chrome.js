@@ -128,7 +128,7 @@
     {
       cat: 'tips', title: '实时模式下的段落与引用',
       items: [
-        { label: '为多个段落设置格式', code: '跨段选取后应用格式', note: '用工具栏或快捷键加粗、高亮或添加引用。转换为代码块时，所选段落合在同一块内。' },
+        { label: '为多个段落设置格式', code: '跨段选取后应用格式', note: '选中多段正文按 Ctrl+Shift+Q，合成一个引用块，保留段落间隔。转换为代码块也会合并所选段落。' },
         { label: '将引用拆成两块', keys: ['Backspace'], note: '在引用中间的空行按退格键，将该行移出引用，保留为正文空行。' },
         { label: '删除引用内部的空行', keys: ['Delete'], note: '在引用中间的空行按删除键，上下两行仍在同一引用块内。' },
         { label: '在代码块内换行', keys: ['Enter'], note: '按 Ctrl+Enter 离开代码块，在下方另起一段。' }
@@ -141,6 +141,7 @@
         { label: '截图自动落盘', code: 'Ctrl + V 粘贴剪贴板图片', note: '自动存入文档同目录的 .assets/ 并插入相对路径' },
         { label: '智能网址成链', code: '选中文字后 Ctrl + V 粘贴网址', note: '自动将所选文字包装为 [所选文字](网址)' },
         { label: '修改已渲染格式源码或公式', code: '光标移近文本 / 双击行内公式', note: '光标靠近自动浮现源码定界符；双击公式弹窗编辑' },
+        { label: '跨单元格设置格式', code: '拖选后使用工具栏或快捷键', note: '加粗、斜体、高亮、删除线、下划线和行内代码只作用于各格内选中的文字。按 Ctrl+Z 一次撤销。' },
         { label: '表格快捷导航与扩行', code: 'Tab / Shift+Tab / Enter / 右键菜单', note: '表尾按 Tab 或 Enter 自动新增一行；长表格滚动时顶部工具条自动吸顶悬浮，单元格右键同样提供全部表格操作' },
         { label: '拖放打开或插图', code: '拖入多个 .md 文件或图片', note: '拖入多个文档自动在多窗口同时打开；编辑中拖入图片直接插入正文' },
         { label: '多窗口同时阅读与编辑', code: 'Ctrl+O / 侧边栏 Ctrl+单击', note: '已打开文档时再打开其他文件自动新建窗口；文件树悬停按钮或中键也可新窗口打开' },
@@ -1572,7 +1573,7 @@
     return layer.classList.contains('hidden') ? this.openHelp() : this.closeHelp();
   };
 
-  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.4.9') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
+  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.4.10') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
   App.prototype.aboutLarge = function () { this.toast('虚拟化渲染：仅渲染可视区块（约40个节点）；Fenwick 树增量管理高度；编辑只重排当前区块。'); };
 
 

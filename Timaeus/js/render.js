@@ -153,7 +153,7 @@
 
   // Map editable lines to source offsets using exactly the container parsing
   // used by renderQuote/renderList. Never treat nested code or tables as prose.
-  function visitTextParagraphs(block, raw, opts, visit) {
+  function visitTextParagraphs(block, raw, opts, visit, visitTable) {
     var index = new MF.LineIndex(raw);
     function walk(b, lines, base, depth) {
       if (depth > MAX_DEPTH) return;
@@ -172,6 +172,8 @@
           var item = b.items[i], content = listItemLines(lines, b, item);
           descend(content, base + item.start - b.start, listFragment(content, opts));
         }
+      } else if (b.type === 'table' && visitTable) {
+        visitTable(lines, row => index.lineEnd(base + row) - lines[row].length);
       } else if (b.type === 'paragraph' || b.type === 'heading') {
         if (b.setext) lines.pop();
         var ranges = lines.map(function (line, n) {

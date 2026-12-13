@@ -37,18 +37,23 @@ function formatAll(raw, kind, settings = {}) {
     getBlock: i => blocks[i], blockCount: () => blocks.length,
     indexOfId: id => blocks.findIndex(b => b.id === id),
     getBlockText: b => MF.blockText(li, b),
-    mergeBlocks: (first, last, value) => { result = value; return first; }
+    mergeBlocks(first, last, value) {
+      const text = b => MF.blockText(li, b);
+      result = blocks.slice(0, first).map(text).join('') + value + blocks.slice(last + 1).map(text).join('');
+      return first;
+    }
   };
   e.syncDocSelectionVisual = () => {};
   e.selectDocument();
-  e.applyFormat(kind);
+  if (blocks.length === 1) e.formatSelection(kind);
+  else e.applyFormat(kind);
   return result;
 }
 {
   const plain = '甲\n\n乙\n\n丙';
-  eq('format independent quotes', formatAll(plain, 'quote'), '> 甲\n\n> 乙\n\n> 丙');
+  eq('format paragraphs as one quote', formatAll(plain, 'quote'), '> 甲\n>\n> 乙\n>\n> 丙');
   eq('toggle connected and independent quotes off', formatAll('> 甲\n>\n> 乙\n\n> 丙', 'quote'), plain);
-  eq('keep blank lines when mixing quotes with prose', formatAll('> 甲\n\n\n乙', 'quote'), '> 甲\n\n\n> 乙');
+  eq('keep blank lines when mixing quotes with prose', formatAll('> 甲\n\n\n乙', 'quote'), '> 甲\n>\n>\n> 乙');
   eq('apply headings to paragraphs', formatAll(plain, 'h2'), '## 甲\n\n## 乙\n\n## 丙');
   eq('apply numbered list per paragraph', formatAll(plain, 'olist'), '1. 甲\n\n2. 乙\n\n3. 丙');
   eq('task list retains continuation indent', formatAll('甲\n续\n\n乙', 'tasklist', {tasks:true}), '- [ ] 甲\n      续\n\n- [ ] 乙');
@@ -58,7 +63,15 @@ function formatAll(raw, kind, settings = {}) {
   eq('setext, hard break and task remain structural',
     formatAll('标题\n===\n\n甲  \n乙\n\n- [x] 丙', 'bold'), '**标题**\n===\n\n**甲**  \n**乙**\n\n- [x] **丙**');
   const table = '| A | B |\n| --- | --- |\n| 1 | 2 |';
-  eq('table remains intact', formatAll('甲\n\n' + table + '\n\n乙', 'italic'), '*甲*\n\n' + table + '\n\n*乙*');
+  eq('formatting through a table keeps the delimiter row intact', formatAll('甲\n\n' + table + '\n\n乙', 'italic'),
+    '*甲*\n\n| *A* | *B* |\n| --- | --- |\n| *1* | *2* |\n\n*乙*');
+  eq('quote leaves outside blank lines intact', formatAll('\n甲\n\n乙\n\n','quote'), '\n> 甲\n>\n> 乙\n\n');
+  eq('quote does not join across protected objects', formatAll('甲\n\n' + table + '\n\n乙\n\n丙','quote'),
+    '> 甲\n\n' + table + '\n\n> 乙\n>\n> 丙');
+  eq('table escaped pipes, padding and surplus data survive',formatAll('A | B\n---|---\n  a\\|b | 词  | hidden\nx |','bold'),
+    '**A** | **B**\n---|---\n  **a\\|b** | **词**  | hidden\n**x** |');
+  eq('table inside quote keeps its container', formatAll('> A|B\n> ---|---\n> C|D','bold'),
+    '> **A**|**B**\n> ---|---\n> **C**|**D**');
   eq('paragraph with initial underline remains editable', MF.lex('<u>甲</u> **乙**').blocks[0].type, 'paragraph');
   eq('multiline raw HTML remains a block', MF.lex('<u>\n甲\n</u>').blocks[0].type, 'html');
   const mixed = formatAll('**甲**及乙\n\n丙', 'bold');
