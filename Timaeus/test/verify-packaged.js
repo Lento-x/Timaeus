@@ -129,6 +129,31 @@ async function runChecks(send, shot) {
   const q = quotes.result.value;
   console.log('PACKAGED_QUOTES ' + JSON.stringify(q));
   if (!q || q.split !== 2 || q.connected !== 1 || q.raw !== '> **甲**\n\n> **乙**') return 10;
+  const multi = await send('Runtime.evaluate', {
+    expression: '(' + (async () => {
+      const a = window.__app, e = a.editor;
+      const raw = '~~甲~~和乙\n\n丙';
+      await a.openText(raw, 'packaged-formats.md', null);
+      e.selectDocument();
+      a.action('strike');
+      const mixed = a.serialize();
+      a.undo();
+      e.selectDocument();
+      a.action('list');
+      a.action('bold');
+      const list = a.serialize();
+      await a.openText(raw, 'packaged-code.md', null);
+      e.selectDocument();
+      a.action('codeblock');
+      const code = a.dom.content.querySelector('pre code')?.textContent;
+      a.undo();
+      return { mixed, list, code, undo:a.serialize() === raw };
+    }).toString() + ')()', awaitPromise: true, returnByValue: true
+  });
+  const m = multi.result.value;
+  console.log('PACKAGED_FORMATS ' + JSON.stringify(m));
+  if (!m || m.mixed !== '~~甲和乙~~\n\n~~丙~~' || m.list !== '- **~~甲~~和乙**\n\n- **丙**' ||
+      m.code !== '~~甲~~和乙\n\n丙' || !m.undo) return 11;
   const rich = await send('Runtime.evaluate', { expression: '(async()=>{const a=window.__app;await a.openText("打包 选区"+String.fromCharCode(10),"packaged-edit.md",null);const view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");a.action("bold");const editing=view.contentEditable==="true";const raw=a.serialize();return {editing:editing,raw:raw,ok:raw.indexOf("**选区**")>=0};})()', awaitPromise: true, returnByValue: true });
   console.log('PACKAGED_EDIT ' + JSON.stringify(rich.result.value));
   if (!rich.result.value || !rich.result.value.editing || !rich.result.value.ok) return 6;

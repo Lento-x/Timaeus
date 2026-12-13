@@ -2467,7 +2467,7 @@
     if (selectionIdx === -2) return this.formatSelection(kind);
     if (selectionIdx >= 0 && this.ui.getMode() !== 'source' &&
         /^(quote|list)$/.test(this.doc.getBlock(selectionIdx).type) && !global.getSelection().isCollapsed &&
-        /^(quote|paragraph|list|olist|tasklist|bold|italic|strike|mark|underline|code)$/.test(kind)) {
+        /^(quote|paragraph|list|olist|tasklist|bold|italic|strike|mark|underline|code|codeblock)$/.test(kind)) {
       return this.formatSelection(kind);
     }
     var range = selectionIdx >= 0 ? this.currentRange() : null;

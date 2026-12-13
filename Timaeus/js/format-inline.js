@@ -195,6 +195,21 @@
     return JSON.stringify(runs);
   }
 
+  // An exact source cut may be between tokens or inside literal prose.
+  // Splitting a link or paired delimiter would change the unselected side.
+  MF.inlineSourcePoint = function (src, offset, opts, expectedLength) {
+    let at = 0;
+    const nodes = parse(src, opts);
+    if (nodes.at(-1)?.end !== expectedLength) return -1;
+    for (const n of nodes) {
+      if (offset === n.start) return at;
+      if (offset < n.end) return n.type === 'text' ? at + offset - n.start : -1;
+      at += n.raw.length;
+      if (offset === n.end) return at;
+    }
+    return -1;
+  };
+
   MF.inlineStylePlan = function (src, kind, opts, start = 0, end = Infinity) {
     const nodes = parse(src, opts);
     const text = plainText(nodes);

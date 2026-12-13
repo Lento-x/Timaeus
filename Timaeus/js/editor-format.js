@@ -231,9 +231,77 @@
       body.replace(/\r?\n {0,3}[=-]+[ \t]*$/, '');
   }
 
+  function codeSelection(editor, bounds, first, last, opts, message) {
+    const doc = editor.doc;
+    const rawAt = i => doc.getBlockText(doc.getBlock(i));
+    const length = i => lengthOf(editor, editor.docBlockRoot(i, opts));
+    const empty = i => doc.getBlock(i).empty || doc.getBlock(i).type === 'blank';
+    let left = bounds.start.charOffset, right = bounds.end.charOffset;
+    if (left && left >= length(first)) {
+      do { first++; } while (first <= last && empty(first));
+      left = 0;
+    }
+    if (!right) {
+      do { last--; } while (last >= first && empty(last));
+    }
+    if (first > last) return message('请先选择要转换的内容。');
+    if (!right || (right !== Infinity && right >= length(last))) right = Infinity;
+    function cut(i, pos) {
+      if (doc.getBlock(i).type !== 'paragraph') return -1;
+      const raw = rawAt(i), normalized = raw.replace(/\r\n/g, '\n').replace(/\n$/, '');
+      const lines = normalized.split('\n');
+      const prose = lines.map(line => line.replace(/^ +/, ''));
+      const point = MF.inlineSourcePoint(prose.join('\n'), pos, opts, length(i));
+      if (point < 0) return -1;
+      let rawOffset = point, before = 0;
+      for (let n = 0; n < lines.length && before <= point; n++) {
+        rawOffset += lines[n].length - prose[n].length;
+        before += prose[n].length + 1;
+      }
+      return Editor.sourceSliceOffset(raw, rawOffset);
+    }
+    const endText = rawAt(last);
+    const tail = endText.match(/\r?\n$/)?.[0] || '';
+    const from = left ? cut(first, left) : 0;
+    const to = right === Infinity ? endText.length - tail.length : cut(last, right);
+    if (from < 0 || to < 0 || (first === last && from >= to)) {
+      return message('请完整选择首尾的链接、格式或容器，再转为代码块。');
+    }
+    const chunks = [];
+    for (let i = first; i <= last; i++) {
+      const raw = rawAt(i);
+      chunks.push(raw.slice(i === first ? from : 0, i === last ? to : raw.length));
+    }
+    const content = chunks.join('');
+    const nl = content.match(/\r?\n/)?.[0] || tail || '\n';
+    const fenced = Editor._internal.buildCodeRaw(null, content, '', nl);
+    const prefix = rawAt(first).slice(0, from);
+    const suffix = endText.slice(to, endText.length - tail.length);
+    const result = (prefix ? prefix + nl + nl : '') + fenced + (suffix ? nl + nl + suffix : '') + tail;
+    const parsed = MF.lex(result, opts);
+    const fence = parsed.blocks.find(b => b.type === 'code' && b.closed && !b.indented);
+    if (!fence || MF.blockText(parsed.li, fence).replace(/\r?\n$/, '') !== fenced ||
+        (prefix && parsed.blocks[0].type !== 'paragraph') ||
+        (suffix && parsed.blocks.filter(b => b.type !== 'blank').at(-1)?.type !== 'paragraph')) {
+      return message('转换会影响选区外的段落，已保留原文。');
+    }
+    const idx = doc.mergeBlocks(first, last, result);
+    if (idx < 0) return message('无法生成代码块，已保留原文。');
+    const codeIdx = first + parsed.blocks.indexOf(fence);
+    const b = doc.getBlock(codeIdx);
+    if (b?.type === 'code') {
+      const a = {blockIdx:codeIdx, blockId:b.id, charOffset:0};
+      const z = {...a, charOffset:Infinity};
+      editor._selAnchor = bounds.reversed ? z : a;
+      editor._docSel = {anchor:editor._selAnchor, focus:bounds.reversed ? a : z};
+      editor.syncDocSelectionVisual();
+    }
+    return true;
+  }
+
   Editor.prototype.formatSelection = function (kind) {
     const message = text => { this.ui.toast(text); return true; };
-    if (this.ui.getMode() === 'source' || (!inline[kind] && !blockKinds.test(kind))) {
+    if (this.ui.getMode() === 'source' || (kind !== 'codeblock' && !inline[kind] && !blockKinds.test(kind))) {
       return message('请在单个区块中使用此操作。');
     }
     const opts = { ...this.ui.getRenderOpts(), katex: false };
@@ -247,6 +315,7 @@
     const { start, end } = bounds;
     const first = this.doc.indexOfId(start.blockId), last = this.doc.indexOfId(end.blockId);
     if (first < 0 || last < first) return message('选区已变化，请重新选择。');
+    if (kind === 'codeblock') return codeSelection(this, bounds, first, last, opts, message);
     const records = [];
     let hasEdits = false, remove = true;
     let number = 1;

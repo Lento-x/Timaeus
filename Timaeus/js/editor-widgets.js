@@ -891,7 +891,7 @@
     };
   }
 
-  function buildCodeRaw(parsed, body, info) {
+  function buildCodeRaw(parsed, body, info, newline) {
     var lang = (info || '').trim();
     var content = String(body || '');
     var original = parsed && parsed.fence || '```';
@@ -900,7 +900,8 @@
     var length = Math.max(3, original.length);
     for (var run of runs) length = Math.max(length, run.length + 1);
     var fence = marker.repeat(length);
-    return (parsed && parsed.indent || '') + fence + (lang ? lang : '') + '\n' + content + '\n' + (parsed && parsed.indent || '') + fence;
+    var nl = newline || '\n';
+    return (parsed && parsed.indent || '') + fence + (lang ? lang : '') + nl + content + nl + (parsed && parsed.indent || '') + fence;
   }
 
   H.buildCodeRaw = buildCodeRaw;

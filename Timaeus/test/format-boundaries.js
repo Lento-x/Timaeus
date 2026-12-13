@@ -1,6 +1,41 @@
 'use strict';
 
-module.exports = async function ({run, rec}) {
+module.exports = async function ({run, rec, sendKey}) {
+  const codeSource = '**甲**\r\n\r\n    缩进\r\n\r\n\x60\x60\x60js\r\nx\r\n\x60\x60\x60\r\n\r\n乙';
+  await run('(' + (async raw => {
+    const a = window.__app;
+    await a.openText(raw, 'multi-code.md', null);
+    a.editor.selectDocument();
+    return true;
+  }).toString() + ')(' + JSON.stringify(codeSource) + ')');
+  await sendKey('K', ['control','shift']);
+  const code = await run('(' + (async () => {
+    const a = window.__app;
+    const raw = a.serialize(), nodes = a.dom.content.querySelectorAll('pre code');
+    const inner = nodes.length === 1 && nodes[0].textContent;
+    a.undo();
+    const undo = a.serialize();
+    a.redo();
+    const redo = a.serialize();
+    await a.openText(redo, 'code-reopen.md', null);
+    const reopened = a.serialize();
+    await a.openText('前甲\n\n乙后\n\n# 不改', 'partial-code.md', null);
+    const ps = a.dom.content.querySelectorAll('.mf-p');
+    getSelection().setBaseAndExtent(ps[1].firstChild, 1, ps[0].firstChild, 1);
+    document.querySelector('#toolbar [data-act="codeblock"]').click();
+    const partial = a.serialize();
+    a.undo();
+    const partialUndo = a.serialize();
+    return {raw, inner, undo, redo, reopened, partial, partialUndo};
+  }).toString() + ')()');
+  const fence = '\x60\x60\x60';
+  rec('multi-paragraph code shortcut preserves raw Markdown, CRLF, nesting and undo',
+    code.raw === fence + '\x60\r\n' + codeSource + '\r\n' + fence + '\x60' &&
+    code.inner === codeSource.replace(/\r\n/g, '\n') && code.undo === codeSource &&
+    code.redo === code.raw && code.reopened === code.raw, code);
+  rec('multi-paragraph code toolbar protects both unselected sides',
+    code.partial === '前\n\n' + fence + '\n甲\n\n乙\n' + fence + '\n\n后\n\n# 不改' &&
+    code.partialUndo === '前甲\n\n乙后\n\n# 不改', code);
   const endpoints = await run('(' + (async () => {
     const a = window.__app, e = a.editor, results = [];
     async function select(raw, left, right, reverse) {

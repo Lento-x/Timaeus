@@ -88,6 +88,17 @@ function formatAll(raw, kind, settings = {}) {
     formatAll('\x60# 标题\x60\n\n\x60文字\x60','code',opts), '\x60# 标题\x60\n\n\x60文字\x60');
 }
 
+for (const nl of ['\n','\r\n']) {
+  for (const tail of ['', nl]) {
+    const code = ['  **甲**', '', '    中文', '', F + 'js', 'x', F, '', '乙'].join(nl);
+    const result = formatAll(code + tail, 'codeblock');
+    eq('wrap multi-block raw Markdown and preserve line endings ' + JSON.stringify([nl, tail]),
+      result, F + BT + nl + code + nl + F + BT + tail);
+    const blocks = MF.lex(result).blocks.filter(b => b.type !== 'blank');
+    ok('one closed outer code block', blocks.length === 1 && blocks[0].type === 'code' && blocks[0].closed);
+  }
+}
+
 /* ============ 1. Round-trip losslessness is the hard contract ============ */
 const doc = [
   '---', 'title: Demo', 'tags: [a, b]', '---', '',
