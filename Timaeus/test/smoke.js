@@ -1378,6 +1378,9 @@ async function runSmoke() {
   rec('source mode uses CodeMirror tokens', srcTok);
   const nb = await run('(async()=>{var a=window.__app;await a.action("new");return {name:a.fileName,blocks:a.blocks.length,dirty:a.dirty,editing:a.editor.isEditing()};})()');
   rec('new file resets document', nb.name === '未命名.md' && !nb.dirty && nb.editing, nb);
+  // Check normal tooltips in prose. Table selections suppress the code block title (table-format.js).
+  const tips = await run('(function(){var acts=["bold","italic","underline","strike","code","link","h1","h6","list","olist","quote","table","codeblock","mathblock","mark","image"];var bad=acts.filter(function(a){var b=document.querySelector("[data-act="+a+"]");return !b||!/[（(](Ctrl|Alt)/.test(b.getAttribute("title")||"");});return {bad:bad};})()');
+  rec('in prose, format buttons show name+shortcut tooltips', tips.bad.length === 0, tips);
   const wz = await run('(function(){var a=window.__app;var before=a.settings.fontSize;document.getElementById("scroller").dispatchEvent(new WheelEvent("wheel",{ctrlKey:true,deltaY:-120,bubbles:true,cancelable:true}));return {before:before,after:a.settings.fontSize};})()');
   rec('ctrl+wheel zooms text', wz.after === wz.before + 1, wz);
   const kb = await run('(async()=>{var a=window.__app;await a.openDemo();var idx=a.blocks.findIndex(b=>b.type==="paragraph");a.virt.scrollToIndex(idx,"center");a.editor.enter(idx);var view=a.virt.nodes.get(idx).querySelector(".mf-view");a.editor.selectText(view,"Markdown");document.dispatchEvent(new KeyboardEvent("keydown",{key:"b",code:"KeyB",ctrlKey:true,bubbles:true,cancelable:true}));var has=!!view.querySelector("strong,b");var raw=a.serialize();return {has:has,serialized:raw.indexOf("**Markdown**")>=0};})()');
@@ -1386,8 +1389,6 @@ async function runSmoke() {
   rec('ctrl+shift+I inserts an image instead of applying italic', imageShortcut.ok, imageShortcut);
   const tb = await run('(async()=>{var a=window.__app;await a.action("new");document.dispatchEvent(new KeyboardEvent("keydown",{key:"t",code:"KeyT",ctrlKey:true,bubbles:true,cancelable:true}));a.serialize();return {table:a.blocks.some(b=>b.type==="table")};})()');
   rec('ctrl+T inserts table', tb.table, tb);
-  const tips = await run('(function(){var acts=["bold","italic","underline","strike","code","link","h1","h6","list","olist","quote","table","codeblock","mathblock","mark","image"];var bad=acts.filter(function(a){var b=document.querySelector("[data-act="+a+"]");return !b||!/[（(](Ctrl|Alt)/.test(b.getAttribute("title")||"");});return {bad:bad};})()');
-  rec('format buttons show name+shortcut tooltips', tips.bad.length === 0, tips);
   await run('(async()=>{var a=window.__app;a.serialize();a.undo();await a.openDemo();})()');
   win.setSize(720, 640); await wait(350);
   const compact = await run('(' + (() => {

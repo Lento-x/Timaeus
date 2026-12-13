@@ -1,6 +1,52 @@
 'use strict';
 module.exports = async function ({run,rec,sendKey,sendMouseClick,sendMouseDrag,dialog,shots}) {
   const call = (fn,...args) => run('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
+  const sample = '| A | B |\n|---|---|\n| animi acquiescentia | 乙 |\n\n正文';
+  const pos = await call(async raw => {
+    const a = window.__app, e = a.editor;
+    await a.openText(raw,'table-code.md',null);
+    e.enter(0);
+    const [first,last] = a.dom.content.querySelectorAll('td');
+    const blocked = () => [...document.querySelectorAll('button[data-act=codeblock]')]
+      .every(b => b.getAttribute('aria-disabled')==='true' && !b.title);
+    getSelection().collapse(first.firstChild,1);
+    e.updateContext();
+    const caret = blocked();
+    getSelection().setBaseAndExtent(first.firstChild,0,last.firstChild,1);
+    e.updateContext();
+    const multi = blocked();
+    getSelection().setBaseAndExtent(first.firstChild,0,first.firstChild,19);
+    e.updateContext();
+    document.getElementById('btn-block-format').click();
+    await new Promise(done=>setTimeout(done,150));
+    const b = document.querySelector('#toolbar [data-act=codeblock]');
+    const r = b.getBoundingClientRect();
+    return {caret,multi,single:blocked(),x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};
+  },sample);
+  rec('table code block muted without hover title',pos.caret && pos.multi && pos.single,pos);
+  for (const action of ['click','shortcut']) {
+    await run('window.__app.dom.toast.textContent=""');
+    if (action==='click') await sendMouseClick(pos.x,pos.y);
+    else await sendKey('K',['control','shift']);
+    const hint = await call(() => {
+      const a = window.__app;
+      return {text:a.dom.toast.textContent,selected:String(getSelection()),
+        pre:!!a.dom.content.querySelector('pre'),raw:a.doc.serialize()};
+    });
+    rec('table code block hint on '+action,/表格内请使用行内代码.*Ctrl\+Shift\+反引号/.test(hint.text) &&
+      hint.selected==='animi acquiescentia' && !hint.pre && hint.raw===sample,hint);
+  }
+  await sendKey('\x60',['control','shift']);
+  const after = await call(() => {
+    const a = window.__app, raw = a.serialize();
+    a.editor.enter(1,{atStart:true});
+    a.editor.updateContext();
+    const b = document.querySelector('#toolbar [data-act=codeblock]');
+    return {raw,enabled:b.getAttribute('aria-disabled')!=='true' && !!b.title};
+  });
+  rec('inline code still works and paragraph restores code block',after.enabled &&
+    after.raw.includes('\x60animi acquiescentia\x60'),after);
+
   const results = await call(async () => {
     const a = window.__app, e = a.editor, results = [];
     const raw = '| 名 | 录 | 末 |\r\n| :--- | ---: | :---: |\r\n| 前甲 | 乙 | 丙 |\r\n| 丁 | 戊后 | 不变 | 多余 |';

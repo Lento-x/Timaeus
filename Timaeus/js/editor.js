@@ -1102,6 +1102,14 @@
     }
   };
 
+  function tableSelection(editor, sel, idx) {
+    if (idx < 0 || !sel?.rangeCount) return false;
+    if (editor.doc.getBlock(idx)?.type === 'table') return true;
+    // A quote or list may itself contain a table.
+    const node = sel.getRangeAt(0).commonAncestorContainer;
+    return !!(node.nodeType === 1 ? node : node.parentElement)?.closest('table.mf-table');
+  }
+
   Editor.prototype.updateContext = function () {
     var formats = {};
     var previousIdx = this._marked && this._marked.length ? this.blockIndexFrom(this._marked[0]) : -1;
@@ -1186,6 +1194,8 @@
     for (var i = 0; i < marked.length; i++) marked[i].classList.add('mf-inline-context');
     var contextIdx = this.blockIndexFrom(view);
     if (contextIdx >= 0) this.viewport.invalidate(contextIdx);
+    formats.inTable = tableSelection(this, sel, contextIdx) && !this.hasMultiBlockDocSelection() &&
+      view.contains(sel.focusNode);
     this.ui.updateFormatButtons(formats);
     this.ui.updateFloatingBar(sel, view, formats);
   };
@@ -2476,6 +2486,10 @@
     if (!FORMAT_ACTION.test(kind)) return false;
     var selectionIdx = this.selectionIndex();
     if (selectionIdx === -2) return this.formatSelection(kind);
+    if (kind === 'codeblock' && tableSelection(this, global.getSelection(), selectionIdx)) {
+      this.ui.toast('表格内请使用行内代码（</> 按钮或 Ctrl+Shift+反引号）');
+      return true;
+    }
     if (selectionIdx >= 0 && !global.getSelection().isCollapsed) {
       const range = this.currentRange();
       const node = range?.commonAncestorContainer;

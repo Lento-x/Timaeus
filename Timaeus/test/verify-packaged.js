@@ -216,11 +216,18 @@ async function runChecks(send, shot) {
     a.editor.enter(0);
     const [left,right] = a.dom.content.querySelectorAll('td');
     getSelection().setBaseAndExtent(left.firstChild,1,right.firstChild,1);
+    a.editor.updateContext();
+    const button = document.querySelector('#toolbar [data-act=codeblock]');
+    const muted = button.getAttribute('aria-disabled') === 'true' && !button.title;
+    button.click();
+    const guided = a.dom.toast.textContent.includes('表格内请使用行内代码') &&
+      !a.dom.content.querySelector('td pre');
     a.action('mark');
     const after = a.serialize(), marks = a.dom.content.querySelectorAll('td mark').length;
     a.undo();
-    return {marks,changed:after===raw.replace('甲 | 乙','==甲== | ==乙=='),restored:a.serialize()===raw};
+    return {muted,guided,marks,changed:after===raw.replace('甲 | 乙','==甲== | ==乙=='),restored:a.serialize()===raw};
   }).toString() + ')()');
+  flow.rec('table code block muted and click shows guidance',cells.muted && cells.guided,cells);
   flow.rec('cross-cell highlight and undo',cells.marks===2 && cells.changed && cells.restored,cells);
   const pane = await flow.run('(' + (async () => {
     const a = window.__app;

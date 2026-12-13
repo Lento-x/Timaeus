@@ -127,6 +127,8 @@ button:disabled{cursor:default}
 .menu-item>.ic{width:15.5px;height:15.5px;color:color-mix(in srgb,var(--fg) 68%,var(--muted));transition:color .12s}
 .menu-item:hover{background:var(--hover-bg);color:var(--fg)}
 .menu-item:hover>.ic{color:var(--accent)}
+.menu-item[aria-disabled="true"]{opacity:.48;color:var(--muted);cursor:not-allowed;background:transparent}
+.menu-item[aria-disabled="true"]>.ic{color:inherit}
 .menu-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
 .menu-item kbd{margin-left:auto;padding:1px 6px;border:1px solid color-mix(in srgb,var(--border) 88%,transparent);border-radius:4.5px;background:color-mix(in srgb,var(--panel) 85%,var(--bg));color:var(--muted);font-family:var(--mono-font);font-size:9.5px;white-space:nowrap}
 .menu-h{display:inline-flex;align-items:center;justify-content:center;width:24px;height:18px;border-radius:4.5px;background:color-mix(in srgb,var(--border) 42%,transparent);color:var(--muted);font-family:var(--mono-font);font-size:10px;font-weight:700}

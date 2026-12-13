@@ -687,6 +687,19 @@
 
   App.prototype.updateFormatButtons = function (context) {
     this.formatContext = context || {};
+    // Native disabled buttons swallow clicks. Route attempts to the editor for guidance.
+    const blocked = !!this.formatContext.inTable;
+    for (const btn of document.querySelectorAll('button[data-act="codeblock"]')) {
+      if (blocked === (btn.getAttribute('aria-disabled') === 'true')) continue;
+      btn.setAttribute('aria-disabled', String(blocked));
+      if (blocked && btn.title) {
+        btn.dataset.enabledTitle = btn.title;
+        btn.removeAttribute('title');
+      } else if (!blocked && btn.dataset.enabledTitle) {
+        btn.title = btn.dataset.enabledTitle;
+        delete btn.dataset.enabledTitle;
+      }
+    }
     var buttons = document.querySelectorAll('#toolbar [data-act], #float-bar [data-act]');
     for (var i = 0; i < buttons.length; i++) {
       var act = buttons[i].getAttribute('data-act');
