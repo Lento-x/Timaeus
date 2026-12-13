@@ -1,0 +1,216 @@
+/* Editing uses the same token matches as rendering. Only build a tree for
+ * the paragraphs involved in the command, never for the rest of the file. */
+(function (global) {
+  'use strict';
+  const MF = global.MF;
+  const styles = { strong: 'bold', strongU: 'bold', em: 'italic', emU: 'italic',
+    strongEm: 'both', strike: 'strike', mark: 'mark' };
+  const delimiters = { bold: '**', italic: '*', strike: '~~', mark: '==', underline: '<u>' };
+
+  function parse(src, opts, offset = 0, depth = 0) {
+    if (depth > 24) return [{ type: 'atom', raw: src, value: src, start: offset, end: offset + src.length }];
+    const nodes = [];
+    let at = 0, pos = offset;
+    function add(type, raw, value, open = '', close = '', children = null) {
+      const end = children ? children[children.length - 1]?.end ?? pos : pos + value.length;
+      nodes.push({ type, raw, value, start: pos, end, open, close, children });
+      pos = end;
+    }
+    function plain(end) {
+      if (end > at) add('text', src.slice(at, end), src.slice(at, end));
+    }
+    function wrap(type, raw, open, close) {
+      const body = raw.slice(open.length, -close.length);
+      const nested = type === 'link' ? { ...opts, inLink: true } : opts;
+      const children = parse(body, nested, pos, depth + 1);
+      add(type, raw, '', open, close, children);
+    }
+    MF.inline.render(src, opts, (name, i, end, html) => {
+      if (i < at) return;
+      if (name === 'br' || name === 'hardbr') {
+        while (i > at && /[ \t]/.test(src[i - 1])) i--;
+      }
+      plain(i);
+      at = end;
+      const raw = src.slice(i, end);
+      if (styles[name]) {
+        const size = name === 'strongEm' ? 3 : name === 'strike' ? (raw.startsWith('~~') ? 2 : 1) :
+          name === 'em' || name === 'emU' ? 1 : 2;
+        const delim = raw.slice(0, size);
+        wrap(styles[name], raw, delim, delim);
+      } else if (name === 'link') {
+        wrap('link', raw, '[', raw.slice(raw.indexOf(']')));
+      } else if (name === 'html' && raw === '<u>' && opts.html !== false && src.indexOf('</u>', end) >= 0) {
+        at = src.indexOf('</u>', end) + 4;
+        wrap('underline', src.slice(i, at), raw, '</u>');
+      } else if (name === 'code') {
+        const ticks = raw.match(/^\x60+/)[0];
+        let value = raw.slice(ticks.length, -ticks.length).replace(/\n/g, ' ');
+        if (/^ .* $/.test(value) && /\S/.test(value)) value = value.slice(1, -1);
+        add('code', raw, value);
+      } else if (name === 'escape') add('escape', raw, raw.slice(1));
+      else if (name === 'br' || name === 'hardbr') add('break', raw, '\n');
+      else {
+        // Preserve opaque atoms, including image destinations and math.
+        let value = raw;
+        if (name === 'img' || name === 'refImg') value = raw.slice(2, raw.indexOf(']')) || '\ufffc';
+        else if (name === 'fnref') value = raw.slice(2, -1);
+        else if (name === 'math') value = raw.slice(1, -1);
+        else if (name === 'autolink') value = raw.slice(1, -1);
+        else if (name === 'entity' && global.document) {
+          const decoder = document.createElement('textarea');
+          decoder.innerHTML = html;
+          value = decoder.value;
+        }
+        add('atom', raw, value);
+      }
+    });
+    plain(src.length);
+    return nodes;
+  }
+
+  function has(n, kind) {
+    return n.type === kind || (n.type === 'both' && (kind === 'bold' || kind === 'italic'));
+  }
+
+  function surround(s, kind, alternate) {
+    if (!s.trim()) return s;
+    const body = s.trim(), at = s.indexOf(body);
+    let open = delimiters[kind];
+    if (kind === 'code') {
+      const width = (body.match(/\x60+/g) || []).reduce((n, r) => Math.max(n, r.length + 1), 1);
+      open = '\x60'.repeat(width);
+      if (/^\x60|\x60$/.test(body)) open += ' ';
+    } else if (alternate && (kind === 'bold' || kind === 'italic')) open = '_'.repeat(open.length);
+    const close = kind === 'underline' ? '</u>' : kind === 'code' ? open.trimEnd().padStart(open.length) : open;
+    return s.slice(0, at) + open + body + close + s.slice(at + body.length);
+  }
+
+  function plainText(nodes) {
+    return nodes.map(n => n.children ? plainText(n.children) : n.value).join('');
+  }
+
+  // For partial endpoints descend inside the old delimiters. A whole run can
+  // instead share one pair of delimiters, even if some leaves already had it.
+  function rewrite(nodes, kind, start, end, remove, alternate, strip = false) {
+    let out = '', run = '';
+    function flush() {
+      out += (remove || strip) ? run : surround(run, kind, alternate);
+      run = '';
+    }
+    for (const n of nodes) {
+      if (n.end <= start || n.start >= end) { flush(); out += n.raw; continue; }
+      const whole = start <= n.start && n.end <= end;
+      if (n.type === 'text') {
+        const a = Math.max(0, start - n.start), z = Math.min(n.raw.length, end - n.start);
+        if (a) { flush(); out += n.raw.slice(0, a); }
+        run += n.raw.slice(a, z);
+        if (z < n.raw.length) { flush(); out += n.raw.slice(z); }
+      } else if (n.children && !whole) {
+        flush();
+        if (has(n, kind)) {
+          if (!remove) { out += n.raw; continue; }
+          const retained = n.type === 'both' ? n.open.slice(kind === 'bold' ? 2 : 1) : '';
+          const inner = rewrite(n.children, kind, start, end, false, alternate, true);
+          // Removing part of one style requires splitting its wrapper.
+          if (n.children.some(child => child.type !== 'text')) return null;
+          const a = Math.max(0, start - n.start), z = Math.min(inner.length, end - n.start);
+          out += retained + surround(inner.slice(0, a), kind, alternate) + inner.slice(a, z)
+            + surround(inner.slice(z), kind, alternate) + retained;
+        } else {
+          const child = rewrite(n.children, kind, start, end, remove, alternate);
+          if (child === null) return null;
+          out += n.open + child + n.close;
+        }
+      } else if (!whole) return null;
+      else if (n.type === 'break') { flush(); out += n.raw; }
+      else if (n.type === 'atom' || (kind !== 'code' && n.type === 'code')) { flush(); out += n.raw; }
+      else if (kind === 'code') {
+        if (n.type === 'link' || n.children?.some(c => c.type === 'atom' || c.type === 'link')) return null;
+        run += n.children ? plainText(n.children) : n.value;
+      } else if (n.children) {
+        const inner = rewrite(n.children, kind, start, end, remove, alternate, true);
+        if (inner === null) return null;
+        if (n.type === 'both' && has(n, kind)) {
+          const keep = n.open.slice(kind === 'bold' ? 2 : 1);
+          run += keep + inner + keep;
+        } else run += has(n, kind) ? inner : n.open + inner + n.close;
+      } else run += n.raw;
+    }
+    flush();
+    return out;
+  }
+
+  function covered(nodes, start, end, kind, parent = false) {
+    let found = false;
+    for (const n of nodes) {
+      if (n.start >= end || n.end <= start || n.type === 'atom' || n.type === 'break' ||
+          (n.type === 'code' && kind !== 'code')) continue;
+      if (n.children) {
+        const state = covered(n.children, start, end, kind, parent || has(n, kind));
+        if (state === false) return false;
+        if (state) found = true;
+      } else if (n.value.slice(Math.max(0, start - n.start), end - n.start).trim()) {
+        if (!parent && !has(n, kind)) return false;
+        found = true;
+      }
+    }
+    return found || null;
+  }
+
+  // Compare runs, not just the concatenated prose. A candidate can leave
+  // the text intact while dropping a link, object or unrelated formatting.
+  function signature(nodes, kind, start, end, desired) {
+    const runs = [];
+    function visit(items, styles) {
+      for (const n of items) {
+        if (n.children) {
+          const own = n.type === 'both' ? ['bold', 'italic'] :
+            [n.type === 'link' ? 'link' + n.close : n.type];
+          visit(n.children, styles.concat(own));
+          continue;
+        }
+        const cuts = [n.start, start, end, n.end].filter(x => x >= n.start && x <= n.end).sort((a,b) => a-b);
+        for (let i = 1; i < cuts.length; i++) {
+          const a = cuts[i - 1], z = cuts[i];
+          if (a === z) continue;
+          const target = a >= start && z <= end && n.type !== 'atom' && n.type !== 'break' &&
+            (kind === 'code' || n.type !== 'code');
+          const raw = n.value.slice(a - n.start, z - n.start);
+          if (!raw.trim() && n.type !== 'atom') continue;
+          let names = n.type === 'code' ? styles.concat('code') : styles;
+          if (target && desired !== undefined) {
+            names = names.filter(k => k !== kind);
+            if (desired) names = kind === 'code' ? ['code'] : names.concat(kind);
+          }
+          const key = JSON.stringify([Array.from(new Set(names)).sort(), n.type === 'atom' ? n.raw : '']);
+          const prev = runs[runs.length - 1];
+          const value = raw.replace(/\s/g, '');
+          if (prev && prev.key === key) prev.value += value;
+          else runs.push({ key, value });
+        }
+      }
+    }
+    visit(nodes, []);
+    return JSON.stringify(runs);
+  }
+
+  MF.inlineStylePlan = function (src, kind, opts, start = 0, end = Infinity) {
+    const nodes = parse(src, opts);
+    const text = plainText(nodes);
+    if (start >= text.length || end <= 0) return { length: text.length, skip: true };
+    const active = covered(nodes, start, end, kind);
+    if (active === null) return { length: text.length, skip: true };
+    return { length: text.length, active, build(remove) {
+      if (active && !remove) return src;
+      for (const alt of [false, true]) {
+        const result = rewrite(nodes, kind, start, end, remove, alt);
+        if (result === null || result.split('\n').some(line => MF.RE.fence.test(line))) return null;
+        const after = parse(result, opts);
+        if (plainText(after) === text && signature(nodes, kind, start, end, !remove) ===
+            signature(after, kind, start, end)) return result;
+      }
+      return null;
+    } };
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

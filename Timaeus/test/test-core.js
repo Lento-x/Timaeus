@@ -62,7 +62,30 @@ function formatAll(raw, kind, settings = {}) {
   eq('paragraph with initial underline remains editable', MF.lex('<u>甲</u> **乙**').blocks[0].type, 'paragraph');
   eq('multiline raw HTML remains a block', MF.lex('<u>\n甲\n</u>').blocks[0].type, 'html');
   const mixed = formatAll('**甲**及乙\n\n丙', 'bold');
-  eq('existing bold span does not terminate the outer span', MF.renderInline(mixed.split('\n')[0]), '<strong><strong>甲</strong>及乙</strong>');
+  eq('existing bold span does not terminate the outer span', MF.renderInline(mixed.split('\n')[0]), '<strong>甲及乙</strong>');
+}
+
+{
+  const opts = {strike:true, mark:true, html:true, tasks:true};
+  for (const [kind, input, expected] of [
+    ['strike','~~甲~~和乙','~~甲和乙~~'],
+    ['mark','==甲==和乙','==甲和乙=='],
+    ['bold','A_B **bold** C','**A_B bold C**'],
+    ['mark','**甲\n乙**','==**甲\n乙**=='],
+    ['bold','甲\\\n乙','**甲**\\\n**乙**'],
+    ['code','前\x60\x60甲\x60\x60后','\x60前甲后\x60'],
+    ['code','**甲**','\x60甲\x60']
+  ]) {
+    const changed = formatAll(input + '\n\n段', kind, opts);
+    eq('mixed syntax ' + kind + ' ' + input, changed.split('\n\n')[0], expected);
+    eq('no accidental fence ' + input, MF.lex(changed + '\n\n# 末尾').blocks.at(-1).type, 'heading');
+  }
+  eq('list unwrap keeps nested code literal',
+    formatAll('- 甲\n\n  ~~~\n  - 保留\n  ~~~\n\n丙','paragraph',opts), '甲\n\n~~~\n- 保留\n~~~\n\n丙');
+  eq('list unwrap does not flatten nested items',formatAll('- 甲\n  - 子项\n- 乙\n\n丙','paragraph',opts),
+    '甲\n- 子项\n\n乙\n\n丙');
+  eq('unsafe conversion keeps whole selection',
+    formatAll('\x60# 标题\x60\n\n\x60文字\x60','code',opts), '\x60# 标题\x60\n\n\x60文字\x60');
 }
 
 /* ============ 1. Round-trip losslessness is the hard contract ============ */

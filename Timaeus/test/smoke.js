@@ -446,6 +446,7 @@ async function runSmoke() {
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
   async function editingCases() {
     await require('./quote-boundaries.js')({run, sendKey, rec});
+    await require('./format-boundaries.js')({run, sendKey, rec});
   }
   if (process.env.TIMAEUS_SMOKE_EDITING === '1') {
     await editingCases();

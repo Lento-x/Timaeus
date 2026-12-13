@@ -2,10 +2,10 @@
  * blocks. Build one Markdown replacement before touching the document. */
 (function (global) {
   'use strict';
-  const Editor = global.MF.Editor;
+  if (typeof module !== 'undefined' && module.exports) require('./format-inline.js');
+  const MF = global.MF, Editor = MF.Editor;
   const inline = { bold: '**', italic: '*', underline: '<u>', strike: '~~', mark: '==', code: '\x60' };
   const blockKinds = /^(quote|paragraph|h[1-6]|list|olist|tasklist)$/;
-  const marker = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/;
   const heading = /^ {0,3}#{1,6}(?:[ \t]+|$)/;
 
   function selection(editor) {
@@ -20,95 +20,50 @@
     return { start, end, reversed: sel.anchorNode === r.endContainer && sel.anchorOffset === r.endOffset };
   }
 
-  // A visible offset can include links, escaped characters and other hidden
-  // syntax. Only cut at a boundary we can match to the original bytes.
-  function boundary(editor, idx, offset, from, body, opts, wholeBlock) {
-    if (offset === 0) return 0;
-    if (offset === Infinity) return body.length;
-    const root = editor.docBlockRoot(idx, opts);
-    const length = editor.charOffsetAtPoint(root, root, root.childNodes.length);
-    if (offset >= length) return body.length;
-    if (wholeBlock) return from ? 0 : body.length;
-    const normalized = body.replace(/\r\n/g, '\n');
-    const fragment = (a, b) => editor.markdownFromSelectionRange(editor.docBlockRange(root, a, b),
-      Object.assign({}, opts, { hadNewline: false })).replace(/\r\n/g, '\n');
-    let at;
-    if (normalized === root.textContent) at = offset;
-    else {
-      const prefix = fragment(0, offset), suffix = fragment(offset, Infinity);
-      if (prefix && normalized.startsWith(prefix)) at = prefix.length;
-      else if (suffix && normalized.endsWith(suffix)) at = normalized.length - suffix.length;
-      else return -1;
-    }
-    return Editor.sourceSliceOffset(body, at);
-  }
-
-  // Remove only a wrapper covering the full selection. If several styles
-  // are stacked, retain the others when an inner style is switched off.
-  const wrappers = [
-    ['bold','**'], ['bold','__'], ['italic','*'], ['italic','_'],
-    ['mark','=='], ['strike','~~'], ['strike','~'], ['underline','<u>','</u>']
-  ];
-  function withoutStyle(text, kind, depth = 0) {
-    if (depth > 12) return null;
-    const both = /^(\*{3}|_{3})(.+)\1$/.exec(text);
-    if (both && !both[2].includes(both[1]) && (kind === 'bold' || kind === 'italic')) {
-      const keep = both[1].slice(kind === 'bold' ? 2 : 1);
-      return keep + both[2] + keep;
-    }
-    for (const [style, open, close = open] of wrappers) {
-      if (!text.startsWith(open) || !text.endsWith(close)) continue;
-      const inner = text.slice(open.length, -close.length);
-      if (!inner.trim() || inner.includes(close)) continue;
-      if (style === kind) return inner;
-      const off = withoutStyle(inner, kind, depth + 1);
-      return off === null ? null : open + off + close;
-    }
-    return null;
-  }
-
-  function inlineEdit(kind, text) {
-    let open = inline[kind], close = kind === 'underline' ? '</u>' : open;
-    if (kind === 'code') {
-      const existing = /^(\x60+)(?!\x60)([\s\S]+?)\1$/.exec(text);
-      if (existing && !existing[2].includes(existing[1])) {
-        return { active: true, off: existing[2].replace(/^ (.*) $/, '$1') };
-      }
-      const width = (text.match(/\x60+/g) || []).reduce((n, run) => Math.max(n, run.length + 1), 1);
-      open = close = '\x60'.repeat(width);
-      if (/^\x60|\x60$/.test(text)) { open += ' '; close = ' ' + close; }
-    } else {
-      const off = withoutStyle(text, kind);
-      if (off !== null) return { active: true, off };
-      // A new asterisk pair would close on the first existing span.
-      if ((kind === 'bold' || kind === 'italic') && text.includes(open) &&
-          !/^\*{1,2}[^*]+\*{1,2}$/.test(text) && !text.includes('_')) {
-        open = close = '_'.repeat(open.length);
-      }
-    }
-    return { active: false, on: open + text + close };
-  }
-
   function inlineParts(parts, kind, block, body, start, end, opts) {
-    global.MF.visitTextLines(block, body, opts, (from, to) => {
-      const left = Math.max(start, from), right = Math.min(end, to);
-      if (left >= right) return;
-      const selected = body.slice(left, right);
-      const text = selected.trim();
-      if (!text) return;
-      const at = left + selected.indexOf(text);
-      parts.push({ at, length: text.length, ...inlineEdit(kind, text) });
+    let offset = 0, safe = true;
+    MF.visitTextParagraphs(block, body, opts, ranges => {
+      if (!ranges.length) return;
+      const src = ranges.map(r => body.slice(r.start, r.end)).join('\n');
+      const plan = MF.inlineStylePlan(src, kind, opts, Math.max(0, start - offset), end - offset);
+      offset += plan.length;
+      if (plan.skip) return;
+      const at = ranges[0].start, length = ranges[ranges.length - 1].end - at;
+      const value = plan.build(plan.active);
+      if (value === null) { safe = false; return; }
+      const lines = value.split('\n');
+      if (lines.length !== ranges.length) { safe = false; return; }
+      const changed = lines.map((line, i) => (i ? body.slice(ranges[i - 1].end, ranges[i].start) : '') + line).join('');
+      parts.push({at, length, active: plan.active, on: changed, off: changed});
     });
+    return safe;
   }
 
-  function blockEdit(kind, b, body, number) {
+  // Strip actual list prefixes only. Dedent continuation lines by the
+  // container width, leaving code, quoted text and nested markers intact.
+  function unwrapList(b, body, opts) {
+    const lines = body.split(/\r?\n/);
+    const eol = body.includes('\r\n') ? '\r\n' : '\n';
+    const out = [];
+    for (const item of b.items) {
+      const group = lines.slice(item.start - b.start, item.end - b.start);
+      group[0] = group[0].slice(item.prefix);
+      if (opts.tasks !== false) group[0] = group[0].replace(/^ {0,3}\[[ xX]\][ \t]+/, '');
+      for (let i = 1; i < group.length; i++) group[i] = MF.dedent(group[i], item.indent);
+      if (out.length && out[out.length - 1].trim()) out.push('');
+      for (const line of group) out.push(line);
+    }
+    return out.join(eol);
+  }
+
+  function blockEdit(kind, b, body, number, opts) {
     if (kind === 'quote') {
       const active = b.type === 'quote';
       return { active, on: '> ' + body.replace(/\n/g, '\n> '), off: body.replace(/^ {0,3}>[ \t]?/gm, '') };
     }
     if (kind === 'paragraph') {
       const off = b.type === 'quote' ? body.replace(/^ {0,3}>[ \t]?/gm, '') :
-        b.type === 'list' ? body.split(/(\r?\n)/).map(s => s.replace(marker, '')).join('') : stripHeading(b, body);
+        b.type === 'list' ? unwrapList(b, body, opts) : stripHeading(b, body);
       return { active: false, on: off };
     }
     if (b.type !== 'paragraph' && b.type !== 'heading') return null;
@@ -132,7 +87,7 @@
     if (this.ui.getMode() === 'source' || (!inline[kind] && !blockKinds.test(kind))) {
       return message('请在单个区块中使用此操作。');
     }
-    const opts = this.ui.getRenderOpts();
+    const opts = { ...this.ui.getRenderOpts(), katex: false };
     if ((kind === 'mark' && !opts.mark) || (kind === 'strike' && !opts.strike) ||
         (kind === 'underline' && !opts.html) || (kind === 'tasklist' && !opts.tasks)) {
       return message('请先在 Markdown 设置中启用对应语法。');
@@ -149,16 +104,28 @@
     for (let i = first; i <= last; i++) {
       const b = this.doc.getBlock(i), raw = this.doc.getBlockText(b);
       const parts = [];
-      records.push({ raw, parts });
+      records.push({ raw, parts, type: b.type });
       if (b.empty || !/^(paragraph|heading|quote|list)$/.test(b.type)) continue;
       const body = raw.replace(/\r?\n$/, '');
-      const left = i === first ? boundary(this, i, start.charOffset, true, body, opts, !inline[kind]) : 0;
-      const right = i === last ? boundary(this, i, end.charOffset, false, body, opts, !inline[kind]) : body.length;
-      if (left < 0 || right < 0) return message('选区边界位于复杂语法中，请调整选区。');
-      if (left >= right) continue;
-      if (inline[kind]) inlineParts(parts, kind, b, body, left, right, opts);
-      else {
-        const edit = blockEdit(kind, b, body, number);
+      const left = i === first ? start.charOffset : 0;
+      const right = i === last ? end.charOffset : Infinity;
+      if (right === 0 || left === Infinity) continue;
+      if (inline[kind]) {
+        let ok;
+        try { ok = inlineParts(parts, kind, b, body, left, right, opts); }
+        catch (err) {
+          if (!(err instanceof RangeError)) throw err;
+          return message('选区语法嵌套过深，已保留原文。');
+        }
+        if (!ok) {
+          return message('该选区包含无法安全转换的语法，已保留原文。');
+        }
+      } else {
+        if (left > 0) {
+          const root = this.docBlockRoot(i, opts);
+          if (left >= this.charOffsetAtPoint(root, root, root.childNodes.length)) continue;
+        }
+        const edit = blockEdit(kind, b, body, number, opts);
         if (edit) number++;
         if (edit) parts.push({ at: 0, length: body.length, ...edit });
       }
@@ -167,7 +134,8 @@
     }
     if (!hasEdits) return message('选区中没有适用的文本段落。');
     let changed = false;
-    const result = records.map(({ raw, parts }) => {
+    let unsafe = false;
+    const result = records.map(({ raw, parts, type }) => {
       let out = '', pos = 0;
       for (const edit of parts) {
         out += raw.slice(pos, edit.at);
@@ -175,9 +143,17 @@
         pos = edit.at + edit.length;
       }
       out += raw.slice(pos);
-      if (out !== raw) changed = true;
+      if (out !== raw) {
+        changed = true;
+        if (inline[kind]) {
+          const li = new MF.LineIndex(out.replace(/\r?\n$/, ''));
+          const parsed = MF.scan(li, 0, li.count, [], 1, opts);
+          if (parsed.length !== 1 || parsed[0].type !== type) unsafe = true;
+        }
+      }
       return out;
     }).join('');
+    if (unsafe) return message('此次格式可能改变段落结构，已保留原文。');
     if (!changed) return true;
     const count = this.doc.blockCount();
     if (this.doc.mergeBlocks(first, last, result) < 0) return message('无法应用格式，原文已保留。');

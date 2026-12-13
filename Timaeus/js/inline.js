@@ -315,12 +315,12 @@
       if (!m || !m[0].length) continue;
       if (r.guard && !r.guard(src, at, m, opts)) continue;
       var html = r.fn(m, src, at, opts);
-      if (html !== null) return { html: html, end: at + m[0].length, trim: !!r.trim };
+      if (html !== null) return { html: html, end: at + m[0].length, trim: !!r.trim, name: r.n };
     }
     return null;
   }
 
-  function render(src, opts) {
+  function render(src, opts, onToken) {
     src = String(src == null ? '' : src);
     if (!src) return '';
     var out = [];
@@ -340,7 +340,7 @@
           var delim = '~'.repeat(strike.size);
           var attrs = strike.size === 1 && !(opts && (opts.forClipboard || opts.forExport)) ?
             ' data-mf-open="~" data-mf-close="~"' : '';
-          hit = { html: '<del' + attrs + '>' + render(src.slice(pos + strike.size, strike.end - strike.size), opts) +
+          hit = { name: 'strike', html: '<del' + attrs + '>' + render(src.slice(pos + strike.size, strike.end - strike.size), opts) +
             '</del>', end: strike.end };
         }
       }
@@ -352,6 +352,7 @@
       // emitted HTML carries no dead spaces.
       if (hit.trim) seg = seg.replace(/[ \t]+$/, '');
       if (seg) out.push(escapeHtml(seg));
+      if (onToken) onToken(hit.name || 'bare', pos, hit.end, hit.html);
       out.push(hit.html);
       textStart = hit.end;
       candidates.lastIndex = hit.end;
