@@ -842,6 +842,25 @@
     return false;
   }
 
+  // Measure several non-overlapping descendants in one walk, with the same
+  // chrome filtering and atomic offsets used by pointAtCharOffset.
+  Editor.prototype.selectionSpans = function (root, elements) {
+    const targets = new Map(elements.map(el => [el, null]));
+    let offset = 0;
+    walkSelectionText(root, (leaf, value, index, atom) => {
+      const start = offset, length = visibleTextLength(value);
+      offset += atom ? Math.max(1, length) : length;
+      for (let el = leaf; el && el !== root; el = el.parentNode) {
+        if (!targets.has(el)) continue;
+        const span = targets.get(el);
+        if (span) span.end = offset;
+        else targets.set(el, {start, end: offset});
+        break;
+      }
+    });
+    return Array.from(targets.values());
+  };
+
   Editor.prototype.charOffsetAtPoint = function (view, node, offset) {
     if (!view || !node || !view.contains(node)) return 0;
     var prefix = document.createRange();

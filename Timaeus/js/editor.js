@@ -2465,6 +2465,11 @@
     if (!FORMAT_ACTION.test(kind)) return false;
     var selectionIdx = this.selectionIndex();
     if (selectionIdx === -2) return this.formatSelection(kind);
+    if (selectionIdx >= 0 && this.ui.getMode() !== 'source' &&
+        /^(quote|list)$/.test(this.doc.getBlock(selectionIdx).type) && !global.getSelection().isCollapsed &&
+        /^(quote|paragraph|list|olist|tasklist|bold|italic|strike|mark|underline|code)$/.test(kind)) {
+      return this.formatSelection(kind);
+    }
     var range = selectionIdx >= 0 ? this.currentRange() : null;
     var idx = selectionIdx >= 0 ? selectionIdx : this.editing;
     if (idx < 0 && this.lastIndex >= 0 && this.doc.getBlock(this.lastIndex)) idx = this.lastIndex;

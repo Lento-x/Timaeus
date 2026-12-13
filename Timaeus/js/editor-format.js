@@ -20,12 +20,29 @@
     return { start, end, reversed: sel.anchorNode === r.endContainer && sel.anchorOffset === r.endOffset };
   }
 
-  function inlineParts(parts, kind, block, body, start, end, opts) {
+  function inlineParts(parts, kind, block, body, start, end, opts, editor, idx) {
+    let spans = null, k = 0;
+    if ((start || end !== Infinity) && (block.type === 'list' || block.type === 'quote')) {
+      const root = editor.docBlockRoot(idx, opts);
+      const elements = [...root.querySelectorAll('p.mf-p,.mf-h')].filter(el =>
+        !el.closest('table,.mf-html,.mf-fn-body') && !el.matches('p:has(> br:only-child)'));
+      spans = editor.selectionSpans(root, elements);
+    }
     let offset = 0, safe = true;
     MF.visitTextParagraphs(block, body, opts, ranges => {
       if (!ranges.length) return;
       const src = ranges.map(r => body.slice(r.start, r.end)).join('\n');
+      if (spans) {
+        const span = spans[k++];
+        if (!span) { safe = false; return; }
+        if (start >= span.end || end <= span.start) return;
+        offset = span.start;
+      }
       const plan = MF.inlineStylePlan(src, kind, opts, Math.max(0, start - offset), end - offset);
+      if (spans && (start > offset || end < spans[k - 1].end) && plan.length !== spans[k - 1].end - offset) {
+        safe = false;
+        return;
+      }
       offset += plan.length;
       if (plan.skip) return;
       const at = ranges[0].start, length = ranges[ranges.length - 1].end - at;
@@ -36,7 +53,7 @@
       const changed = lines.map((line, i) => (i ? body.slice(ranges[i - 1].end, ranges[i].start) : '') + line).join('');
       parts.push({at, length, active: plan.active, on: changed, off: changed});
     });
-    return safe;
+    return safe && (!spans || k === spans.length);
   }
 
   // Strip actual list prefixes only. Dedent continuation lines by the
@@ -56,6 +73,114 @@
     return out.join(eol);
   }
 
+  function lengthOf(editor, root) {
+    return editor.charOffsetAtPoint(root, root, root.childNodes.length);
+  }
+
+  // Only the endpoints need DOM measurements. Map direct list items or
+  // quote children to the parser's line ranges, never to apparent markers.
+  function selectedContainer(editor, i, b, body, left, right, opts) {
+    if (!left && right === Infinity) return { body, block: b };
+    const root = editor.docBlockRoot(i, opts);
+    if (left >= lengthOf(editor, root)) return { empty: true };
+    if (b.type !== 'list' && b.type !== 'quote') return { body, block: b };
+    const lines = body.split(/\r?\n/);
+    const eol = body.includes('\r\n') ? '\r\n' : '\n';
+    const list = b.type === 'list';
+    const host = root.querySelector(list ? '.mf-list' : '.mf-quote');
+    if (!host) return null;
+    let units;
+    if (list) units = b.items.map(item => ({start:item.start - b.start, end:item.end - b.start}));
+    else {
+      const li = new MF.LineIndex(lines.map(line => line.replace(/^ {0,3}>[ \t]?/, '')).join('\n'));
+      units = MF.scan(li, 0, li.count, [], 1, opts).filter(child => child.type !== 'blank');
+    }
+    const elements = Array.from(host.children).filter(el => !el.matches('p:has(> br:only-child)') || el.textContent);
+    if (elements.length !== units.length) return null;
+    const spans = editor.selectionSpans(root, elements);
+    let first = -1, last = -1;
+    for (let k = 0; k < units.length; k++) {
+      const span = spans[k];
+      if (!span) continue;
+      if (right <= span.start) break;
+      if (left < span.end) {
+        if (first < 0) first = k;
+        last = k;
+      }
+    }
+    if (first < 0) return { empty: true };
+    const start = first === 0 ? 0 : units[first].start;
+    let end = last === units.length - 1 ? lines.length : units[last].end;
+    while (end < lines.length && end > start && !lines[end - 1].trim()) end--;
+    const before = lines.slice(0, start), after = lines.slice(end);
+    if (!list && before.length && /^ {0,3}>[ \t]*$/.test(before.at(-1))) before.pop();
+    if (!list && after.length && /^ {0,3}>[ \t]*$/.test(after[0])) after.shift();
+    const prefix = before.length ? before.join(eol) + eol + (before.at(-1).trim() ? eol : '') : '';
+    const suffix = after.length ? (after[0].trim() ? eol : '') + eol + after.join(eol) : '';
+    const block = list ? { type: 'list', ordered:b.ordered, start: b.start + start, items: b.items.slice(first, last + 1) } : b;
+    return { block, body: lines.slice(start, end).join(eol), prefix, suffix };
+  }
+
+  // A replacement can join a list immediately outside either end. Find
+  // the new container from its source line and exclude the neighbouring items.
+  function locateEdge(editor, line, from, opts) {
+    const doc = editor.doc;
+    let lo = 0, hi = doc.blockCount();
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (doc.sourceLineOf(mid) <= line) lo = mid;
+      else hi = mid;
+    }
+    const b = doc.getBlock(lo);
+    const local = line - doc.sourceLineOf(lo);
+    if (b.type !== 'list' || (from ? !local : local >= b.end - b.start - 1)) return { idx: lo, extra: 0 };
+    const root = editor.docBlockRoot(lo, opts);
+    const list = root.querySelector('.mf-list');
+    if (!list) return null;
+    const spans = editor.selectionSpans(root, [...list.children]);
+    const item = b.items.findIndex(it => it.start <= b.start + local && it.end > b.start + local);
+    if (!spans[item]) return null;
+    return { idx: lo, extra: from ? spans[item].start : lengthOf(editor, root) - spans[item].end };
+  }
+
+  // Keep the distances from the outside edges, including when several
+  // paragraphs become one list, or a quote splits into separate blocks.
+  function restoreSelection(editor, bounds, first, last, tail, opts, range) {
+    const doc = editor.doc;
+    function edge(idx, distance, step) {
+      while (idx >= first && idx <= last) {
+        const b = doc.getBlock(idx);
+        if (!b) return null;
+        if (!b.empty && b.type !== 'blank') {
+          if (!distance) return { blockIdx: idx, blockId: b.id, charOffset: step > 0 ? 0 : Infinity };
+          const len = lengthOf(editor, editor.docBlockRoot(idx, opts));
+          if (distance < len || (distance === len && (step > 0 ? idx === last : idx === first))) {
+            return { blockIdx: idx, blockId: b.id, charOffset: step > 0 ? distance : len - distance };
+          }
+          distance -= len;
+        }
+        idx += step;
+      }
+      return null;
+    }
+    let head = bounds.start.charOffset;
+    if (range) {
+      const left = locateEdge(editor, range.start, true, opts);
+      const right = locateEdge(editor, range.end, false, opts);
+      if (!left || !right) return;
+      first = left.idx;
+      last = right.idx;
+      head += left.extra;
+      tail += right.extra;
+    }
+    const a = edge(first, head, 1);
+    const z = edge(last, tail, -1);
+    if (!a || !z || a.blockIdx > z.blockIdx) return;
+    editor._selAnchor = bounds.reversed ? z : a;
+    editor._docSel = { anchor: editor._selAnchor, focus: bounds.reversed ? a : z };
+    editor.syncDocSelectionVisual();
+  }
+
   function blockEdit(kind, b, body, number, opts) {
     if (kind === 'quote') {
       const active = b.type === 'quote';
@@ -66,11 +191,35 @@
         b.type === 'list' ? unwrapList(b, body, opts) : stripHeading(b, body);
       return { active: false, on: off };
     }
+    if (b.type === 'list' && /^(list|olist|tasklist)$/.test(kind)) {
+      const lines = body.split(/\r?\n/), eol = body.includes('\r\n') ? '\r\n' : '\n';
+      let active = true;
+      for (const item of b.items) {
+        const i = item.start - b.start;
+        const original = lines[i].slice(item.prefix);
+        const task = opts.tasks !== false && /^\[([ xX])\][ \t]+/.exec(original);
+        const prefix = kind === 'olist' ? number++ + '. ' :
+          kind === 'tasklist' ? '- [' + (task ? task[1] : ' ') + '] ' : '- ';
+        if (kind === 'tasklist' ? !task : task || !!b.ordered !== (kind === 'olist')) active = false;
+        lines[i] = prefix + original.slice(task ? task[0].length : 0);
+        const indent = kind === 'tasklist' ? 2 : prefix.length;
+        for (let n = i + 1; n < item.end - b.start && n < lines.length; n++) {
+          if (lines[n].trim()) lines[n] = ' '.repeat(indent) + MF.dedent(lines[n], item.indent);
+        }
+      }
+      return {active, on:lines.join(eol), off:unwrapList(b, body, opts)};
+    }
     if (b.type !== 'paragraph' && b.type !== 'heading') return null;
     const plain = stripHeading(b, body);
     if (/^h/.test(kind)) {
       const level = Number(kind[1]);
-      return { active: b.level === level, off: plain, on: '#'.repeat(level) + ' ' + plain };
+      const prefix = '#'.repeat(level) + ' ';
+      // Soft breaks belong to one paragraph. Respect explicit hard breaks as
+      // separate heading lines, and keep the source's line ending convention.
+      const on = prefix + plain.replace(/( {2,}|\\)?(\r?\n)[ \t]*/g, (all, hard, nl, at) =>
+        hard ? nl + prefix : /[\u3400-\u9fff]/.test(plain[at - 1]) &&
+          /[\u3400-\u9fff]/.test(plain[at + all.length]) ? '' : ' ');
+      return { active: b.level === level, off: plain, on };
     }
     const prefix = kind === 'olist' ? number + '. ' : kind === 'tasklist' ? '- [ ] ' : '- ';
     return { active: false, on: prefix + plain.replace(/\n/g, '\n' + ' '.repeat(prefix.length)) };
@@ -97,7 +246,7 @@
     if (this.composing || (this.editing >= 0 && !this.closeSelectionEditor())) return true;
     const { start, end } = bounds;
     const first = this.doc.indexOfId(start.blockId), last = this.doc.indexOfId(end.blockId);
-    if (first < 0 || last <= first) return message('选区已变化，请重新选择。');
+    if (first < 0 || last < first) return message('选区已变化，请重新选择。');
     const records = [];
     let hasEdits = false, remove = true;
     let number = 1;
@@ -112,7 +261,7 @@
       if (right === 0 || left === Infinity) continue;
       if (inline[kind]) {
         let ok;
-        try { ok = inlineParts(parts, kind, b, body, left, right, opts); }
+        try { ok = inlineParts(parts, kind, b, body, left, right, opts, this, i); }
         catch (err) {
           if (!(err instanceof RangeError)) throw err;
           return message('选区语法嵌套过深，已保留原文。');
@@ -121,13 +270,16 @@
           return message('该选区包含无法安全转换的语法，已保留原文。');
         }
       } else {
-        if (left > 0) {
-          const root = this.docBlockRoot(i, opts);
-          if (left >= this.charOffsetAtPoint(root, root, root.childNodes.length)) continue;
+        const scope = selectedContainer(this, i, b, body, left, right, opts);
+        if (!scope) return message('无法可靠定位所选段落，已保留原文。');
+        if (scope.empty) continue;
+        const { block, body: selected, prefix = '', suffix = '' } = scope;
+        const edit = blockEdit(kind, block, selected, number, opts);
+        if (edit) {
+          number += block.type === 'list' ? block.items.length : 1;
+          parts.push({ at: 0, length: body.length, active: edit.active,
+            on: prefix + edit.on + suffix, off: prefix + edit.off + suffix });
         }
-        const edit = blockEdit(kind, b, body, number, opts);
-        if (edit) number++;
-        if (edit) parts.push({ at: 0, length: body.length, ...edit });
       }
       if (parts.length) hasEdits = true;
       if (remove && parts.some(part => !part.active)) remove = false;
@@ -156,14 +308,15 @@
     if (unsafe) return message('此次格式可能改变段落结构，已保留原文。');
     if (!changed) return true;
     const count = this.doc.blockCount();
-    if (this.doc.mergeBlocks(first, last, result) < 0) return message('无法应用格式，原文已保留。');
-    if (count === this.doc.blockCount()) {
-      const a = { ...start, blockIdx: first, blockId: this.doc.getBlock(first).id };
-      const z = { ...end, blockIdx: last, blockId: this.doc.getBlock(last).id };
-      this._selAnchor = bounds.reversed ? z : a;
-      this._docSel = { anchor: this._selAnchor, focus: bounds.reversed ? a : z };
-      this.syncDocSelectionVisual();
+    const tail = end.charOffset === Infinity ? 0 :
+      Math.max(0, lengthOf(this, this.docBlockRoot(last, opts)) - end.charOffset);
+    let range;
+    if (!inline[kind] && this.doc.sourceLineOf) {
+      const base = this.doc.sourceLineOf(first);
+      range = { start: base, end: base + (result.match(/\n/g) || []).length - Number(result.endsWith('\n')) };
     }
+    if (this.doc.mergeBlocks(first, last, result) < 0) return message('无法应用格式，原文已保留。');
+    restoreSelection(this, bounds, first, last + this.doc.blockCount() - count, tail, opts, range);
     return true;
   };
 })(typeof window !== 'undefined' ? window : globalThis);

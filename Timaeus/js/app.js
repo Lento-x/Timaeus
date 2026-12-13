@@ -141,6 +141,7 @@
         getChangeSeq: function () { return self.doc.changeSeq; },
         getLi: function () { return self.li; },
         getPartitionEpoch: function () { return self.doc.partitionEpoch; },
+        sourceLineOf: function (idx) { return self.doc.sourceLineOf(idx); },
         blockCount: function () { return self.doc.blockCount(); },
         getBlock: function (idx) { return MF.readDocumentData(self.doc.getBlock(idx)); },
         getBlockText: function (blockOrIdx) {
