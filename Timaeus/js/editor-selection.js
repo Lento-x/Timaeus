@@ -1601,6 +1601,7 @@
   };
 
 
+  Editor.sourceSliceOffset = sourceSliceOffset;
   Editor.isWesternWordChar = isWesternWordChar;
   Editor.isCjkChar = isCjkChar;
   Editor.computePasteSpaces = computePasteSpaces;

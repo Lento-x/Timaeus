@@ -2458,7 +2458,7 @@
   Editor.prototype.applyFormat = function (kind) {
     if (!FORMAT_ACTION.test(kind)) return false;
     var selectionIdx = this.selectionIndex();
-    if (selectionIdx === -2) { this.ui.toast('跨区块选择时，请分别设置各区块的格式。'); return true; }
+    if (selectionIdx === -2) return this.formatSelection(kind);
     var range = selectionIdx >= 0 ? this.currentRange() : null;
     var idx = selectionIdx >= 0 ? selectionIdx : this.editing;
     if (idx < 0 && this.lastIndex >= 0 && this.doc.getBlock(this.lastIndex)) idx = this.lastIndex;
@@ -4218,5 +4218,6 @@
     require('./editor-widgets.js');
     require('./editor-history.js');
     require('./editor-selection.js');
+    require('./editor-format.js');
   }
 })(typeof window !== 'undefined' ? window : globalThis);

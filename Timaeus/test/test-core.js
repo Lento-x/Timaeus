@@ -26,6 +26,45 @@ for (const fence of ['~~~', F]) {
 function ok(name, cond, extra) { if (cond) pass++; else fails.push(name + (extra !== undefined ? ' :: ' + extra : '')); }
 function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want ' + JSON.stringify(b)); }
 
+// Exercise the virtual-selection path without building a DOM for any block.
+function formatAll(raw, kind, settings = {}) {
+  const {li, blocks} = MF.lex(raw, settings);
+  let result = raw;
+  const e = Object.create(MF.Editor.prototype);
+  e.editing = -1;
+  e.ui = { getMode: () => 'live', getRenderOpts: () => settings, toast: () => {} };
+  e.doc = {
+    getBlock: i => blocks[i], blockCount: () => blocks.length,
+    indexOfId: id => blocks.findIndex(b => b.id === id),
+    getBlockText: b => MF.blockText(li, b),
+    mergeBlocks: (first, last, value) => { result = value; return first; }
+  };
+  e.syncDocSelectionVisual = () => {};
+  e.selectDocument();
+  e.applyFormat(kind);
+  return result;
+}
+{
+  const plain = '甲\n\n乙\n\n丙';
+  eq('format independent quotes', formatAll(plain, 'quote'), '> 甲\n\n> 乙\n\n> 丙');
+  eq('toggle connected and independent quotes off', formatAll('> 甲\n>\n> 乙\n\n> 丙', 'quote'), plain);
+  eq('keep blank lines when mixing quotes with prose', formatAll('> 甲\n\n\n乙', 'quote'), '> 甲\n\n\n> 乙');
+  eq('apply headings to paragraphs', formatAll(plain, 'h2'), '## 甲\n\n## 乙\n\n## 丙');
+  eq('apply numbered list per paragraph', formatAll(plain, 'olist'), '1. 甲\n\n2. 乙\n\n3. 丙');
+  eq('task list retains continuation indent', formatAll('甲\n续\n\n乙', 'tasklist', {tasks:true}), '- [ ] 甲\n      续\n\n- [ ] 乙');
+  for (const [kind, flag] of [['mark','mark'],['strike','strike'],['underline','html'],['tasklist','tasks']]) {
+    eq('disabled syntax protects source ' + kind, formatAll(plain, kind, {[flag]:false}), plain);
+  }
+  eq('setext, hard break and task remain structural',
+    formatAll('标题\n===\n\n甲  \n乙\n\n- [x] 丙', 'bold'), '**标题**\n===\n\n**甲**  \n**乙**\n\n- [x] **丙**');
+  const table = '| A | B |\n| --- | --- |\n| 1 | 2 |';
+  eq('table remains intact', formatAll('甲\n\n' + table + '\n\n乙', 'italic'), '*甲*\n\n' + table + '\n\n*乙*');
+  eq('paragraph with initial underline remains editable', MF.lex('<u>甲</u> **乙**').blocks[0].type, 'paragraph');
+  eq('multiline raw HTML remains a block', MF.lex('<u>\n甲\n</u>').blocks[0].type, 'html');
+  const mixed = formatAll('**甲**及乙\n\n丙', 'bold');
+  eq('existing bold span does not terminate the outer span', MF.renderInline(mixed.split('\n')[0]), '<strong><strong>甲</strong>及乙</strong>');
+}
+
 /* ============ 1. Round-trip losslessness is the hard contract ============ */
 const doc = [
   '---', 'title: Demo', 'tags: [a, b]', '---', '',

@@ -194,11 +194,17 @@
     return null;
   }
 
+  // A complete inline underline emitted by the editor is paragraph content.
+  // A standalone opening tag can still introduce a raw HTML block.
+  function startsHtmlBlock(line) {
+    return RE.html.test(line) && !/^ {0,3}<u>.*<\/u>/i.test(line);
+  }
+
   /** True when a line unambiguously begins a new block (blocks lazy continuation). */
   function startsNewBlock(line, opts) {
     return RE.blank.test(line) || RE.atx.test(line) || RE.fence.test(line) ||
            RE.hr.test(line) || RE.quote.test(line) || RE.mathFence.test(line) ||
-           RE.html.test(line) || (opts.footnotes !== false && RE.footnoteDef.test(line));
+           startsHtmlBlock(line) || (opts.footnotes !== false && RE.footnoteDef.test(line));
   }
 
   /* ====================================================================== *
@@ -565,7 +571,7 @@
         var fn = RE.footnoteDef.exec(line);
         if (fn) res = scanFootnote(li, i, hardTo, fn, opts);
       }
-      if (!res && RE.html.test(line)) res = scanHtml(li, i, hardTo);
+      if (!res && startsHtmlBlock(line)) res = scanHtml(li, i, hardTo);
       if (!res && RE.indent4.test(line)) res = scanIndentedCode(li, i, hardTo);
       if (!res && opts.tables !== false && i + 1 < hardTo) {
         var d = li.get(i + 1);

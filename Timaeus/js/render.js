@@ -144,6 +144,41 @@
     return fragment;
   }
 
+  // Map editable lines to source offsets using exactly the container parsing
+  // used by renderQuote/renderList. Never treat nested code or tables as prose.
+  function visitTextLines(block, raw, opts, visit) {
+    var index = new MF.LineIndex(raw);
+    function walk(b, lines, base, depth) {
+      if (depth > MAX_DEPTH) return;
+      function descend(inner, offset, fragment) {
+        fragment.blocks.forEach(function (child) {
+          var body = inner.slice(child.start, child.end);
+          if (fragment.task && fragment.task.line === child.start) body[0] = body[0].replace(TASK_MARKER, '');
+          walk(child, body, offset + child.start, depth + 1);
+        });
+      }
+      if (b.type === 'quote') {
+        var inner = quoteLines(lines);
+        descend(inner, base, parseLines(inner, opts));
+      } else if (b.type === 'list') {
+        for (var i = 0; i < b.items.length; i++) {
+          var item = b.items[i], content = listItemLines(lines, b, item);
+          descend(content, base + item.start - b.start, listFragment(content, opts));
+        }
+      } else if (b.type === 'paragraph' || b.type === 'heading') {
+        if (b.setext) lines.pop();
+        lines.forEach(function (line, n) {
+          var end = index.lineEnd(base + n);
+          var text = b.type === 'heading' && !b.setext ? line.replace(/^ {0,3}#{1,6}[ \t]*/, '') : line;
+          var start = end - text.length;
+          if (b.type === 'heading' && !b.setext) text = text.replace(/[ \t]+#+[ \t]*$/, '');
+          visit(start, start + text.length);
+        });
+      }
+    }
+    walk(block, raw.split(/\r?\n/), 0, 0);
+  }
+
   function renderList(li, b, opts, depth, offsets) {
     var tag = b.ordered ? 'ol' : 'ul';
     var out = ['<' + tag + ' class="mf-list' + (b.tight ? ' mf-tight' : '') + '"' +
@@ -457,6 +492,7 @@
   MF.blockToPlainText = blockToPlainText;
   MF.renderDocument = renderDocument;
   MF.renderLines = renderLines;
+  MF.visitTextLines = visitTextLines;
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;
 

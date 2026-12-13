@@ -601,6 +601,82 @@ async function runSmoke() {
   const historyUI = await run('(function(){var a=window.__app;var u=document.getElementById("btn-undo"),r=document.getElementById("btn-redo");var afterUndo={u:u.disabled,r:r.disabled};a.redo();var afterRedo={u:u.disabled,r:r.disabled};a.undo();return {afterUndo:afterUndo,afterRedo:afterRedo};})()');
   rec('undo/redo buttons track history state', historyUI.afterUndo.u && !historyUI.afterUndo.r && !historyUI.afterRedo.u && historyUI.afterRedo.r, historyUI);
 
+  await run('(' + (async () => {
+    const a = window.__app;
+    await a.openText('测试\n\n测试\n\n测试', 'multi-format.md', null);
+    a.editor.selectDocument();
+    return true;
+  }).toString() + ')()');
+  await sendKey('B', ['control']);
+  const multiFormat = await run('(' + (async () => {
+    const a = window.__app, e = a.editor;
+    const click = kind => document.querySelector('#toolbar [data-act="' + kind + '"]').click();
+    const results = { bold: a.serialize(), strong: a.dom.content.querySelectorAll('strong').length };
+    click('bold');
+    results.toggled = a.serialize();
+    click('quote');
+    results.quoted = a.serialize();
+    results.bars = a.dom.content.querySelectorAll('blockquote').length;
+    a.undo();
+    results.undo = a.serialize();
+    a.redo();
+    results.redo = a.serialize();
+    const select = async raw => {
+      await a.openText(raw, 'multi-format.md', null);
+      e.selectDocument();
+    };
+    for (const [kind, open, close = open] of [['italic', '*'], ['mark', '=='], ['strike', '~~'], ['underline', '<u>', '</u>'], ['code', '\x60']]) {
+      await select('甲\n\n乙\n\n丙');
+      click(kind);
+      const actual = a.serialize();
+      click(kind);
+      results[kind] = actual === ['甲','乙','丙'].map(t => open + t + close).join('\n\n') && a.serialize() === '甲\n\n乙\n\n丙' || [actual, a.serialize()];
+    }
+    await a.openText('前甲\n\n乙\n\n丙后', 'partial.md', null);
+    const ps = a.dom.content.querySelectorAll('.mf-p');
+    getSelection().setBaseAndExtent(ps[2].firstChild, 1, ps[0].firstChild, 1);
+    click('bold');
+    results.partial = a.serialize();
+    click('bold');
+    results.partialOff = a.serialize();
+    await select('**甲**\n\n乙\n\n\x60\x60\x60js\nx\n\x60\x60\x60\n\n丙');
+    click('bold');
+    results.mixed = a.serialize();
+    await select('甲\r\n续行\r\n\r\n> 乙\r\n\r\n丙\r\n');
+    click('quote');
+    results.crlf = a.serialize();
+    await select('## 标题 ##\n\n> 甲\n>\n> ~~~js\n> x\n> ~~~\n\n- [x] 乙\n  - 丙\n\n正文');
+    click('bold');
+    results.containers = a.serialize();
+    await select('甲\n\n乙');
+    click('bold');
+    click('italic');
+    click('mark');
+    click('italic');
+    results.stack = a.serialize();
+    const long = Array.from({ length: 300 }, (_, i) => '段' + i);
+    await select(long.join('\n\n'));
+    click('strike');
+    results.virtual = a.serialize() === long.map(t => '~~' + t + '~~').join('\n\n');
+    a.undo();
+    results.longUndo = a.serialize() === long.join('\n\n');
+    return results;
+  }).toString() + ')()');
+  const mf = multiFormat;
+  rec('multi-block format via shortcut, toolbar and single undo/redo',
+    mf.bold === '**测试**\n\n**测试**\n\n**测试**' && mf.strong === 3 && mf.toggled === '测试\n\n测试\n\n测试' &&
+    mf.quoted === '> 测试\n\n> 测试\n\n> 测试' && mf.bars === 3 && mf.undo === mf.toggled && mf.redo === mf.quoted, mf);
+  rec('multi-block format toggles inline styles per paragraph',
+    ['italic','mark','strike','underline','code'].every(k => mf[k] === true), mf);
+  rec('multi-block format reversed partial endpoints and mixed styles',
+    mf.partial === '前**甲**\n\n**乙**\n\n**丙**后' && mf.partialOff === '前甲\n\n乙\n\n丙后' &&
+    mf.mixed === '**甲**\n\n**乙**\n\n\x60\x60\x60js\nx\n\x60\x60\x60\n\n**丙**', mf);
+  rec('multi-block format preserves container syntax, nested code and stacked styles',
+    mf.containers === '## **标题** ##\n\n> **甲**\n>\n> ~~~js\n> x\n> ~~~\n\n- [x] **乙**\n  - **丙**\n\n**正文**' &&
+    mf.stack === '==**甲**==\n\n==**乙**==', mf);
+  rec('multi-block format respects CRLF, virtual selection and undo',
+    mf.crlf === '> 甲\r\n> 续行\r\n\r\n> 乙\r\n\r\n> 丙\r\n' && mf.virtual && mf.longUndo, mf);
+
   const splitHistory = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("第一段"+nl,"split-history.md",null);var before=a.serialize(),beforeCount=a.blocks.length;a.applyEdit(0,"第一段"+nl+nl+"第二段"+nl);var split=a.serialize()==="第一段"+nl+nl+"第二段"+nl&&a.blocks.length===beforeCount+2;a.undo();var undone=a.serialize()===before&&!a.dirty;a.redo();var redone=a.serialize()==="第一段"+nl+nl+"第二段"+nl&&a.dirty;return {split:split,undone:undone,redone:redone,count:a.blocks.length,raw:a.serialize()};})()');
   rec('split-block undo/redo restores the whole range and saved state', splitHistory.split && splitHistory.undone && splitHistory.redone, splitHistory);
   const saveRace = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),oldSave=PF.save,release;await a.openText("旧"+nl,"save-race.md",null);a.filePath="save-race.md";a.fileMtime=1;a.applyEdit(0,"第一次"+nl);PF.save=function(){return new Promise(function(resolve){release=resolve;});};var pending=a.save();a.applyEdit(0,"第二次"+nl);release({ok:true,path:"save-race.md",mtime:2});var saved=await pending;PF.save=oldSave;var ok=saved&&a.dirty&&a.serialize()==="第二次"+nl;return {ok:ok,dirty:a.dirty,raw:a.serialize()};})()');
@@ -2357,6 +2433,14 @@ async function runSmoke() {
       reverseCopy === 'Alpha start\n\nBravo ',
       { originalAnchor, withinBlock, forward, expanded, shrunk, reversed, forwardCopy, reverseCopy });
 
+    await sendKey('Q', ['control', 'shift']);
+    const shiftQuoted = await run('window.__app.serialize()');
+    await sendKey('Z', ['control']);
+    const shiftUndone = await run('window.__app.serialize()');
+    rec('multi-block format real reversed Shift+click and Ctrl+Shift+Q quote only touched paragraphs',
+      shiftQuoted === '> Alpha start\n\n> Bravo anchor\n\nCharlie middle\n\nDelta final\n' && shiftUndone === shiftMd,
+      { shiftQuoted, shiftUndone });
+
     const filler = ' A belief asks for reasons, and our reasons in turn invite new questions about what we know.'.repeat(6);
     const book = [];
     const paragraphIndex = [];
@@ -2460,11 +2544,23 @@ async function runSmoke() {
       wheelDrag = await docSelectionState();
       if (wheelDrag.bounds?.end.blockIdx > 120) break;
     }
+    // The overscan window can mount the target before it is visible. Wait
+    // for the measured endpoint to settle away from the auto-scroll edges.
+    let dragTail;
     for (let attempt = 0; attempt < 5; attempt++) {
       await scrollToParagraph(300);
-      if (await run(`Array.from(document.querySelectorAll('#write .mf-p')).some(p => p.textContent.startsWith(${JSON.stringify(label(300))}))`)) break;
+      const ready = await run('(' + (async (prefix) => {
+        const p = Array.from(document.querySelectorAll('#write .mf-p')).find(p => p.textContent.startsWith(prefix));
+        if (!p) return false;
+        const before = p.getBoundingClientRect().bottom;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const bottom = p.getBoundingClientRect().bottom;
+        const rect = window.__app.dom.scroller.getBoundingClientRect();
+        return p.isConnected && bottom === before && bottom > rect.top + 36 && bottom < rect.bottom - 36;
+      }).toString() + ')(' + JSON.stringify(label(300)) + ')');
+      if (ready) { dragTail = await paragraphPoint(label(300), 'end'); break; }
     }
-    const dragTail = await paragraphPoint(label(300), 'end');
+    if (!dragTail) throw new Error('Unable to stabilize drag endpoint at paragraph 300');
     win.webContents.sendInputEvent({ type: 'mouseMove', ...dragTail, modifiers: ['leftButtonDown'] });
     await wait(30);
     win.webContents.sendInputEvent({ type: 'mouseUp', ...dragTail, button: 'left', clickCount: 1 });

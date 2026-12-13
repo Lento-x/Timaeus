@@ -577,7 +577,7 @@
     var bar = this.dom.floatBar;
     if (!bar) return;
     if (!sel || sel.isCollapsed || !view || this.mode === 'source' ||
-        (this.editor && (this.editor.mouseSelecting || this.editor.selectionIndex() === -2))) {
+        (this.editor && this.editor.mouseSelecting)) {
       bar.classList.add('hidden');
       return;
     }
@@ -599,6 +599,15 @@
     var left = Math.max(12, Math.min(wrapRect.width - barW - 12, (rect.left - wrapRect.left) + rect.width / 2 - barW / 2));
     var top = rect.top - wrapRect.top - 44;
     if (top < 8) top = rect.bottom - wrapRect.top + 8;
+    if (this.editor && this.editor.selectionIndex() === -2) {
+      // Keep Shift+click targets in the preceding and following paragraphs clear.
+      left = rect.right - wrapRect.left + 12;
+      top = Math.max(8, rect.top - wrapRect.top);
+      if (left + barW + 12 > wrapRect.width || top + bar.offsetHeight > wrapRect.height) {
+        bar.classList.add('hidden');
+        return;
+      }
+    }
     bar.style.left = Math.round(left) + 'px';
     bar.style.top = Math.round(top) + 'px';
   };
