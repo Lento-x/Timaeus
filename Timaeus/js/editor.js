@@ -1562,13 +1562,13 @@
   };
 
   Editor.prototype.prepareQuoteMarkers = function (view) {
-    var paragraphs = view.querySelectorAll('blockquote p');
+    var paragraphs = view.querySelectorAll('blockquote > p');
     for (var i = 0; i < paragraphs.length; i++) {
       var p = paragraphs[i];
       var marker = p.querySelector(':scope > .mf-quote-marker');
       if (marker) { marker.contentEditable = 'true'; continue; }
       var depth = 0, parent = p.parentElement;
-      while (parent && parent !== view) { if (parent.tagName === 'BLOCKQUOTE') depth++; parent = parent.parentElement; }
+      while (parent && parent.tagName === 'BLOCKQUOTE') { depth++; parent = parent.parentElement; }
       p.insertBefore(createQuoteMarker(new Array(depth + 1).join('> ')), p.firstChild);
     }
   };
@@ -3260,7 +3260,8 @@
   Editor.prototype.onRichKey = function (e, richView) {
     var sel = global.getSelection();
     var anchor = sel && sel.anchorNode;
-    var anchorEl = anchor && (anchor.nodeType === 1 ? anchor : anchor.parentElement);
+    var context = this.editContext(richView, sel);
+    var anchorEl = context.anchor;
 
     // The key handlers below can edit delimiters, selections and block
     // structure without dispatching beforeinput.
@@ -3268,7 +3269,17 @@
 
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel && sel.isCollapsed &&
         !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !this.composing) {
-      if (this.deleteQuoteBoundary(richView, sel, anchorEl, e.key === 'Backspace')) {
+      var owner = context.owner;
+      var backward = e.key === 'Backspace';
+      if (owner && owner.matches('td,th') && this.richBoundary(owner, backward)) {
+        e.preventDefault();
+        return;
+      }
+      if (owner && owner.tagName === 'LI' && this.listBoundary(richView, owner, backward)) {
+        e.preventDefault();
+        return;
+      }
+      if (owner && owner.tagName === 'BLOCKQUOTE' && this.deleteQuoteBoundary(richView, sel, anchorEl, backward)) {
         e.preventDefault();
         return;
       }
@@ -3484,7 +3495,7 @@
 
     // Enter handling in Rich Mode
     if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (this.handleRichEnter(e, richView, sel, anchorEl)) return;
+      if (this.handleRichEnter(e, richView, sel, anchorEl, context.owner)) return;
     }
 
     // Full-block selection deletion (e.g. Ctrl+A or drag-select all + Backspace/Delete)
@@ -3531,23 +3542,7 @@
     }
   };
 
-  Editor.prototype.commitAndAppendParagraphAfter = function (idx) {
-    var beforeCount = this.doc.blockCount();
-    if (!this.changed) {
-      this.changed = true;
-      this.window.onDirtyChange();
-    }
-    if (!this.commit(false)) return;
-    var targetIdx = idx + Math.max(0, this.doc.blockCount() - beforeCount);
-    var newP = this.doc.appendEmptyParagraphAfter(targetIdx);
-    if (newP >= 0) {
-      this.viewport.scrollToIndex(newP, 'nearest');
-      this.enter(newP, { atStart: true });
-      this.keepTypewriterScroll();
-    }
-  };
-
-  Editor.prototype.handleRichEnter = function (e, view, sel, anchorEl) {
+  Editor.prototype.handleRichEnter = function (e, view, sel, anchorEl, owner) {
     if (!sel || !sel.rangeCount) return false;
     var range = sel.getRangeAt(0);
 
@@ -3570,94 +3565,29 @@
       return true;
     }
 
-    // 1. Inside List Item (UL / OL / Task)
-    var li = anchorEl && anchorEl.closest ? anchorEl.closest('li') : null;
-    if (li && view.contains(li)) {
-      if (e.shiftKey) return false;
-      var liClone = li.cloneNode(true);
-      var subLists = liClone.querySelectorAll('ul,ol,.mf-task,.mf-delimiter');
-      for (var s = 0; s < subLists.length; s++) subLists[s].remove();
-      var liEmpty = cleanBoundary(liClone.textContent).length === 0 && !liClone.querySelector('img');
-
-      if (liEmpty) {
-        e.preventDefault();
-        var parentList = li.parentElement;
-        var outerLi = parentList && parentList.parentElement && parentList.parentElement.closest('li');
-        if (outerLi) {
-          this.exec('outdent');
-          this.normalizeRichView(view);
-          this.markChanged();
-          return true;
-        }
-        if (noteBody && noteBody.contains(parentList)) {
-          var afterList = document.createElement('p');
-          afterList.className = 'mf-p';
-          afterList.appendChild(document.createElement('br'));
-          parentList.after(afterList);
-          li.remove();
-          if (!parentList.querySelector('li')) parentList.remove();
-          this.placeCaret(afterList, true);
-          this.markChanged();
-          return true;
-        }
-        // Top-level empty list item -> exit list cleanly into a new paragraph below!
-        var idx = this.editing;
-        li.remove();
-        var remainingItems = parentList ? parentList.querySelectorAll('li').length : 0;
-        if (!remainingItems) {
-          this.endEditSession();
-          this.cleanupWidgets(this.viewport.getMountedElement(idx));
-          this.doc.convertBlockToEmptyParagraph(idx);
-          this.enter(idx, { atStart: true });
-        } else {
-          this.commitAndAppendParagraphAfter(idx);
-        }
-        return true;
-      }
-
-      // Task item continuation: create a fresh unchecked task item!
-      if (li.classList.contains('mf-li-task') || li.querySelector(':scope > .mf-task')) {
-        e.preventDefault();
-        range.deleteContents();
-        var tailRange = document.createRange();
-        tailRange.selectNodeContents(li);
-        tailRange.setStart(range.endContainer, range.endOffset);
-        var tailFrag = tailRange.extractContents();
-        var strayTasks = tailFrag.querySelectorAll('.mf-task');
-        for (var st = 0; st < strayTasks.length; st++) strayTasks[st].remove();
-
-        var newLi = document.createElement('li');
-        newLi.className = 'mf-li mf-li-task';
-        var cb = document.createElement('input');
-        cb.type = 'checkbox'; cb.className = 'mf-task'; cb.setAttribute('data-task', '1');
-        newLi.appendChild(cb);
-        var pWrap = document.createElement('p');
-        pWrap.className = 'mf-p';
-        pWrap.appendChild(tailFrag);
-        if (!cleanBoundary(pWrap.textContent) && !pWrap.querySelector('img')) {
-          pWrap.innerHTML = '';
-        }
-        var zNode = document.createTextNode('\u200b');
-        pWrap.insertBefore(zNode, pWrap.firstChild);
-        newLi.appendChild(pWrap);
-        li.parentNode.insertBefore(newLi, li.nextSibling);
-
-        var nr = document.createRange();
-        nr.setStart(zNode, 1); nr.collapse(true);
-        sel.removeAllRanges(); sel.addRange(nr);
-        this.markChanged();
-        this.keepTypewriterScroll();
-        return true;
-      }
-      return false;
+    if (e.shiftKey && anchorEl && anchorEl.closest('p,li,h1,h2,h3,h4,h5,h6')) {
+      // Shift+Enter inserts a hard break <br> inside the same paragraph/heading
+      e.preventDefault();
+      range.deleteContents();
+      var br = document.createElement('br');
+      range.insertNode(br);
+      var zw = document.createTextNode('\u200b');
+      br.parentNode.insertBefore(zw, br.nextSibling);
+      var brRange = document.createRange();
+      brRange.setStart(zw, 1); brRange.collapse(true);
+      sel.removeAllRanges(); sel.addRange(brRange);
+      this.markChanged();
+      return true;
     }
 
+    if (owner && owner.tagName === 'LI') return this.enterListItem(e, view, owner, sel);
+
     // 2. Inside Blockquote
-    var bq = anchorEl && anchorEl.closest ? anchorEl.closest('blockquote') : null;
+    var bq = owner && owner.tagName === 'BLOCKQUOTE' ? owner : null;
     if (bq && view.contains(bq)) {
       if (e.shiftKey) return false;
       var qP = anchorEl.closest('p');
-      if (qP && bq.contains(qP)) {
+      if (qP && qP.parentElement === bq && qP.contains(range.endContainer) && qP.contains(range.startContainer)) {
         if (isQuoteParagraphEmpty(qP) && !qP.nextElementSibling) {
           e.preventDefault();
           this.liftQuoteLine(view, bq, qP);
@@ -3713,21 +3643,6 @@
     // 3. Top-level Heading or Paragraph
     var host = anchorEl && anchorEl.closest ? anchorEl.closest('h1,h2,h3,h4,h5,h6,p') : null;
     if (!host || host.parentElement !== view) return false;
-
-    if (e.shiftKey) {
-      // Shift+Enter inserts a hard break <br> inside the same paragraph/heading
-      e.preventDefault();
-      range.deleteContents();
-      var br = document.createElement('br');
-      range.insertNode(br);
-      var zw = document.createTextNode('\u200b');
-      br.parentNode.insertBefore(zw, br.nextSibling);
-      var brRange = document.createRange();
-      brRange.setStart(zw, 1); brRange.collapse(true);
-      sel.removeAllRanges(); sel.addRange(brRange);
-      this.markChanged();
-      return true;
-    }
 
     var fullLine = host.textContent.replace(/\u200b/g, '').trim();
 
@@ -3895,9 +3810,12 @@
           return true;
         }
         if (firstChild.querySelectorAll(':scope > li').length === 1) {
-          var pFromLi = document.createElement('p');
-          pFromLi.className = 'mf-p';
-          while (firstLi.firstChild) pFromLi.appendChild(firstLi.firstChild);
+          var pFromLi = firstLi.querySelector(':scope > p');
+          if (!pFromLi) {
+            pFromLi = document.createElement('p');
+            pFromLi.className = 'mf-p';
+            while (firstLi.firstChild) pFromLi.appendChild(firstLi.firstChild);
+          }
           firstChild.replaceWith(pFromLi);
           this.normalizeRichView(view);
           this.placeCaret(view, true);

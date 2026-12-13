@@ -112,8 +112,7 @@
   Editor.prototype.liftQuoteLine = function (view, quote, p) {
     const empty = isQuoteParagraphEmpty(p);
     const idx = this.editing;
-    if (empty && quote.parentElement === view && view.children.length === 1 &&
-        this.doc.getBlock(idx).type === 'quote') {
+    if (empty && quote.parentElement === view && view.children.length === 1) {
       const draft = this.snapshotEdit();
       const at = Array.prototype.indexOf.call(quote.children, p);
       const split = draft && splitEmpty(draft.text, at, this.ui.getRenderOpts());
