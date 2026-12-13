@@ -445,6 +445,7 @@ async function runSmoke() {
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
   async function editingCases() {
+    await require('./writing-flow.js')({run, sendKey, rec});
     await require('./mixed-editing.js')({run, sendKey, rec});
     await require('./code-editing.js')({run, sendKey, rec});
     await require('./quote-boundaries.js')({run, sendKey, rec});
@@ -2496,7 +2497,13 @@ async function runSmoke() {
         farY: Math.round(r.top + r.height * 0.62), width: el.offsetWidth - el.clientWidth };
     })()`);
     await sendMouseDrag(bar.x, bar.y, bar.x, bar.farY, false);
-    const scrollbarMoved = await run('window.__app.dom.scroller.scrollTop > 10000 && !window.__app.editor.mouseSelecting');
+    // The compositor can publish the final drag position after mouseUp.
+    // Wait for the observed scroll, keeping the actual movement assertion.
+    let scrollbarMoved = false;
+    for (let poll = 0; poll < 20 && !scrollbarMoved; poll++) {
+      scrollbarMoved = await run('window.__app.dom.scroller.scrollTop > 10000 && !window.__app.editor.mouseSelecting');
+      if (!scrollbarMoved) await wait(25);
+    }
     await scrollToParagraph(400);
     const anchorRecycled = await run('!window.__app.virt.nodes.has(0)');
     await clickParagraph(label(400), 'end', ['shift']);

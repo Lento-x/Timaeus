@@ -5,6 +5,7 @@ module.exports = async function ({run, sendKey, rec}) {
   const fence = '\x60\x60\x60';
   for (const [label, raw, expected] of [
     ['toolbar', 'abc', fence + '\nabc\n\n' + fence],
+    ['language spacing', '~~~~  js example\nabc\n~~~~~', '~~~~  js example\nabc\n\n~~~~~'],
     ['widget', '~~~js\r\nabc\r\n~~~', '~~~js\r\nabc\r\n\r\n~~~'],
     ['quote', '> ~~~~js\n> abc\n> ~~~~', '> ~~~~js\n> abc\n>\n> ~~~~'],
     ['list', '- A\n\n  ~~~\n  abc\n  ~~~', '- A\n\n  ~~~\n  abc\n\n  ~~~'],

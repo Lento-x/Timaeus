@@ -887,6 +887,8 @@
       indent: m[1],
       fence: fence,
       info: m[3].trim(),
+      infoSource: first.slice(m[1].length + fence.length),
+      closing: lines[end],
       body: lines.slice(1, end).join('\n')
     };
   }
@@ -901,7 +903,11 @@
     for (var run of runs) length = Math.max(length, run.length + 1);
     var fence = marker.repeat(length);
     var nl = newline || '\n';
-    return (parsed && parsed.indent || '') + fence + (lang ? lang : '') + nl + content + nl + (parsed && parsed.indent || '') + fence;
+    var indent = parsed && parsed.indent || '';
+    var infoText = parsed && parsed.fenced && lang === parsed.info ? parsed.infoSource : lang;
+    var closing = parsed && parsed.closing && parsed.closing.trim().length >= length ?
+      parsed.closing : indent + fence;
+    return indent + fence + infoText + nl + content + nl + closing;
   }
 
   H.buildCodeRaw = buildCodeRaw;
@@ -1094,7 +1100,7 @@
     }
     if (isCode && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       var pos = ta.selectionStart;
-      var line = ta.value.slice(0, pos).split('\n').pop();
+      var line = ta.value.slice(pos ? ta.value.lastIndexOf('\n', pos - 1) + 1 : 0, pos);
       var indent = e.shiftKey ? '' : /^[ \t]*/.exec(line)[0];
       if (!e.shiftKey && /[{[(:]$/.test(line.trim())) indent += '  ';
       e.preventDefault();

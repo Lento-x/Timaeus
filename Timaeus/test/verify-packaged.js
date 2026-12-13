@@ -165,6 +165,50 @@ async function runChecks(send, shot) {
   console.log('PACKAGED_EMPTY_TASK ' + JSON.stringify(emptyTask.result.value));
   const task = emptyTask.result.value;
   if (!task || task.raw !== '- [x] \n' || !task.hasTask || !task.checked) return 8;
+  const flow = {
+    async run(expression) {
+      const result = await send('Runtime.evaluate', {expression,awaitPromise:true,returnByValue:true});
+      if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || expression);
+      return result.result.value;
+    },
+    async sendKey(key, mods = []) {
+      const code = {Enter:13,Delete:46,Backspace:8,Z:90}[key];
+      const modifiers = (mods.includes('control') ? 2 : 0) | (mods.includes('shift') ? 8 : 0);
+      for (const type of ['keyDown','keyUp']) {
+        await send('Input.dispatchKeyEvent', {
+          type,key,code:key === 'Z' ? 'KeyZ' : key,modifiers,
+          windowsVirtualKeyCode:code,nativeVirtualKeyCode:code,
+          ...(type === 'keyDown' && key === 'Enter' ? {text:'\r'} : {})
+        });
+      }
+      await sleep(30);
+    },
+    rec(name, ok, details) {
+      if (!ok) throw Error(name + ' ' + JSON.stringify(details));
+      console.log('PACKAGED_PASS ' + name);
+    }
+  };
+  await require('./writing-flow')(flow);
+  await require('./code-editing')(flow);
+  for (const [source, pos, expected] of [
+    ['~~~\nabc\n~~~', 0, '~~~\n\nXabc\n~~~'],
+    ['~~~\nabc\n~~~', 1, '~~~\na\nXbc\n~~~'],
+    ['~~~js\nif (a) {\n~~~', 8, '~~~js\nif (a) {\n  X\n~~~'],
+    ['> ~~~\n> abc\n> ~~~', 1, '> ~~~\n> a\n> Xbc\n> ~~~'],
+    ['- item\n\n  ~~~\n  abc\n  ~~~', 3, '- item\n\n  ~~~\n  abc\n  X\n  ~~~']
+  ]) {
+    await flow.run('(' + (async (source,pos) => {
+      const a = window.__app, e = a.editor;
+      await a.openText(source,'position.md',null);
+      e.enter(0);
+      if (e.rich) getSelection().collapse(e.activeView().querySelector('pre code').firstChild,pos);
+      else document.activeElement.setSelectionRange(pos,pos);
+    }).toString() + ')(' + JSON.stringify(source) + ',' + pos + ')');
+    await flow.sendKey('Enter');
+    await send('Input.insertText',{text:'X'});
+    const result = await flow.run('window.__app.editor.snapshotEdit()?.text');
+    flow.rec('type after Enter at offset ' + pos, result === expected, {source,expected,result});
+  }
   return 0;
 }
 

@@ -49,7 +49,8 @@
       t.innerHTML = lhs;
       t.content.querySelectorAll('.katex').forEach(el => el.remove());
       return {raw, offset:t.content.textContent.replace(/\u200b/g, '').length,
-        paragraph:left.blocks.filter(b => b.type === 'paragraph').length - 1};
+        paragraph:left.blocks.slice(0,-1).reduce((count, b, i) => count +
+          (b.type === 'paragraph' ? 1 : b.type === 'blank' ? MF.editableBlankCount(left.blocks,i) : 0),0)};
     }
     return null;
   }
