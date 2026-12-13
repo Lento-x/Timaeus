@@ -229,7 +229,7 @@
     return bodyLines.join('\n');
   }
 
-  function renderCode(li, b, opts) {
+  function renderCode(li, b, opts, depth) {
     var body = codeBody(li, b);
     if (opts && opts.forClipboard) return '<pre><code>' + esc(body) + '</code></pre>';
     var lang = b.lang || '';
@@ -238,7 +238,9 @@
     }
     var bar = '<div class="mf-code-bar"><span class="mf-code-lang">' + (lang ? esc(lang) : 'text') + '</span>' +
               '<button type="button" class="mf-copy" data-copy="1">复制</button></div>';
-    return '<div class="mf-code-wrap" data-lang="' + esc(lang) + '">' + bar +
+    var head = depth && !b.indented && MF.blockLinesT(li, b)[0];
+    var attr = head ? ' data-mf-fence="' + esc(head) + '"' : '';
+    return '<div class="mf-code-wrap"' + attr + ' data-lang="' + esc(lang) + '">' + bar +
            '<pre class="mf-pre cm-s-inner md-fences"><code>' + MF.highlight(body, lang) + '</code></pre></div>';
   }
 
@@ -377,7 +379,7 @@
         if (b.empty) return '<p class="mf-p"><br></p>';
         return '<p class="mf-p">' + inline.render(paragraphText(li, b), opts) + '</p>';
       }
-      case 'code':        return renderCode(li, b, opts);
+      case 'code':        return renderCode(li, b, opts, depth);
       case 'refdef':      return renderRefDef(li, b, opts);
       case 'footnote':    return renderFootnote(li, b, opts, depth, offsets);
       case 'quote':       return renderQuote(li, b, opts, depth, offsets);

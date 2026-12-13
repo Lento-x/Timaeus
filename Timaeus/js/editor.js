@@ -18,7 +18,7 @@
   var STRUCTURAL_HISTORY = { kind: 'structural', forceNew: true };
   var RICH_HISTORY_LIMIT = 200;
   var RICH_HISTORY_SKIP = '.mf-delimiter, .mf-table-tools';
-  var RICH_FIXED_CONTENT = '.katex, .mf-math-inline, .mf-math-block, .mf-fn-label, .mf-fn-back';
+  var RICH_FIXED_CONTENT = '.mf-code-bar, .katex, .mf-math-inline, .mf-math-block, .mf-fn-label, .mf-fn-back';
   var CODE_LANGS = [
     'javascript', 'typescript', 'python', 'rust', 'go', 'c', 'cpp', 'csharp', 'java',
     'kotlin', 'swift', 'bash', 'shell', 'powershell', 'json', 'yaml', 'toml', 'html',
@@ -2683,6 +2683,10 @@
     this.normalizeRichView(view);
     this.prepareQuoteMarkers(view);
     if (blockChange) this.markChanged();
+    if (kind === 'codeblock' && view.children.length === 1 && view.firstElementChild.tagName === 'PRE') {
+      if (this.commit(false)) this.enter(idx);
+      return true;
+    }
     view.focus();
     return true;
   };
@@ -2765,6 +2769,15 @@
       if ((e.shiftKey && low === 'z') || (!e.shiftKey && low === 'y')) {
         e.preventDefault();
         this.doc.redo();
+        return;
+      }
+    }
+
+    if (richView) {
+      var selection = global.getSelection();
+      var context = this.editContext(richView, selection);
+      if (context.pre && /^(Enter|Tab|Delete|Backspace)$/.test(e.key)) {
+        this.nestedCodeKey(e, richView, context.pre, selection);
         return;
       }
     }
@@ -4239,6 +4252,7 @@
 
   MF.Editor = Editor;
   if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
+    require('./editor-context.js');
     require('./editor-widgets.js');
     require('./editor-history.js');
     require('./editor-selection.js');

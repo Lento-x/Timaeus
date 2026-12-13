@@ -227,13 +227,18 @@
     return out.join('');
   }
 
-  function fencedCode(text, lang) {
-    var body = clean(text).replace(/\n+$/, '');
-    var runs = body.match(/`+/g) || [];
-    var max = 0;
-    for (var i = 0; i < runs.length; i++) max = Math.max(max, runs[i].length);
-    var fence = new Array(Math.max(3, max + 1) + 1).join('`');
-    return fence + (lang || '') + '\n' + body + '\n' + fence + '\n\n';
+  function fencedCode(text, lang, head) {
+    var body = clean(text);
+    var m = /^( {0,3})(\x60{3,}|~{3,})(.*)$/.exec(head || '');
+    var indent = m ? m[1] : '';
+    var original = m ? m[2] : '\x60\x60\x60';
+    var marker = original[0];
+    var runs = body.match(marker === '~' ? /~+/g : /\x60+/g) || [];
+    var size = original.length;
+    for (var run of runs) size = Math.max(size, run.length + 1);
+    var fence = indent + marker.repeat(size);
+    if (indent) body = body.replace(/^/gm, indent);
+    return fence + (m ? m[3] : lang || '') + '\n' + body + '\n' + fence + '\n\n';
   }
 
   // A contenteditable marker can acquire text, images or inline markup during
@@ -578,7 +583,7 @@
       if (el.classList.contains('mf-code-wrap') || el.classList.contains('mf-mermaid')) {
         var pre = el.querySelector('pre');
         var codeLang = el.classList.contains('mf-mermaid') ? 'mermaid' : (el.getAttribute('data-lang') || '');
-        return fencedCode(pre ? pre.textContent : el.textContent, codeLang);
+        return fencedCode(pre ? pre.textContent : el.textContent, codeLang, el.dataset.mfFence);
       }
       if (el.classList.contains('mf-table-wrap')) {
         var tbl = el.querySelector('table');
@@ -622,7 +627,7 @@
   function viewToMarkdown(view, opts) {
     var only = view.childNodes.length === 1 && view.firstElementChild;
     var raw = only && only.hasAttribute('data-mf-fn-source') ? footnote(only, opts) :
-      blockChildren(view, opts || {}).replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '');
+      blockChildren(view, opts || {}).replace(/^\n+|\n+$/g, '');
     if (!opts || opts.hadNewline !== false) raw += '\n';
     return raw;
   }

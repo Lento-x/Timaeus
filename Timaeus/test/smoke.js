@@ -445,6 +445,7 @@ async function runSmoke() {
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
   async function editingCases() {
+    await require('./code-editing.js')({run, sendKey, rec});
     await require('./quote-boundaries.js')({run, sendKey, rec});
     await require('./format-boundaries.js')({run, sendKey, rec});
   }

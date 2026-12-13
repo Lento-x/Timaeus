@@ -290,11 +290,8 @@
     const codeIdx = first + parsed.blocks.indexOf(fence);
     const b = doc.getBlock(codeIdx);
     if (b?.type === 'code') {
-      const a = {blockIdx:codeIdx, blockId:b.id, charOffset:0};
-      const z = {...a, charOffset:Infinity};
-      editor._selAnchor = bounds.reversed ? z : a;
-      editor._docSel = {anchor:editor._selAnchor, focus:bounds.reversed ? a : z};
-      editor.syncDocSelectionVisual();
+      editor.viewport.scrollToIndex(codeIdx, 'nearest');
+      editor.enter(codeIdx);
     }
     return true;
   }

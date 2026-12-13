@@ -1092,18 +1092,17 @@
       this.indentOutdent(ta, e.key === 'Tab' ? e.shiftKey : e.key === ']');
       return;
     }
-    if (isCode && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (isCode && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       var pos = ta.selectionStart;
-      if (pos === ta.selectionEnd) {
-        var ls = ta.value.lastIndexOf('\n', pos - 1) + 1;
-        var curLine = ta.value.slice(ls, pos);
-        var indent = (/^[ \t]*/.exec(curLine) || [''])[0];
-        if (/[{[(:\s]$/.test(curLine.trim()) && /[{[(:]$/.test(curLine.trim())) indent += '  ';
-        e.preventDefault();
-        ta.setRangeText('\n' + indent, pos, pos, 'end');
-        ta.dispatchEvent(new Event('input', { bubbles: true }));
-        return;
-      }
+      var line = ta.value.slice(0, pos).split('\n').pop();
+      var indent = e.shiftKey ? '' : /^[ \t]*/.exec(line)[0];
+      if (!e.shiftKey && /[{[(:]$/.test(line.trim())) indent += '  ';
+      e.preventDefault();
+      // Native textarea insertion participates in Chromium's undo stack.
+      if (ta === document.activeElement && document.execCommand('insertText', false, '\n' + indent)) return;
+      ta.setRangeText('\n' + indent, pos, ta.selectionEnd, 'end');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
     }
     if (e.key === 'Backspace' && ta.value === '' && ta.selectionStart === 0 && ta.selectionEnd === 0) {
       e.preventDefault();
