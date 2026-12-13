@@ -36,6 +36,7 @@
     this.rich = false;
     this.changed = false;
     this.composing = false;
+    this._editEol = null;
     this._richHistory = null;
     this._applyingRichHistory = false;
     this._pendingInputType = null;
@@ -1859,6 +1860,7 @@
     this.rich = false;
     this.changed = false;
     this.composing = false;
+    this._editEol = null;
     this._richHistory = null;
     this._pendingInputType = null;
     this._rawHistoryStart = null;
@@ -1889,6 +1891,7 @@
       var opts = Object.assign(this.ui.getRenderOpts(), { hadNewline: hadNl });
       newRaw = MF.viewToMarkdown(view, opts);
       if (/\r\n/.test(oldRaw)) newRaw = restoreRawSeparators(oldRaw, rawBody(newRaw));
+      else if (!oldRaw.includes('\n') && this._editEol === '\r\n') newRaw = newRaw.replace(/\n/g, '\r\n');
       if (newRaw !== oldRaw && (newRaw === '' || newRaw === '\n')) {
         emptyRich = b.empty;
         newRaw = '';
@@ -3247,112 +3250,6 @@
     return false;
   };
 
-  function atQuoteEdge(line, sel, backward) {
-    var range = document.createRange();
-    range.selectNodeContents(line);
-    if (backward) range.setEnd(sel.anchorNode, sel.anchorOffset);
-    else range.setStart(sel.anchorNode, sel.anchorOffset);
-    var rest = range.cloneContents();
-    rest.querySelectorAll('.mf-quote-marker').forEach(MF.removeQuoteMarker);
-    rest.querySelectorAll('.mf-delimiter, .mf-task, .mf-table-tools, .mf-code-bar').forEach(function (el) { el.remove(); });
-    return !rest.textContent.replace(/\u200b/g, '') && !rest.querySelector(EMBEDDED_CONTENT_SELECTOR + ',br');
-  }
-
-  function simpleQuoteLine(raw, opts) {
-    var match = /^ {0,3}>[ \t]?([^\r\n]+)(?:\r\n|\n|\r)?$/.exec(raw);
-    if (!match) return false;
-    var blocks = MF.lex(match[1], opts).blocks;
-    return blocks.length === 1 && blocks[0].type === 'paragraph';
-  }
-
-  Editor.prototype.joinSeparateQuotes = function (backward) {
-    var left = this.editing - (backward ? 2 : 0), right = left + 2;
-    if (left < 0 || right >= this.doc.blockCount() || this.doc.getBlock(left).type !== 'quote' ||
-        this.doc.getBlock(left + 1).type !== 'blank' || this.doc.getBlock(right).type !== 'quote') return false;
-    var gap = this.doc.getBlockText(left + 1);
-    var ending = /^[ \t]*(\r\n|\n|\r)$/.exec(gap);
-    if (!ending) return false;
-    var draft = this.snapshotEdit();
-    if (!draft) return true;
-    var a = backward ? this.doc.getBlockText(left) : draft.text;
-    var b = backward ? draft.text : this.doc.getBlockText(right);
-    var opts = this.ui.getRenderOpts();
-    if (!simpleQuoteLine(a, opts) || !simpleQuoteLine(b, opts)) return false;
-
-    // Commit any prior typing as its own undo step. The actual join changes
-    // only the physical separator, leaving both source lines intact.
-    if (!this.commit(false)) return true;
-    if (right >= this.doc.blockCount() || this.doc.getBlockText(left) !== a ||
-        this.doc.getBlockText(left + 1) !== gap || this.doc.getBlockText(right) !== b) return true;
-    var idx = this.doc.mergeBlocks(left, right, a + '>' + ending[1] + b);
-    if (idx < 0) return true;
-    this.viewport.scrollToIndex(idx, 'nearest');
-    this.enter(idx);
-    var view = this.activeView();
-    if (view) this.placeCaretInQuoteParagraph(view.querySelector(backward ? 'blockquote > p:last-child' : 'blockquote > p:first-child'), backward);
-    return true;
-  };
-
-  // Native editing can absorb a neighbouring paragraph into the editable
-  // marker or flatten a list, table or code object. Own both sides of the seam.
-  Editor.prototype.deleteQuoteBoundary = function (view, sel, anchor, backward) {
-    var quote = anchor && anchor.closest('blockquote');
-    if (!quote || !view.contains(quote)) return false;
-    var line = anchor.closest('p,li,th,td,pre,h1,h2,h3,h4,h5,h6');
-    if (!line || !quote.contains(line)) return true;
-    var marker = anchor.closest('.mf-quote-marker');
-    if (marker) {
-      var inside = document.createRange();
-      inside.selectNodeContents(marker);
-      if (backward) inside.setEnd(sel.anchorNode, sel.anchorOffset);
-      else inside.setStart(sel.anchorNode, sel.anchorOffset);
-      if (inside.toString().length) return false; // Direct editing of the prefix.
-      if (!backward) return true;
-    }
-    var paragraph = line.tagName === 'P' && line.parentElement === quote;
-    var empty = paragraph && isQuoteParagraphEmpty(line);
-    if (!empty && !atQuoteEdge(line, sel, backward)) return false;
-    if (!paragraph) return true;
-
-    var adjacent = backward ? line.previousElementSibling : line.nextElementSibling;
-    var root = quote.parentElement === view;
-    if (!adjacent && root && view.children.length === 1 && quote.children.length === 1 &&
-        this.joinSeparateQuotes(backward)) return true;
-
-    if (!backward && empty && (adjacent || line.previousElementSibling)) {
-      var target = adjacent || line.previousElementSibling;
-      line.remove();
-      if (target.tagName === 'P') this.placeCaretInQuoteParagraph(target, !!adjacent);
-      else sel.collapse(quote, Array.prototype.indexOf.call(quote.childNodes, target) + (adjacent ? 0 : 1));
-    } else if (adjacent && adjacent.tagName === 'P') {
-      var left = backward ? adjacent : line, right = backward ? line : adjacent;
-      var leftMarker = left.querySelector(':scope > .mf-quote-marker');
-      var rightMarker = right.querySelector(':scope > .mf-quote-marker');
-      if (!leftMarker || !rightMarker || leftMarker.textContent !== rightMarker.textContent) return true;
-      if (isQuoteParagraphEmpty(left) && left.lastElementChild && left.lastElementChild.tagName === 'BR') left.lastElementChild.remove();
-      if (isQuoteParagraphEmpty(right) && right.lastElementChild && right.lastElementChild.tagName === 'BR') right.lastElementChild.remove();
-      MF.removeQuoteMarker(rightMarker);
-      var caret = document.createTextNode('\u200b');
-      left.appendChild(caret);
-      while (right.firstChild) left.appendChild(right.firstChild);
-      right.remove();
-      if (isQuoteParagraphEmpty(left)) this.placeCaretInQuoteParagraph(left, true);
-      else sel.collapse(caret, 1);
-    } else if (backward && !adjacent && root) {
-      var prefix = line.querySelector(':scope > .mf-quote-marker');
-      if (prefix) MF.removeQuoteMarker(prefix);
-      quote.before(line);
-      if (!quote.firstChild) quote.remove();
-      this.placeCaretInQuoteParagraph(line, true);
-    } else {
-      // Lists, nested containers, and other non-paragraph neighbours keep
-      // ownership of their children. A boundary key leaves the draft intact.
-      return true;
-    }
-    this.markChanged(STRUCTURAL_HISTORY);
-    return true;
-  };
-
   Editor.prototype.onRichKey = function (e, richView) {
     var sel = global.getSelection();
     var anchor = sel && sel.anchorNode;
@@ -4229,6 +4126,9 @@
   Editor.prototype.FORMAT_ACTION = FORMAT_ACTION;
   Editor._internal = {
     STRUCTURAL_HISTORY: STRUCTURAL_HISTORY,
+    isQuoteParagraphEmpty: isQuoteParagraphEmpty,
+    createQuoteMarker: createQuoteMarker,
+    EMBEDDED_CONTENT_SELECTOR: EMBEDDED_CONTENT_SELECTOR,
     RICH_HISTORY_LIMIT: RICH_HISTORY_LIMIT,
     RICH_HISTORY_SKIP: RICH_HISTORY_SKIP,
     RICH_FIXED_CONTENT: RICH_FIXED_CONTENT,
@@ -4253,6 +4153,8 @@
   MF.Editor = Editor;
   if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
     require('./editor-context.js');
+    require('./editor-structure.js');
+    require('./editor-quote.js');
     require('./editor-widgets.js');
     require('./editor-history.js');
     require('./editor-selection.js');

@@ -69,16 +69,44 @@ module.exports = async function ({ run, sendKey, rec }) {
       await sendKey(key === 'Delete' ? 'End' : 'Home');
       await sendKey(key);
       const one = await draft();
-      // No caret reset between the keystrokes.
-      await sendKey(key);
+      await sendKey('Enter');
       const two = await draft();
       await sendKey('Z', ['control']);
       const undoTwo = await draft();
       await sendKey('Z', ['control']);
       const undoOne = await draft();
-      rec(key + ' joins separate quotes in two steps ' + JSON.stringify([nl, tail]),
-        one.clean && one.raw === connected && two.clean && two.raw === merged &&
-        undoTwo.raw === connected && undoOne.raw === source, { one, two, undoTwo, undoOne });
+      rec(key + ' joins separate quotes once and Enter separates paragraphs ' + JSON.stringify([nl, tail]),
+        one.clean && one.raw === merged && two.clean && two.raw === connected &&
+        undoTwo.raw === merged && undoOne.raw === source, { one, two, undoTwo, undoOne });
+    }
+    for (const [a,b,join] of [
+      ['> 前\n> 甲','> 乙\n> 后','> 前\n> 甲乙\n> 后'],
+      ['> 前\n>\n> 甲','> 乙\n>\n> 后','> 前\n>\n> 甲乙\n>\n> 后'],
+      ['> - 前\n>\n> 甲','> 乙\n>\n> ~~~js\n> x\n> ~~~','> - 前\n>\n> 甲乙\n>\n> ~~~js\n> x\n> ~~~'],
+      ['> 前\n> 甲','> 乙','> 前\n> 甲乙'],
+      ['> 甲','> 乙\n> 后','> 甲乙\n> 后'],
+      ['> **甲**','> **乙**','> **甲乙**'],
+      ['> \x60甲\x60','> \x60乙\x60','> \x60甲乙\x60'],
+      ['> **甲**','> [乙](https://x.org)','> **甲**[乙](https://x.org)']
+    ]) {
+      const source = a + '\n\n' + b;
+      const back = key === 'Backspace';
+      await openAt(source, back ? '乙' : '甲', back ? 2 : 0);
+      await call(back => {
+        const ps = window.__app.editor.activeView().querySelectorAll(':scope > blockquote > p');
+        window.__app.editor.placeCaretInQuoteParagraph(back ? ps[0] : ps[ps.length-1], back);
+      },back);
+      await sendKey(key);
+      const after = await draft();
+      await sendKey('Enter');
+      const split = await draft();
+      await sendKey('Z',['control']);
+      const undone = await draft();
+      await sendKey('Z',['control']);
+      const original = await draft();
+      rec(key + ' joins multi-line quote seam ' + a + ' / ' + b,
+        after.raw === join && split.raw === a + '\n>\n' + b && undone.raw === join &&
+        original.raw === source, {after,split,undone,original});
     }
   }
 
