@@ -87,6 +87,62 @@
     return true;
   };
 
+  function splitEmpty(raw, ordinal, opts) {
+    const {blocks} = quoteFragment(raw, opts);
+    // Count direct children exactly as renderLines does. A blank inside
+    // fenced code, a list or a deeper quote is never a candidate here.
+    for (let i = 0; i < blocks.length; i++) {
+      const block = blocks[i];
+      if (block.type !== 'blank') { ordinal--; continue; }
+      const count = MF.editableBlankCount(blocks, i);
+      if (ordinal >= count) { ordinal -= count; continue; }
+      if (ordinal < 0) break;
+      const lines = raw.replace(/\r?\n$/, '').split(/\r?\n/);
+      const nl = raw.match(/\r?\n/)?.[0] || '\n';
+      const tail = raw.match(/\r?\n$/)?.[0] || '';
+      const left = lines.slice(0, block.start + ordinal).join(nl);
+      const right = lines.slice(block.end - (count - ordinal - 1)).join(nl);
+      // The editable paragraph needs one separator on each occupied side.
+      const result = (left ? left + nl + nl : '') + (right ? nl + right + tail : '');
+      return {raw: result, afterLeft: !!left};
+    }
+    return null;
+  }
+
+  Editor.prototype.liftQuoteLine = function (view, quote, p) {
+    const empty = isQuoteParagraphEmpty(p);
+    const idx = this.editing;
+    if (empty && quote.parentElement === view && view.children.length === 1 &&
+        this.doc.getBlock(idx).type === 'quote') {
+      const draft = this.snapshotEdit();
+      const at = Array.prototype.indexOf.call(quote.children, p);
+      const split = draft && splitEmpty(draft.text, at, this.ui.getRenderOpts());
+      if (!split) return;
+      this.replaceStructure(idx, idx, split.raw, (base, doc) => {
+        const pos = idx + (split.afterLeft ? 2 : 0);
+        if (doc.getBlock(pos)?.empty) return pos;
+        for (let i = base; i < Math.min(doc.blockCount(), pos + 3); i++) {
+          if (doc.getBlock(i).empty) return i;
+        }
+        return null;
+      });
+      return;
+    }
+
+    // Lift exactly one level. Move, rather than clone, any trailing rich
+    // objects so table state, nested lists and code snapshots survive.
+    const suffix = quote.cloneNode(false);
+    while (p.nextSibling) suffix.append(p.nextSibling);
+    const prefix = p.querySelector(':scope > .mf-quote-marker');
+    if (prefix) MF.removeQuoteMarker(prefix);
+    quote.after(p);
+    if (suffix.firstChild) p.after(suffix);
+    if (!quote.firstChild) quote.remove();
+    this.prepareQuoteMarkers(view);
+    this.placeCaretInQuoteParagraph(p, true);
+    this.markChanged(STRUCTURAL_HISTORY);
+  };
+
   function atQuoteEdge(line, sel, backward) {
     var range = document.createRange();
     range.selectNodeContents(line);
@@ -124,6 +180,10 @@
     if (!empty && !adjacent && root && view.children.length === 1 &&
         this.joinSeparateQuotes(backward)) return true;
 
+    if (empty && (backward || !line.previousElementSibling && !line.nextElementSibling)) {
+      this.liftQuoteLine(view, quote, line);
+      return true;
+    }
     if (!backward && empty && (adjacent || line.previousElementSibling)) {
       var target = adjacent || line.previousElementSibling;
       line.remove();
@@ -152,12 +212,9 @@
       right.remove();
       if (isQuoteParagraphEmpty(left)) this.placeCaretInQuoteParagraph(left, true);
       else sel.collapse(caret, 1);
-    } else if (backward && !adjacent && root) {
-      var prefix = line.querySelector(':scope > .mf-quote-marker');
-      if (prefix) MF.removeQuoteMarker(prefix);
-      quote.before(line);
-      if (!quote.firstChild) quote.remove();
-      this.placeCaretInQuoteParagraph(line, true);
+    } else if (backward && !adjacent) {
+      this.liftQuoteLine(view, quote, line);
+      return true;
     } else {
       // Lists, nested containers, and other non-paragraph neighbours keep
       // ownership of their children. A boundary key leaves the draft intact.

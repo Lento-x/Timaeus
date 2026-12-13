@@ -38,6 +38,16 @@
     return { li: sub, blocks: MF.scan(sub, 0, sub.count, [], 1, opts) };
   }
 
+  // One unoccupied source line between two children belongs to Markdown
+  // paragraph separation. Only the remaining lines have editable caret boxes.
+  function editableBlankCount(blocks, i) {
+    var b = blocks[i];
+    var internal = i > 0 && blocks[i - 1].type !== 'blank' &&
+      i + 1 < blocks.length && blocks[i + 1].type !== 'blank';
+    return Math.max(0, b.end - b.start - (internal ? 1 : 0));
+  }
+  MF.editableBlankCount = editableBlankCount;
+
   /** Lex and render a fragment of already-extracted lines. */
   function renderLines(lines, opts, depth, preserveBlanks, offsets, markParts, fragment) {
     if (depth > MAX_DEPTH) return '<pre class="mf-pre">' + esc(lines.join('\n')) + '</pre>';
@@ -49,10 +59,7 @@
       if (b.raw == null) b.raw = sub.sliceLines(b.start, b.end);
       if (b.type === 'blank') {
         if (preserveBlanks) {
-          var hasPrev = i > 0 && bs[i - 1].type !== 'blank';
-          var hasNext = i + 1 < bs.length && bs[i + 1].type !== 'blank';
-          var blankCount = Math.max(0, b.end - b.start);
-          var emitCount = (hasPrev && hasNext) ? Math.max(0, blankCount - 1) : blankCount;
+          var emitCount = editableBlankCount(bs, i);
           for (var k = 0; k < emitCount; k++) out.push('<p class="mf-p"><br></p>');
         }
         continue;

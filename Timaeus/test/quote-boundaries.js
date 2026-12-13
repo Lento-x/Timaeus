@@ -55,6 +55,11 @@ module.exports = async function ({ run, sendKey, rec }) {
       await sendKey(key);
       const state = await draft();
       const raw = await save();
+      if (key === 'Backspace' && sibling === '> 乙丙') {
+        rec('Backspace lifts only the first inner paragraph by one level',
+          state.clean && raw === '> 甲\n>\n> 乙丙',state);
+        continue;
+      }
       rec(key + ' preserves a complex quote boundary before ' + sibling.split('\n')[0],
         state.clean && !state.dirty && raw === source, { state, raw });
     }
@@ -108,6 +113,73 @@ module.exports = async function ({ run, sendKey, rec }) {
         after.raw === join && split.raw === a + '\n>\n' + b && undone.raw === join &&
         original.raw === source, {after,split,undone,original});
     }
+  }
+
+  async function openEmpty(md, n) {
+    await call(async (md, n) => {
+      const a = window.__app;
+      await a.openText(md, 'empty.md', null);
+      const e = a.editor;
+      e.enter(a.blocks.findIndex(b => b.type === 'quote'));
+      const p = e.activeView().querySelectorAll('blockquote p')[n];
+      e.placeCaretInQuoteParagraph(p, true);
+    },md,n);
+  }
+  for (const nl of ['\n','\r\n']) {
+    const source = ['> 前','> 甲','>','>','> 乙','> 后'].join(nl);
+    const outside = ['> 前','> 甲','','','> 乙','> 后'].join(nl);
+    const separate = ['> 前','> 甲','','> 乙','> 后'].join(nl);
+    for (const key of ['Backspace','Delete']) {
+      await openEmpty(source,1);
+      await sendKey('Backspace');
+      const lifted = await draft();
+      const atEmpty = await run('window.__app.blocks[window.__app.editor.editing]?.empty');
+      await sendKey(key);
+      const removed = await draft();
+      await sendKey('Z',['control']);
+      const back = await draft();
+      await sendKey('Z',['control']);
+      const original = await draft();
+      await sendKey('Z',['control','shift']);
+      await sendKey('Z',['control','shift']);
+      const again = await save();
+      rec('lift, ' + key + ', undo twice, redo twice ' + JSON.stringify(nl), lifted.raw === outside &&
+        atEmpty && removed.raw === separate && back.raw === outside && original.raw === source &&
+        again === separate, {lifted,atEmpty,removed,back,original,again});
+    }
+    await openEmpty(source,1);
+    await sendKey('Backspace');
+    await run('document.execCommand("insertText",false,"评论")');
+    const comment = await save();
+    rec('type in lifted empty paragraph ' + JSON.stringify(nl),
+      comment === ['> 前','> 甲','','评论','','> 乙','> 后'].join(nl),comment);
+  }
+  for (const [md, n, key, expected] of [
+    ['> 甲\n>\n>\n> 乙',1,'Delete','> 甲\n>\n> 乙'],
+    ['>\n> 乙',0,'Backspace','\n> 乙'],
+    ['> 甲\n>',1,'Backspace','> 甲\n\n'],
+    ['> 甲\n>',1,'Enter','> 甲\n\n'],
+    ['> 甲\n>',1,'Delete','> 甲'],
+    ['前\n\n>\n> 乙\n\n后',0,'Backspace','前\n\n\n> 乙\n\n后'],
+    ['前\n\n> 甲\n>\n\n后',1,'Backspace','前\n\n> 甲\n\n\n后'],
+    ['前\n\n>\n\n后',0,'Backspace','前\n\n\n后'],
+    ['>',0,'Delete',''],
+    ['>',0,'Backspace',''],
+    ['> 甲\n>\n>\n>\n> 乙',1,'Backspace','> 甲\n\n\n>\n> 乙'],
+    ['> 甲\n>\n>\n>\n> 乙',2,'Backspace','> 甲\n>\n\n\n> 乙'],
+    ['> > 甲\n> >\n> >\n> > 乙',1,'Backspace','> > 甲\n>\n>\n> > 乙'],
+    ['> ~~~js\n> abc\n> ~~~\n>',0,'Enter','> ~~~js\n> abc\n> ~~~\n\n'],
+    ['前\n\n> 甲\n>\n>\n> 乙\n\n后',1,'Backspace','前\n\n> 甲\n\n\n> 乙\n\n后']
+  ]) {
+    await openEmpty(md,n);
+    await sendKey(key);
+    const after = await draft();
+    await sendKey('Z',['control']);
+    const back = await draft();
+    await sendKey('Z',['control','shift']);
+    const redo = await save();
+    rec('empty quote ' + key + ' #' + n + ' ' + JSON.stringify(md),
+      after.raw === expected && after.clean && back.raw === md && redo === expected,{after,back,redo});
   }
 
   await openAt('> 甲乙', '甲乙');

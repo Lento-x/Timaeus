@@ -3295,28 +3295,28 @@ async function runSmoke() {
     var heights = Array.prototype.map.call(ps, function(p){ return Math.round(p.getBoundingClientRect().height); });
     return { raw: raw, count: ps.length, heights: heights };
   })()`);
-  // Create 2 blank lines interactively via Enter between a and b, then save/commit, then Backspace one blank line
+  // Create 2 blank lines interactively via Enter between a and b, then save/commit, then Delete one blank line
   await run('window.__app.openText("> a\\n>\\n> b\\n", "quote-blanks-edit.md", null)');
   await wait(50);
   await run('(function(){ var a = window.__app; a.editor.enter(0, { atStart: true }); var p1 = document.querySelectorAll("#write blockquote p")[0]; a.editor.placeCaretInQuoteParagraph(p1, false); })()');
   await sendEnterKey();
   await sendEnterKey();
   const qBlankCreated = await run('({ raw: window.__app.serialize(), count: document.querySelectorAll("#write blockquote > p").length })');
-  // Delete one blank line via Backspace on the second empty paragraph
+  // Delete one blank line via Delete on the second empty paragraph
   await run('(function(){ var a = window.__app; a.editor.enter(0, { atStart: true }); var ps = document.querySelectorAll("#write blockquote p"); a.editor.placeCaretInQuoteParagraph(ps[2], true); })()');
-  await sendKey('Backspace');
-  const qBlankAfterBs = await run('({ raw: window.__app.serialize(), count: document.querySelectorAll("#write blockquote > p").length })');
+  await sendKey('Delete');
+  const qBlankAfterDelete = await run('({ raw: window.__app.serialize(), count: document.querySelectorAll("#write blockquote > p").length })');
   // Type into remaining blank line
   await run('(function(){ var a = window.__app; a.editor.enter(0, { atStart: true }); var ps = document.querySelectorAll("#write blockquote p"); a.editor.placeCaretInQuoteParagraph(ps[1], true); })()');
   await sendChars('mid');
   const qBlankTyped = await run('window.__app.serialize()');
-  rec('blockquote preserves blank lines visually and in Markdown across open, Enter, blur/save, Backspace and typing',
+  rec('blockquote preserves blank lines visually and in Markdown across open, Enter, blur/save, Delete and typing',
     qBlankOpen.count === 4 && qBlankOpen.heights.every(h => h > 10) &&
     qBlankAfterBlur.raw === qBlankDoc && qBlankAfterBlur.count === 4 && qBlankAfterBlur.heights.every(h => h > 10) &&
     qBlankCreated.raw === '> a\n>\n>\n>\n> b\n' && qBlankCreated.count === 4 &&
-    qBlankAfterBs.raw === '> a\n>\n>\n> b\n' && qBlankAfterBs.count === 3 &&
+    qBlankAfterDelete.raw === '> a\n>\n>\n> b\n' && qBlankAfterDelete.count === 3 &&
     qBlankTyped === '> a\n>\n> mid\n>\n> b\n',
-    { qBlankOpen, qBlankAfterBlur, qBlankCreated, qBlankAfterBs, qBlankTyped });
+    { qBlankOpen, qBlankAfterBlur, qBlankCreated, qBlankAfterDelete, qBlankTyped });
 
   /* ============ Exiting Tall Blockquote via Double-Enter Must Not Jump Viewport ============ */
   const tallQuoteDoc = [

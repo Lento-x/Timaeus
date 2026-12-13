@@ -1891,7 +1891,14 @@
       var opts = Object.assign(this.ui.getRenderOpts(), { hadNewline: hadNl });
       newRaw = MF.viewToMarkdown(view, opts);
       if (/\r\n/.test(oldRaw)) newRaw = restoreRawSeparators(oldRaw, rawBody(newRaw));
-      else if (!oldRaw.includes('\n') && this._editEol === '\r\n') newRaw = newRaw.replace(/\n/g, '\r\n');
+      else if (!oldRaw.includes('\n')) {
+        var eol = this._editEol;
+        if (!eol && b.empty) {
+          var near = idx + 1 < this.doc.blockCount() ? idx + 1 : idx - 1;
+          if (near >= 0) eol = this.doc.getBlockText(near).match(/\r?\n/)?.[0];
+        }
+        if (eol === '\r\n') newRaw = newRaw.replace(/\n/g, '\r\n');
+      }
       if (newRaw !== oldRaw && (newRaw === '' || newRaw === '\n')) {
         emptyRich = b.empty;
         newRaw = '';
@@ -3653,30 +3660,7 @@
       if (qP && bq.contains(qP)) {
         if (isQuoteParagraphEmpty(qP) && !qP.nextElementSibling) {
           e.preventDefault();
-          var qIdx = this.editing;
-          var outerBq = bq.parentElement && bq.parentElement.closest ? bq.parentElement.closest('blockquote') : null;
-          if ((outerBq && view.contains(outerBq)) || (noteBody && noteBody.contains(bq))) {
-            qP.remove();
-            var steppedP = document.createElement('p');
-            steppedP.className = 'mf-p';
-            steppedP.appendChild(document.createElement('br'));
-            bq.parentNode.insertBefore(steppedP, bq.nextSibling);
-            if (!bq.querySelector('p')) bq.remove();
-            this.prepareQuoteMarkers(view);
-            this.placeCaretInQuoteParagraph(steppedP, true);
-            this.markChanged();
-            this.keepTypewriterScroll();
-            return true;
-          }
-          qP.remove();
-          if (!bq.querySelector('p')) {
-            this.endEditSession();
-            this.cleanupWidgets(this.viewport.getMountedElement(qIdx));
-            this.doc.convertBlockToEmptyParagraph(qIdx);
-            this.enter(qIdx, { atStart: true });
-          } else {
-            this.commitAndAppendParagraphAfter(qIdx);
-          }
+          this.liftQuoteLine(view, bq, qP);
           return true;
         }
 
@@ -3711,7 +3695,7 @@
         this.normalizeRichView(view);
         this.prepareQuoteMarkers(view);
         this.placeCaretInQuoteParagraph(newQP, true);
-        this.markChanged();
+        this.markChanged(STRUCTURAL_HISTORY);
         this.keepTypewriterScroll();
         return true;
       }

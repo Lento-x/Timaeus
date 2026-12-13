@@ -335,7 +335,7 @@
     for (var k = 0; k < segs.length; ) {
       if (!segs[k].empty) {
         if (k > 0 && !segs[k - 1].empty) {
-          var sepDepth = Math.min(segs[k - 1].lastDepth, segs[k].firstDepth);
+          var sepDepth = Math.min(depth, segs[k - 1].lastDepth, segs[k].firstDepth);
           parts.push(sepDepth > 0 ? ('\n' + quotePrefixForDepth(sepDepth).trim() + '\n') : '\n\n');
         }
         parts.push(segs[k].text);
