@@ -132,8 +132,11 @@ module.exports = async function ({run,rec,sendKey,sendChars,shot,sendMouseDrag,s
   await clickTitle(2);
   const live = await call(() => {
     const a = window.__app, view = a.editor.activeView(), sel = getSelection();
-    const atStart = document.activeElement === view && view?.textContent === '末章' &&
-      view.contains(sel.anchorNode) && sel.isCollapsed && sel.anchorOffset === 0;
+    const clean = view && view.cloneNode(true);
+    if (clean) clean.querySelectorAll('.mf-delimiter').forEach(el => el.remove());
+    const atStart = document.activeElement === view && clean?.textContent.replace(/\u200b/g, '') === '末章' &&
+      view.contains(sel.anchorNode) && sel.isCollapsed && sel.anchorOffset === 0 &&
+      !(sel.anchorNode.parentElement && sel.anchorNode.parentElement.closest('.mf-delimiter'));
     const raw = a.serialize();
     return {atStart,start:raw.slice(0,8),end:raw.slice(-35)};
   });

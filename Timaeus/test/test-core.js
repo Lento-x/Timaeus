@@ -851,6 +851,16 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('paste accented Latin words preserves word spacing', spFrInFr.before + '|' + spFrInFr.after, ' | ');
   const spPunct = ED.computePasteSpaces('o', '.', 't');
   eq('paste punctuation adds no spaces', spPunct.before + '|' + spPunct.after, '|');
+  const spDisabled = ED.computePasteSpaces('o', 'world', 't', { enabled: false });
+  eq('smartPasteSpaces disabled adds no spaces for Western words', spDisabled.before + '|' + spDisabled.after, '|');
+  const spDigits = ED.computePasteSpaces('2', '026', '0');
+  eq('paste digits between digits adds no spaces', spDigits.before + '|' + spDigits.after, '|');
+  const spUrlCtx = ED.computePasteSpaces('o', 'bar', '', { beforeText: 'https://example.com/foo', afterText: '' });
+  eq('paste inside URL path context adds no leading space', spUrlCtx.before + '|' + spUrlCtx.after, '|');
+  const spAfterProseUrl = ED.computePasteSpaces('e', 'https://a.com', '', { beforeText: 'see', afterText: '' });
+  eq('paste URL after Western word adds leading space', spAfterProseUrl.before + '|' + spAfterProseUrl.after, ' |');
+  const spHangul = ED.computePasteSpaces('한', 'API', '글');
+  eq('paste English inside Hangul adds no spaces', spHangul.before + '|' + spHangul.after, '|');
   eq('extractHtmlFragment strips Windows CF_HTML wrapper newlines',
     ED.extractHtmlFragment('<html>\n<body>\n<!--StartFragment--><span>汉语</span><!--EndFragment-->\n</body>\n</html>'),
     '<span>汉语</span>');
@@ -905,8 +915,181 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     MF.viewToMarkdown(makeFnMock('6', { id: 'fnref-6', 'data-fn-id': '6', 'data-mf-open': '', 'data-mf-close': '' }), { hadNewline: true }), '正文6\n');
   eq('serializer preserves empty fnref delimiters literally while open',
     MF.viewToMarkdown(makeFnMock('', { 'data-mf-open': '[^', 'data-mf-close': ']' }), { hadNewline: true }), '正文[^]\n');
-  eq('square brackets [ and ] are written verbatim without backslash escaping',
-    MF.escapeMarkdownText('正文[说明]与[^6]'), '正文[说明]与[^6]');
+  eq('plain square brackets stay unescaped while footnote and link syntax escape opening bracket',
+    MF.escapeMarkdownText('正文[说明]与[^6]和[链接](https://e.com)'),
+    '正文[说明]与\\[^6]和\\[链接](https://e.com)');
+  eq('single-pass bracket escaping never double-escapes defined refs or [^1](url)',
+    MF.escapeMarkdownText('[a](https://e.com) 与 [^1](https://e.com) 与 [a]', { refs: { a: { url: 'https://r.com' } } }),
+    '\\[a](https://e.com) 与 \\[^1](https://e.com) 与 \\[a]');
+  eq('headings and table cells do not apply spurious line-start block escaping',
+    MF.viewToMarkdown({
+      childNodes: [{
+        nodeType: 1, tagName: 'H2', classList: makeClassList('mf-h'),
+        textContent: '1. >50% 提升', getAttribute: () => null, querySelector: () => null,
+        childNodes: [{ nodeType: 3, nodeValue: '1. >50% 提升' }]
+      }]
+    }, { hadNewline: false }), '## 1. >50% 提升');
+  eq('tight list items track mid-line state so leading mf-escape # does not double-escape sibling #',
+    MF.viewToMarkdown({
+      childNodes: [{
+        nodeType: 1, tagName: 'UL', classList: makeClassList('mf-list'),
+        getAttribute: () => null, querySelector: () => null,
+        children: [{
+          nodeType: 1, tagName: 'LI', classList: makeClassList('mf-li'),
+          getAttribute: () => null, querySelector: () => null,
+          childNodes: [
+            { nodeType: 1, tagName: 'SPAN', classList: makeClassList('mf-escape'), textContent: '#', getAttribute: () => null, querySelector: () => null, childNodes: [] },
+            { nodeType: 3, nodeValue: '# 非标题' }
+          ]
+        }],
+        childNodes: []
+      }]
+    }, { hadNewline: false }), '- \\## 非标题');
+  eq('line-start hr, fence, setext and quote escape cleanly under two-level editing',
+    MF.escapeMarkdownText('---\n~~~\n===\n>引用\n# 标题\n1. 列表'),
+    '\\---\n\\~~~\n\\===\n\\>引用\n\\# 标题\n1\\. 列表');
+  eq('live render wraps backslash escapes in mf-escape while export and clipboard stay clean',
+    MF.inline.render('\\*literal\\*', { live: true }),
+    '<span class="mf-escape">*</span>literal<span class="mf-escape">*</span>');
+  eq('export and clipboard omit mf-escape spans',
+    MF.inline.render('\\*literal\\*', { live: true, forExport: true }) + '|' +
+    MF.inline.render('\\*literal\\*', { live: true, forClipboard: true }),
+    '*literal*|*literal*');
+  ok('live render preserves underscore and multi-backtick delimiter metadata',
+    MF.inline.render('__b__ _i_ ___bi___ ' + BT + BT + 'c' + BT + BT, { live: true }) ===
+    '<strong data-mf-open="__" data-mf-close="__">b</strong> <em data-mf-open="_" data-mf-close="_">i</em> ' +
+    '<strong data-mf-open="__" data-mf-close="__"><em data-mf-open="_" data-mf-close="_">bi</em></strong> ' +
+    '<code class="mf-code" data-mf-open="' + BT + BT + '" data-mf-close="' + BT + BT + '">c</code>');
+  ok('autolink target validators match angle and bare link grammars',
+    MF.inline.parseAngleLinkTarget('https://e.com') === 'https://e.com' &&
+    MF.inline.parseAngleLinkTarget('a@b.com') === 'mailto:a@b.com' &&
+    MF.inline.parseAngleLinkTarget('bad link') === null &&
+    MF.inline.parseBareLinkTarget('https://e.com/x') === 'https://e.com/x' &&
+    MF.inline.parseBareLinkTarget('not a link') === null);
+  eq('serializer writes mf-escape with backslash and mf-raw-delim verbatim',
+    MF.viewToMarkdown({
+      childNodes: [{
+        nodeType: 1, tagName: 'P', classList: makeClassList('mf-p'),
+        textContent: '*a**',
+        getAttribute: () => null, querySelector: () => null,
+        childNodes: [
+          { nodeType: 1, tagName: 'SPAN', classList: makeClassList('mf-escape'), textContent: '*', getAttribute: () => null, querySelector: () => null, childNodes: [] },
+          { nodeType: 3, nodeValue: 'a' },
+          { nodeType: 1, tagName: 'SPAN', classList: makeClassList('mf-raw-delim'), textContent: '**', getAttribute: () => null, querySelector: () => null, childNodes: [] }
+        ]
+      }]
+    }, { hadNewline: false }), '\\*a**');
+  eq('inlineStylePlan splits bold containing escaped asterisk cleanly',
+    MF.inlineStylePlan('**甲 \\*乙\\* 丙**', 'bold', {}, 1, 5).build(true),
+    '**甲** \\*乙\\* **丙**');
+  {
+    const unclosedLex = MF.lex('<shifou sdf\n\n\\<shifou sdf\n');
+    eq('unclosed non-block <shifou sdf lexes as paragraph instead of invisible HTML block',
+      unclosedLex.blocks[0].type, 'paragraph');
+    eq('live render marks unclosed < as persistent muted mf-raw-delim while escaped \\< is dark mf-escape',
+      MF.inline.render('<shifou sdf', { live: true }) + '|' + MF.inline.render('\\<shifou sdf', { live: true }),
+      '<span class="mf-raw-delim">&lt;</span>shifou sdf|<span class="mf-escape">&lt;</span>shifou sdf');
+    eq('live render marks unclosed *, _, ~~, ==, `, $, [^ as persistent muted mf-raw-delim while keeping foo_bar, a = b, [说明] dark',
+      MF.inline.render('*a _b ~~c ==d ' + BT + 'e $f [^g foo_bar x = y [说明]', { live: true }),
+      '<span class="mf-raw-delim">*</span>a <span class="mf-raw-delim">_</span>b <span class="mf-raw-delim">~~</span>c ' +
+      '<span class="mf-raw-delim">==</span>d <span class="mf-raw-delim">' + BT + '</span>e <span class="mf-raw-delim">$</span>f ' +
+      '<span class="mf-raw-delim">[^</span>g foo_bar x = y [说明]');
+    eq('export omits persistent mf-raw-delim spans',
+      MF.inline.render('<shifou sdf *unclosed', { live: true, forExport: true }),
+      '&lt;shifou sdf *unclosed');
+    const htmlCases = MF.lex('<!-- 块注释 -->\n\n<div class="empty"></div>\n\n<div class="unclosed\n\n<div style="color:red">可见内容</div>\n\n<div>\n</div>\n\n<style>.x{color:red}</style>\n');
+    const hNonBlank = htmlCases.blocks.filter(b => b.type !== 'blank');
+    ok('HTML comments, empty single-line tags, and unclosed tag fragments render boxless while multi-line zero-visual / sanitized blocks use mf-html-source and visible HTML renders richly',
+      hNonBlank[0].isComment === true &&
+      MF.renderBlock(htmlCases.li, hNonBlank[0], { live: true }, 0).includes('mf-comment-body') &&
+      !MF.renderBlock(htmlCases.li, hNonBlank[0], { live: true }, 0).includes('mf-html-source') &&
+      hNonBlank[1].type === 'paragraph' &&
+      MF.renderBlock(htmlCases.li, hNonBlank[1], { live: true }, 0).includes('mf-inline-html-raw') &&
+      hNonBlank[2].type === 'paragraph' &&
+      MF.renderBlock(htmlCases.li, hNonBlank[2], { live: true }, 0).includes('mf-raw-delim') &&
+      hNonBlank[3].type === 'html' &&
+      !MF.renderBlock(htmlCases.li, hNonBlank[3], { live: true }, 0).includes('mf-html-source') &&
+      MF.renderBlock(htmlCases.li, hNonBlank[3], { live: true }, 0).includes('可见内容') &&
+      hNonBlank[4].type === 'html' &&
+      MF.renderBlock(htmlCases.li, hNonBlank[4], { live: true }, 0).includes('mf-html-source') &&
+      hNonBlank[5].type === 'html' &&
+      MF.renderBlock(htmlCases.li, hNonBlank[5], { live: true }, 0).includes('mf-html-source') &&
+      !MF.renderBlock(htmlCases.li, hNonBlank[0], { live: true, forExport: true }, 0).includes('mf-comment') &&
+      MF.renderBlock(htmlCases.li, hNonBlank[0], { live: true, forExport: true }, 0).trim() === '<!-- 块注释 -->');
+    ok('inline comments render as boxless mf-comment while unknown/empty/unclosed inline tags render as mf-inline-html-raw and paired span renders richly',
+      MF.inline.render('前<!-- 注 -->中<shifou>后<a id="k"></a>与<span class="u">未闭', { live: true }).includes('mf-comment-body') &&
+      MF.inline.render('前<!-- 注 -->中<shifou>后<a id="k"></a>与<span class="u">未闭', { live: true }).match(/mf-inline-html-raw/g).length === 3 &&
+      MF.inline.render('前<span style="color:red">红字</span>后', { live: true }).includes('<span style="color:red" data-mf-raw-open=') &&
+      MF.inline.render('前<span style="color:red">红字</span>后', { live: true, forExport: true }) === '前<span style="color:red">红字</span>后');
+    // Step 1 + Step 2 non-comment HTML taxonomy checks
+    const nonCommentHtmlDoc = MF.lex([
+      '<shifou>',
+      '',
+      '</div>',
+      '',
+      '</details>',
+      '',
+      '<div></div>紧跟正文',
+      '',
+      '<div>未闭合正文',
+      '',
+      '<br>',
+      '',
+      '<img src="pic.png" width="200">',
+      '',
+      '<div align="center">居中块</div>',
+      '',
+      '<hr>',
+      ''
+    ].join('\n'));
+    const ncBlocks = nonCommentHtmlDoc.blocks.filter(b => b.type !== 'blank');
+    eq('Step 1+2 lexer lifts unknown, orphan close, empty-pair+prose, unclosed open, standalone <br>, and <img> to paragraph while keeping closed block HTML and <hr>',
+      ncBlocks.map(b => b.type).join(','),
+      'paragraph,paragraph,paragraph,paragraph,paragraph,paragraph,paragraph,html,html');
+    ok('Step 1+2 live inline renderer handles standalone vs mid-line <br>, <wbr>, sanitized dangerous tags, paired phrasing HTML data-mf-raw-open, native <u>, orphan close, and raw HTML <img>',
+      MF.inline.render('<br>', { live: true }) === '<span class="mf-inline-html-raw">&lt;br&gt;</span>' &&
+      MF.inline.render('结尾<br>', { live: true }) === '结尾<span class="mf-inline-html-raw">&lt;br&gt;</span>' &&
+      MF.inline.render('甲<br>乙', { live: true }) === '甲<br data-mf-raw-br="&lt;br&gt;">乙' &&
+      MF.inline.render('<wbr>', { live: true }) === '<span class="mf-inline-html-raw">&lt;wbr&gt;</span>' &&
+      MF.inline.render('行内<script>x</script>', { live: true }).includes('data-mf-html-kind="sanitized"') &&
+      MF.inline.render('<kbd>Ctrl</kbd><sup>2</sup><sub>2</sub><b>粗</b><i>斜</i><a href="https://e.com" class="btn">链</a><u>下</u>', { live: true }) ===
+        '<kbd data-mf-raw-open="&lt;kbd&gt;">Ctrl</kbd><sup data-mf-raw-open="&lt;sup&gt;">2</sup><sub data-mf-raw-open="&lt;sub&gt;">2</sub><b data-mf-raw-open="&lt;b&gt;">粗</b><i data-mf-raw-open="&lt;i&gt;">斜</i><a href="https://e.com" class="btn" data-mf-raw-open="&lt;a href=&quot;https://e.com&quot; class=&quot;btn&quot;&gt;">链</a><u>下</u>' &&
+      MF.inline.render('<span>甲</span></span>', { live: true }) ===
+        '<span data-mf-raw-open="&lt;span&gt;">甲</span><span class="mf-inline-html-raw">&lt;/span&gt;</span>' &&
+      MF.inline.render('<img src="a.png" width="200">', { live: true, baseUrl: 'file:///d:/doc/' }) ===
+        '<img src="file:///d:/doc/a.png" width="200" data-mf-raw-html="&lt;img src=&quot;a.png&quot; width=&quot;200&quot;&gt;">' &&
+      MF.inline.render('<img alt="空">', { live: true }).includes('mf-img-empty'));
+    // Serializer lossless round-trip for raw HTML <img>, <br data-mf-raw-br>, and [data-mf-raw-open] tags (including <b>, <i>, <code>, <a>)
+    function mkEl(tag, attrs, children) {
+      return {
+        nodeType: 1, tagName: tag, classList: makeClassList((attrs && attrs.class) || ''),
+        textContent: (children || []).map(c => c.nodeType === 3 ? c.nodeValue : (c.textContent || '')).join(''),
+        getAttribute: k => (attrs && Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+        hasAttribute: k => !!(attrs && Object.prototype.hasOwnProperty.call(attrs, k)),
+        querySelector: () => null,
+        childNodes: children || []
+      };
+    }
+    eq('serializer preserves raw HTML <br>, <img>, <b>, <code>, <a class>, and <span style> losslessly',
+      MF.viewToMarkdown({
+        childNodes: [mkEl('P', { class: 'mf-p' }, [
+          mkEl('B', { 'data-mf-raw-open': '<b>' }, [{ nodeType: 3, nodeValue: '粗' }]),
+          mkEl('BR', { 'data-mf-raw-br': '<br/>' }, []),
+          mkEl('CODE', { 'data-mf-raw-open': '<code class="c">' }, [{ nodeType: 3, nodeValue: 'x' }]),
+          mkEl('A', { href: 'https://e.com', 'data-mf-raw-open': '<a href="https://e.com" class="btn">' }, [{ nodeType: 3, nodeValue: '链' }]),
+          mkEl('IMG', { src: 'file:///a.png', 'data-mf-raw-html': '<img src="a.png" width="120">' }, [])
+        ])]
+      }, { hadNewline: false }),
+      '<b>粗</b><br/><code class="c">x</code><a href="https://e.com" class="btn">链</a><img src="a.png" width="120">');
+    const emptyStruct = MF.lex('## \n\n[](https://e.com)\n\n![]()\n');
+    const eBlocks = emptyStruct.blocks.filter(b => b.type !== 'blank');
+    ok('empty heading, empty-text link, and empty-src image carry live visibility anchors but omit them on export',
+      MF.renderBlock(emptyStruct.li, eBlocks[0], { live: true }, 0).includes('mf-h-empty') &&
+      !MF.renderBlock(emptyStruct.li, eBlocks[0], { live: true, forExport: true }, 0).includes('mf-h-empty') &&
+      MF.renderBlock(emptyStruct.li, eBlocks[1], { live: true }, 0).includes('data-mf-empty-link="[](https://e.com)"') &&
+      !MF.renderBlock(emptyStruct.li, eBlocks[1], { live: true, forExport: true }, 0).includes('data-mf-empty-link') &&
+      MF.renderBlock(emptyStruct.li, eBlocks[2], { live: true }, 0).includes('mf-img-empty'));
+  }
   const tightFnsSrc = '## 注释\n\n[^1]: 第一条脚注\n[^2]: 第二条脚注\n  续行内容\n[^3]: 第三条脚注\n---\n';
   const tightFnsLex = MF.lex(tightFnsSrc);
   const tightFnsNonBlank = tightFnsLex.blocks.filter(b => b.type !== 'blank');
@@ -1751,6 +1934,156 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('HeightMap.rebuild preserves measured heights by default', hmReset.get(0), 180);
     hmReset.rebuild(items, () => 60, true);
     eq('HeightMap.rebuild resets stale heights when reset=true', [hmReset.get(0), hmReset.get(1)].join(','), '60,60');
+  }
+  {
+    /* Unified inline/boxless HTML comment lexing, rendering & §4.6 closing safety */
+    const c1 = MF.lex('<!-- 注释 -->\n下面的文本\n');
+    eq('single-line HTML comment closes on its own line without swallowing next line',
+      c1.blocks.filter(b => b.type !== 'blank').map(b => b.type + (b.isComment ? '(c)' : '') + ':' + MF.blockRaw(c1.li, b).trim()).join(' | '),
+      'html(c):<!-- 注释 --> | paragraph:下面的文本');
+    const c1Html = MF.renderBlock(c1.li, c1.blocks[0], { live: true });
+    ok('standalone HTML comment renders boxless with muted delims and soft-blue body',
+      c1Html.includes('mf-comment-open') && c1Html.includes('mf-comment-body') && c1Html.includes('mf-comment-close') && !c1Html.includes('mf-html-source'));
+
+    const cMix = MF.lex('<!-- 注释 -->紧跟**加粗**\n');
+    eq('single-line comment followed by trailing prose lexes as a normal rich paragraph',
+      cMix.blocks.filter(b => b.type !== 'blank').map(b => b.type).join(','), 'paragraph');
+    const cMixHtml = MF.renderBlock(cMix.li, cMix.blocks[0], { live: true });
+    ok('<!-- 注释 -->紧跟**加粗** renders both visible mf-comment and rich bold prose',
+      cMixHtml.includes('mf-comment-body"> 注释 </span>') && cMixHtml.includes('紧跟<strong>加粗</strong>'));
+
+    const cMixMulti = MF.lex('<!-- 第一句\n第二句 -->紧跟正文\n');
+    eq('multiline comment without internal blank line followed by trailing prose lexes as one rich paragraph',
+      cMixMulti.blocks.filter(b => b.type !== 'blank').map(b => b.type).join(','), 'paragraph');
+    ok('multiline comment with trailing prose renders both comment lines and trailing text',
+      MF.renderBlock(cMixMulti.li, cMixMulti.blocks[0], { live: true }).includes('第一句\n第二句 ') &&
+      MF.renderBlock(cMixMulti.li, cMixMulti.blocks[0], { live: true }).includes('紧跟正文'));
+
+    const c2 = MF.lex('<!-- 第一行\n\n第二行 -->\n下面的文本\n');
+    eq('multi-line HTML comment with internal blank line stays one comment block and ends at -->',
+      c2.blocks.filter(b => b.type !== 'blank').map(b => b.type + (b.isComment ? '(c)' : '') + ':' + MF.blockRaw(c2.li, b).trim()).join(' | '),
+      'html(c):<!-- 第一行\n\n第二行 --> | paragraph:下面的文本');
+
+    const c3 = MF.lex('<!-- 未闭合\n\n正文\n\n<!-- 注释2 -->\n');
+    eq('unclosed HTML comment falls through to paragraph with muted <!-- and never swallows prose or later comment',
+      c3.blocks.filter(b => b.type !== 'blank').map(b => b.type + (b.isComment ? '(c)' : '') + ':' + MF.blockRaw(c3.li, b).trim()).join(' | '),
+      'paragraph:<!-- 未闭合 | paragraph:正文 | html(c):<!-- 注释2 -->');
+    ok('unclosed <!-- renders entire <!-- token as persistent muted mf-raw-delim and escapes safely on export',
+      MF.inline.render('<!-- 未闭合', { live: true }) === '<span class="mf-raw-delim">&lt;!--</span> 未闭合' &&
+      MF.inline.render('<!-- 未闭合', { live: true, forExport: true }) === '&lt;!-- 未闭合');
+
+    const c4 = MF.lex('<style>p{color:red}</style>\n段落1\n\n<?xml version="1.0"?>\n段落2\n\n<!DOCTYPE html>\n段落3\n\n<![CDATA[x]]>\n段落4\n');
+    eq('HTML block Types 1/3/4/5 close on their closing line without swallowing following paragraphs',
+      c4.blocks.filter(b => b.type !== 'blank').map(b => b.type).join(','),
+      'html,paragraph,html,paragraph,html,paragraph,html,paragraph');
+
+    /* Adjacent-block paragraph insertion & split preserve blank separator */
+    const adj1 = engine('<!-- 注释 -->\n下面的文本\n');
+    const insAfter = adj1.doc.appendEmptyParagraphAfter(0);
+    ok('appendEmptyParagraphAfter on tight adjacent block inserts trailing blank separator',
+      insAfter && insAfter.focusIndex === 2 && adj1.blocks[3].type === 'blank');
+    adj1.applyEdit(2, '新段落\n');
+    eq('typing in paragraph inserted after tight comment never merges into following text',
+      adj1.serialize(), '<!-- 注释 -->\n\n新段落\n\n下面的文本\n');
+
+    const adjSplit = engine('<!-- 注释 -->\n下面的文本\n');
+    adjSplit.doc.splitBlockIntoTwo(0, '<!-- 注释 -->', '');
+    adjSplit.applyEdit(2, '切分新段\n');
+    eq('splitBlockIntoTwo on tight comment preserves separator from following text',
+      adjSplit.serialize(), '<!-- 注释 -->\n\n切分新段\n\n下面的文本\n');
+
+    const adj2 = engine('上面的文本\n<!-- 注释 -->\n');
+    const insBefore = adj2.doc.insertEmptyParagraphBefore(1);
+    ok('insertEmptyParagraphBefore on tight adjacent block inserts leading blank separator',
+      insBefore && insBefore.focusIndex === 2 && adj2.blocks[1].type === 'blank');
+    adj2.applyEdit(2, '新段落\n');
+    eq('typing in paragraph inserted before tight comment never merges into preceding text',
+      adj2.serialize(), '上面的文本\n\n新段落\n\n<!-- 注释 -->\n');
+
+    /* Raw-box single-block containment helpers (frontmatter / refdef / non-comment HTML) */
+    require('../js/editor.js');
+    const H = MF.Editor._internal;
+    const fmInfo = H.analyzeRawBlockBoundary('frontmatter', '---\ntitle: a\n---', false);
+    ok('frontmatter boundary detects closing --- accurately',
+      fmInfo.kind === 'frontmatter' && fmInfo.closed && fmInfo.closeStart === 13 && fmInfo.closeEnd === 16 && !fmInfo.allowBeforeEnter);
+    eq('paste after closing frontmatter fence is rejected',
+      H.sanitizeRawSrcInsertion('frontmatter', '---\ntitle: a\n---', 16, 16, '\nfoo', false), null);
+    eq('paste of standalone --- inside frontmatter is safely indented past 3-space fence limit',
+      H.sanitizeRawSrcInsertion('frontmatter', '---\ntitle: a\n---', 12, 12, '\n---\nkey: 1', false), '\n    ---\nkey: 1');
+    eq('paste into refdef collapses newlines',
+      H.sanitizeRawSrcInsertion('refdef', '[a]: https://x.test', 19, 19, ' "t"\n\nnext', false), ' "t" next');
+    eq('paste into open HTML collapses blank lines',
+      H.sanitizeRawSrcInsertion('html', '<div></div>', 5, 5, 'a\n\n\nb', false), 'a\nb');
+
+    /* Audit #5 & #12: inlineStylePlan HTML awareness & MF.startsHtmlBlock export */
+    for (const planOpts of [{}, { live: true }]) {
+      const spanPlan = MF.inlineStylePlan('<span style="color:red">红字</span>', 'bold', planOpts, 0, 2);
+      eq('inlineStylePlan bolds whole paired <span> while preserving attributes ' + JSON.stringify(planOpts),
+        spanPlan.length + '|' + spanPlan.build(false), '2|**<span style="color:red">红字</span>**');
+      const spanPart = MF.inlineStylePlan('<span style="color:red">红字</span>', 'bold', planOpts, 0, 1);
+      eq('inlineStylePlan bolds partial text inside paired <span> ' + JSON.stringify(planOpts),
+        spanPart.build(false), '<span style="color:red">**红**字</span>');
+      const kbdPlan = MF.inlineStylePlan('<kbd>Ctrl</kbd> 键', 'bold', planOpts, 0, 6);
+      eq('inlineStylePlan bolds across <kbd> and prose ' + JSON.stringify(planOpts),
+        kbdPlan.length + '|' + kbdPlan.build(false), '6|**<kbd>Ctrl</kbd> 键**');
+      const imgPlan = MF.inlineStylePlan('前<img src="a.png" width="80">后', 'bold', planOpts, 0, 3);
+      eq('inlineStylePlan matches DOM offset length for native <img> without alt ' + JSON.stringify(planOpts),
+        imgPlan.length + '|' + imgPlan.build(false), '3|**前**<img src="a.png" width="80">**后**');
+      const imgAltPlan = MF.inlineStylePlan('前<img src="a.png" alt="图标">后', 'bold', planOpts, 0, 4);
+      eq('inlineStylePlan matches DOM offset length for native <img> with alt ' + JSON.stringify(planOpts),
+        imgAltPlan.length + '|' + imgAltPlan.build(false), '4|**前**<img src="a.png" alt="图标">**后**');
+      const brPlan = MF.inlineStylePlan('甲<br>乙', 'bold', planOpts, 0, 3);
+      eq('inlineStylePlan preserves mid-line <br> across bold ' + JSON.stringify(planOpts),
+        brPlan.length + '|' + brPlan.build(false), '3|**甲**<br>**乙**');
+      const codeOnSpan = MF.inlineStylePlan('<span style="color:red">红字</span>', 'code', planOpts, 0, 2);
+      eq('inlineStylePlan refuses lossy inline code over paired <span> ' + JSON.stringify(planOpts),
+        codeOnSpan.build(false), null);
+      const codeOnNestedSpan = MF.inlineStylePlan('**<span style="color:red">红字</span>**', 'code', planOpts, 0, 2);
+      eq('inlineStylePlan refuses lossy inline code over nested paired <span> ' + JSON.stringify(planOpts),
+        codeOnNestedSpan.build(false), null);
+    }
+    ok('MF.startsHtmlBlock is exported and distinguishes raw HTML openers from plain prose',
+      typeof MF.startsHtmlBlock === 'function' &&
+      !!MF.startsHtmlBlock('<shifou>') &&
+      !!MF.startsHtmlBlock('<div class="x">') &&
+      !MF.startsHtmlBlock('普通文本') &&
+      !MF.startsHtmlBlock('\\<shifou>'));
+
+    /* Audit #13: HTML entity live wrapping, lossless serialization, clean export, and inlineStylePlan parity */
+    eq('live render wraps entities with mf-entity classes while export/clipboard stay clean',
+      MF.inline.render('a &nbsp; &lt;div&gt; &amp; &#8203;', { live: true }) + '|' +
+      MF.inline.render('a &nbsp; &lt;div&gt; &amp; &#8203;', { live: true, forExport: true }) + '|' +
+      MF.inline.render('a &nbsp; &lt;div&gt; &amp; &#8203;', { live: true, forClipboard: true }),
+      'a <span class="mf-entity mf-entity-space" data-mf-entity="&amp;nbsp;">&nbsp;</span> ' +
+      '<span class="mf-entity" data-mf-entity="&amp;lt;">&lt;</span>div<span class="mf-entity" data-mf-entity="&amp;gt;">&gt;</span> ' +
+      '<span class="mf-entity" data-mf-entity="&amp;amp;">&amp;</span> ' +
+      '<span class="mf-entity mf-entity-zw" data-mf-entity="&amp;#8203;">&amp;#8203;</span>|' +
+      'a &nbsp; &lt;div&gt; &amp; &#8203;|a &nbsp; &lt;div&gt; &amp; &#8203;');
+    eq('decodeEntity decodes named, decimal and hex entities accurately',
+      MF.inline.decodeEntity('&nbsp;') + '|' + MF.inline.decodeEntity('&lt;') + '|' +
+      MF.inline.decodeEntity('&copy;') + '|' + MF.inline.decodeEntity('&#65;') + '|' +
+      MF.inline.decodeEntity('&#x1f600;'),
+      '\u00a0|<|\u00a9|A|😀');
+    eq('serializer round-trips mf-entity nodes losslessly and escapes edited overrides',
+      MF.viewToMarkdown({
+        childNodes: [{
+          nodeType: 1, tagName: 'P', classList: makeClassList('mf-p'), textContent: '\u00a0<>&#8203;X',
+          getAttribute: () => null, hasAttribute: () => false, querySelector: () => null,
+          childNodes: [
+            { nodeType: 1, tagName: 'SPAN', classList: makeClassList('mf-entity', 'mf-entity-space'), textContent: '\u00a0', getAttribute: k => k === 'data-mf-entity' ? '&nbsp;' : null, hasAttribute: () => false, querySelector: () => null, childNodes: [] },
+            { nodeType: 1, tagName: 'SPAN', classList: makeClassList('mf-entity'), textContent: '<', getAttribute: k => k === 'data-mf-entity' ? '&lt;' : null, hasAttribute: () => false, querySelector: () => null, childNodes: [] },
+            { nodeType: 1, tagName: 'SPAN', classList: makeClassList('mf-entity'), textContent: '>', getAttribute: k => k === 'data-mf-entity' ? '&gt;' : null, hasAttribute: () => false, querySelector: () => null, childNodes: [] },
+            { nodeType: 1, tagName: 'SPAN', classList: makeClassList('mf-entity', 'mf-entity-zw'), textContent: '&#8203;', getAttribute: k => k === 'data-mf-entity' ? '&#8203;' : null, hasAttribute: () => false, querySelector: () => null, childNodes: [] },
+            { nodeType: 1, tagName: 'SPAN', classList: makeClassList('mf-entity'), textContent: '*X', getAttribute: k => k === 'data-mf-entity' ? '&lt;' : null, hasAttribute: () => false, querySelector: () => null, childNodes: [] }
+          ]
+        }]
+      }, { hadNewline: false }),
+      '&nbsp;&lt;&gt;&#8203;\\*X');
+    for (const entOpts of [{}, { live: true }]) {
+      const entPlan = MF.inlineStylePlan('前&lt;div&gt;后', 'bold', entOpts, 0, 7);
+      eq('inlineStylePlan preserves HTML entities with accurate DOM length ' + JSON.stringify(entOpts),
+        entPlan.length + '|' + entPlan.build(false), '7|**前**&lt;**div**&gt;**后**');
+    }
   }
 
   /* ============ 9. No artificial size ceiling ============ */

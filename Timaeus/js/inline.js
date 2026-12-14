@@ -66,23 +66,133 @@
     return opts.baseUrl.replace(/\/$/, '') + '/' + s.replace(/^\.\//, '');
   }
 
+  function renderCommentSpan(raw) {
+    raw = String(raw == null ? '' : raw);
+    if (raw.length < 7 && raw.slice(0, 4) === '<!--' && raw.slice(-3) === '-->') {
+      return '<span class="mf-comment"><span class="mf-comment-delim mf-comment-open">' +
+        escapeHtml(raw.slice(0, raw.length - 3)) + '</span><span class="mf-comment-body"></span>' +
+        '<span class="mf-comment-delim mf-comment-close">--&gt;</span></span>';
+    }
+    var body = raw.slice(4, -3);
+    return '<span class="mf-comment"><span class="mf-comment-delim mf-comment-open">&lt;!--</span>' +
+      '<span class="mf-comment-body">' + escapeHtml(body) + '</span>' +
+      '<span class="mf-comment-delim mf-comment-close">--&gt;</span></span>';
+  }
+
+  function isLiveRich(opts) {
+    return !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText);
+  }
+
   function titleAttr(title) {
     return title == null ? '' : ' title="' + escapeHtml(title) + '"';
+  }
+
+  var PHRASING_HTML = /^(?:a|abbr|b|bdi|bdo|big|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|q|rp|rt|ruby|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var)$/i;
+  var ENTITY_EXACT_RE = /^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});$/;
+  var ENTITY_SPACE_RE = /^&(?:nbsp|ensp|emsp|thinsp|numsp|puncsp|hairsp|#0*160|#x0*a0|#0*8194|#0*8195|#0*8201|#x0*200[239]);$/i;
+  var ENTITY_ZW_RE = /^&(?:ZeroWidthSpace|zwnj|zwj|shy|lrm|rlm|#0*173|#x0*ad|#0*8203|#0*8204|#0*8205|#0*8206|#0*8207|#0*65279|#x0*200[b-f]|#x0*feff);$/i;
+  var ENTITY_FALLBACK_MAP = {
+    '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&nbsp;': '\u00a0',
+    '&ensp;': '\u2002', '&emsp;': '\u2003', '&thinsp;': '\u2009', '&copy;': '\u00a9',
+    '&reg;': '\u00ae', '&trade;': '\u2122', '&mdash;': '\u2014', '&ndash;': '\u2013',
+    '&hellip;': '\u2026', '&middot;': '\u00b7', '&times;': '\u00d7', '&divide;': '\u00f7',
+    '&laquo;': '\u00ab', '&raquo;': '\u00bb', '&lsquo;': '\u2018', '&rsquo;': '\u2019',
+    '&ldquo;': '\u201c', '&rdquo;': '\u201d', '&shy;': '\u00ad', '&zwnj;': '\u200c',
+    '&zwj;': '\u200d', '&lrm;': '\u200e', '&rlm;': '\u200f', '&ZeroWidthSpace;': '\u200b'
+  };
+  var _entityDecoderEl = null;
+
+  function decodeEntity(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    if (typeof global.document !== 'undefined' && global.document && global.document.createElement) {
+      if (!_entityDecoderEl) _entityDecoderEl = global.document.createElement('textarea');
+      _entityDecoderEl.innerHTML = raw;
+      return _entityDecoderEl.value;
+    }
+    var mNum = /^&#(?:x([0-9a-fA-F]{1,6})|([0-9]{1,7}));$/i.exec(raw);
+    if (mNum) {
+      var cp = mNum[1] ? parseInt(mNum[1], 16) : parseInt(mNum[2], 10);
+      if (cp === 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return '\uFFFD';
+      return String.fromCodePoint(cp);
+    }
+    if (Object.prototype.hasOwnProperty.call(ENTITY_FALLBACK_MAP, raw)) return ENTITY_FALLBACK_MAP[raw];
+    var low = raw.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(ENTITY_FALLBACK_MAP, low)) return ENTITY_FALLBACK_MAP[low];
+    return raw;
+  }
+  var VOID_HTML = /^(?:br|hr|img|wbr)$/i;
+
+  function findMatchingCloseTag(src, from, tagName) {
+    var re = /<(\/?)\s*([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*>/g;
+    re.lastIndex = from;
+    var target = tagName.toLowerCase();
+    var depth = 1, tm;
+    while ((tm = re.exec(src)) !== null) {
+      if (tm[2].toLowerCase() !== target) continue;
+      if (tm[1]) {
+        depth--;
+        if (depth === 0) return { start: tm.index, end: re.lastIndex, raw: tm[0] };
+      } else if (!/\/\s*>$/.test(tm[0])) {
+        depth++;
+      }
+    }
+    return null;
+  }
+
+  function decodeBasicEntities(s) {
+    return String(s == null ? '' : s)
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'");
+  }
+
+  function renderRawHtmlImg(rawTag, opts) {
+    var safe = (opts && opts.sanitize === false) ? rawTag : sanitizeFragment(rawTag);
+    if (safe.charAt(safe.length - 1) !== '>') return '<span class="mf-inline-html-raw">' + escapeHtml(rawTag) + '</span>';
+    var selfClose = /\/\s*>$/.test(safe);
+    var body = selfClose ? safe.replace(/\/\s*>$/, '') : safe.slice(0, -1);
+    var hasSrc = false;
+    var emptySrc = true;
+    body = body.replace(/(\s+src\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i, function (full, pre, dq, sq, bare) {
+      hasSrc = true;
+      var origUrl = decodeBasicEntities(dq !== undefined ? dq : (sq !== undefined ? sq : (bare || '')));
+      var resolved = resolveUrl(origUrl, opts);
+      emptySrc = !origUrl || resolved === '#';
+      return pre + '"' + escapeHtml(resolved) + '"';
+    });
+    if (!hasSrc) emptySrc = true;
+    if (emptySrc) {
+      if (/\sclass\s*=\s*"([^"]*)"/i.test(body)) {
+        body = body.replace(/(\sclass\s*=\s*")([^"]*)"/i, '$1$2 mf-img-empty"');
+      } else if (/\sclass\s*=\s*'([^']*)'/i.test(body)) {
+        body = body.replace(/(\sclass\s*=\s*')([^']*)'/i, "$1$2 mf-img-empty'");
+      } else {
+        body += ' class="mf-img-empty"';
+      }
+    }
+    return body + ' data-mf-raw-html="' + escapeHtml(rawTag) + '">';
   }
 
   function image(alt, url, title, opts, refAttrs) {
     if (opts && opts.forPlainText) return '<img alt="' + escapeHtml(alt) + '">';
     var resolved = resolveUrl(url, opts);
     var load = /^data:/i.test(resolved) ? '' : ' loading="lazy" decoding="async"';
-    return '<img class="mf-img"' + load + ' src="' + escapeHtml(resolved) + '" alt="' +
-           escapeHtml(alt) + '"' + titleAttr(title) + (refAttrs || '') + '>';
+    var emptyCls = isLiveRich(opts) && (!url || resolved === '#') ? ' mf-img-empty' : '';
+    var urlAttr = isLiveRich(opts) && !refAttrs ? ' data-mf-url="' + escapeHtml(url) + '"' : '';
+    return '<img class="mf-img' + emptyCls + '"' + load + ' src="' + escapeHtml(resolved) + '" alt="' +
+           escapeHtml(alt) + '"' + titleAttr(title) + urlAttr + (refAttrs || '') + '>';
   }
 
-  function link(body, url, title, opts, refAttrs) {
+  function link(body, url, title, opts, refAttrs, emptySource) {
     var content = render(body, Object.assign({}, opts, { inLink: true }));
     if (opts && opts.forPlainText) return content;
+    var emptyAttr = '';
+    if (isLiveRich(opts) && !content.trim()) {
+      var label = emptySource || ('[](' + url + ')');
+      emptyAttr = ' data-mf-empty-link="' + escapeHtml(label) + '"';
+    }
     return '<a class="mf-link" href="' + escapeHtml(resolveUrl(url, opts)) +
-           '" target="_blank" rel="noopener noreferrer"' + titleAttr(title) + (refAttrs || '') + '>' +
+           '" target="_blank" rel="noopener noreferrer"' + titleAttr(title) + emptyAttr + (refAttrs || '') + '>' +
            content + '</a>';
   }
 
@@ -100,7 +210,8 @@
     if (m[0].charAt(0) === '!') {
       return image(m[1].replace(/\\([\\[\]])/g, '$1'), def.url, def.title, opts, attrs);
     }
-    return link(m[1], def.url, def.title, opts, attrs);
+    var emptyRef = style === 'full' ? '[][' + label + ']' : (style === 'collapsed' ? '[][]' : '[]');
+    return link(m[1], def.url, def.title, opts, attrs, emptyRef);
   }
 
   /* ---------------------------------------------------------------------- *
@@ -207,21 +318,34 @@
 
   var RULES = [
     { n: 'escape', re: /\\([!-/:-@[-\x60{-~])/y,
-      fn: function (m) { return escapeHtml(m[1]); } },
+      fn: function (m, src, at, opts) {
+        var ch = escapeHtml(m[1]);
+        return isLiveRich(opts) ? '<span class="mf-escape">' + ch + '</span>' : ch;
+      } },
 
     { n: 'hardbr', re: /\\[ \t]*\n/y, trim: true,
       fn: function () { return '<br>'; } },
 
     { n: 'entity', re: /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/y,
-      fn: function (m) { return m[0]; } },
+      fn: function (m, src, at, opts) {
+        var raw = m[0];
+        if (!isLiveRich(opts)) return raw;
+        if (ENTITY_ZW_RE.test(raw)) {
+          return '<span class="mf-entity mf-entity-zw" data-mf-entity="' + escapeHtml(raw) + '">' + escapeHtml(raw) + '</span>';
+        }
+        var cls = ENTITY_SPACE_RE.test(raw) ? 'mf-entity mf-entity-space' : 'mf-entity';
+        return '<span class="' + cls + '" data-mf-entity="' + escapeHtml(raw) + '">' + raw + '</span>';
+      } },
 
     { n: 'code', re: /(?<!\x60)(\x60+)(?!\x60)([\s\S]*?)(?<!\x60)\1(?!\x60)/y,
-      fn: function (m) {
+      fn: function (m, src, at, opts) {
         var body = m[2] || '';
         if (body.length > 1 && body.charCodeAt(0) === 32 && body.charCodeAt(body.length - 1) === 32 && /\S/.test(body)) {
           body = body.slice(1, -1);
         }
-        return '<code class="mf-code">' + escapeHtml(body.replace(/\n/g, ' ')) + '</code>';
+        var attrs = isLiveRich(opts) && m[1].length > 1 ?
+          ' data-mf-open="' + m[1] + '" data-mf-close="' + m[1] + '"' : '';
+        return '<code class="mf-code"' + attrs + '>' + escapeHtml(body.replace(/\n/g, ' ')) + '</code>';
       } },
 
     { n: 'math', re: /\$(?!\s)((?:\\.|[^$\\\n])*?\S)\$(?!\d)/y,
@@ -260,21 +384,32 @@
       } },
 
     { n: 'strongEm', re: /(\*\*\*|___)(?=\S)([\s\S]*?\S)\1/y,
-      fn: function (m, src, at, opts) { return '<strong><em>' + render(m[2], opts) + '</em></strong>'; } },
+      fn: function (m, src, at, opts) {
+        if (m[1] === '___' && isLiveRich(opts)) {
+          return '<strong data-mf-open="__" data-mf-close="__"><em data-mf-open="_" data-mf-close="_">' + render(m[2], opts) + '</em></strong>';
+        }
+        return '<strong><em>' + render(m[2], opts) + '</em></strong>';
+      } },
 
     { n: 'strong', re: /(\*\*)(?=\S)([\s\S]*?\S)\1/y,
       fn: function (m, src, at, opts) { return '<strong>' + render(m[2], opts) + '</strong>'; } },
 
     { n: 'strongU', re: /(__)(?=\S)([\s\S]*?\S)\1/y,
       guard: function (src, at) { return !/\w/.test(src.charAt(at - 1)); },
-      fn: function (m, src, at, opts) { return '<strong>' + render(m[2], opts) + '</strong>'; } },
+      fn: function (m, src, at, opts) {
+        var attrs = isLiveRich(opts) ? ' data-mf-open="__" data-mf-close="__"' : '';
+        return '<strong' + attrs + '>' + render(m[2], opts) + '</strong>';
+      } },
 
     { n: 'em', re: /(\*)(?=\S)([\s\S]*?\S)\1/y,
       fn: function (m, src, at, opts) { return '<em>' + render(m[2], opts) + '</em>'; } },
 
     { n: 'emU', re: /(_)(?=\S)([\s\S]*?\S)\1/y,
       guard: function (src, at, m) { return !/\w/.test(src.charAt(at - 1)) && !/\w/.test(src.charAt(at + m[0].length)); },
-      fn: function (m, src, at, opts) { return '<em>' + render(m[2], opts) + '</em>'; } },
+      fn: function (m, src, at, opts) {
+        var attrs = isLiveRich(opts) ? ' data-mf-open="_" data-mf-close="_"' : '';
+        return '<em' + attrs + '>' + render(m[2], opts) + '</em>';
+      } },
 
     { n: 'mark', re: /(==)(?=\S)([\s\S]*?\S)\1/y,
       fn: function (m, src, at, opts) { return '<mark>' + render(m[2], opts) + '</mark>'; } },
@@ -286,22 +421,126 @@
         return sp >= 2 ? '<br>' : '\n';
       } },
 
+    { n: 'emptyHtml', re: /<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>[ \t]*<\/\1[ \t]*>/y,
+      guard: function (src, at, m, opts) {
+        return isLiveRich(opts) && (!opts || opts.html !== false) && !VOID_HTML.test(m[1]) && !DANGEROUS.test(m[1]);
+      },
+      fn: function (m) {
+        return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+      } },
+
     { n: 'html', re: /<!--[\s\S]*?-->|<\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s>]|\/>)(?:"[^"]*"|'[^']*'|[^>"'])*>/y,
-      fn: function (m, src, at, opts) {
+      fn: function (m, src, at, opts, htmlStack) {
         if (opts && opts.html === false) {
           var literal = escapeHtml(m[0]);
           if (opts.forClipboard || opts.forExport || opts.forPlainText) return literal;
           return '<span data-mf-html-source="' + escapeHtml(JSON.stringify(m[0])) + '">' + literal + '</span>';
         }
+        if (opts && opts.forClipboard && m[0].slice(0, 4) === '<!--') return '';
+        if (isLiveRich(opts)) {
+          if (m[0].slice(0, 4) === '<!--') {
+            return renderCommentSpan(m[0]);
+          }
+          var tm = /^<(\/?)\s*([a-zA-Z][a-zA-Z0-9-]*)/.exec(m[0]);
+          if (tm) {
+            var isClose = !!tm[1];
+            var tagName = tm[2];
+            var tagLower = tagName.toLowerCase();
+            var selfClosing = /\/\s*>$/.test(m[0]);
+            if (DANGEROUS.test(tagName)) {
+              if (opts.sanitize === false) return m[0];
+              return '<span class="mf-inline-html-raw" data-mf-html-kind="sanitized">' + escapeHtml(m[0]) + '</span>';
+            }
+            if (VOID_HTML.test(tagName)) {
+              if (isClose) return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+              if (tagLower === 'wbr') return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+              if (tagLower === 'br') {
+                var afterBr = src.slice(at + m[0].length).replace(/<br\s*\/?>/gi, '').trim();
+                if (!afterBr) return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+                return '<br data-mf-raw-br="' + escapeHtml(m[0]) + '">';
+              }
+              if (tagLower === 'img') return renderRawHtmlImg(m[0], opts);
+              return opts.sanitize === false ? m[0] : sanitizeFragment(m[0]);
+            }
+            if (!PHRASING_HTML.test(tagName) || selfClosing) {
+              return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+            }
+            if (!isClose) {
+              var matchClose = findMatchingCloseTag(src, at + m[0].length, tagName);
+              if (!matchClose) {
+                return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+              }
+              if (htmlStack) htmlStack.push(tagLower);
+              if (/^<u>$/i.test(m[0])) return m[0];
+              var safeOpen = opts.sanitize === false ? m[0] : sanitizeFragment(m[0]);
+              if (safeOpen.charAt(safeOpen.length - 1) === '>') {
+                var closeAttr = matchClose.raw !== ('</' + tagLower + '>')
+                  ? ' data-mf-raw-close="' + escapeHtml(matchClose.raw) + '"' : '';
+                return safeOpen.slice(0, -1) + ' data-mf-raw-open="' + escapeHtml(m[0]) + '"' + closeAttr + '>';
+              }
+              return safeOpen;
+            } else {
+              if (htmlStack) {
+                var stackIdx = htmlStack.lastIndexOf(tagLower);
+                if (stackIdx < 0) return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+                htmlStack.splice(stackIdx, 1);
+              } else {
+                var openRe = new RegExp('<' + tagName + '(?:[\\s>])', 'i');
+                if (!openRe.test(src.slice(0, at))) {
+                  return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+                }
+              }
+            }
+          }
+        }
         return opts && opts.sanitize === false ? m[0] : sanitizeFragment(m[0]);
       } }
   ];
+
+  function matchUnclosedDelimiter(src, pos, opts) {
+    var ch = src.charAt(pos);
+    var end = pos + 1;
+    if (ch === '*' || ch === '\x60') {
+      while (end < src.length && src.charAt(end) === ch) end++;
+      return { name: 'rawDelim', html: '<span class="mf-raw-delim">' + escapeHtml(src.slice(pos, end)) + '</span>', end: end };
+    }
+    if (ch === '_') {
+      while (end < src.length && src.charAt(end) === '_') end++;
+      var intraword = pos > 0 && /\w/.test(src.charAt(pos - 1)) && end < src.length && /\w/.test(src.charAt(end));
+      if (intraword) return { skipTo: end };
+      return { name: 'rawDelim', html: '<span class="mf-raw-delim">' + escapeHtml(src.slice(pos, end)) + '</span>', end: end };
+    }
+    if (ch === '~' && (!opts || opts.strike !== false)) {
+      while (end < src.length && src.charAt(end) === '~') end++;
+      if (end - pos > 2) return { skipTo: end };
+      return { name: 'rawDelim', html: '<span class="mf-raw-delim">' + escapeHtml(src.slice(pos, end)) + '</span>', end: end };
+    }
+    if (ch === '=' && (!opts || opts.mark !== false)) {
+      while (end < src.length && src.charAt(end) === '=') end++;
+      if (end - pos < 2) return null;
+      return { name: 'rawDelim', html: '<span class="mf-raw-delim">' + escapeHtml(src.slice(pos, end)) + '</span>', end: end };
+    }
+    if (ch === '$' && (!opts || opts.math !== false)) {
+      while (end < src.length && src.charAt(end) === '$') end++;
+      return { name: 'rawDelim', html: '<span class="mf-raw-delim">' + escapeHtml(src.slice(pos, end)) + '</span>', end: end };
+    }
+    if (ch === '<') {
+      if (src.slice(pos, pos + 4) === '<!--') {
+        return { name: 'rawDelim', html: '<span class="mf-raw-delim">&lt;!--</span>', end: pos + 4 };
+      }
+      return { name: 'rawDelim', html: '<span class="mf-raw-delim">&lt;</span>', end: pos + 1 };
+    }
+    if (ch === '[' && (!opts || opts.footnotes !== false) && src.charAt(pos + 1) === '^') {
+      return { name: 'rawDelim', html: '<span class="mf-raw-delim">[^</span>', end: pos + 2 };
+    }
+    return null;
+  }
 
   /** Characters that can begin any construct above, plus bare-URL starts. */
   var SPECIAL = /[\x60\\!\[<~*_=$&\n]/g;
   var SPECIAL_LINKS = /https?:\/\/|www\.|(?<![A-Za-z0-9._+-])[A-Za-z0-9._+-]+(?=@)|[\x60\\!\[<~*_=$&\n]/gi;
 
-  function tryRules(src, at, opts) {
+  function tryRules(src, at, opts, htmlStack) {
     for (var i = 0; i < RULES.length; i++) {
       var r = RULES[i];
       if (opts) {
@@ -314,19 +553,20 @@
       var m = r.re.exec(src);
       if (!m || !m[0].length) continue;
       if (r.guard && !r.guard(src, at, m, opts)) continue;
-      var html = r.fn(m, src, at, opts);
+      var html = r.fn(m, src, at, opts, htmlStack);
       if (html !== null) return { html: html, end: at + m[0].length, trim: !!r.trim, name: r.n };
     }
     return null;
   }
 
-  function render(src, opts, onToken) {
+  function render(src, opts, onToken, _htmlStack) {
     src = String(src == null ? '' : src);
     if (!src) return '';
     var out = [];
     var textStart = 0;
     var allowLinks = !opts || (opts.autolink !== false && !opts.inLink);
     var candidates = allowLinks ? SPECIAL_LINKS : SPECIAL;
+    var htmlStack = (isLiveRich(opts) && !onToken) ? (_htmlStack || []) : null;
     var strikes;
     var m;
     candidates.lastIndex = 0;
@@ -340,12 +580,17 @@
           var delim = '~'.repeat(strike.size);
           var attrs = strike.size === 1 && !(opts && (opts.forClipboard || opts.forExport)) ?
             ' data-mf-open="~" data-mf-close="~"' : '';
-          hit = { name: 'strike', html: '<del' + attrs + '>' + render(src.slice(pos + strike.size, strike.end - strike.size), opts) +
+          hit = { name: 'strike', html: '<del' + attrs + '>' + render(src.slice(pos + strike.size, strike.end - strike.size), opts, null, htmlStack) +
             '</del>', end: strike.end };
         }
       }
       if (!hit && allowLinks && (m[0].length > 1 || src.charAt(pos + 1) === '@')) hit = bareLink(src, pos, opts);
-      if (!hit) hit = tryRules(src, pos, opts);
+      if (!hit) hit = tryRules(src, pos, opts, htmlStack);
+      if (!hit && isLiveRich(opts) && !onToken) {
+        var unclosed = matchUnclosedDelimiter(src, pos, opts);
+        if (unclosed && unclosed.skipTo) { candidates.lastIndex = unclosed.skipTo; continue; }
+        if (unclosed) hit = unclosed;
+      }
       if (!hit) { candidates.lastIndex = pos + m[0].length; continue; }
       var seg = src.slice(textStart, m.index);
       // Trailing whitespace before a line break is collapsible; drop it so the
@@ -361,7 +606,33 @@
     return out.join('');
   }
 
-  MF.inline = { render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl: resolveUrl, sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges };
+  function parseAngleLinkTarget(label) {
+    var src = '<' + String(label == null ? '' : label) + '>';
+    ANGLE_LINK.lastIndex = 0;
+    var m = ANGLE_LINK.exec(src);
+    if (!m || m[0].length !== src.length) return null;
+    if (isBlockedUrl(m[1]) || /^data:/i.test(m[1])) return null;
+    return m[1].includes(':') ? m[1] : 'mailto:' + m[1];
+  }
+
+  function parseBareLinkTarget(label) {
+    var src = String(label == null ? '' : label);
+    if (!src) return null;
+    var hit = bareLink(src, 0, {});
+    if (!hit || hit.end !== src.length) return null;
+    var scheme = /^(?:https?:\/\/|www\.)/i.exec(src);
+    if (scheme) return (/^www\./i.test(src) ? 'http://' : '') + src;
+    return 'mailto:' + src;
+  }
+
+  MF.inline = {
+    render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl: resolveUrl,
+    sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
+    renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,
+    PHRASING_HTML: PHRASING_HTML, DANGEROUS: DANGEROUS, VOID_HTML: VOID_HTML,
+    ENTITY_EXACT_RE: ENTITY_EXACT_RE, ENTITY_SPACE_RE: ENTITY_SPACE_RE, ENTITY_ZW_RE: ENTITY_ZW_RE, decodeEntity: decodeEntity,
+    parseAngleLinkTarget: parseAngleLinkTarget, parseBareLinkTarget: parseBareLinkTarget
+  };
   MF.sanitizeFragment = sanitizeFragment;
   MF.renderInline = render;
   MF.escapeHtml = escapeHtml;

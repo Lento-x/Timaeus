@@ -7,6 +7,21 @@
 
   function clean(text) { return String(text || '').replace(/[\u200b\u00a0]/g, function (c) { return c === '\u00a0' ? ' ' : ''; }); }
 
+  var LS_PREFIX = /(^|\n)( {0,3})(#{1,6}|[-+*])(?=[ \t]|$)/g;
+  var NL_PREFIX = /(\n)( {0,3})(#{1,6}|[-+*])(?=[ \t]|$)/g;
+  var LS_QUOTE = /(^|\n)( {0,3})>/g;
+  var NL_QUOTE = /(\n)( {0,3})>/g;
+  var LS_HR = /(^|\n)( {0,3})(-)(?=[ \t]*-[ \t]*-[ \t-]*(\n|$))/g;
+  var NL_HR = /(\n)( {0,3})(-)(?=[ \t]*-[ \t]*-[ \t-]*(\n|$))/g;
+  var LS_TILDE = /(^|\n)( {0,3})(~)(?=~~)/g;
+  var NL_TILDE = /(\n)( {0,3})(~)(?=~~)/g;
+  var LS_SETEXT = /(^|\n)( {0,3})(=)(?==+[ \t]*(\n|$))/g;
+  var NL_SETEXT = /(\n)( {0,3})(=)(?==+[ \t]*(\n|$))/g;
+  var LS_ORD = /(^|\n)( {0,3})(\d{1,9})([.)])(?=[ \t]|$)/g;
+  var NL_ORD = /(\n)( {0,3})(\d{1,9})([.)])(?=[ \t]|$)/g;
+  var LS_REFDEF = /(^|\n)( {0,3})\[(?=[^\]\n]+\]:)/g;
+  var NL_REFDEF = /(\n)( {0,3})\[(?=[^\]\n]+\]:)/g;
+
   function escapeText(text, ctx) {
     var out = clean(text)
       .replace(/\\/g, '\\\\')
@@ -20,9 +35,32 @@
     });
     if (!ctx || ctx.math !== false) out = out.replace(/\$/g, '\\$');
     if (ctx && ctx.table) out = out.replace(/\|/g, '\\|');
-    if (ctx && ctx.referenceText) out = out.replace(/[\[\]]/g, '\\$&');
-    out = out.replace(/(^|\n)( {0,3})(#{1,6}|>|[-+*])(?=[ \t]|$)/g, '$1$2\\$3');
-    out = out.replace(/(^|\n)( {0,3})(\d{1,9})([.)])(?=[ \t]|$)/g, '$1$2$3\\$4');
+    var mid = !!(ctx && ctx.notLineStart);
+    if (ctx && ctx.referenceText) {
+      out = out.replace(/[\[\]]/g, '\\$&');
+    } else {
+      out = out.replace(/\[/g, function (m, offset, str) {
+        var rest = str.slice(offset + 1);
+        if ((!ctx || ctx.footnotes !== false) && /^\^[^\]\s]+\](?!:)/.test(rest)) return '\\[';
+        if (/^[^\]]*\]\(/.test(rest)) return '\\[';
+        if (/^[^\]]*\]\[/.test(rest)) return '\\[';
+        if (ctx && ctx.refs) {
+          var sm = /^([^\[\]\n]+)\]/.exec(rest);
+          if (sm) {
+            var key = MF.normalizeRefLabel ? MF.normalizeRefLabel(sm[1]) : sm[1].trim().toLowerCase().replace(/\s+/g, ' ');
+            if (Object.prototype.hasOwnProperty.call(ctx.refs, key)) return '\\[';
+          }
+        }
+        return m;
+      });
+      out = out.replace(mid ? NL_REFDEF : LS_REFDEF, '$1$2\\[');
+    }
+    out = out.replace(mid ? NL_PREFIX : LS_PREFIX, '$1$2\\$3');
+    out = out.replace(mid ? NL_QUOTE : LS_QUOTE, '$1$2\\>');
+    out = out.replace(mid ? NL_HR : LS_HR, '$1$2\\$3');
+    out = out.replace(mid ? NL_TILDE : LS_TILDE, '$1$2\\$3');
+    out = out.replace(mid ? NL_SETEXT : LS_SETEXT, '$1$2\\$3');
+    out = out.replace(mid ? NL_ORD : LS_ORD, '$1$2$3\\$4');
     return out;
   }
 
@@ -97,6 +135,16 @@
     return !!boundary;
   }
 
+  function commentNodeText(node) {
+    if (!node) return '';
+    if (node.nodeType === 3) return clean(node.nodeValue);
+    if (node.nodeType !== 1) return '';
+    if (node.tagName === 'BR') return '\n';
+    var out = '';
+    for (var i = 0; i < node.childNodes.length; i++) out += commentNodeText(node.childNodes[i]);
+    return out;
+  }
+
   function inline(node, ctx) {
     if (node.nodeType === 3) return escapeText(node.nodeValue, ctx);
     if (node.nodeType !== 1) return '';
@@ -114,6 +162,34 @@
       }).join('');
     }
     if (el.classList.contains('mf-hash') || el.classList.contains('mf-code-bar') || el.classList.contains('mf-delimiter') || el.classList.contains('mf-fn-label') || el.classList.contains('mf-fn-back') || el.classList.contains('mf-table-tools')) return '';
+    if (el.classList.contains('mf-escape')) {
+      var escVal = clean(el.textContent);
+      if (!escVal) return '';
+      if (escVal.length === 1 && /^[!-/:-@[-\x60{-~]$/.test(escVal)) return '\\' + escVal;
+      var firstCh = escVal.charAt(0);
+      return (/^[!-/:-@[-\x60{-~]$/.test(firstCh) ? '\\' + firstCh : escapeText(firstCh, ctx)) +
+        escapeText(escVal.slice(1), ctx);
+    }
+    if (el.classList.contains('mf-entity')) {
+      var rawEnt = el.getAttribute('data-mf-entity');
+      var entText = String(el.textContent || '');
+      if (el.classList.contains('mf-entity-zw')) {
+        var zwClean = entText.replace(/\u200b/g, '');
+        if (rawEnt && zwClean === rawEnt) return tablePipes(rawEnt, ctx);
+        return escapeText(zwClean, ctx);
+      }
+      var entVis = entText.replace(/\u200b/g, '');
+      if (!entVis) return '';
+      if (rawEnt && MF.inline && MF.inline.decodeEntity) {
+        if (entVis === MF.inline.decodeEntity(rawEnt)) return tablePipes(rawEnt, ctx);
+      } else if (rawEnt && (entVis === '\u00a0' || entVis.length === 1)) {
+        return tablePipes(rawEnt, ctx);
+      }
+      return escapeText(entVis, ctx);
+    }
+    if (el.classList.contains('mf-comment')) return tablePipes(commentNodeText(el), ctx);
+    if (el.classList.contains('mf-raw-delim')) return clean(el.textContent);
+    if (el.classList.contains('mf-inline-html-raw')) return tablePipes(clean(el.textContent), ctx);
     if (el.classList.contains('katex') || el.classList.contains('mf-math') || el.classList.contains('mf-math-inline')) {
       var customTex = el.getAttribute('data-mf-tex');
       var texBody = customTex !== null ? customTex : mathText(el);
@@ -140,12 +216,28 @@
         if (el.textContent === rawTag) return tablePipes(rawTag, ctx);
       } catch (err) { /* A pasted attribute is not necessarily editor metadata. */ }
     }
-    if (tag === 'BR') return terminalBreak(el) ? '' : '  \n';
+    if (tag === 'BR') {
+      var rawBr = el.getAttribute('data-mf-raw-br');
+      if (rawBr !== null) return rawBr;
+      return terminalBreak(el) ? '' : '  \n';
+    }
     if (tag === 'IMG') {
+      var rawImgHtml = el.getAttribute('data-mf-raw-html');
+      if (rawImgHtml !== null) return tablePipes(rawImgHtml, ctx);
       var alt = clean(el.getAttribute('alt'));
       var imageRef = referenceMarkdown(el, alt.replace(/[\\[\]]/g, '\\$&'), '!');
       if (imageRef !== null) return imageRef;
-      return '![' + alt.replace(/\]/g, '\\]') + '](' + tablePipes(sourceUrl(el.getAttribute('src'), ctx), ctx) + titleSuffix(el) + ')';
+      var customImgUrl = el.getAttribute('data-mf-url');
+      var imgSrc = customImgUrl !== null ? customImgUrl : sourceUrl(el.getAttribute('src'), ctx);
+      return '![' + alt.replace(/\]/g, '\\]') + '](' + tablePipes(imgSrc, ctx) + titleSuffix(el) + ')';
+    }
+    var rawOpen = el.getAttribute && el.getAttribute('data-mf-raw-open');
+    if (rawOpen !== null) {
+      var rawClose = el.getAttribute('data-mf-raw-close');
+      var rawCtx = ctx && ctx.notLineStart ? ctx : Object.assign({}, ctx, { notLineStart: true });
+      var rawContent = inlineChildren(el, rawCtx);
+      if (!rawContent) return '';
+      return tablePipes(rawOpen, ctx) + rawContent + tablePipes(rawClose !== null ? rawClose : ('</' + tag.toLowerCase() + '>'), ctx);
     }
     if (tag === 'CODE') {
       var code = el.hasAttribute('data-mf-open') ? inlineDelimiters(el, clean(el.textContent), '`', '`') : codeSpan(el.textContent);
@@ -153,16 +245,40 @@
     }
     if (tag === 'A') {
       var isOpen = el.hasAttribute('data-mf-open');
-      if (!isOpen && el.hasAttribute('data-mf-ref')) {
-        return referenceMarkdown(el, inlineChildren(el, Object.assign({}, ctx, { referenceText: true })), '');
+      if (el.hasAttribute('data-mf-ref') && !el.hasAttribute('data-mf-url')) {
+        var refContent = inlineChildren(el, Object.assign({}, ctx, { referenceText: true }));
+        if (isOpen) {
+          var rOpen = el.getAttribute('data-mf-open');
+          var rSep = el.getAttribute('data-mf-sep');
+          var rClose = el.getAttribute('data-mf-close');
+          var rStyle = el.getAttribute('data-mf-ref-style');
+          var rLabel = el.getAttribute('data-mf-ref');
+          if (rOpen === '[' && (
+              (rStyle === 'full' && rSep === '][' && rClose === ']') ||
+              (rStyle === 'collapsed' && rClose === '][]') ||
+              (rStyle === 'shortcut' && rClose === ']'))) {
+            return referenceMarkdown(el, refContent, '');
+          }
+          return (rOpen || '') + refContent + (rSep || '') + (rStyle === 'full' ? (rLabel || '') : '') + (rClose || '');
+        }
+        return referenceMarkdown(el, refContent, '');
       }
       var href = sourceUrl(el.getAttribute('href'), ctx);
       var customUrl = el.getAttribute('data-mf-url');
       if (customUrl !== null) href = customUrl;
       var autolink = el.getAttribute('data-mf-autolink');
       var urlText = el.getAttribute('data-mf-url-text');
-      if (autolink && !isOpen && customUrl === null && clean(el.textContent) === urlText) {
-        return tablePipes(autolink === 'angle' ? '<' + urlText + '>' : urlText, ctx);
+      if (autolink === 'angle') {
+        var angleBody = clean(el.textContent);
+        var angleOpen = el.getAttribute('data-mf-open');
+        var angleClose = el.getAttribute('data-mf-close');
+        if (angleOpen !== null || angleClose !== null) {
+          return tablePipes((angleOpen === null ? '<' : clean(angleOpen)) + angleBody + (angleClose === null ? '>' : clean(angleClose)), ctx);
+        }
+        if (customUrl === null) return tablePipes('<' + angleBody + '>', ctx);
+      }
+      if (autolink === 'bare' && !isOpen && customUrl === null && clean(el.textContent) === urlText) {
+        return tablePipes(urlText, ctx);
       }
       href = tablePipes(href, ctx);
       var content = inlineChildren(el, ctx);
@@ -223,7 +339,22 @@
 
   function inlineChildren(node, ctx) {
     var out = [];
-    for (var i = 0; i < node.childNodes.length; i++) out.push(inline(node.childNodes[i], ctx));
+    var atStart = !(ctx && ctx.notLineStart);
+    var midCtx = null;
+    for (var i = 0; i < node.childNodes.length; i++) {
+      var child = node.childNodes[i];
+      if (child.nodeType === 1 && child.tagName === 'BR') {
+        out.push(inline(child, ctx));
+        atStart = true;
+        continue;
+      }
+      var curCtx = atStart ? ctx : (midCtx || (midCtx = Object.assign({}, ctx, { notLineStart: true })));
+      var part = inline(child, curCtx);
+      out.push(part);
+      if (part) {
+        atStart = part.charAt(part.length - 1) === '\n';
+      }
+    }
     return out.join('');
   }
 
@@ -402,7 +533,9 @@
       var directTask = item.querySelector(':scope > .mf-task');
       if (directTask) task = directTask.checked ? '[x] ' : '[ ] ';
       var parts = [], inlineBuf = [];
+      var liAtStart = true, liMidCtx = null;
       function flushLiInline() {
+        liAtStart = true;
         if (!inlineBuf.length) return;
         var joined = inlineBuf.join('');
         inlineBuf.length = 0;
@@ -419,8 +552,14 @@
           flushLiInline();
           var blkBody = block(child, ctx).replace(/^\n+|\n+$/g, '');
           if (blkBody.trim()) parts.push({ text: blkBody });
-        } else {
+        } else if (child.nodeType === 1 && child.tagName === 'BR') {
           inlineBuf.push(inline(child, ctx));
+          liAtStart = true;
+        } else {
+          var liCurCtx = liAtStart ? ctx : (liMidCtx || (liMidCtx = Object.assign({}, ctx, { notLineStart: true })));
+          var liPart = inline(child, liCurCtx);
+          inlineBuf.push(liPart);
+          if (liPart) liAtStart = liPart.charAt(liPart.length - 1) === '\n';
         }
       }
       flushLiInline();
@@ -428,6 +567,9 @@
       var body = parts.map(function (part, idx) {
         return (idx ? (part.nested ? '\n' : '\n\n') : '') + part.text;
       }).join('').replace(/^\n+|\n+$/g, '');
+      if (!task && (!ctx || ctx.tasks !== false) && /^ {0,3}\[[ xX]\][ \t]+/.test(body)) {
+        body = body.replace(/^( {0,3})\[/, '$1\\[');
+      }
       var text = marker + (task || '') + body;
       var indent = new Array(marker.length + 1).join(' ');
       var lines = text.split('\n');
@@ -438,7 +580,7 @@
   }
 
   function tableValues(row, ctx) {
-    var opts = Object.assign({}, ctx, { table: true });
+    var opts = Object.assign({}, ctx, { table: true, notLineStart: true });
     return Array.prototype.map.call(row.cells, function (cell) {
       return inlineChildren(cell, opts).replace(/\n/g, ' ').trim();
     });
@@ -562,7 +704,7 @@
     var tag = el.tagName;
     if (el.classList.contains('mf-footnote-def') && el.hasAttribute('data-mf-fn-source')) return footnote(el, ctx) + '\n\n';
     var heading = /^H([1-6])$/.exec(tag);
-    if (heading) return new Array(+heading[1] + 1).join('#') + ' ' + inlineChildren(el, ctx).trim() + '\n\n';
+    if (heading) return new Array(+heading[1] + 1).join('#') + ' ' + inlineChildren(el, Object.assign({}, ctx, { notLineStart: true })).trim() + '\n\n';
     if (tag === 'P') {
       if (!clean(el.textContent).trim() && !el.querySelector('img,input,svg,math,a[data-mf-ref]')) return '';
       return inlineChildren(el, ctx) + '\n\n';
@@ -587,7 +729,7 @@
         var blkTex = el.getAttribute('data-mf-tex');
         return '$$\n' + (blkTex !== null ? blkTex : mathText(el)) + '\n$$\n\n';
       }
-      if (el.classList.contains('mf-html')) return el.innerHTML + '\n\n';
+      if (el.classList.contains('mf-html')) return (el.classList.contains('mf-html-source') ? el.textContent : el.innerHTML) + '\n\n';
       var hasBlock = false;
       for (var i = 0; i < el.children.length; i++) if (BLOCK_TAGS[el.children[i].tagName]) { hasBlock = true; break; }
       if (hasBlock) return blockChildren(el, ctx);

@@ -11,7 +11,7 @@
 
   var DEFAULTS = {
     fontSize: 16, lineWidth: 860, clickMode: 'single',
-    recovery: false, autoSave: false, focusMode: false, typewriter: false, showToolbar: true,
+    recovery: false, autoSave: false, smartPasteSpaces: true, focusMode: false, typewriter: false, showToolbar: true,
     tables: true, tasks: true, strike: true, autolink: true,
     mark: true, footnotes: true, math: true, frontmatter: true, html: true, sanitize: true,
     theme: 'light'
@@ -306,7 +306,7 @@
 
   /* ---------------- rendering ---------------- */
   App.prototype.renderOpts = function () {
-    return { baseUrl: this.baseUrl, imageBases: this._imageBases, refs: this.refs, katex: this.settings.math && !!global.katex, sanitize: this.settings.sanitize !== false, tables: this.settings.tables !== false, tasks: this.settings.tasks !== false, strike: this.settings.strike !== false, autolink: this.settings.autolink !== false, mark: this.settings.mark !== false, footnotes: this.settings.footnotes !== false, math: this.settings.math !== false, frontmatter: this.settings.frontmatter !== false, html: this.settings.html !== false };
+    return { live: true, baseUrl: this.baseUrl, imageBases: this._imageBases, refs: this.refs, katex: this.settings.math && !!global.katex, sanitize: this.settings.sanitize !== false, tables: this.settings.tables !== false, tasks: this.settings.tasks !== false, strike: this.settings.strike !== false, autolink: this.settings.autolink !== false, mark: this.settings.mark !== false, footnotes: this.settings.footnotes !== false, math: this.settings.math !== false, frontmatter: this.settings.frontmatter !== false, html: this.settings.html !== false };
   };
 
   App.prototype.createBlock = function (b, i, el) {
@@ -314,6 +314,19 @@
     if (b.type === 'blank') { el.innerHTML = ''; return; }
     var html = b.empty ? '<p class="mf-p"><br></p>' : MF.renderBlock(this.li, b, this.renderOpts(), 0);
     el.innerHTML = '<div class="mf-view">' + html + '</div>';
+    if (b.type === 'html') {
+      var htmlBox = el.querySelector('.mf-view > .mf-html:not(.mf-html-source)');
+      if (htmlBox && !(htmlBox.textContent || '').trim() &&
+          !htmlBox.querySelector('img,svg,canvas,video,audio,iframe,hr,input,button,select,textarea,table,details,object,embed,progress,meter')) {
+        htmlBox.classList.add('mf-html-source');
+        htmlBox.setAttribute('data-mf-html-fallback', '1');
+        var pre = document.createElement('pre');
+        pre.className = 'mf-html-source-code';
+        pre.textContent = MF.blockText(this.li, b).replace(/\r?\n$/, '');
+        htmlBox.textContent = '';
+        htmlBox.appendChild(pre);
+      }
+    }
     if (b.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el, b, i);
   };
 
@@ -366,6 +379,13 @@
         var qLines = Math.max(lines, b.raw ? b.raw.split('\n').length : ((b.end || 1) - (b.start || 0)));
         return qLines * lh + 28;
       }
+      case 'html': {
+        if (b.isComment) {
+          var cLines = Math.max(lines, b.raw ? b.raw.split('\n').length : ((b.end || 1) - (b.start || 0)));
+          return cLines * lh + fs;
+        }
+        return lines * lh + fs;
+      }
       default: return lines * lh + fs;
     }
   };
@@ -407,6 +427,7 @@
       case 'settingsClose': return this.closeSettings();
       case 'copyMarkdown': return this.copySelectionAsMarkdown();
       case 'pastePlain': return this.pasteAsPlainText();
+      case 'pasteMarkdown': return this.pasteAsMarkdown();
       case 'insertLocalImage': return this.insertLocalImage();
       case 'revealInFolder': return this.revealInFolder();
       case 'ctxCut':
@@ -416,7 +437,14 @@
         if (this.editor.activeDocSelectionBounds() && global.getSelection().isCollapsed) return this.editor.copyDocSelectionDirect(cut);
         document.execCommand(cut ? 'cut' : 'copy');
         return true;
-      case 'ctxPaste': return this.pasteAsPlainText();
+      case 'ctxPaste':
+        if (this.mode === 'source') {
+          this.sourcePane.cm.focus();
+        } else if (!this.editor.isEditing() && !this.editor.activeDocSelectionBounds() && this.editor.lastIndex >= 0) {
+          this.editor.enter(this.editor.lastIndex);
+        }
+        if (PF.isElectron && PF.paste) return PF.paste();
+        return this.pasteAsPlainText();
       case 'extCM':
       case 'extGFM':
       case 'extAll': return this.setExtensions(EXTENSION_PRESETS[act]);
@@ -479,6 +507,7 @@
       [byKey('p'), function () { self.dispatch('print'); }],
       [byKey('k'), fmt('link')],
       [byKey('c', true), function () { self.dispatch('copyMarkdown'); }],
+      [function (e) { return mod(e) && e.altKey && !e.shiftKey && low(e) === 'v'; }, function () { self.dispatch('pasteMarkdown'); }],
       [function (e) { return mod(e) && e.key === '\\'; }, function () { self.toggleOutline(); }],
       [function (e) { return mod(e) && !e.shiftKey && e.key === '/'; }, function () { self.toggleSource(); }],
       [function (e) { return e.key === 'F8'; }, function () { self.toggleFocusMode(); }],

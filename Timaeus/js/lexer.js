@@ -70,7 +70,9 @@
     ordered:    /^( {0,3})(\d{1,9})([.)])([ \t]+|$)/,
     setext:     /^ {0,3}(=+|-+)[ \t]*$/,
     tableDelim: /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/,
-    html:       /^ {0,3}(?:<\/?[a-zA-Z][a-zA-Z0-9-]*(?:[\s>\/]|$)|<!--|<[!?])/,
+    html15:     /^ {0,3}(?:<(?:pre|script|style|textarea)(?:[\s>]|$)|<!--|<\?|<!\[CDATA\[|<![A-Za-z])/i,
+    html6:      /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s>]|\/?>|$)/i,
+    html7:      /^ {0,3}(?:<[a-zA-Z][a-zA-Z0-9-]*(?:\s+[a-zA-Z_:][a-zA-Z0-9_.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[a-zA-Z][a-zA-Z0-9-]*\s*>)[ \t]*$/,
     mathFence:  /^ {0,3}\$\$/,
     indent4:    /^(?: {4}|\t)/,
     fmDelim:    /^ {0,3}(?:---|\.\.\.)[ \t]*$/,
@@ -194,10 +196,35 @@
     return null;
   }
 
-  // A complete inline underline emitted by the editor is paragraph content.
-  // A standalone opening tag can still introduce a raw HTML block.
+  // Single-line empty paired HTML tag (e.g. <div></div> or <div></div>紧跟正文), excluding visual/Type-1/dangerous tags.
+  var HTML_EMPTY_PAIR_RE = /^ {0,3}<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>[ \t]*<\/\1[ \t]*>(.*)$/i;
+  var HTML_KEEP_EMPTY_TAG = /^(?:pre|script|style|textarea|iframe|details|svg|canvas|video|audio|object|embed|input|button|select|progress|meter|title|xmp|noembed|noframes|plaintext)$/i;
+  var HTML6_KEEP_SINGLE_TAG = /^(?:hr|iframe|details|base|basefont|col|link|param|track|title|noframes|form|frame|frameset)$/i;
+
+  // CommonMark §4.6 HTML block start (Types 1-7):
+  // - Types 1-5: pre/script/style/textarea, comments, PI, declarations, CDATA
+  // - Type 6: standard HTML block tags
+  // - Type 7: complete single-line opening/closing tag (must have closing '>')
+  // Unclosed non-block fragments like '<shifou sdf', orphan closing tags ('</div>'),
+  // single-line empty containers ('<div></div>', '<div></div>紧跟正文'), standalone '<br>'/'<wbr>',
+  // and inline HTML '<img>' stay in rich paragraphs for boxless editing.
   function startsHtmlBlock(line) {
-    return RE.html.test(line) && !/^ {0,3}<u>.*<\/u>/i.test(line);
+    var i = 0;
+    while (i < 3 && line.charCodeAt(i) === 32) i++;
+    if (line.charCodeAt(i) !== 60) return false;
+    if (line.charCodeAt(i + 1) === 47) return false; // orphan closing tag (e.g. </div>, </span>, </details>)
+    if (/^ {0,3}<u>.*<\/u>/i.test(line)) return false;
+    if (/^ {0,3}<img(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*>/i.test(line)) return false;
+    if (/^ {0,3}<(?:br|wbr)\s*\/?>[ \t]*$/i.test(line)) return false;
+    // A single-line HTML comment followed by non-whitespace text (e.g. "<!-- 注释 -->紧跟正文")
+    // stays in a normal rich paragraph so both comment and trailing prose render and edit seamlessly.
+    if (line.slice(i, i + 4) === '<!--') {
+      var closeAt = line.indexOf('-->', i + 2);
+      if (closeAt >= 0 && line.slice(closeAt + 3).trim() !== '') return false;
+    }
+    var emptyPair = HTML_EMPTY_PAIR_RE.exec(line);
+    if (emptyPair && !HTML_KEEP_EMPTY_TAG.test(emptyPair[1])) return false;
+    return RE.html15.test(line) || RE.html6.test(line) || RE.html7.test(line);
   }
 
   /** True when a line unambiguously begins a new block (blocks lazy continuation). */
@@ -494,10 +521,83 @@
     return { end: j, block: mkBlock('table', i, j) };
   }
 
+  var HTML_TYPE1_START = /^ {0,3}<(?:pre|script|style|textarea)(?:[\s>]|$)/i;
+  var HTML_TYPE1_CLOSE = /<\/(?:pre|script|style|textarea)>/i;
+  var HTML_UNCLOSED_LOOKAHEAD = 200;
+
+  // CommonMark §4.6 closing conditions for HTML block Types 1-5.
+  function htmlType15CloseSpec(line) {
+    if (HTML_TYPE1_START.test(line)) return { close: HTML_TYPE1_CLOSE, reopen: HTML_TYPE1_START, noNest: false, isComment: false };
+    if (/^ {0,3}<!--/.test(line)) return { close: /-->/, reopen: /<!--/, noNest: true, isComment: true };
+    if (/^ {0,3}<\?/.test(line)) return { close: /\?>/, reopen: /<\?/, noNest: false, isComment: false };
+    if (/^ {0,3}<!\[CDATA\[/.test(line)) return { close: /\]\]>/, reopen: /<!\[CDATA\[/, noNest: false, isComment: false };
+    if (/^ {0,3}<![A-Za-z]/.test(line)) return { close: />/, reopen: /^ {0,3}<![A-Za-z]/, noNest: false, isComment: false };
+    return null;
+  }
+
   function scanHtml(li, i, hardTo) {
-    var j = i + 1;
-    while (j < hardTo && !RE.blank.test(li.get(j))) j++;
-    return { end: j, block: mkBlock('html', i, j) };
+    var first = li.get(i);
+    var spec = htmlType15CloseSpec(first);
+    if (spec) {
+      var cm0 = spec.close.exec(first);
+      if (cm0) {
+        if (spec.isComment) {
+          if (first.slice(cm0.index + cm0[0].length).trim() !== '') return null;
+          return { end: i + 1, block: mkBlock('html', i, i + 1, { isComment: true, hasBlank: false }) };
+        }
+        return { end: i + 1, block: mkBlock('html', i, i + 1) };
+      }
+      var firstBlank = -1;
+      var limit = hardTo;
+      for (var j = i + 1; j < limit; j++) {
+        var line = li.get(j);
+        if (RE.blank.test(line)) {
+          if (firstBlank < 0) {
+            firstBlank = j;
+            limit = Math.min(hardTo, j + HTML_UNCLOSED_LOOKAHEAD);
+          }
+          continue;
+        }
+        var cm = spec.close.exec(line);
+        var rm = spec.reopen.exec(line);
+        if (rm && (!cm || rm.index < cm.index) && (firstBlank >= 0 || spec.noNest)) {
+          // Unclosed HTML comment falls through to a normal paragraph (rendered with muted `<!--`).
+          if (spec.isComment) return null;
+          // Other unclosed Type 1/3/4/5 blocks stop at the blank line so prose below is never swallowed.
+          var stopAt = firstBlank >= 0 ? firstBlank : j;
+          return { end: stopAt, block: mkBlock('html', i, stopAt) };
+        }
+        if (cm) {
+          if (spec.isComment) {
+            var hasTail = line.slice(cm.index + cm[0].length).trim() !== '';
+            if (hasTail && firstBlank < 0) return null;
+            return { end: j + 1, block: mkBlock('html', i, j + 1, { isComment: true, hasBlank: firstBlank >= 0, commentTrailing: hasTail }) };
+          }
+          return { end: j + 1, block: mkBlock('html', i, j + 1) };
+        }
+      }
+      if (spec.isComment) return null;
+      var fallbackEnd = firstBlank >= 0 ? firstBlank : hardTo;
+      return { end: fallbackEnd, block: mkBlock('html', i, fallbackEnd) };
+    }
+    var k = i + 1;
+    while (k < hardTo && !RE.blank.test(li.get(k))) k++;
+    if (k === i + 1) {
+      // Single-line Type 7 (e.g. '<shifou>', '<span>', '<a id="top">') falls through to rich paragraph,
+      // while multi-line Type 7 (k > i + 1) keeps block HTML semantics.
+      if (!RE.html6.test(first)) return null;
+      // Single-line Type 6: lift unclosed fragments ('<div class="x'), self-closing non-void ('<div/>'),
+      // and unclosed non-void container opens ('<div>', '<div>正文') into rich paragraphs.
+      var open6 = /^ {0,3}<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*(\/?)>/.exec(first);
+      if (!open6) return null;
+      var tag6 = open6[1];
+      if (!HTML6_KEEP_SINGLE_TAG.test(tag6)) {
+        if (open6[2] === '/') return null;
+        var close6 = new RegExp('<\\/' + tag6 + '[ \\t]*>', 'i');
+        if (!close6.test(first.slice(open6[0].length))) return null;
+      }
+    }
+    return { end: k, block: mkBlock('html', i, k) };
   }
 
   function scanIndentedCode(li, i, hardTo) {
@@ -795,6 +895,7 @@
   MF.countWords = countWords;
   MF.indentOf = indentOf;
   MF.startsNewBlock = startsNewBlock;
+  MF.startsHtmlBlock = startsHtmlBlock;
   MF.markerKey = markerKey;
   MF.RE = RE;
   MF.nextBlockId = function () { return uid++; };

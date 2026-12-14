@@ -10,6 +10,7 @@
   var H = Editor._internal;
   var sanitizeFootnoteId = H.sanitizeFootnoteId;
   var rawBody = H.rawBody;
+  var restoreRawSeparators = H.restoreRawSeparators;
 
   /* ====================================================================== *
    * Interactive Footnote Reference Editing ([^id] with Typora delimiters)
@@ -266,13 +267,24 @@
       r0.collapse(true);
       if (sel) { sel.removeAllRanges(); sel.addRange(r0); }
     } else {
-      var txtNode = document.createTextNode(combined);
-      fnref.replaceWith(txtNode);
-      var off = caretOffset == null ? combined.length : Math.max(0, Math.min(caretOffset, combined.length));
-      var r1 = document.createRange();
-      r1.setStart(txtNode, off);
-      r1.collapse(true);
-      if (sel) { sel.removeAllRanges(); sel.addRange(r1); }
+      var parent = fnref.parentNode;
+      if (Editor._internal && Editor._internal.buildUnwrappedFootnoteNodes) {
+        var fnNodes = Editor._internal.buildUnwrappedFootnoteNodes(openTxt, bodyTxt, closeTxt);
+        var fnFrag = document.createDocumentFragment();
+        for (var fi = 0; fi < fnNodes.length; fi++) fnFrag.appendChild(fnNodes[fi]);
+        parent.replaceChild(fnFrag, fnref);
+        var off = caretOffset == null ? combined.length : Math.max(0, Math.min(caretOffset, combined.length));
+        if (Editor._internal.placeCaretAtLinearOffset) Editor._internal.placeCaretAtLinearOffset(fnNodes, off);
+        if (Editor._internal.mergeAdjacentRawDelims) Editor._internal.mergeAdjacentRawDelims(parent);
+      } else {
+        var txtNode = document.createTextNode(combined);
+        fnref.replaceWith(txtNode);
+        var off2 = caretOffset == null ? combined.length : Math.max(0, Math.min(caretOffset, combined.length));
+        var r1 = document.createRange();
+        r1.setStart(txtNode, off2);
+        r1.collapse(true);
+        if (sel) { sel.removeAllRanges(); sel.addRange(r1); }
+      }
     }
     this.markChanged();
     this.updateContext();
@@ -348,14 +360,7 @@
           if (txt.length <= 1) {
             e.preventDefault();
             delimiter.textContent = '';
-            this.syncMarkerState();
-            var bodyNow = (anchor.textContent || '').replace(/\u200b/g, '');
-            if (!bodyNow) {
-              this.unwrapFootnoteRef(fnref, 0);
-            } else {
-              this.focusFootnoteRef(fnref, { atStart: true });
-              this.markChanged();
-            }
+            this.unwrapFootnoteRef(fnref, 0);
             return true;
           }
           return false;
@@ -414,9 +419,9 @@
           if (txt.length <= 1) {
             e.preventDefault();
             delimiter.textContent = '';
-            this.syncMarkerState();
-            this.markChanged();
-            this.focusFootnoteRef(fnref, { atEnd: true });
+            var openLenBs = spans.open ? spans.open.textContent.length : 0;
+            var bodyLenBs = (anchor.textContent || '').replace(/\u200b/g, '').length;
+            this.unwrapFootnoteRef(fnref, openLenBs + bodyLenBs);
             return true;
           }
           return false;
@@ -424,9 +429,9 @@
         if (e.key === 'Delete' && pos === 0 && txt.length <= 1) {
           e.preventDefault();
           delimiter.textContent = '';
-          this.syncMarkerState();
-          this.markChanged();
-          this.focusFootnoteRef(fnref, { atEnd: true });
+          var openLenDel = spans.open ? spans.open.textContent.length : 0;
+          var bodyLenDel = (anchor.textContent || '').replace(/\u200b/g, '').length;
+          this.unwrapFootnoteRef(fnref, openLenDel + bodyLenDel);
           return true;
         }
       }
@@ -481,17 +486,7 @@
         e.preventDefault();
         if (spans.open && spans.open.textContent.length > 0) {
           spans.open.textContent = spans.open.textContent.slice(0, -1);
-          this.syncMarkerState();
-          if (!spans.open.textContent.length && !rawText) {
-            this.unwrapFootnoteRef(fnref, 0);
-            return true;
-          }
-          if (spans.open.textContent.length > 0) {
-            this.placeCaretInSpan(spans.open, spans.open.textContent.length);
-          } else {
-            this.focusFootnoteRef(fnref, { atStart: true });
-          }
-          this.markChanged();
+          this.unwrapFootnoteRef(fnref, spans.open.textContent.length);
           return true;
         }
         // Open delimiter is already empty -> unwrap and backspace into preceding text if any
@@ -525,8 +520,8 @@
         if (spans.close && spans.close.textContent.length > 0) {
           e.preventDefault();
           spans.close.textContent = spans.close.textContent.slice(1);
-          this.syncMarkerState();
-          this.markChanged();
+          var openLenFnDel = spans.open ? spans.open.textContent.length : 0;
+          this.unwrapFootnoteRef(fnref, openLenFnDel + rawText.length);
           return true;
         }
         return false;
@@ -1063,7 +1058,472 @@
     this.markChanged();
   };
 
+  /* ====================================================================== *
+   * Single-Block Containment for Raw .mf-src Boxes (html / frontmatter / refdef)
+   * ====================================================================== */
+
+  var CONTAINED_RAW_TYPES = { html: 1, frontmatter: 1, refdef: 1 };
+  var RAW_HTML_TYPE1_START = /^ {0,3}<(?:pre|script|style|textarea)(?:[\s>]|$)/i;
+  var RAW_HTML_TYPE1_CLOSE = /<\/(?:pre|script|style|textarea)>/i;
+  var RAW_FM_OPEN = /^ {0,3}---[ \t]*$/;
+  var RAW_FM_CLOSE = /^ {0,3}(?:---|\.\.\.)[ \t]*$/;
+
+  function isContainedRawType(type) {
+    return !!(type && CONTAINED_RAW_TYPES[type]);
+  }
+
+  function currentLineSlice(value, pos) {
+    var ls = value.lastIndexOf('\n', pos - 1) + 1;
+    var le = value.indexOf('\n', pos);
+    if (le < 0) le = value.length;
+    return { start: ls, end: le, text: value.slice(ls, le) };
+  }
+
+  function analyzeRawBlockBoundary(blockType, value, hadTrailingSameLine) {
+    var text = String(value || '').replace(/\r\n?/g, '\n');
+    if (blockType === 'html') {
+      var mComment = /^ {0,3}<!--/.exec(text);
+      if (mComment) {
+        var cAt = text.indexOf('-->', Math.max(0, mComment[0].length - 2));
+        if (cAt >= 0) {
+          var cEnd = cAt + 3;
+          var cNl = text.indexOf('\n', cEnd);
+          var cLineEnd = cNl >= 0 ? cNl : text.length;
+          var cTail = text.slice(cEnd, cLineEnd).trim();
+          var allowSameLine = !!hadTrailingSameLine && cTail.length > 0;
+          return {
+            kind: 'html-comment',
+            closed: true,
+            openEnd: mComment[0].length,
+            closeStart: cAt,
+            closeEnd: cEnd,
+            closeLineEnd: cLineEnd,
+            trailingOnCloseLine: cTail,
+            hardTextBoundary: allowSameLine ? cLineEnd : cEnd,
+            enterExitFrom: allowSameLine ? cLineEnd : cEnd,
+            allowBeforeEnter: true,
+            closeRe: /-->/
+          };
+        }
+        return {
+          kind: 'html-open',
+          closed: false,
+          openEnd: mComment[0].length,
+          closeStart: -1,
+          closeEnd: -1,
+          closeLineEnd: text.length,
+          trailingOnCloseLine: '',
+          hardTextBoundary: text.length,
+          enterExitFrom: -1,
+          allowBeforeEnter: true,
+          closeRe: /-->/
+        };
+      }
+      var spec = null;
+      var m15 = RAW_HTML_TYPE1_START.exec(text);
+      if (m15) spec = { m: m15, closeRe: RAW_HTML_TYPE1_CLOSE };
+      else if ((m15 = /^ {0,3}<\?/.exec(text))) spec = { m: m15, closeRe: /\?>/ };
+      else if ((m15 = /^ {0,3}<!\[CDATA\[/.exec(text))) spec = { m: m15, closeRe: /\]\]>/ };
+      else if ((m15 = /^ {0,3}<![A-Za-z]/.exec(text))) spec = { m: m15, closeRe: />/ };
+      if (spec) {
+        var rest = text.slice(spec.m[0].length);
+        var cm = spec.closeRe.exec(rest);
+        if (cm) {
+          var tStart = spec.m[0].length + cm.index;
+          var tEnd = tStart + cm[0].length;
+          var tNl = text.indexOf('\n', tEnd);
+          var tLineEnd = tNl >= 0 ? tNl : text.length;
+          var tTail = text.slice(tEnd, tLineEnd).trim();
+          var tSameLine = !!hadTrailingSameLine && tTail.length > 0;
+          return {
+            kind: 'html-type15',
+            closed: true,
+            openEnd: spec.m[0].length,
+            closeStart: tStart,
+            closeEnd: tEnd,
+            closeLineEnd: tLineEnd,
+            trailingOnCloseLine: tTail,
+            hardTextBoundary: tSameLine ? tLineEnd : tEnd,
+            enterExitFrom: tSameLine ? tLineEnd : tEnd,
+            allowBeforeEnter: true,
+            closeRe: spec.closeRe
+          };
+        }
+      }
+      return {
+        kind: 'html-open',
+        closed: false,
+        openEnd: 0,
+        closeStart: -1,
+        closeEnd: -1,
+        closeLineEnd: text.length,
+        trailingOnCloseLine: '',
+        hardTextBoundary: text.length,
+        enterExitFrom: -1,
+        allowBeforeEnter: true,
+        closeRe: null
+      };
+    }
+    if (blockType === 'frontmatter') {
+      var nl0 = text.indexOf('\n');
+      if (nl0 >= 0 && RAW_FM_OPEN.test(text.slice(0, nl0))) {
+        var pos = nl0 + 1;
+        while (pos <= text.length) {
+          var nextNl = text.indexOf('\n', pos);
+          var lineEnd = nextNl >= 0 ? nextNl : text.length;
+          var line = text.slice(pos, lineEnd);
+          if (RAW_FM_CLOSE.test(line)) {
+            var trimEnd = pos + line.replace(/[ \t]+$/, '').length;
+            return {
+              kind: 'frontmatter',
+              closed: true,
+              openEnd: nl0 + 1,
+              closeStart: pos,
+              closeEnd: trimEnd,
+              closeLineEnd: lineEnd,
+              trailingOnCloseLine: '',
+              hardTextBoundary: trimEnd,
+              enterExitFrom: trimEnd,
+              allowBeforeEnter: false,
+              closeRe: null
+            };
+          }
+          if (nextNl < 0) break;
+          pos = nextNl + 1;
+        }
+      }
+      return {
+        kind: 'frontmatter',
+        closed: false,
+        openEnd: 0,
+        closeStart: -1,
+        closeEnd: -1,
+        closeLineEnd: text.length,
+        trailingOnCloseLine: '',
+        hardTextBoundary: text.length,
+        enterExitFrom: -1,
+        allowBeforeEnter: false,
+        closeRe: null
+      };
+    }
+    return {
+      kind: blockType === 'refdef' ? 'refdef' : 'other',
+      closed: false,
+      openEnd: 0,
+      closeStart: -1,
+      closeEnd: -1,
+      closeLineEnd: text.length,
+      trailingOnCloseLine: '',
+      hardTextBoundary: text.length,
+      enterExitFrom: -1,
+      allowBeforeEnter: blockType === 'refdef',
+      closeRe: null
+    };
+  }
+
+  function sanitizeRawSrcInsertion(blockType, value, start, end, insertText, hadTrailingSameLine) {
+    var text = String(value || '').replace(/\r\n?/g, '\n');
+    var ins = String(insertText || '').replace(/\r\n?/g, '\n');
+    var info = analyzeRawBlockBoundary(blockType, text, hadTrailingSameLine);
+    if (info.closed) {
+      if (start >= info.hardTextBoundary) return null;
+      if (end <= info.closeStart) {
+        if (info.kind === 'html-comment') {
+          ins = ins.replace(/-->/g, '-- >');
+        } else if (info.kind === 'frontmatter') {
+          ins = ins.replace(/^ {0,3}(?:---|\.\.\.)[ \t]*$/gm, function (m) { return '    ' + m.trim(); });
+        } else if (info.kind === 'html-type15' && info.closeRe) {
+          var closeGlobal = new RegExp(info.closeRe.source, 'gi');
+          ins = ins.replace(closeGlobal, '');
+        }
+        return ins;
+      }
+      // Selection overlaps or replaces the closing delimiter itself.
+      var candidate = text.slice(0, start) + ins + text.slice(end);
+      var afterInfo = analyzeRawBlockBoundary(blockType, candidate, hadTrailingSameLine);
+      if (afterInfo.closed && candidate.length > afterInfo.hardTextBoundary) {
+        if (afterInfo.hardTextBoundary <= start + ins.length) {
+          return ins.slice(0, Math.max(0, afterInfo.hardTextBoundary - start));
+        }
+        var keep = Math.max(0, afterInfo.hardTextBoundary - start - (text.length - end));
+        return ins.slice(0, keep);
+      }
+      if (!afterInfo.closed) {
+        ins = ins.replace(/\n(?:[ \t]*\n)+/g, '\n');
+      }
+      return ins;
+    }
+    if (blockType === 'refdef') {
+      return ins.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+    }
+    // Open HTML block or unclosed frontmatter: never allow blank-line splits.
+    ins = ins.replace(/\n(?:[ \t]*\n)+/g, '\n');
+    if (start > 0 && text.charAt(start - 1) === '\n') ins = ins.replace(/^\n+/, '');
+    if (end < text.length && text.charAt(end) === '\n') ins = ins.replace(/\n+$/, '');
+    return ins;
+  }
+
+  H.isContainedRawType = isContainedRawType;
+  H.analyzeRawBlockBoundary = analyzeRawBlockBoundary;
+  H.sanitizeRawSrcInsertion = sanitizeRawSrcInsertion;
+
+  Editor.prototype.exitRawBlockBelow = function () {
+    var curIdx = this.editing;
+    var curBlock = this.doc.getBlock(curIdx);
+    var curId = curBlock ? curBlock.id : null;
+    if (!this.commit(false)) return false;
+    if (curId !== null && this.doc.indexOfId) curIdx = this.doc.indexOfId(curId);
+    if (curIdx < 0) return false;
+    var nextP = this.doc.appendEmptyParagraphAfter(curIdx);
+    if (nextP >= 0) {
+      this.viewport.scrollToIndex(nextP, 'nearest');
+      this.enter(nextP, { atStart: true });
+      this.keepTypewriterScroll();
+      return true;
+    }
+    return false;
+  };
+
+  Editor.prototype.exitRawBlockAbove = function () {
+    var curIdx = this.editing;
+    var curBlock = this.doc.getBlock(curIdx);
+    var curId = curBlock ? curBlock.id : null;
+    if (!this.commit(false)) return false;
+    if (curId !== null && this.doc.indexOfId) curIdx = this.doc.indexOfId(curId);
+    if (curIdx < 0) return false;
+    var prevP = this.doc.insertEmptyParagraphBefore(curIdx);
+    if (prevP >= 0) {
+      this.viewport.scrollToIndex(prevP, 'nearest');
+      this.enter(prevP, { atStart: true });
+      this.keepTypewriterScroll();
+      return true;
+    }
+    return false;
+  };
+
+  Editor.prototype.guardRawSrcBeforeInput = function (e, ta) {
+    if (!ta || (this.ui && this.ui.getMode && this.ui.getMode() === 'source')) return false;
+    var block = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
+    if (!block || !isContainedRawType(block.type)) return false;
+    var it = e.inputType || '';
+    if (it.indexOf('insert') !== 0) return false;
+    var val = ta.value;
+    var s = ta.selectionStart, end = ta.selectionEnd;
+    var info = analyzeRawBlockBoundary(block.type, val, !!ta._mfHadTrailingSameLine);
+    if (info.closed) {
+      if (s >= info.hardTextBoundary) {
+        e.preventDefault();
+        return true;
+      }
+      if (it !== 'insertFromPaste' && end <= info.closeStart && typeof e.data === 'string' && e.data) {
+        var next = val.slice(0, s) + e.data + val.slice(end);
+        var nextInfo = analyzeRawBlockBoundary(block.type, next, !!ta._mfHadTrailingSameLine);
+        if (nextInfo.closed && nextInfo.closeEnd < next.length &&
+            next.slice(nextInfo.closeEnd).trim() !== '' &&
+            nextInfo.closeStart < info.closeStart + e.data.length) {
+          e.preventDefault();
+          return true;
+        }
+      }
+    } else if (it === 'insertLineBreak' || it === 'insertParagraph') {
+      if (block.type === 'refdef') {
+        if (val.slice(end).trim() === '' && !/\]:[ \t]*$/.test(val.slice(0, s))) {
+          e.preventDefault();
+          return true;
+        }
+      }
+      var line = currentLineSlice(val, s);
+      if (s === end && /^[ \t]*$/.test(line.text)) {
+        e.preventDefault();
+        return true;
+      }
+    }
+    return false;
+  };
+
+  Editor.prototype.enforceRawSrcBoundary = function (ta) {
+    if (!ta || this.composing || (this.ui && this.ui.getMode && this.ui.getMode() === 'source')) return false;
+    var idx = this.blockIndexFrom(ta);
+    if (idx < 0 || idx !== this.editing) return false;
+    var block = this.doc && this.doc.getBlock ? this.doc.getBlock(idx) : null;
+    if (!block || !isContainedRawType(block.type)) return false;
+    var val = ta.value;
+    var info = analyzeRawBlockBoundary(block.type, val, !!ta._mfHadTrailingSameLine);
+    if (info.closed) {
+      if (ta._mfHadTrailingSameLine && info.trailingOnCloseLine.length === 0) {
+        ta._mfHadTrailingSameLine = false;
+        info = analyzeRawBlockBoundary(block.type, val, false);
+      }
+      if (val.length > info.hardTextBoundary) {
+        var clamped = val.slice(0, info.hardTextBoundary);
+        var caret = Math.min(ta.selectionStart, clamped.length);
+        ta.value = clamped;
+        try { ta.setSelectionRange(caret, caret); } catch (_) {}
+        return true;
+      }
+    }
+    return false;
+  };
+
+  Editor.prototype.sanitizeRawSrcPaste = function (ta, text) {
+    var block = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
+    if (!block || !isContainedRawType(block.type)) return text;
+    return sanitizeRawSrcInsertion(block.type, ta.value, ta.selectionStart, ta.selectionEnd, text, !!ta._mfHadTrailingSameLine);
+  };
+
+  Editor.prototype.containRawEdit = function (idx, b, oldRaw, rawVal, hadTrailingSameLine) {
+    var originalBody = rawBody(oldRaw);
+    if (rawVal === originalBody) return oldRaw;
+    var val = String(rawVal || '').replace(/\r\n?/g, '\n');
+    val = val.replace(/(?:\n[ \t]*)+$/, '');
+    if (val.trim() === '') return restoreRawSeparators(oldRaw, '');
+
+    var info = analyzeRawBlockBoundary(b.type, val, !!hadTrailingSameLine);
+    if (info.closed) {
+      var limit = hadTrailingSameLine ? info.closeLineEnd : info.hardTextBoundary;
+      if (val.length > limit) val = val.slice(0, limit);
+    } else if (b.type === 'refdef') {
+      val = val.replace(/\n(?:[ \t]*\n)+/g, '\n').replace(/^(?:[ \t]*\n)+/, '');
+    } else if (b.type === 'html') {
+      val = val.replace(/\n(?:[ \t]*\n)+/g, '\n').replace(/^(?:[ \t]*\n)+/, '');
+    }
+
+    var hasNext = !!(this.doc && this.doc.blockCount && idx + 1 < this.doc.blockCount());
+    if (hasNext && MF.relex) {
+      var syntax = this.ui && this.ui.getRenderOpts ? this.ui.getRenderOpts() : {};
+      var local = MF.relex(val + '\n', idx === 0 ? 0 : 1, true, syntax);
+      var lastLocal = local.length ? local[local.length - 1] : null;
+      if (lastLocal && ((lastLocal.type === 'code' && !lastLocal.indented && !lastLocal.closed) ||
+          (lastLocal.type === 'math' && !lastLocal.oneLine && !lastLocal.closed))) {
+        // Prevent an unclosed fence/math opener from swallowing blocks below.
+        var lines = val.split('\n');
+        var openLine = Math.max(0, Math.min(lines.length - 1, lastLocal.start));
+        lines[openLine] = lines[openLine].replace(/^( {0,3})((?:\x60{3,}|~{3,}|\$\$))/, '$1\\$2');
+        val = lines.join('\n');
+      } else if (idx === 0 && b.type !== 'frontmatter' && /^ {0,3}---[ \t]*$/.test(val)) {
+        val = val.replace(/^( {0,3})---/, '$1\\---');
+      }
+    }
+
+    var newRaw = restoreRawSeparators(oldRaw, val);
+    if (hasNext) {
+      var nextBlock = this.doc.getBlock(idx + 1);
+      if (nextBlock && nextBlock.type !== 'blank' && !info.closed) {
+        var eol = (oldRaw.match(/\r\n|\r|\n/) || ['\n'])[0];
+        if (!newRaw.endsWith(eol)) newRaw += eol;
+        newRaw += eol;
+      }
+    }
+    return newRaw;
+  };
+
+  Editor.prototype.handleRawSrcKey = function (e, ta) {
+    if (!ta || (this.ui && this.ui.getMode && this.ui.getMode() === 'source')) return false;
+    var block = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
+    if (!block || !isContainedRawType(block.type)) return false;
+
+    if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey &&
+        ta.value === '' && ta.selectionStart === 0 && ta.selectionEnd === 0) {
+      e.preventDefault();
+      var bIdx = this.editing;
+      this.endEditSession();
+      this.cleanupWidgets(this.viewport.getMountedElement(bIdx));
+      this.doc.convertBlockToEmptyParagraph(bIdx);
+      this.enter(bIdx, { atStart: true });
+      return true;
+    }
+
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      var val = ta.value;
+      var s = ta.selectionStart, end = ta.selectionEnd;
+      if (val === '') {
+        e.preventDefault();
+        var emptyIdx = this.editing;
+        this.endEditSession();
+        this.cleanupWidgets(this.viewport.getMountedElement(emptyIdx));
+        this.doc.convertBlockToEmptyParagraph(emptyIdx);
+        this.enter(emptyIdx, { atStart: true });
+        return true;
+      }
+      var info = analyzeRawBlockBoundary(block.type, val, !!ta._mfHadTrailingSameLine);
+      if (s === 0 && end === 0 && info.allowBeforeEnter) {
+        e.preventDefault();
+        this.exitRawBlockAbove();
+        return true;
+      }
+      if (info.closed) {
+        if (s >= info.enterExitFrom) {
+          e.preventDefault();
+          if (!ta._mfHadTrailingSameLine && val.length > info.closeEnd) {
+            ta.value = val.slice(0, info.closeEnd);
+            this.onRawSrcInput(ta);
+          }
+          this.exitRawBlockBelow();
+          return true;
+        }
+        if (s === end && s > info.closeStart && s < info.closeEnd) {
+          e.preventDefault();
+          return true;
+        }
+        // Inside closed body (e.g. multi-line comment or YAML frontmatter):
+        // return false for frontmatter so YAML list continuation still works,
+        // and return true only after letting native textarea insert newline for HTML.
+        return false;
+      }
+      if (block.type === 'refdef') {
+        if (val.slice(end).trim() === '' && !/\]:[ \t]*$/.test(val.slice(0, s))) {
+          e.preventDefault();
+          this.exitRawBlockBelow();
+          return true;
+        }
+        var refLine = currentLineSlice(val, s);
+        if (s === end && /^[ \t]*$/.test(refLine.text)) {
+          e.preventDefault();
+          if (val.slice(end).trim() === '') {
+            ta.value = val.replace(/(?:\n[ \t]*)+$/, '');
+            this.onRawSrcInput(ta);
+            this.exitRawBlockBelow();
+          }
+          return true;
+        }
+        return false;
+      }
+      // Open HTML block (Types 6-7 or unclosed Types 1-5):
+      var curLine = currentLineSlice(val, s);
+      if (s === end && /^[ \t]*$/.test(curLine.text)) {
+        e.preventDefault();
+        if (val.slice(end).trim() === '') {
+          ta.value = val.replace(/(?:\n[ \t]*)+$/, '');
+          this.onRawSrcInput(ta);
+          this.exitRawBlockBelow();
+        }
+        return true;
+      }
+      return false;
+    }
+
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      var up = e.key === 'ArrowUp';
+      var p = ta.selectionStart;
+      if (p !== ta.selectionEnd) return false;
+      var ls = ta.value.lastIndexOf('\n', p - 1) + 1;
+      var le = ta.value.indexOf('\n', p); if (le === -1) le = ta.value.length;
+      if (up && ls === 0 && p <= le) {
+        e.preventDefault();
+        this.moveVertical(true, false);
+        return true;
+      }
+      if (!up && le === ta.value.length && p >= ls) {
+        e.preventDefault();
+        this.moveVertical(false, true);
+        return true;
+      }
+    }
+    return false;
+  };
+
   Editor.prototype.onRawSrcInput = function (ta) {
+    var clamped = this.enforceRawSrcBoundary(ta);
     this.autoGrow(ta);
     var el = ta.closest('.mf-block');
     if (el) {
@@ -1087,6 +1547,14 @@
     var i = this.blockIndexFrom(ta);
     if (i >= 0) {
       if (i !== this.editing) this.viewport.invalidate(i);
+      if (clamped && this._rawHistoryStart && ta.value === this._rawHistoryStart.source) {
+        if (this.changed) {
+          this.changed = false;
+          if (this.window && this.window.onDirtyChange) this.window.onDirtyChange();
+        }
+        this.viewport.invalidate(i);
+        return;
+      }
       this.markChanged();
     }
   };

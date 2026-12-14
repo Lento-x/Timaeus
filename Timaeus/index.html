@@ -228,7 +228,7 @@
           </div>
           <button id="recover-welcome" class="btn ghost hidden" type="button">恢复草稿</button>
           <div id="recent-wrap" class="hidden"><div class="recent-head"><h3>最近打开</h3><button type="button" class="recent-clear" data-act="clearRecent">清空</button></div><ul id="recent-list"></ul></div>
-          <p class="hint">输入 <code># </code>、<code>- [ ] </code>、<code>```js</code>、<code>**粗体**</code> 实时渲染 · 拖放文件即开 · <code>Ctrl+/</code> 切换源码</p>
+          <p class="hint">正文直写不误触发语法 · 光标触及格式或转义符显示淡色界定符 · 拖放文件即开 · <code>Ctrl+/</code> 切换源码</p>
         </div>
       </div>
 
@@ -329,6 +329,7 @@
   <button type="button" class="menu-item" data-act="copyMarkdown"><span>复制为 Markdown</span><kbd>Ctrl Shift C</kbd></button>
   <button type="button" class="menu-item" data-act="ctxPaste"><span>粘贴</span><kbd>Ctrl V</kbd></button>
   <button type="button" class="menu-item" data-act="pastePlain"><span>粘贴为纯文本</span><kbd>Ctrl Shift V</kbd></button>
+  <button type="button" class="menu-item" data-act="pasteMarkdown"><span>作为 Markdown 粘贴</span><kbd>Ctrl Alt V</kbd></button>
   <div id="ctx-block-section">
     <div class="menu-divider"></div>
     <button type="button" class="menu-item" data-act="h1"><span class="menu-h">H1</span><span>一级标题</span><kbd>Ctrl 1</kbd></button>
@@ -392,6 +393,7 @@
             <button type="button" class="btn ghost" id="manage-drafts">管理恢复草稿</button>
           </div>
           <label class="chk settings-save"><input id="set-autosave" type="checkbox"><span class="chk-label">自动保存<small>将修改自动写入已保存的本地文档</small></span></label>
+          <label class="chk settings-save"><input id="set-smart-paste-spaces" type="checkbox"><span class="chk-label">西文单词自动补空格<small>粘贴单行西文词语到西文词间时自动补充空格（中文、数字拼接、代码与网址内不补空格）</small></span></label>
         </section>
         <section id="settings-reading" role="tabpanel" aria-labelledby="settings-tab-reading" hidden>
           <div class="settings-ranges">
@@ -498,6 +500,7 @@
 <script src="js/document-model.js"></script>
 <script src="js/serializer.js"></script>
 <script src="js/editor.js"></script>
+<script src="js/editor-delimiters.js"></script>
 <script src="js/editor-context.js"></script>
 <script src="js/editor-structure.js"></script>
 <script src="js/editor-quote.js"></script>

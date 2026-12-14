@@ -239,8 +239,11 @@ async function runChecks(send, shot) {
     const clickHeading = () => a.dom.outlineList.querySelectorAll('.ol-item')[1].click();
     clickHeading();
     const view = a.editor.activeView(), sel = getSelection();
-    const liveCaret = view?.textContent === '乙' && view === document.activeElement &&
-      view.contains(sel.anchorNode) && sel.isCollapsed && sel.anchorOffset === 0;
+    const clean = view && view.cloneNode(true);
+    if (clean) clean.querySelectorAll('.mf-delimiter').forEach(el => el.remove());
+    const liveCaret = clean?.textContent.replace(/\u200b/g, '') === '乙' && view === document.activeElement &&
+      view.contains(sel.anchorNode) && sel.isCollapsed && sel.anchorOffset === 0 &&
+      !(sel.anchorNode.parentElement && sel.anchorNode.parentElement.closest('.mf-delimiter'));
     a.setMode('source');
     const cm = a.sourcePane.cm;
     clickHeading();

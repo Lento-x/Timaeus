@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('markflow', {
   recent: () => ipcRenderer.invoke('recent:get'),
   clearRecent: () => ipcRenderer.invoke('recent:clear'),
   setTitle: (t) => ipcRenderer.invoke('win:title', t),
+  paste: () => ipcRenderer.invoke('win:paste'),
+  readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),
   setWindowFile: (info) => ipcRenderer.invoke('win:setFile', info),
   setThemeBg: (color) => { revealPage(); return ipcRenderer.invoke('win:themeBg', color); },
   loadSettingsSync: () => ipcRenderer.sendSync('settings:getSync'),

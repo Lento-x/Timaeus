@@ -787,6 +787,7 @@ function buildMenuTemplate() {
         { label: '复制为 Markdown', accelerator: 'CmdOrCtrl+Shift+C', click: () => send('copyMarkdown') },
         { label: '粘贴', role: 'paste' },
         { label: '粘贴为纯文本', accelerator: 'CmdOrCtrl+Shift+V', click: () => send('pastePlain') },
+        { label: '作为 Markdown 粘贴', accelerator: 'CmdOrCtrl+Alt+V', click: () => send('pasteMarkdown') },
         { label: '全选', role: 'selectAll' },
         { type: 'separator' },
         { label: '查找…', accelerator: 'CmdOrCtrl+F', click: () => send('find') },

@@ -204,7 +204,8 @@
       while (start && start.nodeType === 3 && !start.textContent.replace(/\u200b/g, '')) start = start.nextSibling;
       if (end && start && end.nodeType === 1 && end.tagName === start.tagName &&
           /^(STRONG|EM|MARK|DEL|CODE)$/.test(end.tagName) &&
-          end.dataset.mfClose === start.dataset.mfClose && end.dataset.mfOpen === start.dataset.mfOpen) {
+          end.dataset.mfClose === start.dataset.mfClose && end.dataset.mfOpen === start.dataset.mfOpen &&
+          end.dataset.mfRawOpen === start.dataset.mfRawOpen && end.dataset.mfRawClose === start.dataset.mfRawClose) {
         end.append(caret, ...start.childNodes);
         start.remove();
       } else left.appendChild(caret);

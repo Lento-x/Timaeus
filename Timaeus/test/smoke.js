@@ -205,7 +205,7 @@ async function checkGfmEditing() {
     const tags = blocklist.split(' ').map(tag => '<' + tag + '>占位</' + tag + '>').join(' ');
     await open(tags + '<span onclick="">安全块</span>\n\n行内 ' + tags + '<span onclick="">安全行</span>\n');
     const filter = !write.querySelector(blocklist.replaceAll(' ', ',') + ',[onclick]') &&
-      write.querySelectorAll('.mf-view span').length === 2 && write.textContent.includes('<plaintext>占位</plaintext>');
+      write.querySelectorAll('.mf-view span:not(.mf-inline-html-raw)').length === 2 && write.textContent.includes('<plaintext>占位</plaintext>');
     opt('html', false);
     const htmlOff = !write.querySelector('.mf-view span:not([data-mf-html-source])') &&
       write.textContent.includes('<span onclick="">安全行</span>');
@@ -222,7 +222,10 @@ async function checkGfmEditing() {
     await open('前缀\n');
     a.editor.enter(0, { atStart: false });
     document.execCommand('insertText', false, ' ~实时 ' + tick + '内~码' + tick + '~');
-    const strikeTrigger = !!a.editor.activeView()?.querySelector('del code') &&
+    const literalTilde = !a.editor.activeView()?.querySelector('del,code') &&
+      a.serialize().includes('\\~实时 \\' + tick + '内\\~码\\' + tick + '\\~');
+    await open('~实时 ' + tick + '内~码' + tick + '~\n');
+    const strikeTrigger = literalTilde && !!write.querySelector('del code') &&
       a.serialize().includes('~实时 ' + tick + '内~码' + tick + '~');
     await open('正文[^嵌套]\n\n> [^嵌套]: 引用内脚注\n');
     const nestedJump = a.scrollToAnchor('fn-嵌套') && a.scrollToAnchor('fnref-嵌套') &&
@@ -448,6 +451,7 @@ async function runSmoke() {
     await require('./code-editing.js')({run, sendKey, rec});
     await require('./quote-boundaries.js')({run, sendKey, rec});
     await require('./format-boundaries.js')({run, sendKey, rec});
+    await require('./two-level-editing.js')({run, rec, sendKey, sendChars, sendMouseClick, clipboard, win, wait});
   }
   if (process.env.TIMAEUS_SMOKE_EDITING === '1') {
     await editingCases();
@@ -1020,7 +1024,7 @@ async function runSmoke() {
   rec('undo/redo works during an uncommitted rich edit', nativeHistory.bold && nativeHistory.undone && nativeHistory.redone && nativeHistory.raw.indexOf("**文本**") >= 0, nativeHistory);
   const clickEdit = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("鼠标 点击 文本"+nl,"click.md",null);var view=a.dom.content.querySelector(".mf-view");var r=view.getBoundingClientRect();var init={bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.top+10};view.dispatchEvent(new MouseEvent("mousedown",init));view.dispatchEvent(new MouseEvent("mouseup",init));view.querySelector("p").dispatchEvent(new MouseEvent("click",init));var rich=a.editor.isEditing()&&view.contentEditable==="true"&&!a.dom.content.querySelector(".mf-src");a.editor.commit(true);return {rich:rich};})()');
   rec('real click event enters in-place editing without a source box', clickEdit.rich, clickEdit);
-  const context = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText(["# 标题","","普通 **粗体** *斜体* ~~删除~~ <u>下划线</u> `代码` ==高亮== [链接](https://example.com) $x^2$",""].join(nl),"context.md",null);function caret(node,offset){var r=document.createRange();r.setStart(node,offset);r.collapse(true);var s=getSelection();s.removeAllRanges();s.addRange(r);a.editor.updateContext();}var hv=a.virt.nodes.get(0).querySelector(".mf-view");a.editor.enter(0);var h=hv.querySelector("h1"),heading=true;for(var i=0;i<3;i++){var pos=[0,1,h.firstChild.nodeValue.length][i];caret(h.firstChild,pos);heading=heading&&document.querySelector("[data-act=h1]").classList.contains("active")&&document.getElementById("block-format-label").textContent==="H1"&&getComputedStyle(h,"::before").content.indexOf("H1")>=0;}var pi=a.blocks.findIndex(b=>b.type==="paragraph");var view=a.virt.nodes.get(pi).querySelector(".mf-view");a.editor.enter(pi);var specs=[["strong","bold","**"],["em","italic","*"],["del","strike","~~"],["u","underline","<u>"],["code.mf-code","code","`"],["mark","mark","=="],["a.mf-link","link","["]],checks={},unique={};for(var j=0;j<specs.length;j++){var sp=specs[j],el=view.querySelector(sp[0]),ok=true;for(var k=0;k<3;k++){var p=[0,1,el.firstChild.nodeValue.length][k];caret(el.firstChild,p);var markerId=el.getAttribute("data-mf-inline-id"),markers=Array.from(el.parentElement.querySelectorAll(".mf-delimiter")).filter(function(x){return x.getAttribute("data-mf-for")===markerId;});ok=ok&&document.querySelector("[data-act="+sp[1]+"]").classList.contains("active")&&el.classList.contains("mf-inline-context")&&markers.length>=2&&markers[0].contentEditable==="true"&&markers[0].textContent.indexOf(sp[2])>=0;var uniqueHere=markers.length===(sp[1]==="link"?4:2)&&markers.every(function(m){return m.contentEditable==="true";})&&getComputedStyle(el,"::before").content==="none"&&getComputedStyle(el,"::after").content==="none";unique[sp[1]]=unique[sp[1]]!==false&&uniqueHere;}checks[sp[1]]=ok;}var math=view.querySelector(".katex"),mr=document.createRange();mr.selectNodeContents(math);var ms=getSelection();ms.removeAllRanges();ms.addRange(mr);a.editor.updateContext();var mathId=math.getAttribute("data-mf-inline-id"),mathMarkers=Array.from(math.parentElement.querySelectorAll(".mf-delimiter")).filter(function(x){return x.getAttribute("data-mf-for")===mathId;});var mathActive=document.querySelector("[data-act=mathblock]").classList.contains("active")&&math.classList.contains("mf-inline-context")&&mathMarkers.length===2&&mathMarkers[0].textContent==="$";var mathUnique=mathMarkers.every(function(m){return m.contentEditable==="true";})&&getComputedStyle(math,"::before").content==="none"&&getComputedStyle(math,"::after").content==="none";return {heading:heading,checks:checks,mathActive:mathActive,unique:unique,mathUnique:mathUnique};})()');
+  const context = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText(["# 标题","","普通 **粗体** *斜体* ~~删除~~ <u>下划线</u> `代码` ==高亮== [链接](https://example.com) $x^2$",""].join(nl),"context.md",null);function caret(node,offset){var r=document.createRange();r.setStart(node,offset);r.collapse(true);var s=getSelection();s.removeAllRanges();s.addRange(r);a.editor.updateContext();}var hv=a.virt.nodes.get(0).querySelector(".mf-view");a.editor.enter(0);var h=hv.querySelector("h1"),hTxt=Array.from(h.childNodes).find(function(n){return n.nodeType===3&&n.nodeValue.replace(/\\u200b/g,"");}),heading=!!hTxt;for(var i=0;i<3&&hTxt;i++){var pos=[0,1,hTxt.nodeValue.length][i];caret(hTxt,pos);var hm=h.querySelector(".mf-delimiter-heading");heading=heading&&!!hm&&hm.contentEditable==="true"&&hm.textContent==="# "&&document.querySelector("[data-act=h1]").classList.contains("active")&&document.getElementById("block-format-label").textContent==="H1"&&getComputedStyle(h,"::before").content.indexOf("H1")>=0;}var pi=a.blocks.findIndex(b=>b.type==="paragraph");var view=a.virt.nodes.get(pi).querySelector(".mf-view");a.editor.enter(pi);var specs=[["strong","bold","**"],["em","italic","*"],["del","strike","~~"],["u","underline","<u>"],["code.mf-code","code","`"],["mark","mark","=="],["a.mf-link","link","["]],checks={},unique={};for(var j=0;j<specs.length;j++){var sp=specs[j],el=view.querySelector(sp[0]),ok=true;for(var k=0;k<3;k++){var p=[0,1,el.firstChild.nodeValue.length][k];caret(el.firstChild,p);var markerId=el.getAttribute("data-mf-inline-id"),markers=Array.from(el.parentElement.querySelectorAll(".mf-delimiter")).filter(function(x){return x.getAttribute("data-mf-for")===markerId;});ok=ok&&document.querySelector("[data-act="+sp[1]+"]").classList.contains("active")&&el.classList.contains("mf-inline-context")&&markers.length>=2&&markers[0].contentEditable==="true"&&markers[0].textContent.indexOf(sp[2])>=0;var uniqueHere=markers.length===(sp[1]==="link"?4:2)&&markers.every(function(m){return m.contentEditable==="true";})&&getComputedStyle(el,"::before").content==="none"&&getComputedStyle(el,"::after").content==="none";unique[sp[1]]=unique[sp[1]]!==false&&uniqueHere;}checks[sp[1]]=ok;}var math=view.querySelector(".katex"),mr=document.createRange();mr.selectNodeContents(math);var ms=getSelection();ms.removeAllRanges();ms.addRange(mr);a.editor.updateContext();var mathId=math.getAttribute("data-mf-inline-id"),mathMarkers=Array.from(math.parentElement.querySelectorAll(".mf-delimiter")).filter(function(x){return x.getAttribute("data-mf-for")===mathId;});var mathActive=document.querySelector("[data-act=mathblock]").classList.contains("active")&&math.classList.contains("mf-inline-context")&&mathMarkers.length===2&&mathMarkers[0].textContent==="$";var mathUnique=mathMarkers.every(function(m){return m.contentEditable==="true";})&&getComputedStyle(math,"::before").content==="none"&&getComputedStyle(math,"::after").content==="none";return {heading:heading,checks:checks,mathActive:mathActive,unique:unique,mathUnique:mathUnique};})()');
   rec('heading context lights toolbar and shows left H1 label at every caret position', context.heading, context);
   rec('inline context shows toolbar state and source delimiters at every caret position', Object.keys(context.checks).every(k => context.checks[k]), context);
   rec('math selection shows source delimiters and active format', context.mathActive, context);
@@ -1485,19 +1489,19 @@ async function runSmoke() {
   const domOrder = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);var lines=[];for(var i=0;i<120;i++)lines.push("段落 "+i);await a.openText(lines.join(nl+nl)+nl,"order.md",null);a.virt.scrollToIndex(90,"start");await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));a.virt.scrollToIndex(10,"start");await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));var idxs=Array.from(a.dom.content.children).map(el=>+el.getAttribute("data-idx"));var sorted=idxs.every((v,i)=>i===0||v>idxs[i-1]);return {count:idxs.length,sorted,sample:idxs.slice(0,8)};})()');
   rec('virtualizer keeps DOM children strictly ordered after scrolling up and down', domOrder.sorted && domOrder.count > 5, domOrder);
 
-  const liveTriggers = await run('(async()=>{var a=window.__app;await a.newFile();var v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"## ");document.execCommand("insertText",false,"实时二级标题");var isH2=!!v.querySelector("h2")&&a.serialize().trim()==="## 实时二级标题";await a.newFile();v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"- ");document.execCommand("insertText",false,"[ ] ");document.execCommand("insertText",false,"实时待办");var isTask=!!v.querySelector(".mf-task")&&a.serialize().trim()==="- [ ] 实时待办";await a.newFile();v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"前缀 **加粗** 与 `代码` 及 [链接](https://example.com) 结尾");var inlineMd=a.serialize().trim();var hasInline=!!v.querySelector("strong")&&!!v.querySelector("code.mf-code")&&!!v.querySelector("a.mf-link")&&inlineMd==="前缀 **加粗** 与 `代码` 及 [链接](https://example.com) 结尾";return {isH2,isTask,hasInline,inlineMd};})()');
-  rec('live Markdown triggers convert headings, task lists, bold, code and links as you type', liveTriggers.isH2 && liveTriggers.isTask && liveTriggers.hasInline, liveTriggers);
+  const strictLiteral = await run('(async()=>{var a=window.__app;await a.newFile();var v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"## 非标题");var hLit=!v.querySelector("h2")&&a.serialize().trim()==="\\\\## 非标题";await a.newFile();v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"- [ ] 非待办");var tLit=!v.querySelector(".mf-task")&&a.serialize().trim()==="\\\\- [ ] 非待办";await a.newFile();v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"前缀 **字面** 与 `代码` 及 [链接](https://example.com) 结尾");var inlineMd=a.serialize().trim();var iLit=!v.querySelector("strong,code,a")&&inlineMd==="前缀 \\\\*\\\\*字面\\\\*\\\\* 与 \\\\`代码\\\\` 及 \\\\[链接](https://example.com) 结尾";return {hLit,tLit,iLit,inlineMd};})()');
+  rec('strict two-level typing keeps headings, tasks, bold, code and links literal with automatic escapes', strictLiteral.hLit && strictLiteral.tLit && strictLiteral.iLit, strictLiteral);
 
   const splitMerge = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("第一段内容"+nl,"split.md",null);a.editor.enter(0,{atStart:false});var v=a.dom.content.querySelector(".mf-view");v.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));document.execCommand("insertText",false,"第二段内容");var twoPara=a.serialize()==="第一段内容"+nl+nl+"第二段内容"+nl;var curIdx=a.blocks.length-1;while(curIdx>0&&a.blocks[curIdx].type==="blank")curIdx--;a.editor.enter(curIdx,{atStart:true});a.editor.activeView().dispatchEvent(new KeyboardEvent("keydown",{key:"Backspace",bubbles:true,cancelable:true}));var merged=a.serialize()==="第一段内容第二段内容"+nl;a.undo();var undone=a.serialize()==="第一段内容"+nl+nl+"第二段内容"+nl;return {twoPara,merged,undone,now:a.serialize()};})()');
   rec('Enter splits paragraphs cleanly and Backspace merges across blocks with Undo', splitMerge.twoPara && splitMerge.merged && splitMerge.undone, splitMerge);
 
-  const widgets = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"```python");a.editor.activeView().dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));var codeEd=a.dom.content.querySelector(".mf-code-editor");var langOk=codeEd&&codeEd.querySelector(".mf-lang-input").value==="python";var area=codeEd&&codeEd.querySelector(".mf-code-area");if(area){area.value="def hello():"+nl+"  return 42";area.dispatchEvent(new Event("input",{bubbles:true}));}return {hasCodeWidget:!!codeEd,langOk};})()');
-  rec('typing ```lang + Enter opens live syntax-highlighted code editor', widgets.hasCodeWidget && widgets.langOk, widgets);
+  const widgets = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.newFile();a.editor.enter(0,{atStart:true});a.action("codeblock");var codeEd=a.dom.content.querySelector(".mf-code-editor");var langInp=codeEd&&codeEd.querySelector(".mf-lang-input");if(langInp){langInp.value="python";langInp.dispatchEvent(new Event("input",{bubbles:true}));}var langOk=langInp&&langInp.value==="python";var area=codeEd&&codeEd.querySelector(".mf-code-area");if(area){area.value="def hello():"+nl+"  return 42";area.dispatchEvent(new Event("input",{bubbles:true}));}return {hasCodeWidget:!!codeEd,langOk};})()');
+  rec('codeblock toolbar action opens live syntax-highlighted code editor', widgets.hasCodeWidget && widgets.langOk, widgets);
   await wait(150); await shot('20-code-editor');
   await run('window.__app.editor.commit(false)');
 
-  const mathLive = await run('(async()=>{var a=window.__app;await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"$$");a.editor.activeView().dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));var mathEd=a.dom.content.querySelector(".mf-math-editor");var ma=mathEd&&mathEd.querySelector(".mf-math-area");if(ma){ma.value="\\\\sum_{k=1}^{n} k = \\\\frac{n(n+1)}{2}";ma.dispatchEvent(new Event("input",{bubbles:true}));}var previewVisible=!!a.dom.content.querySelector(".mf-view .katex")&&getComputedStyle(a.dom.content.querySelector(".mf-view")).display!=="none";return {hasMathWidget:!!mathEd,previewVisible};})()');
-  rec('typing $$ + Enter opens math block editor with live KaTeX preview', mathLive.hasMathWidget && mathLive.previewVisible, mathLive);
+  const mathLive = await run('(async()=>{var a=window.__app;await a.openText("$$\\n\\n$$\\n","math-live.md",null);a.editor.enter(0,{atStart:true});var mathEd=a.dom.content.querySelector(".mf-math-editor");var ma=mathEd&&mathEd.querySelector(".mf-math-area");if(ma){ma.value="\\\\sum_{k=1}^{n} k = \\\\frac{n(n+1)}{2}";ma.dispatchEvent(new Event("input",{bubbles:true}));}var previewVisible=!!a.dom.content.querySelector(".mf-view .katex")&&getComputedStyle(a.dom.content.querySelector(".mf-view")).display!=="none";return {hasMathWidget:!!mathEd,previewVisible};})()');
+  rec('entering a math block opens math block editor with live KaTeX preview', mathLive.hasMathWidget && mathLive.previewVisible, mathLive);
   await wait(150); await shot('23-math-live');
   await run('window.__app.editor.commit(false)');
 
@@ -1865,8 +1869,8 @@ async function runSmoke() {
   const modalPromptCheck = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("点击这里"+nl,"modal-link.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"点击这里");var p=a.action("link");await new Promise(r=>setTimeout(r,20));var modalOpen=!document.getElementById("modal").classList.contains("hidden")&&!document.getElementById("modal-input").classList.contains("hidden");var inp=document.getElementById("modal-input");inp.value="https://markflow.dev";document.querySelector("#modal-actions [data-choice=ok]").click();await p;await new Promise(r=>setTimeout(r,20));var raw=a.serialize();return {modalOpen,raw,ok:modalOpen&&raw.indexOf("[点击这里](https://markflow.dev)")>=0};})()');
   rec('custom inline modal prompt works in Electron without window.prompt', modalPromptCheck.ok, modalPromptCheck);
 
-  const cjkUxCheck = await run('(async()=>{var a=window.__app;await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"重点词汇");var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"重点词汇");view.dispatchEvent(new KeyboardEvent("keydown",{key:"【",bubbles:true,cancelable:true}));var wrapped=a.serialize().trim()==="【重点词汇】";await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"——");a.editor.activeView().dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));var hasHr=a.blocks.some(b=>b.type==="hr");return {wrapped,hasHr};})()');
-  rec('CJK bracket selection wrap and Chinese dash horizontal rule trigger', cjkUxCheck.wrapped && cjkUxCheck.hasHr, cjkUxCheck);
+  const cjkUxCheck = await run('(async()=>{var a=window.__app;await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"重点词汇");var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"重点词汇");view.dispatchEvent(new KeyboardEvent("keydown",{key:"【",bubbles:true,cancelable:true}));var wrapped=a.serialize().trim()==="【重点词汇】";await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"——");a.editor.activeView().dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));var dashLiteral=!a.blocks.some(b=>b.type==="hr")&&a.serialize().trim()==="——";a.action("hr");var hasHr=a.serialize().includes("---");return {wrapped,dashLiteral,hasHr};})()');
+  rec('CJK bracket selection wrap stays literal and HR inserts only via explicit action', cjkUxCheck.wrapped && cjkUxCheck.dashLiteral && cjkUxCheck.hasHr, cjkUxCheck);
 
   const pasteSpacing = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);function firePaste(view,plain,html){var dt=new DataTransfer();if(plain!=null)dt.setData("text/plain",plain);if(html!=null)dt.setData("text/html",html);view.dispatchEvent(new ClipboardEvent("paste",{clipboardData:dt,bubbles:true,cancelable:true}));}async function runCase(init,offset,plain,html){await a.openText(init+nl,"paste.md",null);a.editor.enter(0,{caretOffset:offset});var view=a.editor.activeView();firePaste(view,plain,html);return a.serialize().trim();}var zhHtml=await runCase("这是测试",2,"汉语表达","<html>"+nl+"<body>"+nl+"<!--StartFragment--><span>汉语表达</span><!--EndFragment-->"+nl+"</body>"+nl+"</html>");var zhBold=await runCase("这是测试",2,"汉语","<html>"+nl+"<body>"+nl+"<!--StartFragment--><strong>汉语</strong><!--EndFragment-->"+nl+"</body>"+nl+"</html>");var zhPlain=await runCase("这是测试",2,"纯文本",null);var zhInEn=await runCase("helloworld",5,"中文",null);var enInEn=await runCase("hellotest",5,"world","<html>"+nl+"<body>"+nl+"<!--StartFragment--><span>world</span><!--EndFragment-->"+nl+"</body>"+nl+"</html>");var enBold=await runCase("hellotest",5,"world","<html>"+nl+"<body>"+nl+"<!--StartFragment--><strong>world</strong><!--EndFragment-->"+nl+"</body>"+nl+"</html>");return {zhHtml,zhBold,zhPlain,zhInEn,enInEn,enBold};})()');
   rec('paste adds no stray spaces for Chinese while preserving Western word spacing',
@@ -2191,18 +2195,29 @@ async function runSmoke() {
 
   await run(`(async () => {
     const a = window.__app;
-    await a.openText('起始', 'live-trigger-history.md', null);
-    a.editor.enter(0, { atStart: false });
+    await a.openText('起始\\\\*斜体\\\\*', 'unescape-history.md', null);
+    a.editor.enter(0, { atStart: true });
+    const escs = a.editor.activeView().querySelectorAll('.mf-escape');
+    const r = document.createRange(); r.setStart(escs[0].firstChild, 0); r.collapse(true);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    a.editor.updateContext();
   })()`);
-  await sendChars('**实时加粗**');
-  const liveFormatted = await richHistoryState('strong');
+  await sendKey('Backspace');
+  await run(`(() => {
+    const a = window.__app, esc = a.editor.activeView().querySelector('.mf-escape');
+    const r = document.createRange(); r.setStart(esc.firstChild, 0); r.collapse(true);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    a.editor.updateContext();
+  })()`);
+  await sendKey('Backspace');
+  const unescFormatted = await richHistoryState('em');
   await sendKey('Z', ['control']);
-  const liveLiteral = await richHistoryState('strong');
+  const unescUndone1 = await richHistoryState('em');
   await sendKey('Z', ['control', 'shift']);
-  const liveRedone = await richHistoryState('strong');
-  rec('live bold trigger has a separate literal Markdown undo step',
-    liveFormatted.formatted === '实时加粗' && liveLiteral.formatted === null && liveLiteral.text === '起始**实时加粗**' &&
-    liveRedone.formatted === '实时加粗', { liveFormatted, liveLiteral, liveRedone });
+  const unescRedone = await richHistoryState('em');
+  rec('Level-2 unescape reconciliation has clean rich history undo/redo steps',
+    unescFormatted.formatted === '斜体' && unescUndone1.formatted === null &&
+    unescRedone.formatted === '斜体', { unescFormatted, unescUndone1, unescRedone });
 
   await run(`(async () => {
     const a = window.__app;
@@ -2229,10 +2244,10 @@ async function runSmoke() {
 
   await run(`(async () => {
     const a = window.__app;
-    await a.openText('', 'custom-delimiter-history.md', null);
-    a.editor.enter(0, { atStart: true });
+    await a.openText('__自定义__\\n', 'custom-delimiter-history.md', null);
+    a.editor.enter(0, { atStart: false });
   })()`);
-  await sendChars('__自定义__');
+  await sendChars('加');
   await sendKey('Z', ['control']);
   await sendKey('Z', ['control', 'shift']);
   const customBold = await run(`(() => {
@@ -2282,19 +2297,21 @@ async function runSmoke() {
   }
   await run(`(async () => {
     const a = window.__app;
-    await a.openText('', 'heading-trigger-history.md', null);
+    await a.openText('# 标题\\n', 'heading-delimiter-history.md', null);
     a.editor.enter(0, { atStart: true });
+    const m = a.editor.activeView().querySelector('.mf-delimiter-heading');
+    a.editor.placeCaretInSpan(m, 1);
   })()`);
-  await sendChars('# ');
-  const headingFormatted = await richHistoryState('h1');
+  await sendChars('#');
+  const headingH2 = await richHistoryState('h2');
   const caughtUndo = await sendBeforeInputHistory('historyUndo');
-  const headingLiteral = await richHistoryState('h1');
+  const headingH1 = await richHistoryState('h1');
   const caughtRedo = await sendBeforeInputHistory('historyRedo');
-  const headingRedone = await richHistoryState('h1');
-  rec('beforeinput undo and redo restore literal heading prefixes and their formatted blocks',
-    headingFormatted.formatted !== null && caughtUndo && headingLiteral.formatted === null &&
-    headingLiteral.text.replace(/\u00a0/g, ' ') === '# ' && caughtRedo && headingRedone.formatted !== null,
-    { headingFormatted, headingLiteral, headingRedone, caughtUndo, caughtRedo });
+  const headingRedone = await richHistoryState('h2');
+  rec('beforeinput undo and redo restore heading delimiter edits and levels',
+    headingH2.formatted !== null && caughtUndo && headingH1.formatted !== null &&
+    caughtRedo && headingRedone.formatted !== null,
+    { headingH2, headingH1, headingRedone, caughtUndo, caughtRedo });
 
   const splitSource = '第一段第二段\n';
   await run(`(async () => {
@@ -2649,28 +2666,50 @@ async function runSmoke() {
 
     const replaceMd = 'beforeLEFT\n\ncenter\n\nRIGHTafter\n';
     const pasteMd = '## Pasted\n\n\n\n**body**\n\n> End';
+    // Copy internal multi-block Markdown (populating application/x-timaeus-markdown), then paste over cross-block selection
+    await run(`window.__app.openText(${JSON.stringify(pasteMd + '\n')}, 'copy-source.md', null)`);
+    await run('window.__app.editor.selectDocument()');
+    clipboard.clear();
+    win.webContents.copy();
+    await wait(60);
     await run(`window.__app.openText(${JSON.stringify(replaceMd)}, 'replace-selection.md', null)`);
+    await clickParagraph('beforeLEFT', 6);
+    await clickParagraph('RIGHTafter', 5, ['shift']);
+    win.webContents.paste();
+    await wait(75);
+    const replaced = await run('window.__app.serialize()');
+    // External plain-text paste over a cross-block selection obeys strict Level-1 literal escaping
+    await run(`window.__app.openText(${JSON.stringify(replaceMd)}, 'replace-selection-plain.md', null)`);
     await clickParagraph('beforeLEFT', 6);
     await clickParagraph('RIGHTafter', 5, ['shift']);
     clipboard.writeText(pasteMd);
     win.webContents.paste();
     await wait(75);
-    const replaced = await run('window.__app.serialize()');
-    rec('native Paste replaces a cross-block selection and preserves internal blank lines',
-      replaced === 'before\n\n' + pasteMd + '\n\nafter\n', replaced);
+    const replacedPlain = await run('window.__app.serialize()');
+    const plainBlocks = await run('window.__app.blocks.filter(b => b.type !== "blank").map(b => b.type)');
+    rec('native Paste replaces a cross-block selection (internal Markdown preserves blank lines; external plain text stays strict Level-1)',
+      replaced === 'before\n\n' + pasteMd + '\n\nafter\n' &&
+      replacedPlain.includes('\\*\\*body\\*\\*') && replacedPlain.includes('\\> End') &&
+      plainBlocks.every(t => t === 'paragraph'),
+      { replaced, replacedPlain, plainBlocks });
   } finally {
     if (previousClipboardHtml) clipboard.write({ text: previousClipboardText, html: previousClipboardHtml });
     else if (previousClipboardText) clipboard.writeText(previousClipboardText);
     else clipboard.clear();
   }
 
-  // Footnote reference: unescaped [] typing, live [^6], editable [^ / ] delimiters, toolbar button & Ctrl+Click jump
+  // Footnote reference: plain [] stays unescaped, typed [^6] stays literal \[^6] (strict two-level),
+  // existing [^6] backspaces char-by-char, editable [^ / ] delimiters, toolbar button & Ctrl+Click jump
   const liveMdExpr = '(window.__app.editor.syncMarkerState(), MF.viewToMarkdown(window.__app.editor.activeView(), {hadNewline:true}).trim())';
   await run('window.__app.openText("测试正文"+String.fromCharCode(10),"fn-literal.md",null)');
   await wait(40);
   await run('window.__app.editor.enter(0,{atStart:false})');
   await sendChars('[说明]与[^6]');
   await wait(30);
+  const fnLiteralTyped = await run('({raw:' + liveMdExpr + ',refs:document.querySelectorAll("#write .mf-fnref").length})');
+  await run('window.__app.openText("测试正文[说明]与[^6]"+String.fromCharCode(10),"fn-bs.md",null)');
+  await wait(40);
+  await run('window.__app.editor.enter(0,{atStart:false})');
   const fnLiveTyped = await run('({raw:' + liveMdExpr + ',refs:document.querySelectorAll("#write .mf-fnref").length,fnId:document.querySelector("#write .mf-fnref")&&document.querySelector("#write .mf-fnref").getAttribute("data-fn-id")})');
   await sendKey('Backspace');
   const fnAfterBs1 = await run(liveMdExpr);
@@ -2746,7 +2785,8 @@ async function runSmoke() {
   const fnSource = await run('(function(){ var cm=window.__app.sourcePane.cm; return {val:cm.getLine(0),s:cm.getCursor("from").ch,e:cm.getCursor("to").ch}; })()');
   await run('window.__app.setMode("live")');
 
-  rec('brackets stay unescaped, live [^6] renders & backspaces char-by-char, and toolbar inserts editable delimiters',
+  rec('plain brackets stay unescaped, typed [^6] stays literal, existing [^6] backspaces char-by-char, and toolbar inserts editable delimiters',
+    fnLiteralTyped.raw === '测试正文[说明]与\\[^6]' && fnLiteralTyped.refs === 0 &&
     fnLiveTyped.raw === '测试正文[说明]与[^6]' && fnLiveTyped.refs === 1 && fnLiveTyped.fnId === '6' &&
     fnAfterBs1 === '测试正文[说明]与[^6' &&
     fnAfterBs4.live === '测试正文[说明]与' && fnAfterBs4.raw === '测试正文[说明]与' && fnAfterBs4.refs === 0 &&
@@ -2754,7 +2794,7 @@ async function runSmoke() {
     fnToolbarAfter.raw === '测试正文[^6]后续' && fnToolbarAfter.delims === 0 &&
     fnFromSel === '正文[^12]结束' &&
     fnSource.val === '源码段落[^]' && fnSource.s === 6 && fnSource.e === 6,
-    { fnLiveTyped, fnAfterBs1, fnAfterBs4, fnBtnState, fnToolbarAfter, fnFromSel, fnSource });
+    { fnLiteralTyped, fnLiveTyped, fnAfterBs1, fnAfterBs4, fnBtnState, fnToolbarAfter, fnFromSel, fnSource });
 
   rec('touching or clicking [6] reveals editable [^ / ] delimiters without jumping; Ctrl+click jumps to consecutive footnote defs and back',
     fnPlainClick.scrollTop === 0 && fnPlainClick.inFn && fnPlainClick.open === '[^' && fnPlainClick.close === ']' &&
@@ -2903,7 +2943,9 @@ async function runSmoke() {
   }
   await run('window.__app.newFile()');
   await wait(80);
-  await sendChars('> abc');
+  await run('window.__app.action("quote")');
+  await wait(30);
+  await sendChars('abc');
   await sendEnterKey();
   await sendChars('d');
   const qNewDoc = await run('({ raw: window.__app.serialize(), bqCount: document.querySelectorAll("#write blockquote").length, pCount: document.querySelectorAll("#write blockquote p").length })');
@@ -3037,6 +3079,7 @@ async function runSmoke() {
     spacingMetrics);
 
   // Manual deletion of ** around **XXX** immediately un-bolds from every caret entry point
+  const placeOnRawStars = '(function(atEnd){ var v=window.__app.editor.activeView(), w=document.createTreeWalker(v, NodeFilter.SHOW_TEXT), n; while((n=w.nextNode())){ var idx=n.nodeValue.indexOf("**"); if(idx>=0){ var r=document.createRange(); r.setStart(n, atEnd ? idx+2 : idx); r.collapse(true); var s=getSelection(); s.removeAllRanges(); s.addRange(r); return; } } })';
   // 1) Delete closing ** from close delimiter span, then opening **
   await run('window.__app.openText("前面 **加粗文字** 后面\\n", "unbold-1.md", null)');
   await wait(40);
@@ -3044,7 +3087,7 @@ async function runSmoke() {
   await sendKey('Backspace');
   const ub1After1 = await run('(function(){ var v=window.__app.editor.activeView(); return { strongs:v.querySelectorAll("strong,b").length, boldBtn:document.querySelector("[data-act=bold]").classList.contains("active"), text:v.textContent.replace(/\\u200b/g,"") }; })()');
   await sendKey('Backspace');
-  await run('(function(){ var v=window.__app.editor.activeView(), t=v.querySelector("p").firstChild; var idx=t.nodeValue.indexOf("**")+2; var r=document.createRange(); r.setStart(t,idx); r.collapse(true); var s=getSelection(); s.removeAllRanges(); s.addRange(r); })()');
+  await run(placeOnRawStars + '(true)');
   await sendKey('Backspace');
   await sendKey('Backspace');
   const ub1Done = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.serialize() })');
@@ -3056,7 +3099,7 @@ async function runSmoke() {
   await sendKey('Backspace');
   const ub2After1 = await run('(function(){ var v=window.__app.editor.activeView(); return { strongs:v.querySelectorAll("strong,b").length, text:v.textContent.replace(/\\u200b/g,"") }; })()');
   await sendKey('Backspace');
-  await run('(function(){ var v=window.__app.editor.activeView(), t=v.querySelector("p").firstChild; var idx=t.nodeValue.indexOf("**")+2; var r=document.createRange(); r.setStart(t,idx); r.collapse(true); var s=getSelection(); s.removeAllRanges(); s.addRange(r); })()');
+  await run(placeOnRawStars + '(true)');
   await sendKey('Backspace');
   await sendKey('Backspace');
   const ub2Done = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.serialize() })');
@@ -3068,12 +3111,12 @@ async function runSmoke() {
   await sendKey('Delete');
   const ub3After1 = await run('(function(){ var v=window.__app.editor.activeView(); return { strongs:v.querySelectorAll("strong,b").length, text:v.textContent.replace(/\\u200b/g,"") }; })()');
   await sendKey('Delete');
-  await run('(function(){ var v=window.__app.editor.activeView(), t=v.querySelector("p").firstChild; var idx=t.nodeValue.indexOf("**"); var r=document.createRange(); r.setStart(t,idx); r.collapse(true); var s=getSelection(); s.removeAllRanges(); s.addRange(r); })()');
+  await run(placeOnRawStars + '(false)');
   await sendKey('Delete');
   await sendKey('Delete');
   const ub3Done = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.serialize() })');
 
-  // 4) Standalone **独立加粗** paragraph + live-typed **实时** immediate Backspace & re-close
+  // 4) Standalone **独立加粗** paragraph + Backspace & Level-2 re-close on muted delimiter
   await run('window.__app.openText("**独立加粗**\\n", "unbold-4.md", null)');
   await wait(40);
   await run('(function(){ var a=window.__app; a.editor.enter(0,{atStart:false}); var v=a.editor.activeView(), st=v.querySelector("strong"); var r=document.createRange(); r.setStart(st.firstChild,st.firstChild.nodeValue.length); r.collapse(true); var s=getSelection(); s.removeAllRanges(); s.addRange(r); a.editor.updateContext(); })()');
@@ -3081,19 +3124,19 @@ async function runSmoke() {
   await sendKey('Right');
   await sendKey('Backspace');
   await sendKey('Backspace');
-  await run('(function(){ var v=window.__app.editor.activeView(), t=v.querySelector("p").firstChild; var r=document.createRange(); r.setStart(t,2); r.collapse(true); var s=getSelection(); s.removeAllRanges(); s.addRange(r); })()');
+  await run(placeOnRawStars + '(true)');
   await sendKey('Backspace');
   await sendKey('Backspace');
   const ub4Standalone = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.serialize() })');
 
-  await run('window.__app.newFile()');
-  await wait(60);
-  await sendChars('**实时**');
+  await run('window.__app.openText("**实时**\\n", "unbold-5.md", null)');
+  await wait(40);
+  await run('(function(){ var a=window.__app; a.editor.enter(0,{atStart:false}); var v=a.editor.activeView(), st=v.querySelector("strong"); a.editor.placeCaretInInlineOwner(st, false); var cl=v.querySelector(".mf-delimiter-close"); a.editor.placeCaretInSpan(cl, cl.textContent.length); })()');
   const ub5LiveBold = await run('window.__app.editor.activeView().querySelectorAll("strong").length');
   await sendKey('Backspace');
   const ub5AfterBs = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong").length, text:window.__app.editor.activeView().textContent.replace(/\\u200b/g,"") })');
   await sendChars('*');
-  const ub5Reclosed = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong").length, raw:window.__app.serialize() })');
+  const ub5Reclosed = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong").length, raw:window.__app.serialize().trim() })');
 
   // 5) Typing prose right at boundary of close delimiter spills outside without breaking bold; nested **a *b* c** preserves <em>
   await run('window.__app.openText("前面 **加粗** 后面\\n", "unbold-spill.md", null)');

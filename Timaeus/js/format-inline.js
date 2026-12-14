@@ -40,9 +40,31 @@
         wrap(styles[name], raw, delim, delim);
       } else if (name === 'link') {
         wrap('link', raw, '[', raw.slice(raw.indexOf(']')));
-      } else if (name === 'html' && raw === '<u>' && opts.html !== false && src.indexOf('</u>', end) >= 0) {
-        at = src.indexOf('</u>', end) + 4;
-        wrap('underline', src.slice(i, at), raw, '</u>');
+      } else if (name === 'html' && opts.html !== false) {
+        const openTag = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>$/.exec(raw);
+        if (openTag && !/\/\s*>$/.test(raw) && MF.inline.PHRASING_HTML && MF.inline.PHRASING_HTML.test(openTag[1]) && MF.inline.findMatchingCloseTag) {
+          const close = MF.inline.findMatchingCloseTag(src, end, openTag[1]);
+          if (close && close.start > end) {
+            at = close.end;
+            if (/^<u>$/i.test(raw) && /^<\/u>$/i.test(close.raw)) {
+              wrap('underline', src.slice(i, at), raw, close.raw);
+            } else {
+              wrap('rawHtml', src.slice(i, at), raw, close.raw);
+            }
+            return;
+          }
+        }
+        if (/^<br(?=[\s/>])/i.test(raw) && html && /^<br\b/i.test(html)) {
+          add('break', raw, '\n');
+          return;
+        }
+        if (/^<img(?=[\s/>])/i.test(raw)) {
+          const altM = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i.exec(raw);
+          const altVal = altM ? (altM[1] ?? altM[2] ?? altM[3] ?? '') : '';
+          add('atom', raw, altVal || '\ufffc');
+          return;
+        }
+        add('atom', raw, raw);
       } else if (name === 'code') {
         const ticks = raw.match(/^\x60+/)[0];
         let value = raw.slice(ticks.length, -ticks.length).replace(/\n/g, ' ');
@@ -57,10 +79,16 @@
         else if (name === 'fnref') value = raw.slice(2, -1);
         else if (name === 'math') value = raw.slice(1, -1);
         else if (name === 'autolink') value = raw.slice(1, -1);
-        else if (name === 'entity' && global.document) {
-          const decoder = document.createElement('textarea');
-          decoder.innerHTML = html;
-          value = decoder.value;
+        else if (name === 'entity') {
+          if (opts && opts.live && MF.inline && MF.inline.ENTITY_ZW_RE && MF.inline.ENTITY_ZW_RE.test(raw)) {
+            value = raw;
+          } else if (MF.inline && MF.inline.decodeEntity) {
+            value = MF.inline.decodeEntity(raw);
+          } else if (global.document) {
+            const decoder = document.createElement('textarea');
+            decoder.innerHTML = raw;
+            value = decoder.value;
+          }
         }
         add('atom', raw, value);
       }
@@ -84,6 +112,10 @@
     } else if (alternate && (kind === 'bold' || kind === 'italic')) open = '_'.repeat(open.length);
     const close = kind === 'underline' ? '</u>' : kind === 'code' ? open.trimEnd().padStart(open.length) : open;
     return s.slice(0, at) + open + body + close + s.slice(at + body.length);
+  }
+
+  function hasOpaque(n) {
+    return n.type === 'atom' || n.type === 'link' || n.type === 'rawHtml' || !!n.children?.some(hasOpaque);
   }
 
   function plainText(nodes) {
@@ -111,12 +143,22 @@
         if (has(n, kind)) {
           if (!remove) { out += n.raw; continue; }
           const retained = n.type === 'both' ? n.open.slice(kind === 'bold' ? 2 : 1) : '';
-          const inner = rewrite(n.children, kind, start, end, false, alternate, true);
           // Removing part of one style requires splitting its wrapper.
-          if (n.children.some(child => child.type !== 'text')) return null;
-          const a = Math.max(0, start - n.start), z = Math.min(inner.length, end - n.start);
-          out += retained + surround(inner.slice(0, a), kind, alternate) + inner.slice(a, z)
-            + surround(inner.slice(z), kind, alternate) + retained;
+          if (n.children.some(child => child.type !== 'text' && child.type !== 'escape')) return null;
+          let pre = '', mid = '', post = '';
+          for (const ch of n.children) {
+            if (ch.end <= start) pre += ch.raw;
+            else if (ch.start >= end) post += ch.raw;
+            else if (ch.type === 'escape') mid += ch.raw;
+            else {
+              const a = Math.max(0, start - ch.start), z = Math.min(ch.raw.length, end - ch.start);
+              pre += ch.raw.slice(0, a);
+              mid += ch.raw.slice(a, z);
+              post += ch.raw.slice(z);
+            }
+          }
+          out += retained + surround(pre, kind, alternate) + mid
+            + surround(post, kind, alternate) + retained;
         } else {
           const child = rewrite(n.children, kind, start, end, remove, alternate);
           if (child === null) return null;
@@ -126,7 +168,7 @@
       else if (n.type === 'break') { flush(); out += n.raw; }
       else if (n.type === 'atom' || (kind !== 'code' && n.type === 'code')) { flush(); out += n.raw; }
       else if (kind === 'code') {
-        if (n.type === 'link' || n.children?.some(c => c.type === 'atom' || c.type === 'link')) return null;
+        if (hasOpaque(n)) return null;
         run += n.children ? plainText(n.children) : n.value;
       } else if (n.children) {
         const inner = rewrite(n.children, kind, start, end, remove, alternate, true);
@@ -166,7 +208,7 @@
       for (const n of items) {
         if (n.children) {
           const own = n.type === 'both' ? ['bold', 'italic'] :
-            [n.type === 'link' ? 'link' + n.close : n.type];
+            [n.type === 'link' ? 'link' + n.close : (n.type === 'rawHtml' ? 'rawHtml:' + n.open + '|' + n.close : n.type)];
           visit(n.children, styles.concat(own));
           continue;
         }

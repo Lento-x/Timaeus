@@ -44,6 +44,7 @@
         { label: '跳至下一处 / 上一处匹配', keys: ['F3'], altKeys: ['Shift', 'F3'] },
         { label: '复制选区为 Markdown 源码', keys: ['Ctrl', 'Shift', 'C'] },
         { label: '粘贴为纯文本', keys: ['Ctrl', 'Shift', 'V'] },
+        { label: '作为 Markdown 粘贴（按源码解析渲染）', keys: ['Ctrl', 'Alt', 'V'] },
         { label: '段落内硬换行（不新建段落）', keys: ['Shift', 'Enter'] },
         { label: '完成代码块/公式块编辑并续写新段', keys: ['Ctrl', 'Enter'] }
       ]
@@ -90,29 +91,22 @@
       ]
     },
     {
-      cat: 'syntax', title: '块级实时语法触发（行首输入即转换）',
+      cat: 'syntax', title: '双层编辑原则（富文本直写 vs 淡色源码界定符）',
       items: [
-        { label: '一至六级标题', code: '# 空格 ～ ###### 空格' },
-        { label: '无序列表', code: '- 空格 / * 空格 / + 空格' },
-        { label: '有序列表', code: '1. 空格' },
-        { label: '可勾选任务列表', code: '- [ ] 空格 / - [x] 空格' },
-        { label: '引用块', code: '> 空格' },
-        { label: '交互式语法高亮代码块', code: '```语言 + 回车' },
-        { label: 'Mermaid 实时流程图', code: '```mermaid + 回车' },
-        { label: 'KaTeX 数学公式块（双栏实时预览）', code: '$$ + 回车' },
-        { label: '快速生成表格', code: '| 列1 | 列2 | + 回车' },
-        { label: '水平分割线（兼容中文破折号）', code: '--- 或 —— + 回车' }
+        { label: '第一层：正文所见即所得直写（像 Word 一样）', code: '浓黑文字 = 字面内容', note: '在富文本正文中直接键入 *、_、~、==、#、>、-、[^1] 等符号时，始终作为可见字符保留并自动补全源码转义 \\，绝不会暗中吞并配对或误触发格式。' },
+        { label: '第二层：淡色源码界定符编辑', code: '光标触及即浮现淡色界定符', note: '光标接触任何带隐藏 Markdown 语法的元素时，界定符以淡色显现且可直接点击或方向键进入修改。只有编辑淡色界定符（或使用工具栏/快捷键/源码模式）才会改变 Markdown 语法结构。' },
+        { label: '转义符 \\ 的就地显现与取消', code: '\\* · \\# · \\~ · \\=', note: '光标触及已转义的符号时，前方浮现淡色 \\。在符号后按 Backspace 直接删去字符本身；进入淡色 \\ 并删除它，即可解除转义并按源码重新解析。' },
+        { label: '标题与引用前缀就地编辑', code: '### 标题 · > 引用', note: '光标进入标题或引用段落时，行首浮现淡色 ### 或 > ；增删 # 或 > 即可实时调整层级或退回普通段落。' }
       ]
     },
     {
-      cat: 'syntax', title: '行内实时语法触发（闭合定界符即渲染）',
+      cat: 'syntax', title: '光标触及时可编辑的淡色界定符范围',
       items: [
-        { label: '粗体 / 斜体 / 粗斜体', code: '**粗体** · *斜体* · ***粗斜***' },
-        { label: '删除线 / 高亮 / 行内代码', code: '~~删除线~~ · ==高亮== · `代码`' },
-        { label: '行内 LaTeX 数学公式', code: '$E = mc^2$' },
-        { label: '超链接 / 图片', code: '[文本](URL) · ![描述](图片路径)' },
-        { label: '脚注引用与脚注定义', code: '[^1] 与行首 [^1]: 说明' },
-        { label: '中英文括号选区自动包裹', code: '选中文字后按 【 ( 「 《 “ `' }
+        { label: '行内配对格式（保留原源码符号）', code: '** / __ · * / _ · ~~ / ~ · == · ` · <u>', note: '修改或删减淡色界定符可即时转换或解除格式，按 Ctrl+Z 可精确还原界定符与光标。' },
+        { label: '超链接、引用链接与自动链接', code: '[文本](URL) · [文本][标签] · <URL>', note: '尖括号自动链接忠实显示 < >；裸露网址无隐藏界定符，直接按文本修改；引用链接支持就地修改标签与风格。' },
+        { label: '图片与脚注引用', code: '![描述](路径) · ![描述][标签] · [^1]', note: '点击或光标触及图片时上方浮现淡色源码条（超长内嵌 Base64 自动折叠保护），删除 ! 可转为链接。' },
+        { label: '表格、列表、代码块与公式块', code: '专属交互组件 + 工具栏/快捷键', note: '表格支持跨单元格拖选加格式与吸顶工具条；代码块、Mermaid 流程图、KaTeX 数学公式块与任务列表继续使用专属所见即所得交互。' },
+        { label: '中英文括号选区包裹（纯字面文本）', code: '选中文字后按 【 ( 「 《 “ [', note: '仅包裹可见括号字符，不会暗中套用 Markdown 样式。' }
       ]
     },
     {
@@ -139,7 +133,6 @@
       items: [
         { label: '打开超链接或跳转到脚注定义', code: 'Ctrl + 单击链接 / [序号]', note: '普通单击或光标移近脚注 [6] 自动展开 [^6] 界定符并可修改；按住 Ctrl + 单击跳转到对应脚注定义' },
         { label: '截图自动落盘', code: 'Ctrl + V 粘贴剪贴板图片', note: '自动存入文档同目录的 .assets/ 并插入相对路径' },
-        { label: '智能网址成链', code: '选中文字后 Ctrl + V 粘贴网址', note: '自动将所选文字包装为 [所选文字](网址)' },
         { label: '修改已渲染格式源码或公式', code: '光标移近文本 / 双击行内公式', note: '光标靠近自动浮现源码定界符；双击公式弹窗编辑' },
         { label: '跨单元格设置格式', code: '拖选后使用工具栏或快捷键', note: '加粗、斜体、高亮、删除线、下划线和行内代码只作用于各格内选中的文字。按 Ctrl+Z 一次撤销。' },
         { label: '表格快捷导航与扩行', code: 'Tab / Shift+Tab / Enter / 右键菜单', note: '表尾按 Tab 或 Enter 自动新增一行；长表格滚动时顶部工具条自动吸顶悬浮，单元格右键同样提供全部表格操作' },
@@ -971,15 +964,28 @@
     return true;
   };
 
-  App.prototype.pasteAsPlainText = async function () {
-    if (!navigator.clipboard || !navigator.clipboard.readText) return false;
+  App.prototype.readClipboardPlainText = async function () {
+    if (PF.isElectron && PF.readClipboardText) {
+      var nativeText = await PF.readClipboardText();
+      if (typeof nativeText === 'string') return nativeText;
+    }
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      return await navigator.clipboard.readText();
+    }
+    return '';
+  };
+
+  App.prototype.pasteAsPlainText = async function (overrideText) {
     try {
-      var text = await navigator.clipboard.readText();
+      var text = typeof overrideText === 'string' ? overrideText : await this.readClipboardPlainText();
       if (!text) return false;
       if (this.sourcePane?.active) {
-        this.sourcePane.cm.replaceSelection(text,'end','paste');
+        this.sourcePane.cm.replaceSelection(text, 'end', 'paste');
         this.sourcePane.cm.focus();
         return true;
+      }
+      if (this.editor && this.editor.pastePlainText) {
+        return this.editor.pastePlainText(text);
       }
       if (!this.editor.isEditing() && this.editor.lastIndex >= 0) this.editor.enter(this.editor.lastIndex);
       if (this.editor.isEditing() && this.editor.rich) {
@@ -992,6 +998,22 @@
         if (ta) this.editor.replaceRawSelection(ta, text, ta.selectionStart, ta.selectionEnd);
       }
       return true;
+    } catch (e) { return false; }
+  };
+
+  App.prototype.pasteAsMarkdown = async function (overrideText) {
+    try {
+      var text = typeof overrideText === 'string' ? overrideText : await this.readClipboardPlainText();
+      if (!text) return false;
+      if (this.sourcePane?.active) {
+        this.sourcePane.cm.replaceSelection(text, 'end', 'paste');
+        this.sourcePane.cm.focus();
+        return true;
+      }
+      if (this.editor && this.editor.pasteMarkdownText) {
+        return this.editor.pasteMarkdownText(text);
+      }
+      return false;
     } catch (e) { return false; }
   };
 
@@ -1154,6 +1176,7 @@
     this.dom.settings.querySelectorAll('input[name="click-mode"]').forEach(function (radio) { radio.checked = radio.value === s.clickMode; });
     if (byId('set-recovery')) byId('set-recovery').checked = !!s.recovery;
     if (byId('set-autosave')) byId('set-autosave').checked = !!s.autoSave;
+    if (byId('set-smart-paste-spaces')) byId('set-smart-paste-spaces').checked = s.smartPasteSpaces !== false;
     if (byId('set-focus')) byId('set-focus').checked = !!s.focusMode;
     if (byId('set-typewriter')) byId('set-typewriter').checked = !!s.typewriter;
     if (byId('set-toolbar')) byId('set-toolbar').checked = s.showToolbar !== false;
@@ -1255,6 +1278,7 @@
       });
     });
     if (byId('set-autosave')) byId('set-autosave').addEventListener('change', function () { self.settings.autoSave = this.checked; self.saveSettings(); self.scheduleAutoSave(); });
+    if (byId('set-smart-paste-spaces')) byId('set-smart-paste-spaces').addEventListener('change', function () { self.settings.smartPasteSpaces = this.checked; self.saveSettings(); });
     byId('set-focus').addEventListener('change', function () { if (this.checked !== self.settings.focusMode) self.toggleFocusMode(); });
     byId('set-typewriter').addEventListener('change', function () { if (this.checked !== self.settings.typewriter) self.toggleTypewriter(); });
     byId('set-toolbar').addEventListener('change', function () { if (this.checked !== self.settings.showToolbar) self.toggleToolbar(); });
@@ -1586,7 +1610,7 @@
     return layer.classList.contains('hidden') ? this.openHelp() : this.closeHelp();
   };
 
-  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.4.10') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
+  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.4.11') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
   App.prototype.aboutLarge = function () { this.toast('虚拟化渲染：仅渲染可视区块（约40个节点）；Fenwick 树增量管理高度；编辑只重排当前区块。'); };
 
 

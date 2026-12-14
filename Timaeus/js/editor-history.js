@@ -69,10 +69,22 @@
       el.removeAttribute('contenteditable');
       el.classList.remove('mf-has-markers', 'mf-inline-context');
       if (!el.classList.length) el.removeAttribute('class');
-      if (isPairedInlineOwner(el) || el.classList.contains('mf-fnref')) {
+      if (el.hasAttribute('data-mf-raw-open')) {
+        if (el.getAttribute('data-mf-raw-close') === '</' + el.tagName.toLowerCase() + '>') {
+          el.removeAttribute('data-mf-raw-close');
+        }
+      } else if (isPairedInlineOwner(el) || el.classList.contains('mf-fnref')) {
         var defaults = inlineDefaultDelimiters(el);
         if (el.getAttribute('data-mf-open') === defaults.open) el.removeAttribute('data-mf-open');
         if (el.getAttribute('data-mf-close') === defaults.close) el.removeAttribute('data-mf-close');
+      } else if (el.tagName === 'A' && el.getAttribute('data-mf-autolink') === 'angle') {
+        if (el.getAttribute('data-mf-open') === '<') el.removeAttribute('data-mf-open');
+        if (el.getAttribute('data-mf-close') === '>') el.removeAttribute('data-mf-close');
+      } else if (el.tagName === 'A' && el.hasAttribute('data-mf-ref')) {
+        var rStyle = el.getAttribute('data-mf-ref-style') || 'full';
+        if (el.getAttribute('data-mf-open') === '[') el.removeAttribute('data-mf-open');
+        if (rStyle === 'full' && el.getAttribute('data-mf-sep') === '][') el.removeAttribute('data-mf-sep');
+        if (el.getAttribute('data-mf-close') === (rStyle === 'collapsed' ? '][]' : ']')) el.removeAttribute('data-mf-close');
       }
       if (el.matches('input.mf-task')) el.toggleAttribute('checked', el.checked);
       // Quote markers carry the serializer's per-paragraph depth, including
@@ -124,7 +136,7 @@
     var anchor = point(sel.anchorNode, sel.anchorOffset);
     var focus = sel.isCollapsed ? anchor : point(sel.focusNode, sel.focusOffset);
     var el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
-    var delimiter = el && el.closest('.mf-delimiter');
+    var delimiter = el && (el.closest('.mf-delimiter[data-mf-role]') || el.closest('.mf-delimiter'));
     if (delimiter && delimiter.contains(sel.focusNode)) {
       var id = delimiter.getAttribute('data-mf-for');
       var owner = id && view.querySelector('[data-mf-inline-id="' + id + '"]');
@@ -148,7 +160,13 @@
     if (caret.kind === 'delimiter') {
       var owner = richHistoryNode(view, caret.ownerPath);
       if (owner && owner.nodeType === 1) {
-        this.placeCaretInInlineOwner(owner, true);
+        if (owner.tagName === 'IMG' && owner.parentNode) {
+          var imgPos = Array.prototype.indexOf.call(owner.parentNode.childNodes, owner) + 1;
+          restoreSelectionPoints(sel, owner.parentNode, imgPos, owner.parentNode, imgPos);
+          this.updateContext();
+        } else {
+          this.placeCaretInInlineOwner(owner, true);
+        }
         var group = this.inlineMarkerGroupFor(owner);
         var span = group && group.spans[caret.role];
         if (this.placeCaretInSpan(span, caret.offset)) {

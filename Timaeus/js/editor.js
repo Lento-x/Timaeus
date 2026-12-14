@@ -40,6 +40,7 @@
     this._richHistory = null;
     this._applyingRichHistory = false;
     this._pendingInputType = null;
+    this._pendingInputData = null;
     this._executingRichCommand = false;
     this._rawHistoryStart = null;
     this.downX = 0;
@@ -166,12 +167,18 @@
     c.addEventListener('compositionend', function (e) {
       self.composing = false;
       self._pendingInputType = null;
+      self._pendingInputData = null;
+      var compData = typeof e.data === 'string' ? e.data : null;
       var view = self.rich && self.activeView();
-      if (view && view.contains(e.target)) self.finishRichInput(view, STRUCTURAL_HISTORY);
+      if (view && view.contains(e.target)) self.finishRichInput(view, STRUCTURAL_HISTORY, true, compData);
+      else if (!self.rich && e.target && e.target.classList && e.target.classList.contains('mf-src')) self.onRawSrcInput(e.target);
       else if (self.changed) self.window.scheduleAutoSave();
     });
 
     c.addEventListener('beforeinput', function (e) {
+      if (self.editing >= 0 && !self.rich && e.target && e.target.classList && e.target.classList.contains('mf-src')) {
+        if (self.guardRawSrcBeforeInput && self.guardRawSrcBeforeInput(e, e.target)) return;
+      }
       if (self.editing < 0 || !self.rich || self._executingRichCommand) return;
       var view = self.activeView();
       if (!view || !view.contains(e.target)) return;
@@ -182,6 +189,7 @@
         return;
       }
       self._pendingInputType = e.inputType;
+      self._pendingInputData = typeof e.data === 'string' ? e.data : null;
       if (!self.composing) self.syncRichHistoryCaret(view);
     });
 
@@ -198,9 +206,11 @@
         var view = self.activeView();
         if (!view || !view.contains(t)) return;
         var inputType = e.inputType || self._pendingInputType;
+        var inputData = typeof e.data === 'string' ? e.data : self._pendingInputData;
         self._pendingInputType = null;
+        self._pendingInputData = null;
         if (self.composing) self.markChanged();
-        else self.finishRichInput(view, richInputHistory(inputType));
+        else self.finishRichInput(view, richInputHistory(inputType), true, inputData);
       }
     });
 
@@ -300,7 +310,7 @@
             e.preventDefault();
             self.exec('insertText', e.key);
             var activeView = self.activeView();
-            if (activeView && self.rich) self.finishRichInput(activeView, { kind: 'insert' });
+            if (activeView && self.rich) self.finishRichInput(activeView, { kind: 'insert' }, true, e.key);
           }
         }
       }
@@ -441,6 +451,7 @@
 
   function isPairedInlineOwner(el) {
     if (!el || el.nodeType !== 1) return false;
+    if (el.hasAttribute && el.hasAttribute('data-mf-raw-open')) return false;
     if (el.classList && el.classList.contains('mf-fnref')) return false;
     var tag = el.tagName;
     if (tag === 'CODE' && el.parentElement && el.parentElement.tagName === 'PRE') return false;
@@ -500,6 +511,7 @@
     for (var i = 0; i < groups.length; i++) {
       var group = groups[i], owner = group.owner;
       if (!owner.isConnected) continue;
+      if (group.kind && this.syncExtendedMarkerState && this.syncExtendedMarkerState(group)) continue;
       var roles = ['open', 'sep', 'url', 'close'];
       for (var j = 0; j < roles.length; j++) {
         var role = roles[j], span = group.spans[role];
@@ -553,9 +565,12 @@
     for (var g = 0; g < allGroups.length; g++) {
       var grp = allGroups[g];
       if (grp.owner === owner || owner.contains(grp.owner)) {
-        var gRoles = Object.keys(grp.spans);
-        for (var r = 0; r < gRoles.length; r++) grp.spans[gRoles[r]].remove();
-        grp.owner.classList.remove('mf-has-markers', 'mf-inline-context');
+        if (this.removeMarkerGroup) this.removeMarkerGroup(grp);
+        else {
+          var gRoles = Object.keys(grp.spans);
+          for (var r = 0; r < gRoles.length; r++) grp.spans[gRoles[r]].remove();
+          grp.owner.classList.remove('mf-has-markers', 'mf-inline-context');
+        }
       } else {
         remainingGroups.push(grp);
       }
@@ -564,187 +579,81 @@
     owner.classList.remove('mf-has-markers', 'mf-inline-context');
 
     var parent = owner.parentNode;
-    var hasElemChild = false;
-    for (var ch = owner.firstChild; ch; ch = ch.nextSibling) {
-      if (ch.nodeType === 1) { hasElemChild = true; break; }
-    }
+    var makeRaw = Editor._internal.makeRawDelim || function (t) { return document.createTextNode(t); };
+    var openSpan = openTxt ? makeRaw(openTxt) : null;
+    if (openSpan) parent.insertBefore(openSpan, owner);
+
+    var firstMoved = owner.firstChild;
+    var lastMoved = owner.lastChild;
+    while (owner.firstChild) parent.insertBefore(owner.firstChild, owner);
+
+    var closeSpan = closeTxt ? makeRaw(closeTxt) : null;
+    if (closeSpan) parent.insertBefore(closeSpan, owner);
+
+    var prevSib = openSpan ? openSpan.previousSibling : (firstMoved ? firstMoved.previousSibling : owner.previousSibling);
+    var nextSib = owner.nextSibling;
+    owner.remove();
 
     var targetNode = null, targetOffset = 0;
-
-    if (!hasElemChild) {
-      var innerTxt = (owner.textContent || '').replace(/\u200b/g, '');
-      var innerCaretOff = innerTxt.length;
-      if (caretSpec && caretSpec.region === 'preserve' && caretSpec.node && owner.contains(caretSpec.node)) {
-        try {
-          var rIn = document.createRange();
-          rIn.selectNodeContents(owner);
-          rIn.setEnd(caretSpec.node, caretSpec.offset);
-          innerCaretOff = rIn.toString().replace(/\u200b/g, '').length;
-        } catch (_) {}
-      }
-
-      var prevNodes = [], nextNodes = [];
-      var curPrev = owner.previousSibling;
-      while (curPrev && curPrev.nodeType === 3) { prevNodes.unshift(curPrev); curPrev = curPrev.previousSibling; }
-      var curNext = owner.nextSibling;
-      while (curNext && curNext.nodeType === 3) { nextNodes.push(curNext); curNext = curNext.nextSibling; }
-
-      var prevTxt = '', prevCaretOff = -1;
-      for (var pi = 0; pi < prevNodes.length; pi++) {
-        var pn = prevNodes[pi];
-        if (caretSpec && caretSpec.region === 'preserve' && caretSpec.node === pn) {
-          prevCaretOff = prevTxt.length + pn.nodeValue.slice(0, caretSpec.offset).replace(/\u200b/g, '').length;
-        }
-        prevTxt += pn.nodeValue.replace(/\u200b/g, '');
-      }
-      var nextTxt = '', nextCaretOff = -1;
-      for (var ni = 0; ni < nextNodes.length; ni++) {
-        var nn = nextNodes[ni];
-        if (caretSpec && caretSpec.region === 'preserve' && caretSpec.node === nn) {
-          nextCaretOff = nextTxt.length + nn.nodeValue.slice(0, caretSpec.offset).replace(/\u200b/g, '').length;
-        }
-        nextTxt += nn.nodeValue.replace(/\u200b/g, '');
-      }
-
-      var combined = prevTxt + openTxt + innerTxt + closeTxt + nextTxt;
-      var mergedNode = null;
-      if (prevNodes.length) {
-        mergedNode = prevNodes[0];
-        for (var pi2 = 1; pi2 < prevNodes.length; pi2++) prevNodes[pi2].remove();
-        for (var ni2 = 0; ni2 < nextNodes.length; ni2++) nextNodes[ni2].remove();
-        owner.remove();
-        mergedNode.nodeValue = combined;
-      } else if (nextNodes.length) {
-        mergedNode = nextNodes[0];
-        for (var ni3 = 1; ni3 < nextNodes.length; ni3++) nextNodes[ni3].remove();
-        owner.remove();
-        mergedNode.nodeValue = combined;
-      } else {
-        mergedNode = document.createTextNode(combined);
-        parent.replaceChild(mergedNode, owner);
-      }
-
-      if (!combined) {
-        if (!parent.textContent && !parent.querySelector('img,input,svg,math,br')) {
-          mergedNode.nodeValue = '\u200b';
-          targetNode = mergedNode;
-          targetOffset = 0;
+    if (caretSpec) {
+      if (caretSpec.region === 'open') {
+        if (openSpan && openSpan.firstChild) {
+          targetNode = openSpan.firstChild;
+          targetOffset = Math.max(0, Math.min(caretSpec.offset, openTxt.length));
+        } else if (firstMoved && firstMoved.nodeType === 3) {
+          targetNode = firstMoved; targetOffset = 0;
+        } else if (prevSib && prevSib.nodeType === 3) {
+          targetNode = prevSib; targetOffset = prevSib.nodeValue.length;
         } else {
-          var fallbackPrev = mergedNode.previousSibling;
-          var fallbackNext = mergedNode.nextSibling;
-          mergedNode.remove();
-          if (fallbackPrev && fallbackPrev.nodeType === 3) { targetNode = fallbackPrev; targetOffset = fallbackPrev.nodeValue.length; }
-          else if (fallbackNext && fallbackNext.nodeType === 3) { targetNode = fallbackNext; targetOffset = 0; }
-          else { targetNode = parent; targetOffset = 0; }
+          targetNode = parent; targetOffset = firstMoved ? Array.prototype.indexOf.call(parent.childNodes, firstMoved) : 0;
         }
-      } else if (caretSpec) {
-        targetNode = mergedNode;
-        if (caretSpec.region === 'open') {
-          targetOffset = prevTxt.length + Math.max(0, Math.min(caretSpec.offset, openTxt.length));
-        } else if (caretSpec.region === 'contentStart') {
-          targetOffset = prevTxt.length + openTxt.length;
-        } else if (caretSpec.region === 'contentEnd') {
-          targetOffset = prevTxt.length + openTxt.length + innerTxt.length;
-        } else if (caretSpec.region === 'close') {
-          targetOffset = prevTxt.length + openTxt.length + innerTxt.length + Math.max(0, Math.min(caretSpec.offset, closeTxt.length));
-        } else if (caretSpec.region === 'preserve') {
-          if (caretSpec.node && (caretSpec.node === owner || owner.contains(caretSpec.node))) {
-            targetOffset = prevTxt.length + openTxt.length + innerCaretOff;
-          } else if (prevCaretOff >= 0) {
-            targetOffset = prevCaretOff;
-          } else if (nextCaretOff >= 0) {
-            targetOffset = prevTxt.length + openTxt.length + innerTxt.length + closeTxt.length + nextCaretOff;
-          } else if (caretSpec.node && caretSpec.node.isConnected) {
-            targetNode = caretSpec.node;
-            targetOffset = caretSpec.offset;
+      } else if (caretSpec.region === 'close') {
+        if (closeSpan && closeSpan.firstChild) {
+          targetNode = closeSpan.firstChild;
+          targetOffset = Math.max(0, Math.min(caretSpec.offset, closeTxt.length));
+        } else if (lastMoved && lastMoved.nodeType === 3) {
+          targetNode = lastMoved; targetOffset = lastMoved.nodeValue.length;
+        } else if (nextSib && nextSib.nodeType === 3) {
+          targetNode = nextSib; targetOffset = 0;
+        } else {
+          targetNode = parent; targetOffset = lastMoved ? Array.prototype.indexOf.call(parent.childNodes, lastMoved) + 1 : parent.childNodes.length;
+        }
+      } else if (caretSpec.region === 'contentStart') {
+        if (firstMoved && firstMoved.nodeType === 3) { targetNode = firstMoved; targetOffset = 0; }
+        else if (openSpan && openSpan.firstChild) { targetNode = openSpan.firstChild; targetOffset = openTxt.length; }
+        else { targetNode = parent; targetOffset = firstMoved ? Array.prototype.indexOf.call(parent.childNodes, firstMoved) : 0; }
+      } else if (caretSpec.region === 'contentEnd') {
+        if (lastMoved && lastMoved.nodeType === 3) { targetNode = lastMoved; targetOffset = lastMoved.nodeValue.length; }
+        else if (closeSpan && closeSpan.firstChild) { targetNode = closeSpan.firstChild; targetOffset = 0; }
+        else { targetNode = parent; targetOffset = lastMoved ? Array.prototype.indexOf.call(parent.childNodes, lastMoved) + 1 : parent.childNodes.length; }
+      } else if (caretSpec.region === 'preserve') {
+        if (caretSpec.node === owner) {
+          if (caretSpec.offset === 0) {
+            if (firstMoved && firstMoved.nodeType === 3) { targetNode = firstMoved; targetOffset = 0; }
+            else if (openSpan && openSpan.firstChild) { targetNode = openSpan.firstChild; targetOffset = openTxt.length; }
           } else {
-            targetOffset = prevTxt.length + openTxt.length + innerTxt.length + closeTxt.length;
+            if (lastMoved && lastMoved.nodeType === 3) { targetNode = lastMoved; targetOffset = lastMoved.nodeValue.length; }
+            else if (closeSpan && closeSpan.firstChild) { targetNode = closeSpan.firstChild; targetOffset = 0; }
           }
-        }
-      }
-    } else {
-      // Owner has element children (e.g. <strong>a <em>b</em> c</strong>) -> preserve all children
-      var prevT = owner.previousSibling && owner.previousSibling.nodeType === 3 ? owner.previousSibling : null;
-      var nextT = owner.nextSibling && owner.nextSibling.nodeType === 3 ? owner.nextSibling : null;
-      var openNode = null, openBase = 0;
-      if (openTxt) {
-        if (prevT) {
-          prevT.nodeValue = prevT.nodeValue.replace(/\u200b/g, '');
-          openBase = prevT.nodeValue.length;
-          prevT.nodeValue += openTxt;
-          openNode = prevT;
-        } else {
-          openNode = document.createTextNode(openTxt);
-          parent.insertBefore(openNode, owner);
-        }
-      }
-      var firstMoved = owner.firstChild;
-      var lastMoved = owner.lastChild;
-      while (owner.firstChild) parent.insertBefore(owner.firstChild, owner);
-      // Merge leading text child with openNode/prevT if both are text nodes
-      var leftT = openNode || prevT;
-      if (leftT && firstMoved && firstMoved.nodeType === 3 && leftT.nextSibling === firstMoved) {
-        var movedVal = firstMoved.nodeValue.replace(/\u200b/g, '');
-        var leftLen = leftT.nodeValue.length;
-        if (caretSpec && caretSpec.region === 'preserve' && caretSpec.node === firstMoved) {
-          caretSpec = { region: 'preserve', node: leftT, offset: leftLen + firstMoved.nodeValue.slice(0, caretSpec.offset).replace(/\u200b/g, '').length };
-        }
-        leftT.nodeValue += movedVal;
-        if (lastMoved === firstMoved) lastMoved = leftT;
-        firstMoved.remove();
-        firstMoved = leftT;
-      }
-      var closeNode = null, closeBase = 0;
-      if (closeTxt) {
-        if (lastMoved && lastMoved.nodeType === 3) {
-          lastMoved.nodeValue = lastMoved.nodeValue.replace(/\u200b/g, '');
-          closeBase = lastMoved.nodeValue.length;
-          lastMoved.nodeValue += closeTxt;
-          closeNode = lastMoved;
-        } else {
-          closeNode = document.createTextNode(closeTxt);
-          parent.insertBefore(closeNode, owner);
-        }
-      }
-      if (nextT) {
-        var rightT = closeNode || (lastMoved && lastMoved.nodeType === 3 ? lastMoved : null);
-        if (rightT && rightT.nextSibling === owner && owner.nextSibling === nextT) {
-          var rLen = rightT.nodeValue.length;
-          var nClean = nextT.nodeValue.replace(/\u200b/g, '');
-          if (caretSpec && caretSpec.region === 'preserve' && caretSpec.node === nextT) {
-            caretSpec = { region: 'preserve', node: rightT, offset: rLen + nextT.nodeValue.slice(0, caretSpec.offset).replace(/\u200b/g, '').length };
-          }
-          rightT.nodeValue += nClean;
-          nextT.remove();
-        }
-      }
-      owner.remove();
-
-      if (caretSpec) {
-        if (caretSpec.region === 'open') {
-          if (openNode) { targetNode = openNode; targetOffset = openBase + Math.max(0, Math.min(caretSpec.offset, openTxt.length)); }
-          else if (firstMoved && firstMoved.nodeType === 3) { targetNode = firstMoved; targetOffset = 0; }
-          else if (firstMoved) { targetNode = parent; targetOffset = Array.prototype.indexOf.call(parent.childNodes, firstMoved); }
-        } else if (caretSpec.region === 'close') {
-          if (closeNode) { targetNode = closeNode; targetOffset = closeBase + Math.max(0, Math.min(caretSpec.offset, closeTxt.length)); }
-          else if (lastMoved && lastMoved.nodeType === 3) { targetNode = lastMoved; targetOffset = lastMoved.nodeValue.length; }
-          else if (lastMoved) { targetNode = parent; targetOffset = Array.prototype.indexOf.call(parent.childNodes, lastMoved) + 1; }
-        } else if (caretSpec.region === 'contentStart') {
-          if (openNode) { targetNode = openNode; targetOffset = openBase + openTxt.length; }
-          else if (firstMoved && firstMoved.nodeType === 3) { targetNode = firstMoved; targetOffset = 0; }
-          else if (firstMoved) { targetNode = parent; targetOffset = Array.prototype.indexOf.call(parent.childNodes, firstMoved); }
-        } else if (caretSpec.region === 'contentEnd') {
-          if (closeNode) { targetNode = closeNode; targetOffset = closeBase; }
-          else if (lastMoved && lastMoved.nodeType === 3) { targetNode = lastMoved; targetOffset = lastMoved.nodeValue.length; }
-          else if (lastMoved) { targetNode = parent; targetOffset = Array.prototype.indexOf.call(parent.childNodes, lastMoved) + 1; }
-        } else if (caretSpec.region === 'preserve' && caretSpec.node && caretSpec.node.isConnected) {
+        } else if (caretSpec.node && caretSpec.node.isConnected) {
           targetNode = caretSpec.node;
           targetOffset = caretSpec.offset;
         }
       }
     }
 
+    if (!parent.textContent && !parent.querySelector('img,input,svg,math,br')) {
+      var emptyZw = document.createTextNode('\u200b');
+      parent.appendChild(emptyZw);
+      targetNode = emptyZw;
+      targetOffset = 0;
+    }
+
     if (!opts.noCaret && targetNode && sel) {
+      if (Editor._internal.restoreViewFocus) Editor._internal.restoreViewFocus(view);
+      else if (view && (!document.activeElement || document.activeElement === document.body || view.contains(document.activeElement))) {
+        try { view.focus({ preventScroll: true }); } catch (_) { view.focus(); }
+      }
       try {
         var rFin = document.createRange();
         var maxOff = targetNode.nodeType === 3 ? targetNode.nodeValue.length : targetNode.childNodes.length;
@@ -754,6 +663,7 @@
         sel.addRange(rFin);
       } catch (_) {}
     }
+    if (Editor._internal.mergeAdjacentRawDelims) Editor._internal.mergeAdjacentRawDelims(parent);
     if (!opts.quiet) {
       this.markChanged();
       if (view && !opts.skipContext) this.updateContext();
@@ -960,13 +870,61 @@
     for (var i = 0; i < groups.length; i++) {
       var group = groups[i], owner = group.owner;
       if (!owner.isConnected || !view.contains(owner)) {
-        var dRoles = Object.keys(group.spans);
-        for (var d = 0; d < dRoles.length; d++) group.spans[dRoles[d]].remove();
+        if (this.removeMarkerGroup) this.removeMarkerGroup(group);
+        else {
+          var dRoles = Object.keys(group.spans);
+          for (var d = 0; d < dRoles.length; d++) group.spans[dRoles[d]].remove();
+        }
         this._inlineMarkerGroups = (this._inlineMarkerGroups || []).filter(function (g) { return g !== group; });
         mutated = true;
         continue;
       }
-      if (owner.classList.contains('mf-fnref')) continue;
+      if (group.kind && this.reconcileExtendedMarkers) {
+        if (this.reconcileExtendedMarkers(view, group)) mutated = true;
+        continue;
+      }
+      if (owner.classList.contains('mf-fnref')) {
+        var fnOpen = group.spans.open && group.spans.open.isConnected ? cleanDelimiterVal(group.spans.open.textContent) : '';
+        var fnClose = group.spans.close && group.spans.close.isConnected ? cleanDelimiterVal(group.spans.close.textContent) : '';
+        if (fnOpen === '[^' && fnClose === ']') continue;
+        // Spillover: typing before '[^' or after ']' keeps the footnote intact and pushes prose outside
+        if (fnClose === ']' && fnOpen.length > 2 && fnOpen.slice(-2) === '[^') {
+          var fnLead = fnOpen.slice(0, -2);
+          group.spans.open.textContent = '[^';
+          var fnLeadNode = document.createTextNode(fnLead);
+          group.spans.open.parentNode.insertBefore(fnLeadNode, group.spans.open);
+          var selFnL = global.getSelection();
+          if (selFnL) { var rFnL = document.createRange(); rFnL.setStart(fnLeadNode, fnLead.length); rFnL.collapse(true); selFnL.removeAllRanges(); selFnL.addRange(rFnL); }
+          mutated = true;
+          continue;
+        }
+        if (fnOpen === '[^' && fnClose.length > 1 && fnClose.charAt(0) === ']') {
+          var fnTrail = fnClose.slice(1);
+          group.spans.close.textContent = ']';
+          var fnTrailNode = document.createTextNode(fnTrail);
+          group.spans.close.parentNode.insertBefore(fnTrailNode, group.spans.close.nextSibling);
+          var selFnR = global.getSelection();
+          if (selFnR) { var rFnR = document.createRange(); rFnR.setStart(fnTrailNode, fnTrail.length); rFnR.collapse(true); selFnR.removeAllRanges(); selFnR.addRange(rFnR); }
+          mutated = true;
+          continue;
+        }
+        var fnBody = (owner.textContent || '').replace(/\u200b/g, '');
+        var fnOff = fnOpen.length + fnBody.length;
+        var selFn = global.getSelection();
+        if (selFn && selFn.rangeCount && selFn.isCollapsed) {
+          var aNodeFn = selFn.anchorNode;
+          if (group.spans.open && group.spans.open.contains(aNodeFn)) {
+            var rfO = document.createRange(); rfO.selectNodeContents(group.spans.open); rfO.setEnd(aNodeFn, selFn.anchorOffset);
+            fnOff = cleanDelimiterVal(rfO.toString()).length;
+          } else if (group.spans.close && group.spans.close.contains(aNodeFn)) {
+            var rfC = document.createRange(); rfC.selectNodeContents(group.spans.close); rfC.setEnd(aNodeFn, selFn.anchorOffset);
+            fnOff = fnOpen.length + fnBody.length + cleanDelimiterVal(rfC.toString()).length;
+          }
+        }
+        this.unwrapFootnoteRef(owner, fnOff);
+        mutated = true;
+        continue;
+      }
       if (isPairedInlineOwner(owner)) {
         var openTxt = group.spans.open && group.spans.open.isConnected ? cleanDelimiterVal(group.spans.open.textContent) : '';
         var closeTxt = group.spans.close && group.spans.close.isConnected ? cleanDelimiterVal(group.spans.close.textContent) : '';
@@ -983,23 +941,148 @@
           mutated = true;
         }
       } else if (owner.tagName === 'A') {
-        var aOpen = group.spans.open && group.spans.open.isConnected ? cleanDelimiterVal(group.spans.open.textContent) : '';
-        var aSep = group.spans.sep && group.spans.sep.isConnected ? cleanDelimiterVal(group.spans.sep.textContent) : '';
-        var aClose = group.spans.close && group.spans.close.isConnected ? cleanDelimiterVal(group.spans.close.textContent) : '';
-        var aUrl = group.spans.url && group.spans.url.isConnected ? cleanDelimiterVal(group.spans.url.textContent) : '';
-        if (aUrl !== this.linkUrl(owner)) owner.setAttribute('data-mf-url', aUrl);
-        if (aOpen === '' || aSep === '' || aClose === '') {
-          var aText = (owner.textContent || '').replace(/\u200b/g, '');
-          this.unwrapRawInlineOwner(owner, aOpen + aText + aSep + aUrl + aClose, (aOpen + aText).length);
+        var aOpenSp = group.spans.open && group.spans.open.isConnected ? group.spans.open : null;
+        var aSepSp = group.spans.sep && group.spans.sep.isConnected ? group.spans.sep : null;
+        var aUrlSp = group.spans.url && group.spans.url.isConnected ? group.spans.url : null;
+        var aCloseSp = group.spans.close && group.spans.close.isConnected ? group.spans.close : null;
+        var aOpen = aOpenSp ? cleanDelimiterVal(aOpenSp.textContent) : '';
+        var aSep = aSepSp ? cleanDelimiterVal(aSepSp.textContent) : '';
+        var aClose = aCloseSp ? cleanDelimiterVal(aCloseSp.textContent) : '';
+        var aUrl = aUrlSp ? cleanDelimiterVal(aUrlSp.textContent) : '';
+        if (aUrl !== this.linkUrl(owner)) {
+          owner.setAttribute('data-mf-url', aUrl);
+          owner.setAttribute('href', MF.inline.resolveUrl(aUrl, this.ui.getRenderOpts()));
+        }
+        // 4-way edge spillover for [text](url) delimiters
+        var selL = global.getSelection();
+        function setLinkCaret(n, off) {
+          if (!selL || !n) return;
+          try {
+            var rl = document.createRange();
+            rl.setStart(n, Math.max(0, Math.min(off, n.nodeType === 3 ? n.nodeValue.length : n.childNodes.length)));
+            rl.collapse(true);
+            selL.removeAllRanges(); selL.addRange(rl);
+          } catch (_) {}
+        }
+        if (aSep === '](' && aClose === ')' && aOpenSp && aOpen.length > 1) {
+          if (aOpen.charAt(aOpen.length - 1) === '[' && aOpen.slice(0, -1).indexOf('[') < 0) {
+            var preL = aOpen.slice(0, -1);
+            aOpenSp.textContent = '['; owner.setAttribute('data-mf-open', '[');
+            var preLTn = document.createTextNode(preL);
+            aOpenSp.parentNode.insertBefore(preLTn, aOpenSp);
+            setLinkCaret(preLTn, preL.length);
+            if (this.normalizeLevel1Input) this.normalizeLevel1Input(view, preL);
+            mutated = true; continue;
+          }
+          if (aOpen.charAt(0) === '[' && aOpen.slice(1).indexOf('[') < 0) {
+            var inL = aOpen.slice(1);
+            aOpenSp.textContent = '['; owner.setAttribute('data-mf-open', '[');
+            var firstLCh = owner.firstChild;
+            if (firstLCh && firstLCh.nodeType === 3) {
+              firstLCh.nodeValue = inL + firstLCh.nodeValue.replace(/^\u200b+/, '');
+              setLinkCaret(firstLCh, inL.length);
+            } else {
+              var inLTn = document.createTextNode(inL);
+              owner.insertBefore(inLTn, firstLCh);
+              setLinkCaret(inLTn, inL.length);
+            }
+            if (this.normalizeLevel1Input) this.normalizeLevel1Input(view, inL);
+            mutated = true; continue;
+          }
+        }
+        if (aOpen === '[' && aSep === '](' && aCloseSp && aClose.length > 1) {
+          if (aClose.charAt(0) === ')' && aClose.slice(1).indexOf(')') < 0) {
+            var postL = aClose.slice(1);
+            aCloseSp.textContent = ')'; owner.setAttribute('data-mf-close', ')');
+            var postLTn = document.createTextNode(postL);
+            aCloseSp.parentNode.insertBefore(postLTn, aCloseSp.nextSibling);
+            setLinkCaret(postLTn, postL.length);
+            if (this.normalizeLevel1Input) this.normalizeLevel1Input(view, postL);
+            mutated = true; continue;
+          }
+          if (aClose.charAt(aClose.length - 1) === ')' && aClose.slice(0, -1).indexOf(')') < 0 && aUrlSp) {
+            var intoUrl = aClose.slice(0, -1);
+            aCloseSp.textContent = ')'; owner.setAttribute('data-mf-close', ')');
+            aUrl = aUrl + intoUrl;
+            aUrlSp.textContent = aUrl;
+            owner.setAttribute('data-mf-url', aUrl);
+            owner.setAttribute('href', MF.inline.resolveUrl(aUrl, this.ui.getRenderOpts()));
+            this.placeCaretInSpan(aUrlSp, aUrl.length);
+            mutated = true; continue;
+          }
+        }
+        if (aOpen !== '[' || aSep !== '](' || aClose !== ')') {
+          var lIdx = 1, lOff = null;
+          function spanOff(sp) {
+            if (!sp || !selL || !selL.rangeCount || !sp.contains(selL.anchorNode)) return -1;
+            var rr = document.createRange(); rr.selectNodeContents(sp); rr.setEnd(selL.anchorNode, selL.anchorOffset);
+            return cleanDelimiterVal(rr.toString()).length;
+          }
+          var oOffL = spanOff(aOpenSp), sOffL = spanOff(aSepSp), uOffL = spanOff(aUrlSp), cOffL = spanOff(aCloseSp);
+          if (oOffL >= 0) { lIdx = 0; lOff = oOffL; }
+          else if (sOffL >= 0) { lIdx = 2; lOff = sOffL; }
+          else if (uOffL >= 0) { lIdx = 3; lOff = uOffL; }
+          else if (cOffL >= 0) { lIdx = 4; lOff = cOffL; }
+          var aChildren = Array.prototype.slice.call(owner.childNodes);
+          this.unwrapOwnerToRawTokens(owner, [
+            { text: aOpen, raw: true },
+            { nodes: aChildren },
+            { text: aSep, raw: true },
+            { text: aUrl, raw: false },
+            { text: aClose, raw: true }
+          ], lIdx, lOff);
           mutated = true;
         }
       } else if (owner.classList.contains('katex') || owner.classList.contains('mf-math') || owner.classList.contains('mf-math-inline')) {
-        var mOpen = group.spans.open && group.spans.open.isConnected ? cleanDelimiterVal(group.spans.open.textContent) : '';
-        var mClose = group.spans.close && group.spans.close.isConnected ? cleanDelimiterVal(group.spans.close.textContent) : '';
+        var mOpenSp = group.spans.open && group.spans.open.isConnected ? group.spans.open : null;
+        var mCloseSp = group.spans.close && group.spans.close.isConnected ? group.spans.close : null;
+        var mOpen = mOpenSp ? cleanDelimiterVal(mOpenSp.textContent) : '';
+        var mClose = mCloseSp ? cleanDelimiterVal(mCloseSp.textContent) : '';
+        var selM = global.getSelection();
+        function setMathCaret(n, off) {
+          if (!selM || !n) return;
+          try {
+            var rm = document.createRange();
+            rm.setStart(n, Math.max(0, Math.min(off, n.nodeValue.length)));
+            rm.collapse(true);
+            selM.removeAllRanges(); selM.addRange(rm);
+          } catch (_) {}
+        }
+        // Outer-edge spillover: typing before opening '$' or after closing '$' stays Level-1 prose instead of breaking math!
+        if (mClose === '$' && mOpenSp && mOpen.length > 1 && mOpen.charAt(mOpen.length - 1) === '$' && mOpen.slice(0, -1).indexOf('$') < 0) {
+          var preM = mOpen.slice(0, -1);
+          mOpenSp.textContent = '$'; owner.removeAttribute('data-mf-open');
+          var preMTn = document.createTextNode(preM);
+          mOpenSp.parentNode.insertBefore(preMTn, mOpenSp);
+          setMathCaret(preMTn, preM.length);
+          if (this.normalizeLevel1Input) this.normalizeLevel1Input(view, preM);
+          mutated = true; continue;
+        }
+        if (mOpen === '$' && mCloseSp && mClose.length > 1 && mClose.charAt(0) === '$' && mClose.slice(1).indexOf('$') < 0) {
+          var postM = mClose.slice(1);
+          mCloseSp.textContent = '$'; owner.removeAttribute('data-mf-close');
+          var postMTn = document.createTextNode(postM);
+          mCloseSp.parentNode.insertBefore(postMTn, mCloseSp.nextSibling);
+          setMathCaret(postMTn, postM.length);
+          if (this.normalizeLevel1Input) this.normalizeLevel1Input(view, postM);
+          mutated = true; continue;
+        }
         if (mOpen !== '$' || mClose !== '$') {
           var ann = owner.querySelector && owner.querySelector('annotation[encoding="application/x-tex"]');
           var tex = owner.getAttribute('data-mf-tex') || (ann ? ann.textContent : owner.textContent) || '';
-          this.unwrapRawInlineOwner(owner, mOpen + tex + mClose, (mOpen + tex + mClose).length);
+          var mIdx = 2, mOff = mClose.length;
+          if (mOpenSp && selM && selM.rangeCount && mOpenSp.contains(selM.anchorNode)) {
+            var rMO = document.createRange(); rMO.selectNodeContents(mOpenSp); rMO.setEnd(selM.anchorNode, selM.anchorOffset);
+            mIdx = 0; mOff = cleanDelimiterVal(rMO.toString()).length;
+          } else if (mCloseSp && selM && selM.rangeCount && mCloseSp.contains(selM.anchorNode)) {
+            var rMC = document.createRange(); rMC.selectNodeContents(mCloseSp); rMC.setEnd(selM.anchorNode, selM.anchorOffset);
+            mIdx = 2; mOff = cleanDelimiterVal(rMC.toString()).length;
+          }
+          this.unwrapOwnerToRawTokens(owner, [
+            { text: mOpen, raw: true },
+            { text: tex, raw: false },
+            { text: mClose, raw: true }
+          ], mIdx, mOff);
           mutated = true;
         }
       }
@@ -1019,6 +1102,7 @@
   };
 
   Editor.prototype.createInlineMarkers = function (owner) {
+    if (this.createExtendedMarkers && this.createExtendedMarkers(owner)) return;
     if (!owner.getAttribute('data-mf-inline-id')) owner.setAttribute('data-mf-inline-id', String(this._inlineMarkerId++));
     var tag = owner.tagName;
     var defaults = { open: '**', close: '**' };
@@ -1060,9 +1144,12 @@
       var group = groups[i];
       var retain = view && view.contentEditable === 'true' && marked.indexOf(group.owner) >= 0;
       if (retain) { keep.push(group); continue; }
-      var roles = Object.keys(group.spans);
-      for (var j = 0; j < roles.length; j++) group.spans[roles[j]].remove();
-      group.owner.classList.remove('mf-has-markers');
+      if (this.removeMarkerGroup) this.removeMarkerGroup(group);
+      else {
+        var roles = Object.keys(group.spans);
+        for (var j = 0; j < roles.length; j++) group.spans[roles[j]].remove();
+        group.owner.classList.remove('mf-has-markers');
+      }
       if (!this.mouseSelecting && group.owner.isConnected && group.owner.classList.contains('mf-fnref')) {
         var curOpen = group.owner.getAttribute('data-mf-open');
         var curClose = group.owner.getAttribute('data-mf-close');
@@ -1070,12 +1157,32 @@
         var closeVal = curClose === null ? ']' : curClose;
         var curBody = (group.owner.textContent || '').replace(/\u200b/g, '');
         if (openVal !== '[^' || closeVal !== ']' || !curBody || /[\s\]]/.test(curBody)) {
-          group.owner.replaceWith(document.createTextNode(openVal + curBody + closeVal));
+          var fnParent = group.owner.parentNode;
+          if (Editor._internal && Editor._internal.buildUnwrappedFootnoteNodes) {
+            var fnNodes = Editor._internal.buildUnwrappedFootnoteNodes(openVal, curBody, closeVal);
+            var fnFrag = document.createDocumentFragment();
+            for (var fi = 0; fi < fnNodes.length; fi++) fnFrag.appendChild(fnNodes[fi]);
+            fnParent.replaceChild(fnFrag, group.owner);
+            if (Editor._internal.mergeAdjacentRawDelims) Editor._internal.mergeAdjacentRawDelims(fnParent);
+          } else {
+            group.owner.replaceWith(document.createTextNode(openVal + curBody + closeVal));
+          }
         } else {
           this.syncFootnoteRef(group.owner);
           group.owner.removeAttribute('data-mf-open');
           group.owner.removeAttribute('data-mf-close');
         }
+      } else if (!this.mouseSelecting && group.owner.isConnected && group.kind === 'rawHtml') {
+        if (group.owner.getAttribute('data-mf-raw-close') === '</' + group.owner.tagName.toLowerCase() + '>') {
+          group.owner.removeAttribute('data-mf-raw-close');
+        }
+      } else if (!this.mouseSelecting && group.owner.isConnected && group.kind === 'angle') {
+        if (group.owner.getAttribute('data-mf-open') === '<') group.owner.removeAttribute('data-mf-open');
+        if (group.owner.getAttribute('data-mf-close') === '>') group.owner.removeAttribute('data-mf-close');
+      } else if (!this.mouseSelecting && group.owner.isConnected && group.kind === 'refLink') {
+        if (group.owner.getAttribute('data-mf-open') === group.defaults.open) group.owner.removeAttribute('data-mf-open');
+        if (group.owner.getAttribute('data-mf-sep') === group.defaults.sep) group.owner.removeAttribute('data-mf-sep');
+        if (group.owner.getAttribute('data-mf-close') === group.defaults.close) group.owner.removeAttribute('data-mf-close');
       } else if (!this.mouseSelecting && group.owner.isConnected && isPairedInlineOwner(group.owner)) {
         var pDef = inlineDefaultDelimiters(group.owner);
         var pOpenAttr = group.owner.getAttribute('data-mf-open');
@@ -1140,7 +1247,9 @@
         var tag = current.tagName;
         if (!tag) break;
         var inline = false;
-        if (current.classList.contains('mf-fnref')) { formats.footnote = true; inline = true; }
+        if (current.classList.contains('mf-escape')) { inline = true; }
+        else if (current.classList.contains('mf-entity') && !current.classList.contains('mf-entity-zw')) { inline = true; }
+        else if (current.classList.contains('mf-fnref')) { formats.footnote = true; inline = true; }
         else if (tag === 'STRONG' || tag === 'B') { formats.bold = true; inline = true; }
         else if (tag === 'EM' || tag === 'I') { formats.italic = true; inline = true; }
         else if (tag === 'U') { formats.underline = true; inline = true; }
@@ -1149,10 +1258,19 @@
         else if (tag === 'CODE' && !(current.parentElement && current.parentElement.tagName === 'PRE')) { formats.code = true; inline = true; }
         else if (tag === 'A' && !current.closest('.mf-fnref')) {
           formats.link = true;
-          inline = !current.hasAttribute('data-mf-ref');
+          inline = current.getAttribute('data-mf-autolink') !== 'bare';
         }
         else if (current.classList.contains('katex') || current.classList.contains('mf-math') || current.classList.contains('mf-math-inline')) { formats.mathblock = true; inline = true; }
-        if (/^H[1-6]$/.test(tag)) formats[tag.toLowerCase()] = true;
+        else if (current.hasAttribute && current.hasAttribute('data-mf-raw-open') && !current.closest('.mf-html, .mf-refdef')) { inline = true; }
+        if (/^H[1-6]$/.test(tag)) {
+          formats[tag.toLowerCase()] = true;
+          inline = true;
+          if (current.classList.contains('mf-h-empty')) {
+            var hBodyCheck = current.cloneNode(true);
+            hBodyCheck.querySelectorAll('.mf-delimiter').forEach(function (d) { d.remove(); });
+            if (cleanBoundary(hBodyCheck.textContent).length > 0) current.classList.remove('mf-h-empty');
+          }
+        }
         else if (tag === 'P') formats.paragraph = true;
         else if (tag === 'LI' && current.classList.contains('mf-li-task')) formats.tasklist = true;
         else if (tag === 'UL') formats.list = true;
@@ -1160,7 +1278,7 @@
         else if (tag === 'BLOCKQUOTE') formats.quote = true;
         else if (tag === 'PRE') formats.codeblock = true;
         else if (tag === 'TABLE') formats.table = true;
-        else if (tag === 'IMG') formats.image = true;
+        else if (tag === 'IMG' && (current.classList.contains('mf-img') || current.hasAttribute('data-mf-raw-html')) && !current.closest('.mf-refdef, .mf-html')) { formats.image = true; inline = true; }
         if (inline && marked.indexOf(current) < 0) marked.push(current);
         current = current.parentElement;
       }
@@ -1171,19 +1289,18 @@
       var owner = view.querySelector('[data-mf-inline-id="' + delimiter.getAttribute('data-mf-for') + '"]');
       if (owner) walk(owner);
     }
-    if (node && node.nodeType === 1 && (el === view || /^(P|DIV|H[1-6]|LI|TD|TH|BLOCKQUOTE)$/.test(el.tagName))) {
-      var children = el.childNodes;
-      var left = children[sel.anchorOffset - 1];
-      var right = children[sel.anchorOffset];
-      if (left && left.nodeType === 1 && /^(STRONG|B|EM|I|U|DEL|S|STRIKE|MARK|CODE|A|SPAN|IMG|SUP)$/.test(left.tagName)) walk(left);
-      if (right && right.nodeType === 1 && /^(STRONG|B|EM|I|U|DEL|S|STRIKE|MARK|CODE|A|SPAN|IMG|SUP)$/.test(right.tagName)) walk(right);
-    }
     function walkBoundarySibling(sibling) {
       if (!sibling || sibling.nodeType !== 1) return;
       if (sibling.classList.contains('mf-delimiter')) {
         var owner2 = view.querySelector('[data-mf-inline-id="' + sibling.getAttribute('data-mf-for') + '"]');
         if (owner2) walk(owner2);
-      } else if (/^(STRONG|B|EM|I|U|DEL|S|STRIKE|MARK|CODE|A|SPAN|IMG|SUP)$/.test(sibling.tagName)) walk(sibling);
+      } else if (sibling.hasAttribute('data-mf-raw-open') || sibling.hasAttribute('data-mf-raw-html') ||
+          /^(STRONG|B|EM|I|U|DEL|S|STRIKE|MARK|CODE|A|SPAN|IMG|SUP)$/.test(sibling.tagName)) walk(sibling);
+    }
+    if (node && node.nodeType === 1 && (el === view || /^(P|DIV|H[1-6]|LI|TD|TH|BLOCKQUOTE)$/.test(el.tagName))) {
+      var children = el.childNodes;
+      walkBoundarySibling(children[sel.anchorOffset - 1]);
+      walkBoundarySibling(children[sel.anchorOffset]);
     }
     if (node && node.nodeType === 3) {
       if (node.nodeValue.slice(0, sel.anchorOffset).replace(/\u200b/g, '') === '') walkBoundarySibling(node.previousSibling);
@@ -1191,7 +1308,9 @@
     }
     if (this.mouseSelecting && !sel.isCollapsed) this.suppressMarkers = true;
     this.updateInlineMarkers(this.suppressMarkers ? null : view, marked);
-    for (var i = 0; i < marked.length; i++) marked[i].classList.add('mf-inline-context');
+    for (var i = 0; i < marked.length; i++) {
+      if (!/^H[1-6]$/.test(marked[i].tagName)) marked[i].classList.add('mf-inline-context');
+    }
     var contextIdx = this.blockIndexFrom(view);
     if (contextIdx >= 0) this.viewport.invalidate(contextIdx);
     formats.inTable = tableSelection(this, sel, contextIdx) && !this.hasMultiBlockDocSelection() &&
@@ -1321,6 +1440,32 @@
     if (this.dragged || this.hasDocSelection()) return;
 
     var specialRange = null;
+    var clickedImg = e.target.closest('.mf-view img.mf-img, .mf-view img[data-mf-raw-html]');
+    if (clickedImg && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.target.closest('.mf-refdef, .mf-html')) {
+      if (idx === this.editing || this.ui.getSettings().clickMode === 'single') {
+        e.preventDefault();
+        var origImgView = clickedImg.closest('.mf-view');
+        var imgSelQuery = 'img.mf-img, img[data-mf-raw-html]';
+        var imgOrdinal = origImgView ? Array.prototype.indexOf.call(origImgView.querySelectorAll(imgSelQuery), clickedImg) : -1;
+        if (idx !== this.editing) this.enter(idx, { focus: false });
+        var imgView = this.activeView();
+        if (imgView && this.rich) {
+          var liveImg = clickedImg.isConnected && imgView.contains(clickedImg)
+            ? clickedImg : (imgOrdinal >= 0 ? imgView.querySelectorAll(imgSelQuery)[imgOrdinal] : imgView.querySelector(imgSelQuery));
+          if (liveImg && liveImg.parentNode) {
+            try { imgView.focus({ preventScroll: true }); } catch (_) { imgView.focus(); }
+            var imgIdx = Array.prototype.indexOf.call(liveImg.parentNode.childNodes, liveImg);
+            var imgR = document.createRange();
+            imgR.setStart(liveImg.parentNode, imgIdx + 1);
+            imgR.collapse(true);
+            var imgSel = global.getSelection();
+            imgSel.removeAllRanges(); imgSel.addRange(imgR);
+            this.updateContext();
+          }
+        }
+        return;
+      }
+    }
     var math = e.target.closest('.mf-view .katex, .mf-view .mf-math');
     if (math && !e.target.closest('.mf-math-block')) {
       e.preventDefault();
@@ -1404,16 +1549,30 @@
   };
 
   Editor.prototype.isRichBlock = function (b) {
-    return this.ui.getMode() !== 'source' && b && !RAW_TYPES[b.type] && b.type !== 'blank';
+    return this.ui.getMode() !== 'source' && b && (!RAW_TYPES[b.type] || (b.type === 'html' && !!b.isComment)) && b.type !== 'blank';
   };
 
   Editor.prototype.restoreRange = function (view, range) {
     if (!range || !view.contains(range.commonAncestorContainer)) return false;
-    if (range.collapsed && range.startContainer.nodeType === 1 && range.startContainer.tagName === 'P' && range.startOffset === 0) {
-      var qMarker = range.startContainer.querySelector(':scope > .mf-quote-marker');
-      if (qMarker && range.startContainer.firstChild === qMarker) {
-        this.placeCaretInQuoteParagraph(range.startContainer, true);
-        return true;
+    if (range.collapsed && range.startContainer.nodeType === 1 && range.startOffset === 0) {
+      if (range.startContainer.tagName === 'P') {
+        var qMarker = range.startContainer.querySelector(':scope > .mf-quote-marker');
+        if (qMarker && range.startContainer.firstChild === qMarker) {
+          this.placeCaretInQuoteParagraph(range.startContainer, true);
+          return true;
+        }
+      } else if (/^H[1-6]$/.test(range.startContainer.tagName)) {
+        var hMarker = range.startContainer.querySelector(':scope > .mf-delimiter-heading');
+        if (hMarker && range.startContainer.firstChild === hMarker) {
+          var nextBody = hMarker.nextSibling;
+          var hr = document.createRange();
+          if (nextBody && nextBody.nodeType === 3) hr.setStart(nextBody, 0);
+          else hr.setStart(range.startContainer, 1);
+          hr.collapse(true);
+          var hSel = global.getSelection();
+          hSel.removeAllRanges(); hSel.addRange(hr);
+          return true;
+        }
       }
     }
     var sel = global.getSelection();
@@ -1457,7 +1616,7 @@
     var probeTarget = target.cloneNode(true);
     var probeIgnore = probeTarget.querySelectorAll('.mf-quote-marker, .mf-delimiter, .mf-table-tools, .mf-fn-label, .mf-fn-back');
     for (var pi = 0; pi < probeIgnore.length; pi++) probeIgnore[pi].remove();
-    var isEmptyTarget = !probeTarget.querySelector('img,input,svg,math,.katex,.mf-fnref') &&
+    var isEmptyTarget = !probeTarget.querySelector('img,input,svg,math,.katex,.mf-fnref,.mf-entity') &&
       cleanBoundary(probeTarget.textContent).length === 0;
     if (isEmptyTarget) {
       var trailingBr = null;
@@ -1486,8 +1645,9 @@
       return;
     }
     var insertBeforeNode = atStart ? target.firstChild : null;
-    if (atStart && insertBeforeNode && insertBeforeNode.nodeType === 1 &&
-        (insertBeforeNode.classList.contains('mf-quote-marker') || insertBeforeNode.classList.contains('mf-task') || insertBeforeNode.classList.contains('mf-fn-label'))) {
+    while (atStart && insertBeforeNode && insertBeforeNode.nodeType === 1 &&
+        (insertBeforeNode.classList.contains('mf-quote-marker') || insertBeforeNode.classList.contains('mf-task') ||
+         insertBeforeNode.classList.contains('mf-fn-label') || insertBeforeNode.classList.contains('mf-delimiter'))) {
       insertBeforeNode = insertBeforeNode.nextSibling;
     }
     if (!atStart && target.lastChild && target.lastChild.nodeType === 1 && target.lastChild.tagName === 'BR') {
@@ -1811,6 +1971,12 @@
         el.appendChild(ta);
       }
       ta.value = rawBody(raw);
+      if (Editor._internal && Editor._internal.isContainedRawType && Editor._internal.isContainedRawType(b.type)) {
+        var initBoundary = Editor._internal.analyzeRawBlockBoundary(b.type, ta.value, true);
+        ta._mfHadTrailingSameLine = initBoundary.closed && initBoundary.trailingOnCloseLine.length > 0;
+      } else {
+        ta._mfHadTrailingSameLine = false;
+      }
       el.classList.add('mf-editing', 'mf-raw-editing');
 
       if (this.ui.getMode() !== 'source' && b.type === 'code') {
@@ -1822,6 +1988,15 @@
         try {
           if (opts.focus !== false) ta.focus({ preventScroll: true });
           var caret = opts.caretOffset != null ? opts.caretOffset : (opts.atStart ? 0 : ta.value.length);
+          if (opts.caretOffset == null && !opts.atStart && range && b.type === 'html') {
+            var htmlPre = el.querySelector('.mf-html-source-code');
+            if (htmlPre && htmlPre.contains(range.startContainer)) {
+              var preR = document.createRange();
+              preR.selectNodeContents(htmlPre);
+              preR.setEnd(range.startContainer, range.startOffset);
+              caret = Math.max(0, Math.min(ta.value.length, preR.toString().length));
+            }
+          }
           ta.setSelectionRange(caret, caret);
         } catch (e2) { if (opts.focus !== false) ta.focus(); }
       }
@@ -1874,6 +2049,7 @@
     this._editEol = null;
     this._richHistory = null;
     this._pendingInputType = null;
+    this._pendingInputData = null;
     this._rawHistoryStart = null;
     clearTimeout(this._mermaidTimer);
     if (!deferNotification) {
@@ -1914,8 +2090,35 @@
         emptyRich = b.empty;
         newRaw = '';
       }
+      if (newRaw && idx + 1 < this.doc.blockCount()) {
+        var nextAfterEdit = this.doc.getBlock(idx + 1);
+        if (nextAfterEdit && nextAfterEdit.type !== 'blank') {
+          var bodyCheck = newRaw.replace(/\r?\n$/, '');
+          var needTightSep = false;
+          if (b.type === 'html' && b.isComment) {
+            var stillClosedComment = /^ {0,3}<!--[\s\S]*?-->[ \t]*$/.test(bodyCheck) &&
+              bodyCheck.indexOf('-->', bodyCheck.indexOf('<!--') + 2) === bodyCheck.lastIndexOf('-->');
+            if (!stillClosedComment) needTightSep = true;
+          } else if (b.type === 'paragraph') {
+            var firstLineCheck = bodyCheck.split(/\r?\n/)[0] || '';
+            if ((MF.startsHtmlBlock && MF.startsHtmlBlock(firstLineCheck)) ||
+                (MF.RE && (MF.RE.fence.test(firstLineCheck) || MF.RE.mathFence.test(firstLineCheck)))) {
+              needTightSep = true;
+            }
+          }
+          if (needTightSep) {
+            var sepEol = /\r\n/.test(newRaw) ? '\r\n' : '\n';
+            newRaw += sepEol;
+          }
+        }
+      }
     } else if (!cancel && ta) {
-      newRaw = restoreRawSeparators(oldRaw, ta.value);
+      if ((!this.ui || !this.ui.getMode || this.ui.getMode() !== 'source') && this.containRawEdit &&
+          Editor._internal && Editor._internal.isContainedRawType && Editor._internal.isContainedRawType(b.type)) {
+        newRaw = this.containRawEdit(idx, b, oldRaw, ta.value, !!ta._mfHadTrailingSameLine);
+      } else {
+        newRaw = restoreRawSeparators(oldRaw, ta.value);
+      }
       if (!oldRaw && newRaw && b.empty && b.hadNl && idx + 1 < this.doc.blockCount()) {
         // An empty paragraph between blocks still occupies a source line.
         var nextRaw = this.doc.getBlockText(idx + 1);
@@ -2002,302 +2205,60 @@
   };
 
   /* ====================================================================== *
-   * Live Markdown Input Triggers (Typora Instant Rendering)
+   * Two-Level Rich Input Dispatch
    * ====================================================================== */
-  Editor.prototype.finishRichInput = function (view, historyOpts, recordLiteral) {
-    var triggered = this.handleLiveTriggers(view, recordLiteral === false ? null : historyOpts);
-    this.syncMarkerState();
-    var reconciled = this.reconcileInlineMarkers(view);
+  Editor.prototype.finishRichInput = function (view, historyOpts, recordLiteral, insertedData) {
+    var commentRes = this.reconcileComments ? this.reconcileComments(view) : { mutated: false, spilled: false, unwrapped: false };
+    var rawHtmlRes = this.reconcileInlineHtmlRaw ? this.reconcileInlineHtmlRaw(view) : { mutated: false, spilled: false, unwrapped: false };
+    var brRes = this.reconcileTrailingRawBr ? this.reconcileTrailingRawBr(view) : false;
+
     var sel = global.getSelection();
     var node = sel && sel.anchorNode;
     var anchor = node && (node.nodeType === 1 ? node : node.parentElement);
-    var fnref = anchor && anchor.closest('.mf-fnref');
+    var inDelim = !!(anchor && anchor.closest && anchor.closest('.mf-delimiter'));
+    var inRawDelim = !!(anchor && anchor.closest && anchor.closest('.mf-raw-delim'));
+    var inComment = !!(anchor && anchor.closest && anchor.closest('.mf-comment'));
+    var inInlineHtmlRaw = !!(anchor && anchor.closest && anchor.closest('.mf-inline-html-raw'));
+    var inQuoteMarker = !!(anchor && anchor.closest && anchor.closest('.mf-quote-marker'));
+
+    this.syncMarkerState();
+    var reconciled = this.reconcileInlineMarkers(view) || commentRes.mutated || rawHtmlRes.mutated || brRes;
+    var level2Triggered = false;
+
+    if (inDelim || inRawDelim) {
+      if (this.repairRawDelimSpans) this.repairRawDelimSpans(view);
+      if (inRawDelim && this.reconcileLevel2Source) level2Triggered = this.reconcileLevel2Source(view);
+    } else if (!inQuoteMarker && !inInlineHtmlRaw && !inComment) {
+      if (!commentRes.unwrapped && !rawHtmlRes.unwrapped) {
+        if (this.normalizeLevel1Input) this.normalizeLevel1Input(view, insertedData);
+        if (this.syncBareAutolinks && this.syncBareAutolinks(view)) reconciled = true;
+      }
+      // Completing `-->`, `>`, or `]` after an already-muted unclosed `<!--`, `<`, or `[^` promotes live!
+      if (!commentRes.unwrapped && !rawHtmlRes.unwrapped && (!insertedData || /[->\]]/.test(insertedData)) &&
+          this.reconcileLevel2Source && view.querySelector('.mf-raw-delim')) {
+        var hasOpenRecloseDelim = false;
+        var rds = view.querySelectorAll('.mf-raw-delim');
+        for (var rd = 0; rd < rds.length; rd++) {
+          var rdTxt = rds[rd].textContent;
+          if (rdTxt.indexOf('<') >= 0 || rdTxt.indexOf('[^') >= 0) { hasOpenRecloseDelim = true; break; }
+        }
+        if (hasOpenRecloseDelim && this.reconcileLevel2Source(view)) level2Triggered = true;
+      }
+    }
+
+    sel = global.getSelection();
+    node = sel && sel.anchorNode;
+    anchor = node && (node.nodeType === 1 ? node : node.parentElement);
+    var fnref = anchor && anchor.closest ? anchor.closest('.mf-fnref') : null;
     if (fnref) this.syncFootnoteRef(fnref, true);
     this.ensureRichViewContainer(view);
-    if (triggered || reconciled || historyOpts === STRUCTURAL_HISTORY) {
+    if (reconciled || level2Triggered || historyOpts === STRUCTURAL_HISTORY) {
       this.normalizeRichView(view);
       this.prepareQuoteMarkers(view);
       historyOpts = STRUCTURAL_HISTORY;
     }
     this.markChanged(historyOpts);
     this.keepTypewriterScroll();
-  };
-
-  Editor.prototype.handleLiveTriggers = function (view, inputHistory) {
-    var sel = global.getSelection();
-    if (!sel || !sel.rangeCount || !sel.isCollapsed) return false;
-    var node = sel.anchorNode;
-    var offset = sel.anchorOffset;
-    if (!node || !view.contains(node)) return false;
-    var parentEl = node.nodeType === 1 ? node : node.parentElement;
-    if (!parentEl || parentEl.closest('.mf-delimiter, .mf-quote-marker, .mf-fnref, code, pre, .katex, .mf-table-tools')) return false;
-
-    // 1. Block-level space triggers at start of <p>, <h1-h6>, or <li>
-    if (node.nodeType === 3) {
-      var blockHost = parentEl.closest('p,h1,h2,h3,h4,h5,h6,li');
-      if (blockHost && view.contains(blockHost) && this.isFirstEditableTextNode(blockHost, node)) {
-        var rawLead = node.nodeValue.slice(0, offset).replace(/\u200b/g, '');
-        if (this.tryBlockPrefixTrigger(view, blockHost, node, offset, rawLead, inputHistory)) return true;
-      }
-      // 2. Inline delimiter triggers right before caret
-      if (this.tryInlineTrigger(view, node, offset, inputHistory)) return true;
-    }
-    return false;
-  };
-
-  Editor.prototype.isFirstEditableTextNode = function (host, targetNode) {
-    var cur = host.firstChild;
-    while (cur) {
-      if (cur === targetNode) return true;
-      if (cur.nodeType === 3 && cur.nodeValue.replace(/\u200b/g, '').length > 0) return false;
-      if (cur.nodeType === 1 && !cur.classList.contains('mf-quote-marker') && !cur.classList.contains('mf-task') && !cur.classList.contains('mf-delimiter')) {
-        if (cur.contains(targetNode)) return this.isFirstEditableTextNode(cur, targetNode);
-        return false;
-      }
-      cur = cur.nextSibling;
-    }
-    return false;
-  };
-
-  Editor.prototype.tryBlockPrefixTrigger = function (view, host, textNode, offset, lead, inputHistory) {
-    var tag = host.tagName;
-
-    // Inside <li>: typing "[ ] " or "[x] " turns bullet item into a task item!
-    var firstItem = tag === 'LI' ? host : tag === 'P' && host.parentElement.tagName === 'LI' &&
-      host.parentElement.firstElementChild === host ? host.parentElement : null;
-    if (firstItem && !firstItem.classList.contains('mf-li-task') && this.ui.getSettings().tasks !== false) {
-      var taskInLi = /^\[([ xX])\][ \u00a0]$/.exec(lead);
-      if (taskInLi) {
-        if (inputHistory) this.recordRichHistory(inputHistory);
-        textNode.nodeValue = textNode.nodeValue.slice(offset) || '\u200b';
-        firstItem.classList.add('mf-li-task');
-        var cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.className = 'mf-task';
-        cb.setAttribute('data-task', '1');
-        cb.checked = taskInLi[1].toLowerCase() === 'x';
-        firstItem.insertBefore(cb, firstItem.firstChild);
-        var r0 = document.createRange();
-        r0.setStart(textNode, 0); r0.collapse(true);
-        var s0 = global.getSelection(); s0.removeAllRanges(); s0.addRange(r0);
-        this.normalizeRichView(view);
-        return true;
-      }
-      return false;
-    }
-
-    if (!/^(P|H[1-6])$/.test(tag) || host.closest('blockquote,li,td,th')) return false;
-
-    // Heading: "# " .. "###### "
-    var hm = /^(#{1,6})[ \u00a0]$/.exec(lead);
-    if (hm) {
-      if (inputHistory) this.recordRichHistory(inputHistory);
-      var lvl = hm[1].length;
-      textNode.nodeValue = textNode.nodeValue.slice(offset) || '\u200b';
-      var hEl = document.createElement('h' + lvl);
-      hEl.className = 'mf-h mf-h' + lvl;
-      while (host.firstChild) hEl.appendChild(host.firstChild);
-      host.replaceWith(hEl);
-      var rh = document.createRange();
-      rh.setStart(textNode, 0); rh.collapse(true);
-      var sh = global.getSelection(); sh.removeAllRanges(); sh.addRange(rh);
-      return true;
-    }
-
-    if (tag !== 'P') return false;
-
-    // Task list directly from paragraph: "- [ ] " or "- [x] "
-    if (this.ui.getSettings().tasks !== false) {
-      var tm = /^[-*+][ \u00a0]\[([ xX])\][ \u00a0]$/.exec(lead);
-      if (tm) {
-        if (inputHistory) this.recordRichHistory(inputHistory);
-        textNode.nodeValue = textNode.nodeValue.slice(offset) || '\u200b';
-        var ulT = document.createElement('ul'); ulT.className = 'mf-list mf-tight';
-        var liT = document.createElement('li'); liT.className = 'mf-li mf-li-task';
-        var box = document.createElement('input'); box.type = 'checkbox'; box.className = 'mf-task'; box.setAttribute('data-task', '1');
-        box.checked = tm[1].toLowerCase() === 'x';
-        var innerP = document.createElement('p'); innerP.className = 'mf-p';
-        while (host.firstChild) innerP.appendChild(host.firstChild);
-        liT.appendChild(box); liT.appendChild(innerP); ulT.appendChild(liT);
-        host.replaceWith(ulT);
-        var rt = document.createRange(); rt.setStart(textNode, 0); rt.collapse(true);
-        var st = global.getSelection(); st.removeAllRanges(); st.addRange(rt);
-        return true;
-      }
-    }
-
-    // Bullet list: "- " / "* " / "+ "
-    if (/^[-*+][ \u00a0]$/.test(lead)) {
-      if (inputHistory) this.recordRichHistory(inputHistory);
-      textNode.nodeValue = textNode.nodeValue.slice(offset) || '\u200b';
-      var ul = document.createElement('ul'); ul.className = 'mf-list mf-tight';
-      var li = document.createElement('li'); li.className = 'mf-li';
-      while (host.firstChild) li.appendChild(host.firstChild);
-      ul.appendChild(li);
-      host.replaceWith(ul);
-      var rl = document.createRange(); rl.setStart(textNode, 0); rl.collapse(true);
-      var sl = global.getSelection(); sl.removeAllRanges(); sl.addRange(rl);
-      return true;
-    }
-
-    // Ordered list: "1. " / "2) "
-    var om = /^(\d{1,9})[.)][ \u00a0]$/.exec(lead);
-    if (om) {
-      if (inputHistory) this.recordRichHistory(inputHistory);
-      textNode.nodeValue = textNode.nodeValue.slice(offset) || '\u200b';
-      var ol = document.createElement('ol'); ol.className = 'mf-list mf-tight';
-      var startN = parseInt(om[1], 10);
-      if (startN !== 1) ol.setAttribute('start', String(startN));
-      var oli = document.createElement('li'); oli.className = 'mf-li';
-      while (host.firstChild) oli.appendChild(host.firstChild);
-      ol.appendChild(oli);
-      host.replaceWith(ol);
-      var ro = document.createRange(); ro.setStart(textNode, 0); ro.collapse(true);
-      var so = global.getSelection(); so.removeAllRanges(); so.addRange(ro);
-      return true;
-    }
-
-    // Blockquote: "> "
-    if (/^>[ \u00a0]$/.test(lead)) {
-      if (inputHistory) this.recordRichHistory(inputHistory);
-      textNode.nodeValue = textNode.nodeValue.slice(offset) || '\u200b';
-      var bq = document.createElement('blockquote'); bq.className = 'mf-quote';
-      var qp = document.createElement('p'); qp.className = 'mf-p';
-      while (host.firstChild) qp.appendChild(host.firstChild);
-      bq.appendChild(qp);
-      host.replaceWith(bq);
-      this.prepareQuoteMarkers(view);
-      var rq = document.createRange(); rq.setStart(textNode, 0); rq.collapse(true);
-      var sq = global.getSelection(); sq.removeAllRanges(); sq.addRange(rq);
-      return true;
-    }
-
-    return false;
-  };
-
-  Editor.prototype.tryInlineTrigger = function (view, node, offset, inputHistory) {
-    var full = node.nodeValue;
-    var sub = full.slice(0, offset);
-    if (!/[*_~=`$)\]]/.test(sub)) return false;
-
-    var s = this.ui.getSettings();
-    var patterns = [
-      ['img', /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/],
-      ['link', /(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/],
-      s.footnotes !== false ? ['fnref', /(?<![\\!])\[\^([^\]\s]+)\](?!:)/] : null,
-      ['code', /(?<!`)`([^`\n\u200b]+)`(?!`)/],
-      s.math !== false ? ['math', /(?<![\\$])\$(?!\s)([^$\n\u200b]+?\S)\$(?!\$)/] : null,
-      ['boldItalic', /(\*\*\*|___)(?=\S)([^*\n\u200b]+?\S)\1/],
-      ['bold', /(?<!\*)\*\*(?=\S)([^*\n\u200b]+?\S)\*\*(?!\*)/],
-      ['boldU', /(?<!\w)__(?=\S)([^_\n\u200b]+?\S)__(?!\w)/],
-      s.mark !== false ? ['mark', /(?<!=)==(?=\S)([^=\n\u200b]+?\S)==(?!=)/] : null,
-      ['italic', /(?<!\*)\*(?=\S)([^*\n\u200b]+?\S)\*(?!\*)/]
-    ];
-
-    var match = null, kind = null;
-    for (var p = 0; p < patterns.length; p++) {
-      if (!patterns[p]) continue;
-      var m = patterns[p][1].exec(sub);
-      if (m && (m.index === 0 || sub.charAt(m.index - 1) !== '\\')) {
-        if (patterns[p][0] === 'fnref' && ((sub.slice(0, m.index).match(/`/g) || []).length % 2 === 1)) continue;
-        if (!match || m.index < match.index) {
-          match = m;
-          kind = patterns[p][0];
-        }
-      }
-    }
-    if (s.strike !== false && sub.endsWith('~') && full.charAt(offset) !== '~') {
-      MF.inline.strikeRanges(sub).forEach(function (pair) {
-        if (pair.end !== offset || (match && match.index < pair.start)) return;
-        var delimiter = '~'.repeat(pair.size);
-        match = [sub.slice(pair.start), sub.slice(pair.start + pair.size, pair.end - pair.size), delimiter];
-        match.index = pair.start;
-        kind = 'strike';
-      });
-    }
-    if (!match) return false;
-
-    var startIdx = match.index;
-    var endIdx = startIdx + match[0].length;
-    var prefixText = full.slice(0, startIdx);
-    var midAfter = full.slice(endIdx, offset);
-    var suffixText = full.slice(offset);
-    var el = null;
-
-    if (kind === 'img') {
-      el = document.createElement('img');
-      el.className = 'mf-img';
-      el.src = MF.inline.resolveUrl(match[2], this.ui.getRenderOpts());
-      el.alt = match[1] || '';
-      if (match[3]) el.title = match[3];
-    } else if (kind === 'link') {
-      el = document.createElement('a');
-      el.className = 'mf-link';
-      el.textContent = match[1];
-      this.setLinkUrl(el, match[2]);
-      if (match[3]) el.title = match[3];
-    } else if (kind === 'fnref') {
-      el = this.createFootnoteRefEl(match[1]);
-    } else if (kind === 'code') {
-      el = document.createElement('code');
-      el.className = 'mf-code';
-      el.textContent = match[1];
-    } else if (kind === 'math') {
-      if (global.katex) {
-        var wrap = document.createElement('span');
-        wrap.innerHTML = global.katex.renderToString(match[1], { throwOnError: false, displayMode: false });
-        el = wrap.firstElementChild || wrap;
-      } else {
-        el = document.createElement('span');
-        el.className = 'mf-math mf-math-inline';
-        el.textContent = match[1];
-      }
-      el.contentEditable = 'false';
-      el.setAttribute('data-mf-tex', match[1]);
-    } else if (kind === 'boldItalic') {
-      el = document.createElement('strong');
-      var innerEm = document.createElement('em');
-      innerEm.textContent = match[2];
-      el.appendChild(innerEm);
-    } else if (kind === 'bold' || kind === 'boldU') {
-      el = document.createElement('strong');
-      el.textContent = match[1];
-      if (kind === 'boldU') { el.setAttribute('data-mf-open', '__'); el.setAttribute('data-mf-close', '__'); }
-    } else if (kind === 'strike') {
-      el = document.createElement('del');
-      el.innerHTML = MF.renderInline(match[1], this.ui.getRenderOpts());
-      if (match[2] === '~') {
-        el.setAttribute('data-mf-open', '~');
-        el.setAttribute('data-mf-close', '~');
-      }
-    } else if (kind === 'mark') {
-      el = document.createElement('mark');
-      el.textContent = match[1];
-    } else if (kind === 'italic') {
-      el = document.createElement('em');
-      el.textContent = match[1];
-    }
-
-    if (!el) return false;
-    if (inputHistory) this.recordRichHistory(inputHistory);
-    var parent = node.parentNode;
-    if (prefixText) parent.insertBefore(document.createTextNode(prefixText), node);
-    parent.insertBefore(el, node);
-    var tailStr = midAfter + suffixText;
-    var afterNode = document.createTextNode(tailStr ? tailStr : '\u200b');
-    parent.replaceChild(afterNode, node);
-
-    var caretPos = tailStr ? midAfter.length : 1;
-    var r = document.createRange();
-    r.setStart(afterNode, caretPos);
-    r.collapse(true);
-    var sel = global.getSelection();
-    sel.removeAllRanges(); sel.addRange(r);
-    // Recursively convert any further inline constructs in midAfter!
-    if (midAfter && /[*_~=`$)\]]/.test(midAfter)) {
-      this.tryInlineTrigger(view, afterNode, caretPos);
-    }
-    return true;
   };
 
 
@@ -2517,6 +2478,11 @@
     if (!view) return false;
     range = this.ensureViewSelection(view);
     if (!range) return false;
+    var sElC = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    var eElC = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+    var sProtected = sElC && sElC.closest ? sElC.closest('.mf-comment, .mf-inline-html-raw, .mf-delimiter, .mf-raw-delim') : null;
+    var eProtected = eElC && eElC.closest ? eElC.closest('.mf-comment, .mf-inline-html-raw, .mf-delimiter, .mf-raw-delim') : null;
+    if (sProtected || eProtected) return false;
     this.syncRichHistoryCaret(view);
     var selected = range.toString();
     var collapsed = range.collapsed;
@@ -2693,7 +2659,7 @@
           selfImg.restoreRange(view, savedImgRange);
           selfImg.syncRichHistoryCaret(view);
           var resolvedImg = MF.inline.resolveUrl(src, selfImg.ui.getRenderOpts());
-          selfImg.exec('insertHTML', '<img class="mf-img" src="' + MF.escapeHtml(resolvedImg) + '" alt="' + MF.escapeHtml(selected || '图片') + '">');
+          selfImg.exec('insertHTML', '<img class="mf-img" src="' + MF.escapeHtml(resolvedImg) + '" alt="' + MF.escapeHtml(selected || '图片') + '" data-mf-url="' + MF.escapeHtml(src) + '">');
           selfImg.normalizeRichView(view);
           selfImg.markChanged();
         };
@@ -2877,7 +2843,11 @@
       return;
     }
 
+    if (this.handleRawSrcKey && this.handleRawSrcKey(e, t)) return;
+
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      var curRawBlock = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
+      if (curRawBlock && curRawBlock.type === 'html') return;
       var pos = t.selectionStart;
       if (pos !== t.selectionEnd) return;
       var start = t.value.lastIndexOf('\n', pos - 1) + 1;
@@ -2981,6 +2951,12 @@
     var role = delimiter.getAttribute('data-mf-role');
     if (role !== 'open' && role !== 'close') return false;
     var txt = cleanDelimiterVal(delimiter.textContent);
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      this.placeCaretInInlineOwner(owner, role === 'open');
+      return true;
+    }
 
     // Handle Backspace / Delete on a non-collapsed selection within the delimiter
     if (!sel.isCollapsed && (e.key === 'Backspace' || e.key === 'Delete')) {
@@ -3311,14 +3287,15 @@
       if (anchorEl && anchorEl.closest('.mf-quote-marker')) return;
     }
 
-    // Inline editing inside a footnote reference [^id] or paired inline delimiters (**bold**, *em*, etc.)
-    var activeFnDelim = anchorEl && anchorEl.closest ? anchorEl.closest('.mf-delimiter') : null;
+    // Inline editing inside muted source delimiters (footnote [^id], escape \, heading ### , links, images, paired formats)
+    var activeFnDelim = anchorEl && anchorEl.closest ? (anchorEl.closest('.mf-delimiter[data-mf-role]') || anchorEl.closest('.mf-delimiter')) : null;
     if (activeFnDelim && richView.contains(activeFnDelim) &&
         (!sel || sel.isCollapsed || (sel.focusNode && activeFnDelim.contains(sel.focusNode)))) {
       var delimOwnerId = activeFnDelim.getAttribute('data-mf-for');
       var delimFnRef = delimOwnerId ? richView.querySelector('.mf-fnref[data-mf-inline-id="' + delimOwnerId + '"]') : null;
       if (delimFnRef && this.handleFootnoteDelimiterKey(e, richView, activeFnDelim, delimFnRef)) return;
       var delimOwner = delimOwnerId ? richView.querySelector('[data-mf-inline-id="' + delimOwnerId + '"]') : null;
+      if (delimOwner && this.handleExtendedDelimiterKey && this.handleExtendedDelimiterKey(e, richView, activeFnDelim, delimOwner)) return;
       if (isPairedInlineOwner(delimOwner) && this.handlePairedDelimiterKey(e, richView, activeFnDelim, delimOwner)) return;
     }
     var activeFnRef = anchorEl && anchorEl.closest ? anchorEl.closest('.mf-fnref') : null;
@@ -3350,12 +3327,14 @@
             }
             if (prevSpans.close && prevSpans.close.textContent.length > 0) {
               prevSpans.close.textContent = prevSpans.close.textContent.slice(0, -1);
-              this.syncMarkerState();
-              this.markChanged();
-              if (prevSpans.close.textContent.length > 0) {
-                this.placeCaretInSpan(prevSpans.close, prevSpans.close.textContent.length);
+              if (prevSpans.close.textContent !== ']') {
+                var pOpenLen = prevSpans.open ? prevSpans.open.textContent.length : 0;
+                var pBodyLen = (prevFn.textContent || '').replace(/\u200b/g, '').length;
+                this.unwrapFootnoteRef(prevFn, pOpenLen + pBodyLen);
               } else {
-                this.focusFootnoteRef(prevFn, { atEnd: true });
+                this.syncMarkerState();
+                this.markChanged();
+                this.placeCaretInSpan(prevSpans.close, prevSpans.close.textContent.length);
               }
             } else {
               var pAnchor = this.ensureFootnoteAnchor(prevFn);
@@ -3412,10 +3391,13 @@
             }
             if (nextSpans.open && nextSpans.open.textContent.length > 0) {
               nextSpans.open.textContent = nextSpans.open.textContent.slice(1);
-              this.syncMarkerState();
-              this.markChanged();
-              if (nextSpans.open.textContent.length > 0) this.placeCaretInSpan(nextSpans.open, 0);
-              else this.focusFootnoteRef(nextFn, { atStart: true });
+              if (nextSpans.open.textContent !== '[^') {
+                this.unwrapFootnoteRef(nextFn, 0);
+              } else {
+                this.syncMarkerState();
+                this.markChanged();
+                this.placeCaretInSpan(nextSpans.open, 0);
+              }
             } else {
               var nAnchor = this.ensureFootnoteAnchor(nextFn);
               var nBody = (nAnchor.textContent || '').replace(/\u200b/g, '');
@@ -3447,27 +3429,23 @@
       }
     }
 
-    // Seamless Backspace / Delete / Arrow editing across paired inline delimiters (**bold**, *em*, ~~del~~, ==mark==, `code`, <u>)
+    // Seamless Backspace / Delete / Arrow editing across extended, comment, raw HTML & paired inline delimiters
+    if (this.handleCommentBoundaryKey && this.handleCommentBoundaryKey(e, richView, sel, anchor, anchorEl)) return;
+    if (this.handleInlineHtmlRawBoundaryKey && this.handleInlineHtmlRawBoundaryKey(e, richView, sel, anchor, anchorEl)) return;
+    if (this.handleExtendedOwnerBoundaryKey && this.handleExtendedOwnerBoundaryKey(e, richView, sel, anchor, anchorEl)) return;
     if (this.handlePairedOwnerBoundaryKey(e, richView, sel, anchor, anchorEl)) return;
 
-    // Smart wrap when text is selected and user types *, `, ~, =, $ or CJK/ASCII brackets
+    // Literal bracket selection wrap (non-Markdown punctuation pairing only; never covertly applies Markdown formatting)
     if (sel && !sel.isCollapsed && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
-      if (!(anchorEl && anchorEl.closest('code'))) {
+      if (!(anchorEl && anchorEl.closest('code, .mf-delimiter, .mf-raw-delim, .mf-inline-html-raw, .mf-comment-delim'))) {
         var rWrap = sel.getRangeAt(0);
-        if (e.key === '`') {
-          e.preventDefault();
-          this.syncRichHistoryCaret(richView);
-          this.insertInline(rWrap, 'code', 'mf-code', true);
-          this.markChanged();
-          return;
-        }
         var bracketPairs = { '(': ')', '[': ']', '{': '}', '"': '"', '（': '）', '【': '】', '《': '》', '「': '」', '『': '』', '“': '”' };
         if (bracketPairs[e.key]) {
           e.preventDefault();
           this.syncRichHistoryCaret(richView);
           var wrappedText = e.key + rWrap.toString() + bracketPairs[e.key];
           this.exec('insertText', wrappedText);
-          this.markChanged();
+          this.finishRichInput(richView, STRUCTURAL_HISTORY, false, wrappedText);
           return;
         }
       }
@@ -3569,6 +3547,8 @@
 
   Editor.prototype.handleRichEnter = function (e, view, sel, anchorEl, owner) {
     if (!sel || !sel.rangeCount) return false;
+    if (this.handleCommentEnter && this.handleCommentEnter(e, view, sel, anchorEl)) return true;
+    if (this.handleInlineHtmlRawEnter && this.handleInlineHtmlRawEnter(e, view, sel, anchorEl)) return true;
     var range = sel.getRangeAt(0);
 
     var noteBody = anchorEl && anchorEl.closest('.mf-fn-body');
@@ -3669,64 +3649,6 @@
     var host = anchorEl && anchorEl.closest ? anchorEl.closest('h1,h2,h3,h4,h5,h6,p') : null;
     if (!host || host.parentElement !== view) return false;
 
-    var fullLine = host.textContent.replace(/\u200b/g, '').trim();
-
-    // Block-level Enter triggers on standalone paragraph syntax:
-    if (host.tagName === 'P' && view.children.length === 1) {
-      // ```lang -> Code Block
-      var fenceM = /^(`{3,}|~{3,})[ \t]*([^\s`~]*)[ \t]*$/.exec(fullLine);
-      if (fenceM) {
-        e.preventDefault();
-        var cIdx = this.editing;
-        var fChars = fenceM[1], fLang = fenceM[2] || '';
-        this.endEditSession();
-        this.cleanupWidgets(this.viewport.getMountedElement(cIdx));
-        this.doc.applyEdit(cIdx, fChars + fLang + '\n\n' + fChars + '\n');
-        this.enter(cIdx, { atStart: true });
-        return true;
-      }
-      // $$ -> Math Block
-      if (fullLine === '$$' && this.ui.getSettings().math !== false) {
-        e.preventDefault();
-        var mIdx = this.editing;
-        this.endEditSession();
-        this.cleanupWidgets(this.viewport.getMountedElement(mIdx));
-        this.doc.applyEdit(mIdx, '$$\n\n$$\n');
-        this.enter(mIdx, { atStart: true });
-        return true;
-      }
-      // --- / *** / ___ / ——— -> Horizontal Rule + new empty paragraph below
-      if (/^(?:---|___|\*\*\*|——+|—{2,})$/.test(fullLine)) {
-        e.preventDefault();
-        var hrIdx = this.editing;
-        this.endEditSession();
-        this.cleanupWidgets(this.viewport.getMountedElement(hrIdx));
-        this.doc.applyEdit(hrIdx, '---\n');
-        var nextAfterHr = this.doc.appendEmptyParagraphAfter(hrIdx);
-        if (nextAfterHr >= 0) this.enter(nextAfterHr, { atStart: true });
-        return true;
-      }
-      // | col1 | col2 | -> Table
-      if (/^\|.+\|$/.test(fullLine) && this.ui.getSettings().tables !== false) {
-        var cols = fullLine.replace(/^\||\|$/g, '').split('|').map(function (c) { return c.trim(); });
-        if (cols.length >= 1) {
-          e.preventDefault();
-          var tIdx = this.editing;
-          var headLine = '| ' + cols.map(function (c) { return c || '列'; }).join(' | ') + ' |';
-          var sepLine = '| ' + cols.map(function () { return '---'; }).join(' | ') + ' |';
-          var rowLine = '| ' + cols.map(function () { return ''; }).join(' | ') + ' |';
-          this.endEditSession();
-          this.cleanupWidgets(this.viewport.getMountedElement(tIdx));
-          this.doc.applyEdit(tIdx, headLine + '\n' + sepLine + '\n' + rowLine + '\n');
-          this.enter(tIdx, { atStart: false });
-          var newView = this.activeView();
-          var firstTd = newView && newView.querySelector('tbody td');
-          if (firstTd) this.focusCell(firstTd, true);
-          return true;
-        }
-      }
-    }
-
     // Standard Typora block split on Enter (Heading -> Heading + Paragraph; Paragraph -> Paragraph + Paragraph)
     e.preventDefault();
     this.updateInlineMarkers(null, []);
@@ -3769,7 +3691,7 @@
       var fullHeadingMd = new Array(+host.tagName.slice(1) + 1).join('#') + ' ' + rightMd + '\n';
       this.doc.applyEdit(splitIdx, fullHeadingMd);
       var insertedBefore = this.doc.insertEmptyParagraphBefore(splitIdx);
-      if (insertedBefore >= 0) this.enter(splitIdx + 2, { atStart: true });
+      if (insertedBefore >= 0) this.enter(insertedBefore + 2, { atStart: true });
       return true;
     }
 
@@ -3812,12 +3734,15 @@
     // 1. At start of Heading -> convert Heading back to Paragraph (Typora behavior)
     if (/^H[1-6]$/.test(firstChild.tagName)) {
       e.preventDefault();
+      this.syncRichHistoryCaret(view);
+      this.updateInlineMarkers(null, []);
       var p = document.createElement('p');
       p.className = 'mf-p';
       while (firstChild.firstChild) p.appendChild(firstChild.firstChild);
       firstChild.replaceWith(p);
       this.placeCaret(view, true);
-      this.markChanged();
+      this.markChanged(STRUCTURAL_HISTORY);
+      this.updateContext();
       return true;
     }
 
@@ -3885,7 +3810,12 @@
       return true;
     }
 
-    if (prevBlock.type !== 'paragraph' && prevBlock.type !== 'heading') {
+    var curBlockObj = this.doc.getBlock(curIdx);
+    var curHasBlankComment = !!(curBlockObj && curBlockObj.type === 'html' && curBlockObj.isComment &&
+      (curBlockObj.hasBlank || /\n[ \t]*\n/.test(curMd)));
+    var prevMergeable = prevBlock.type === 'paragraph' || prevBlock.type === 'heading' ||
+      (prevBlock.type === 'html' && prevBlock.isComment && !prevBlock.hasBlank);
+    if (!prevMergeable || (curHasBlankComment && curMd)) {
       if (!curMd) {
         this.endEditSession();
         this.cleanupWidgets(this.viewport.getMountedElement(curIdx));
@@ -3926,7 +3856,12 @@
     this.updateInlineMarkers(null, []);
     var seamOffset = this.textOffsetInView(view);
     var curMd = MF.viewToMarkdown(view, Object.assign(this.ui.getRenderOpts(), { hadNewline: false })).trim();
-    if (!curMd && nextBlock.type !== 'paragraph' && nextBlock.type !== 'hr') {
+    var curBlockObj = this.doc.getBlock(curIdx);
+    var curHasBlankComment = !!(curBlockObj && curBlockObj.type === 'html' && curBlockObj.isComment &&
+      (curBlockObj.hasBlank || /\n[ \t]*\n/.test(curMd)));
+    var nextMergeable = nextBlock.type === 'paragraph' || nextBlock.type === 'hr' ||
+      (nextBlock.type === 'html' && nextBlock.isComment && !nextBlock.hasBlank);
+    if (!curMd && !nextMergeable) {
       var keepNextRaw = this.doc.getBlockText(nextBlock);
       this.endEditSession();
       this.cleanupWidgets(this.viewport.getMountedElement(curIdx));
@@ -3938,7 +3873,7 @@
       }
       return true;
     }
-    if (nextBlock.type !== 'paragraph' && nextBlock.type !== 'hr') return false;
+    if (!nextMergeable || (curHasBlankComment && nextBlock.type !== 'hr' && !nextBlock.empty)) return false;
 
     var nextMd = (nextBlock.type === 'hr' || nextBlock.empty) ? '' : this.doc.getBlockText(nextBlock).trim();
     var mergedRaw = (curMd || nextMd) ? (curMd + nextMd) + '\n' : '';
@@ -4076,6 +4011,7 @@
 
   MF.Editor = Editor;
   if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
+    require('./editor-delimiters.js');
     require('./editor-context.js');
     require('./editor-structure.js');
     require('./editor-quote.js');

@@ -268,10 +268,48 @@
 
   /* --------------------------- raw html block --------------------------- */
 
+  var HTML_VISUAL_TAG = /<(?:img|svg|canvas|video|audio|iframe|hr|input|button|select|textarea|table|details|object|embed|progress|meter)(?:[\s/>]|$)/i;
+  var HTML_NONVISUAL_BLOCK = /<(style|script|template|head|noscript)(?:[\s>][^>]*)?>[\s\S]*?<\/\1\s*>/gi;
+  var HTML_COMPLETE_TOKEN = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![A-Za-z][^>]*>|<\/?[a-zA-Z][a-zA-Z0-9-]*(?:"[^"]*"|'[^']*'|[^>"'])*>/g;
+
+  function isZeroVisualHtml(rendered) {
+    var withoutComplete = rendered.replace(HTML_COMPLETE_TOKEN, '');
+    // Unclosed comment/tag/PI/declaration token would be silently swallowed by the browser HTML parser.
+    if (/<(?:[a-zA-Z/!?])/.test(withoutComplete)) return true;
+    if (HTML_VISUAL_TAG.test(rendered)) return false;
+    var visibleText = rendered
+      .replace(HTML_NONVISUAL_BLOCK, '')
+      .replace(HTML_COMPLETE_TOKEN, '')
+      .replace(/&nbsp;/gi, ' ')
+      .trim();
+    return visibleText.length === 0;
+  }
+
   function renderHtml(li, b, opts) {
     var raw = MF.blockText(li, b);
     if (opts && opts.html === false) return '<pre class="mf-html-raw">' + esc(raw) + '</pre>';
-    return '<div class="mf-html">' + (opts && opts.sanitize === false ? raw : MF.sanitizeFragment(raw)) + '</div>';
+    if (b.isComment) {
+      if (opts && opts.forClipboard) return '';
+      var liveComment = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText);
+      if (liveComment) {
+        var trimmedRaw = raw.replace(/\r?\n$/, '').replace(/\r\n?/g, '\n');
+        var cm = /^( {0,3})(<!--[\s\S]*?-->)([\s\S]*)$/.exec(trimmedRaw);
+        if (cm) {
+          var tail = cm[3] ? inline.render(cm[3], opts) : '';
+          return '<p class="mf-p mf-comment-block">' + esc(cm[1]) + inline.renderCommentSpan(cm[2]) + tail + '</p>';
+        }
+      }
+      return opts && opts.sanitize === false ? raw : MF.sanitizeFragment(raw);
+    }
+    var rendered = opts && opts.sanitize === false ? raw : MF.sanitizeFragment(raw);
+    var liveRich = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText);
+    var sanitizedOnly = (!opts || opts.sanitize !== false) &&
+      /^ {0,3}<(?:script|style|textarea)(?:[\s>]|$)/i.test(raw) && !/<[a-zA-Z]/.test(rendered);
+    if (liveRich && (sanitizedOnly || isZeroVisualHtml(rendered))) {
+      return '<div class="mf-html mf-html-source" data-mf-html-fallback="1"><pre class="mf-html-source-code">' +
+             esc(raw.replace(/\r?\n$/, '')) + '</pre></div>';
+    }
+    return '<div class="mf-html">' + rendered + '</div>';
   }
 
   /* ----------------------------- frontmatter ---------------------------- */
@@ -381,8 +419,11 @@
     switch (b.type) {
       case 'heading': {
         var lvl = Math.min(6, Math.max(1, b.level || 1));
-        return '<h' + lvl + ' class="mf-h mf-h' + lvl + '" id="h-' + b.id + '">' +
-               inline.render(headingText(li, b), opts) + '</h' + lvl + '>';
+        var hText = headingText(li, b);
+        var hLiveEmpty = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText && !hText.trim());
+        var hAttrs = hLiveEmpty ? ' data-mf-empty-hashes="' + new Array(lvl + 1).join('#') + ' "' : '';
+        return '<h' + lvl + ' class="mf-h mf-h' + lvl + (hLiveEmpty ? ' mf-h-empty' : '') + '" id="h-' + b.id + '"' + hAttrs + '>' +
+               (hLiveEmpty ? '<br>' : inline.render(hText, opts)) + '</h' + lvl + '>';
       }
       case 'paragraph': {
         if (b.empty) return '<p class="mf-p"><br></p>';

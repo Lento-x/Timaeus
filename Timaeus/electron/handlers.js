@@ -1,6 +1,6 @@
 /* Timaeus - main-process IPC handlers (shared by app and smoke test). */
 'use strict';
-const { ipcMain, dialog, shell, app, BrowserWindow } = require('electron');
+const { ipcMain, dialog, shell, app, BrowserWindow, clipboard } = require('electron');
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
@@ -273,6 +273,8 @@ function registerHandlers(options) {
   handle('recent:get', getRecent);
   handle('recent:clear', clearRecent);
   handle('win:title', async (t, e) => { const w = senderWin(e); if (w) w.setTitle(t); return true; });
+  handle('win:paste', async (_a, e) => { const w = senderWin(e); if (w && !w.isDestroyed()) { w.webContents.paste(); return true; } return false; });
+  handle('clipboard:readText', async () => clipboard.readText() || '');
   handle('win:themeBg', async (color, e) => {
     const source = e.sender && BrowserWindow.fromWebContents(e.sender);
     if (source && windowManager && windowManager.setThemeBg) return windowManager.setThemeBg(color, source);

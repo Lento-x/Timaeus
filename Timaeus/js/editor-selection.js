@@ -21,23 +21,33 @@
   var visibleTextLength = H.visibleTextLength;
 
   /* ====================================================================== *
-   * Smart Paste (URL over selection, Images -> .assets/, Clean HTML/MD,
+   * Smart Paste (Images -> .assets/, Clean HTML/MD,
    * Language-aware boundary spacing: Western words spaced, CJK exempted)
    * ====================================================================== */
   var WESTERN_WORD_CHAR = /[A-Za-z0-9\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u1E00-\u1EFF]/;
-  var CJK_CHAR = /[\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
+  var CJK_CHAR = /[\u1100-\u11FF\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/;
+  var URL_OR_PATH_BEFORE_RE = /(?:https?:\/\/|www\.|mailto:|[A-Za-z]:\\|\.\.?\/|\/)[^\s]*$|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*$/i;
+  var URL_OR_PATH_AFTER_RE = /^[^\s]*(?::\/\/|@|\\|\/)/;
 
   function isWesternWordChar(ch) { return !!ch && WESTERN_WORD_CHAR.test(ch); }
   function isCjkChar(ch) { return !!ch && CJK_CHAR.test(ch); }
+  function isDigitChar(ch) { return !!ch && ch >= '0' && ch <= '9'; }
 
-  function computePasteSpaces(prevChar, text, nextChar) {
+  function computePasteSpaces(prevChar, text, nextChar, opts) {
+    if (opts && opts.enabled === false) return { before: '', after: '' };
     var cleanText = String(text || '').replace(/\u200b/g, '');
     if (!cleanText) return { before: '', after: '' };
     var first = cleanText.charAt(0);
     var last = cleanText.charAt(cleanText.length - 1);
-    var lead = (!/^\s/.test(cleanText) && !isCjkChar(prevChar) && !isCjkChar(first) &&
+    var beforeCtx = opts && opts.beforeText ? String(opts.beforeText) : '';
+    var afterCtx = opts && opts.afterText ? String(opts.afterText) : '';
+    var skipLead = (isDigitChar(prevChar) && isDigitChar(first)) ||
+      (beforeCtx && URL_OR_PATH_BEFORE_RE.test(beforeCtx));
+    var skipTrail = (isDigitChar(last) && isDigitChar(nextChar)) ||
+      (afterCtx && URL_OR_PATH_AFTER_RE.test(afterCtx));
+    var lead = (!skipLead && !/^\s/.test(cleanText) && !isCjkChar(prevChar) && !isCjkChar(first) &&
                 isWesternWordChar(prevChar) && isWesternWordChar(first)) ? ' ' : '';
-    var trail = (!/\s$/.test(cleanText) && !isCjkChar(last) && !isCjkChar(nextChar) &&
+    var trail = (!skipTrail && !/\s$/.test(cleanText) && !isCjkChar(last) && !isCjkChar(nextChar) &&
                  isWesternWordChar(last) && isWesternWordChar(nextChar)) ? ' ' : '';
     return { before: lead, after: trail };
   }
@@ -54,10 +64,15 @@
 
 
 
+  Editor.prototype.isSmartPasteSpacesEnabled = function () {
+    var s = this.ui && this.ui.getSettings ? this.ui.getSettings() : null;
+    return !s || s.smartPasteSpaces !== false;
+  };
+
   Editor.prototype.adjacentChars = function (view, range) {
-    if (!view || !range) return { prev: '', next: '', hasInlineText: false, inCode: false };
+    if (!view || !range) return { prev: '', next: '', beforeText: '', afterText: '', hasInlineText: false, inCode: false };
     var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
-    var inCode = !!(startEl && startEl.closest && startEl.closest('code,pre'));
+    var inCode = !!(startEl && startEl.closest && startEl.closest('code,pre,a[data-mf-autolink]'));
     var host = (startEl && startEl.closest && startEl.closest('p,h1,h2,h3,h4,h5,h6,li,td,th')) || view;
     if (!view.contains(host)) host = view;
     var beforeText = '', afterText = '';
@@ -76,6 +91,8 @@
     return {
       prev: beforeText ? beforeText.charAt(beforeText.length - 1) : '',
       next: afterText ? afterText.charAt(0) : '',
+      beforeText: beforeText,
+      afterText: afterText,
       hasInlineText: !!(beforeText.trim() || afterText.trim()),
       inCode: inCode
     };
@@ -87,12 +104,285 @@
     this.syncRichHistoryCaret(view);
     var sel = global.getSelection();
     var range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+    var startEl = range && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement);
+    if (startEl && startEl.closest && startEl.closest('td,th')) {
+      normalized = normalized.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+    }
     var adj = this.adjacentChars(view, range);
     var pad = (!adj.inCode && normalized.indexOf('\n') < 0)
-      ? computePasteSpaces(adj.prev, normalized, adj.next)
+      ? computePasteSpaces(adj.prev, normalized, adj.next, {
+          enabled: this.isSmartPasteSpacesEnabled(),
+          beforeText: adj.beforeText,
+          afterText: adj.afterText
+        })
       : { before: '', after: '' };
-    this.exec('insertText', pad.before + normalized + pad.after);
-    this.finishRichInput(view, STRUCTURAL_HISTORY, false);
+    var inserted = pad.before + normalized + pad.after;
+    this.exec('insertText', inserted);
+    this.finishRichInput(view, STRUCTURAL_HISTORY, false, inserted);
+  };
+
+  Editor.prototype.tryPasteInGuardedSpan = function (view, range, plain, fallbackMd) {
+    var sel = global.getSelection();
+    if (!view || !range || !sel) return { handled: false, range: range };
+    var pasteStartEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    var pasteEndEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+
+    // 1b. Pasting inside an in-place HTML comment (.mf-comment): step outside at edges, sanitize '-->' inside body
+    var inPasteComment = pasteStartEl && pasteStartEl.closest ? pasteStartEl.closest('.mf-comment') : null;
+    if (inPasteComment && inPasteComment === (pasteEndEl && pasteEndEl.closest ? pasteEndEl.closest('.mf-comment') : null)) {
+      var steppedOutside = false;
+      if (range.collapsed) {
+        var cOpen = inPasteComment.querySelector(':scope > .mf-comment-open');
+        var cClose = inPasteComment.querySelector(':scope > .mf-comment-close');
+        if (cOpen && cOpen.contains(range.startContainer) && range.startOffset === 0) {
+          var rOutL = document.createRange(); rOutL.setStartBefore(inPasteComment); rOutL.collapse(true);
+          sel.removeAllRanges(); sel.addRange(rOutL);
+          range = rOutL;
+          steppedOutside = true;
+        } else if (cClose && cClose.contains(range.startContainer) && range.startOffset >= (range.startContainer.nodeType === 3 ? range.startContainer.nodeValue.length : cClose.childNodes.length)) {
+          var rOutR = document.createRange(); rOutR.setStartAfter(inPasteComment); rOutR.collapse(true);
+          sel.removeAllRanges(); sel.addRange(rOutR);
+          range = rOutR;
+          steppedOutside = true;
+        }
+      }
+      if (!steppedOutside) {
+        var commentPasteText = plain || fallbackMd || '';
+        var inBodyOnly = !!(pasteStartEl.closest('.mf-comment-body') && pasteEndEl.closest('.mf-comment-body'));
+        if (inBodyOnly) {
+          commentPasteText = commentPasteText.replace(/-->/g, '-- >');
+          var hostP = inPasteComment.parentElement;
+          var standaloneComment = !!(hostP && hostP.tagName === 'P' && hostP.parentElement === view && !inPasteComment.closest('blockquote,li') &&
+            Array.prototype.every.call(hostP.childNodes, function (ch) {
+              return ch === inPasteComment || (ch.nodeType === 3 && !ch.nodeValue.replace(/[\u200b \t]/g, ''));
+            }));
+          if (inPasteComment.closest('h1,h2,h3,h4,h5,h6,td,th')) {
+            commentPasteText = commentPasteText.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+          } else if (!standaloneComment) {
+            commentPasteText = commentPasteText.replace(/\n(?:[ \t]*\n)+/g, '\n');
+          }
+        }
+        if (commentPasteText) {
+          this.exec('insertText', commentPasteText);
+          this.finishRichInput(view, STRUCTURAL_HISTORY, false, commentPasteText);
+        }
+        return { handled: true, range: range };
+      }
+    }
+
+    // 1c. Pasting inside an inline raw HTML tag (.mf-inline-html-raw): step outside at edges, flatten to single line inside
+    var inPasteRawHtml = pasteStartEl && pasteStartEl.closest ? pasteStartEl.closest('.mf-inline-html-raw') : null;
+    if (inPasteRawHtml && inPasteRawHtml === (pasteEndEl && pasteEndEl.closest ? pasteEndEl.closest('.mf-inline-html-raw') : null)) {
+      var steppedOutRaw = false;
+      if (range.collapsed) {
+        var rRawPre = document.createRange();
+        rRawPre.selectNodeContents(inPasteRawHtml);
+        rRawPre.setEnd(range.startContainer, range.startOffset);
+        var rawOff = rRawPre.toString().replace(/\u200b/g, '').length;
+        var rawLen = (inPasteRawHtml.textContent || '').replace(/\u200b/g, '').length;
+        if (rawOff === 0) {
+          var rRawL = document.createRange(); rRawL.setStartBefore(inPasteRawHtml); rRawL.collapse(true);
+          sel.removeAllRanges(); sel.addRange(rRawL);
+          range = rRawL;
+          steppedOutRaw = true;
+        } else if (rawOff >= rawLen) {
+          var rRawR = document.createRange(); rRawR.setStartAfter(inPasteRawHtml); rRawR.collapse(true);
+          sel.removeAllRanges(); sel.addRange(rRawR);
+          range = rRawR;
+          steppedOutRaw = true;
+        }
+      }
+      if (!steppedOutRaw) {
+        var rawHtmlPaste = (plain || fallbackMd || '').replace(/[ \t]*\n[ \t\n]*/g, ' ');
+        if (rawHtmlPaste) {
+          this.exec('insertText', rawHtmlPaste);
+          this.finishRichInput(view, STRUCTURAL_HISTORY, false, rawHtmlPaste);
+        }
+        return { handled: true, range: range };
+      }
+    }
+
+    // 1d. Pasting inside a Level-2 muted delimiter (.mf-delimiter / .mf-raw-delim): single-line text only, block cross-boundary
+    var sDelim = pasteStartEl && pasteStartEl.closest ? pasteStartEl.closest('.mf-delimiter, .mf-raw-delim') : null;
+    var eDelim = pasteEndEl && pasteEndEl.closest ? pasteEndEl.closest('.mf-delimiter, .mf-raw-delim') : null;
+    if (sDelim || eDelim) {
+      if (sDelim && sDelim === eDelim) {
+        var isUrlDelim = sDelim.classList.contains('mf-delimiter-url');
+        var delimPaste = plain || fallbackMd || '';
+        delimPaste = isUrlDelim ? delimPaste.replace(/[\r\n]+/g, '') : delimPaste.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+        if (delimPaste) {
+          this.exec('insertText', delimPaste);
+          this.finishRichInput(view, STRUCTURAL_HISTORY, false, delimPaste);
+        }
+      }
+      return { handled: true, range: range };
+    }
+
+    return { handled: false, range: range };
+  };
+
+  Editor.prototype.insertInlineMarkdown = function (view, inlineMd) {
+    var md = String(inlineMd || '').replace(/\r\n?/g, '\n');
+    if (!md || !view) return false;
+    var sel = global.getSelection();
+    if (!sel || !sel.rangeCount) return false;
+    var range = sel.getRangeAt(0);
+    if (!view.contains(range.commonAncestorContainer)) return false;
+
+    this.syncRichHistoryCaret(view);
+    var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    var inTableCell = !!(startEl && startEl.closest && startEl.closest('td,th'));
+    if (inTableCell) md = md.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+
+    var adj = this.adjacentChars(view, range);
+    var rendered = MF.inline.render(md, this.ui.getRenderOpts());
+    var tmp = document.createElement('div');
+    tmp.innerHTML = rendered;
+    var plainProbe = (tmp.textContent || '').replace(/\u200b/g, '');
+    var pad = (!adj.inCode && md.indexOf('\n') < 0)
+      ? computePasteSpaces(adj.prev, plainProbe, adj.next, {
+          enabled: this.isSmartPasteSpacesEnabled(),
+          beforeText: adj.beforeText,
+          afterText: adj.afterText
+        })
+      : { before: '', after: '' };
+    if (pad.before) tmp.insertBefore(document.createTextNode(pad.before), tmp.firstChild);
+    if (pad.after) tmp.appendChild(document.createTextNode(pad.after));
+
+    this.updateInlineMarkers(null, []);
+    range.deleteContents();
+    var frag = document.createDocumentFragment();
+    var lastInserted = null;
+    while (tmp.firstChild) {
+      lastInserted = tmp.firstChild;
+      frag.appendChild(lastInserted);
+    }
+    if (!lastInserted) return false;
+    range.insertNode(frag);
+
+    var caretRange = document.createRange();
+    if (lastInserted.nodeType === 3) {
+      caretRange.setStart(lastInserted, lastInserted.nodeValue.length);
+    } else {
+      var nextSib = lastInserted.nextSibling;
+      if (nextSib && nextSib.nodeType === 3) {
+        caretRange.setStart(nextSib, nextSib.nodeValue.charAt(0) === '\u200b' ? 1 : 0);
+      } else {
+        var zw = document.createTextNode('\u200b');
+        lastInserted.parentNode.insertBefore(zw, nextSib);
+        caretRange.setStart(zw, 1);
+      }
+    }
+    caretRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(caretRange);
+
+    this.prepareFootnoteRefs(view);
+    this.normalizeRichView(view);
+    this.syncEmptyBlockState(this.editing, view);
+    this.markChanged(STRUCTURAL_HISTORY);
+    this.updateContext();
+    return true;
+  };
+
+  function isBlockLevelMarkdown(md) {
+    if (!md) return false;
+    var trimmed = md.replace(/^\n+|\n+$/g, '');
+    if (!trimmed) return false;
+    if (trimmed.indexOf('\n') >= 0) return true;
+    if (MF.RE) {
+      if (MF.RE.atx && MF.RE.atx.test(trimmed)) return true;
+      if (MF.RE.fence && MF.RE.fence.test(trimmed)) return true;
+      if (MF.RE.mathFence && MF.RE.mathFence.test(trimmed)) return true;
+      if (MF.RE.hr && MF.RE.hr.test(trimmed)) return true;
+      if (MF.RE.quote && MF.RE.quote.test(trimmed)) return true;
+      if (MF.RE.ul && MF.RE.ul.test(trimmed)) return true;
+      if (MF.RE.ol && MF.RE.ol.test(trimmed)) return true;
+      if (MF.RE.refdef && MF.RE.refdef.test(trimmed)) return true;
+      if (MF.RE.fndef && MF.RE.fndef.test(trimmed)) return true;
+    }
+    if (/^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*][ \t]|\d{1,9}[.)][ \t]|```|~~~|\$\$|---|\*\*\*|___|\|.+\|)/.test(trimmed)) return true;
+    if (MF.startsHtmlBlock && MF.startsHtmlBlock(trimmed) && !/^ {0,3}<!--[\s\S]*?-->[ \t]*$/.test(trimmed)) return true;
+    return false;
+  }
+
+  Editor.prototype.pasteRawBlockText = function (rawText, replacingDocSelection) {
+    var rawEl = this.viewport.getMountedElement(this.editing);
+    var rawTa = rawEl && (rawEl.querySelector('.mf-code-area, .mf-math-area') || rawEl.querySelector('.mf-src'));
+    if (!rawTa) return false;
+    var rawBlock = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
+    var containedRaw = !!(rawTa.classList.contains('mf-src') && rawBlock &&
+      Editor._internal && Editor._internal.isContainedRawType && Editor._internal.isContainedRawType(rawBlock.type) &&
+      (!this.ui || !this.ui.getMode || this.ui.getMode() !== 'source'));
+    var text = String(rawText || '').replace(/\r\n?/g, '\n');
+    if (containedRaw && this.sanitizeRawSrcPaste) {
+      text = this.sanitizeRawSrcPaste(rawTa, text);
+      if (text === null) return true;
+    }
+    this.replaceRawSelection(rawTa, text, rawTa.selectionStart, rawTa.selectionEnd);
+    return true;
+  };
+
+  Editor.prototype.pastePlainText = function (text) {
+    var plain = String(text || '').replace(/\r\n?/g, '\n');
+    if (!plain) return false;
+    var replacingDocSelection = this.editing < 0 && this.activeDocSelectionBounds();
+    if (replacingDocSelection && !this.deleteContentSelection()) return false;
+    if (this.editing < 0 && this.lastIndex >= 0) this.enter(this.lastIndex);
+    if (this.editing < 0) return false;
+    if (!this.rich) return this.pasteRawBlockText(plain, replacingDocSelection);
+
+    var view = this.activeView();
+    if (!view) return false;
+    this.syncRichHistoryCaret(view);
+    var sel = global.getSelection();
+    if (!sel || !sel.rangeCount || !view.contains(sel.anchorNode)) {
+      this.placeCaret(view, false);
+      sel = global.getSelection();
+    }
+    if (!sel || !sel.rangeCount) return false;
+    var guarded = this.tryPasteInGuardedSpan(view, sel.getRangeAt(0), plain, '');
+    if (guarded.handled) return true;
+    this.insertSmartPlainText(view, plain);
+    return true;
+  };
+
+  Editor.prototype.pasteMarkdownText = function (text) {
+    var md = String(text || '').replace(/\r\n?/g, '\n');
+    if (!md) return false;
+    var replacingDocSelection = this.editing < 0 && this.activeDocSelectionBounds();
+    if (replacingDocSelection && !this.deleteContentSelection()) return false;
+    if (this.editing < 0) {
+      if (this.lastIndex >= 0) this.enter(this.lastIndex);
+      else if (this.doc && this.doc.blockCount && this.doc.blockCount() > 0) this.enter(0, { atStart: true });
+    }
+    if (this.editing < 0) return false;
+    if (!this.rich) return this.pasteRawBlockText(md, replacingDocSelection);
+
+    var view = this.activeView();
+    if (!view) return false;
+    this.syncRichHistoryCaret(view);
+    var sel = global.getSelection();
+    if (!sel || !sel.rangeCount || !view.contains(sel.anchorNode)) {
+      this.placeCaret(view, false);
+      sel = global.getSelection();
+    }
+    if (!sel || !sel.rangeCount) return false;
+    var guarded = this.tryPasteInGuardedSpan(view, sel.getRangeAt(0), md, md);
+    if (guarded.handled) return true;
+    var range = guarded.range;
+    var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    var inTableCell = !!(startEl && startEl.closest && startEl.closest('td,th'));
+    var inInlineCode = !!(startEl && startEl.closest && startEl.closest('code:not([data-mf-raw-open]),pre'));
+    if (inInlineCode) {
+      this.insertSmartPlainText(view, md);
+      return true;
+    }
+    if (inTableCell || !isBlockLevelMarkdown(md)) {
+      return this.insertInlineMarkdown(view, md);
+    }
+    this.pasteMarkdownBlocks(md);
+    return true;
   };
 
   Editor.prototype.onPaste = function (e) {
@@ -122,21 +412,19 @@
     if (view) this.syncRichHistoryCaret(view);
 
     var mfMd = cd.getData(TIMAEUS_MARKDOWN) || '';
+    var mfInlineMd = cd.getData(TIMAEUS_INLINE_MARKDOWN) || '';
     var plain = (cd.getData('text/plain') || '').replace(/\r\n?/g, '\n');
     if (!this.rich) {
-      if (replacingDocSelection) {
-        var el = this.viewport.getMountedElement(this.editing);
-        var ta = el && (el.querySelector('.mf-code-area, .mf-math-area') || el.querySelector('.mf-src'));
-        if (ta) {
-          e.preventDefault();
-          this.replaceRawSelection(ta, mfMd || plain, ta.selectionStart, ta.selectionEnd);
-        }
+      var rawEl = this.viewport.getMountedElement(this.editing);
+      var rawTa = rawEl && (rawEl.querySelector('.mf-code-area, .mf-math-area') || rawEl.querySelector('.mf-src'));
+      var rawBlock = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
+      var containedRaw = !!(rawTa && rawTa.classList.contains('mf-src') && rawBlock &&
+        Editor._internal && Editor._internal.isContainedRawType && Editor._internal.isContainedRawType(rawBlock.type) &&
+        (!this.ui || !this.ui.getMode || this.ui.getMode() !== 'source'));
+      if (rawTa && (replacingDocSelection || containedRaw)) {
+        e.preventDefault();
+        this.pasteRawBlockText(mfMd || mfInlineMd || plain, replacingDocSelection);
       }
-      return;
-    }
-    if (mfMd) {
-      e.preventDefault();
-      this.pasteMarkdownBlocks(mfMd);
       return;
     }
     var html = cd.getData('text/html') || '';
@@ -145,31 +433,35 @@
     if (!sel || !sel.rangeCount) return;
     var range = sel.getRangeAt(0);
 
-    // 2. Pasting a URL while text is selected -> turn selection into [text](url)!
-    if (!range.collapsed && /^https?:\/\/\S+$/i.test(plain.trim())) {
+    // 1b-1d. Guarded spans (.mf-comment, .mf-inline-html-raw, .mf-delimiter, .mf-raw-delim)
+    var guarded = this.tryPasteInGuardedSpan(view, range, plain, mfMd || mfInlineMd);
+    if (guarded.handled) {
       e.preventDefault();
-      var url = plain.trim();
-      var a = this.insertInline(range, 'a', 'mf-link', false);
-      this.setLinkUrl(a, url);
-      this.markChanged();
+      return;
+    }
+    range = guarded.range;
+    var pasteStartEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    var inTableCell = !!(pasteStartEl && pasteStartEl.closest && pasteStartEl.closest('td,th'));
+
+    if (mfMd && !inTableCell) {
+      e.preventDefault();
+      this.pasteMarkdownBlocks(mfMd);
+      return;
+    }
+    if (mfInlineMd && !(pasteStartEl && pasteStartEl.closest && pasteStartEl.closest('code:not([data-mf-raw-open]),pre'))) {
+      e.preventDefault();
+      this.insertInlineMarkdown(view, mfInlineMd);
       return;
     }
 
-    // 3. Multi-line Markdown block paste in a paragraph (fences, headings, tables, lists)
-    if (!html && (/\n[ \t]*\n/.test(plain) ||
-        (/\n/.test(plain) && /(?:^|\n)(?:#{1,6} |\x60{3}|[-*+] |\d+\. |> |\|.+\|)/.test(plain)))) {
-      e.preventDefault();
-      this.pasteMarkdownBlocks(plain);
-      return;
-    }
-
+    // 2. External plain-text paste strictly obeys Level-1 literal escaping (never covertly wraps URLs or parses Markdown blocks).
     var adj = this.adjacentChars(view, range);
 
     // 4. Sanitize rich HTML paste so external font/background styles and CF_HTML wrapper newlines never pollute prose
     if (html) {
       e.preventDefault();
-      var largeBlockHtml = html.length > 65536 && /<(?:p|div|h[1-6]|ul|ol|blockquote|table|pre|hr)\b/i.test(html);
-      var cleanFrag = this.cleanPastedHtml(html, plain, !largeBlockHtml && adj.hasInlineText);
+      var largeBlockHtml = !inTableCell && html.length > 65536 && /<(?:p|div|h[1-6]|ul|ol|blockquote|table|pre|hr)\b/i.test(html);
+      var cleanFrag = this.cleanPastedHtml(html, plain, !largeBlockHtml && (adj.hasInlineText || inTableCell), inTableCell);
       if (largeBlockHtml) {
         var blocks = document.createElement('div');
         blocks.innerHTML = cleanFrag;
@@ -184,18 +476,24 @@
           this.insertSmartPlainText(view, probePlain.textContent || plain);
           return;
         }
-        var isBlockHtml = /<(?:p|div|h[1-6]|ul|ol|li|blockquote|table|pre|hr)\b/i.test(cleanFrag);
+        var isBlockHtml = !inTableCell && /<(?:p|div|h[1-6]|ul|ol|li|blockquote|table|pre|hr)\b/i.test(cleanFrag);
         var pad = { before: '', after: '' };
         if (!adj.inCode && !isBlockHtml) {
           var probe = document.createElement('div');
           probe.innerHTML = cleanFrag;
-          pad = computePasteSpaces(adj.prev, probe.textContent || '', adj.next);
+          pad = computePasteSpaces(adj.prev, probe.textContent || '', adj.next, {
+            enabled: this.isSmartPasteSpacesEnabled(),
+            beforeText: adj.beforeText,
+            afterText: adj.afterText
+          });
         }
         this.exec('insertHTML', (pad.before ? '&nbsp;' : '') + cleanFrag + (pad.after ? '&nbsp;' : ''));
         this.normalizeRichView(view);
+        if (this.wrapLevel1EscapesInView) this.wrapLevel1EscapesInView(view);
         this.prepareQuoteMarkers(view);
         if (view.querySelector('table')) this.prepareTableTools(view);
         this.markChanged();
+        this.updateContext();
       }
       return;
     }
@@ -213,6 +511,7 @@
   var SELECTION_ATOM = '.mf-math-block, .mf-math-inline, .katex, img, hr, br';
   var SELECTION_BLOCK_PREFIX = /\n|^(?:[-*+] |\d+[.)] |> |\x60{3}|\$\$|\|)/;
   var TIMAEUS_MARKDOWN = 'application/x-timaeus-markdown';
+  var TIMAEUS_INLINE_MARKDOWN = 'application/x-timaeus-inline-markdown';
 
   function isEditorChromeElement(el) {
     if (!el || el.nodeType !== 1 || !el.classList) return false;
@@ -235,7 +534,7 @@
     var INLINE_ONLY = { STRONG: 1, B: 1, EM: 1, I: 1, U: 1, DEL: 1, S: 1, STRIKE: 1, MARK: 1, CODE: 1, A: 1, SUP: 1, SUB: 1, KBD: 1, SPAN: 1, FONT: 1, SMALL: 1, ABBR: 1, CITE: 1, Q: 1 };
     function walkInline(node) {
       if (node.nodeType === 3) return (node.nodeValue || '').replace(/\u200b/g, '');
-      if (node.nodeType !== 1 || isEditorChromeElement(node)) return '';
+      if (node.nodeType !== 1 || isEditorChromeElement(node) || (node.classList && (node.classList.contains('mf-inline-html-raw') || node.classList.contains('mf-html-source') || node.classList.contains('mf-comment')))) return '';
       var tag = node.tagName;
       if (tag === 'BR') return '\n';
       if (tag === 'IMG') return node.getAttribute('alt') || '';
@@ -248,7 +547,7 @@
     }
     function walkBlock(node) {
       if (node.nodeType === 3) return (node.nodeValue || '').replace(/\u200b/g, '');
-      if (node.nodeType !== 1 || isEditorChromeElement(node)) return '';
+      if (node.nodeType !== 1 || isEditorChromeElement(node) || (node.classList && (node.classList.contains('mf-inline-html-raw') || node.classList.contains('mf-html-source') || node.classList.contains('mf-comment')))) return '';
       var tag = node.tagName;
       if (tag === 'BR') return '\n';
       if (tag === 'HR') return '---';
@@ -294,8 +593,8 @@
     if (!range) return false;
     var sEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     var eEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
-    var sMarker = sEl && sEl.closest ? sEl.closest('.mf-delimiter, .mf-quote-marker') : null;
-    var eMarker = eEl && eEl.closest ? eEl.closest('.mf-delimiter, .mf-quote-marker') : null;
+    var sMarker = sEl && sEl.closest ? sEl.closest('.mf-delimiter, .mf-quote-marker, .mf-inline-html-raw, .mf-comment') : null;
+    var eMarker = eEl && eEl.closest ? eEl.closest('.mf-delimiter, .mf-quote-marker, .mf-inline-html-raw, .mf-comment') : null;
     return !!(sMarker && sMarker === eMarker);
   };
 
@@ -308,7 +607,7 @@
       if (cur.classList && (cur.classList.contains('mf-view') || cur.classList.contains('mf-block'))) break;
       if (isEditorChromeElement(cur)) break;
       var t = cur.tagName;
-      if (/^(STRONG|B|EM|I|U|DEL|S|STRIKE|MARK|CODE|A|SUP|SUB|KBD)$/.test(t)) {
+      if (/^(STRONG|B|EM|I|U|DEL|S|STRIKE|MARK|CODE|A|SUP|SUB|KBD)$/.test(t) || cur.hasAttribute('data-mf-raw-open')) {
         if (!(t === 'CODE' && cur.parentElement && cur.parentElement.tagName === 'PRE')) wrappers.push(cur);
       }
       cur = cur.parentElement;
@@ -327,10 +626,21 @@
     var stop = this.viewport.getContent();
     div.appendChild(this.cloneRangeWithInlineAncestors(range, stop));
 
-    var drop = div.querySelectorAll(DOC_SELECTION_SKIP + ', .mf-block-blank, .mf-refdef');
+    var drop = div.querySelectorAll(DOC_SELECTION_SKIP + ', .mf-block-blank, .mf-refdef, .mf-inline-html-raw, .mf-html-source, .mf-comment');
     for (var i = 0; i < drop.length; i++) drop[i].remove();
 
-    var wrappers = div.querySelectorAll('.mf-block, .mf-view');
+    var zwEntities = div.querySelectorAll('.mf-entity-zw');
+    for (var ze = zwEntities.length - 1; ze >= 0; ze--) {
+      var zEl = zwEntities[ze];
+      var zRaw = zEl.getAttribute('data-mf-entity');
+      var zDec = (zRaw && MF.inline && MF.inline.decodeEntity) ? MF.inline.decodeEntity(zRaw) : '';
+      if (zEl.parentNode) {
+        if (zDec) zEl.parentNode.replaceChild(document.createTextNode(zDec), zEl);
+        else zEl.remove();
+      }
+    }
+
+    var wrappers = div.querySelectorAll('.mf-block, .mf-view, .mf-escape, .mf-entity, .mf-raw-delim');
     for (var w = wrappers.length - 1; w >= 0; w--) {
       var wrap = wrappers[w], parent = wrap.parentNode;
       if (!parent) continue;
@@ -347,7 +657,7 @@
     }
 
     var stripAttrs = ['data-mf-inline-id', 'data-mf-open', 'data-mf-close', 'data-mf-sep', 'data-mf-ref', 'data-mf-ref-style', 'data-mf-ref-original',
-      'data-mf-row', 'data-mf-delimiter', 'data-mf-fn-source', 'data-mf-fn-part', 'data-mf-fn-initial', 'data-task-at', 'data-mf-autolink', 'data-mf-url-text', 'data-mf-html-source', 'contenteditable', 'spellcheck'];
+      'data-mf-row', 'data-mf-delimiter', 'data-mf-fn-source', 'data-mf-fn-part', 'data-mf-fn-initial', 'data-task-at', 'data-mf-autolink', 'data-mf-url-text', 'data-mf-url-abbreviated', 'data-mf-html-source', 'data-mf-html-fallback', 'data-mf-html-kind', 'data-mf-raw-open', 'data-mf-raw-close', 'data-mf-raw-html', 'data-mf-raw-br', 'data-mf-entity', 'data-mf-empty-link', 'data-mf-empty-hashes', 'contenteditable', 'spellcheck'];
     var els = div.querySelectorAll('*');
     for (var e = 0; e < els.length; e++) {
       var el = els[e];
@@ -356,8 +666,9 @@
         var customHref = el.getAttribute('data-mf-url');
         if (customHref !== null) el.setAttribute('href', customHref);
       }
+      el.removeAttribute('data-mf-url');
       if (el.classList) {
-        el.classList.remove('mf-has-markers', 'mf-inline-context');
+        el.classList.remove('mf-has-markers', 'mf-inline-context', 'mf-h-empty', 'mf-img-empty');
         if (el.hasAttribute('class') && !el.getAttribute('class').trim()) el.removeAttribute('class');
       }
       var cellAlign = (el.tagName === 'TH' || el.tagName === 'TD') && el.style ? el.style.textAlign : '';
@@ -383,9 +694,24 @@
   Editor.prototype.writeCleanClipboard = function (e, range) {
     if (!e.clipboardData) return false;
     var payload = this.extractCleanSelection(range);
-    if (!payload.text && !payload.html) return false;
-    e.clipboardData.setData('text/plain', payload.text);
+    var anc = range.commonAncestorContainer;
+    var ancEl = anc && (anc.nodeType === 1 ? anc : anc.parentElement);
+    var inPre = !!(ancEl && ancEl.closest && ancEl.closest('pre'));
+    var mdSlice = '';
+    var hasBlockMarkup = false;
+    if (!inPre) {
+      var opts = Object.assign(this.ui.getRenderOpts(), { hadNewline: false });
+      mdSlice = this.markdownFromSelectionRange(range, opts);
+      var fragCheck = range.cloneContents();
+      hasBlockMarkup = !!(fragCheck && fragCheck.querySelector && fragCheck.querySelector('p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,table,tr,hr'));
+    }
+    if (!payload.text && !payload.html && !mdSlice) return false;
+    e.clipboardData.setData('text/plain', payload.text || (!payload.html ? mdSlice : ''));
     if (payload.html) e.clipboardData.setData('text/html', payload.html);
+    if (mdSlice) {
+      if (hasBlockMarkup || /\n[ \t]*\n/.test(mdSlice)) e.clipboardData.setData(TIMAEUS_MARKDOWN, mdSlice);
+      else e.clipboardData.setData(TIMAEUS_INLINE_MARKDOWN, mdSlice);
+    }
     e.preventDefault();
     return true;
   };
@@ -499,8 +825,13 @@
     var payload = this.extractDocSelectionPayload(bounds, markdownOnly);
     e.clipboardData.setData('text/plain', markdownOnly ? payload.markdown : payload.text);
     if (payload.html) e.clipboardData.setData('text/html', payload.html);
-    if (!markdownOnly && payload.markdown && bounds.start.blockIdx !== bounds.end.blockIdx) {
-      e.clipboardData.setData(TIMAEUS_MARKDOWN, payload.markdown);
+    if (!markdownOnly && payload.markdown) {
+      var singleBlock = bounds.start.blockIdx === bounds.end.blockIdx ? this.doc.getBlock(bounds.start.blockIdx) : null;
+      var isBlockPayload = bounds.start.blockIdx !== bounds.end.blockIdx ||
+        /\n[ \t]*\n/.test(payload.markdown) ||
+        !!(singleBlock && bounds.start.charOffset === 0 && bounds.end.charOffset === Infinity &&
+          /^(heading|quote|list|table|code|math|hr|frontmatter|refdef|html)$/.test(singleBlock.type));
+      e.clipboardData.setData(isBlockPayload ? TIMAEUS_MARKDOWN : TIMAEUS_INLINE_MARKDOWN, payload.markdown);
     }
     e.preventDefault();
     return true;
@@ -571,7 +902,13 @@
         var ownerId = delim.getAttribute('data-mf-for');
         var owner = ownerId ? view.querySelector('[data-mf-inline-id="' + ownerId + '"]') : null;
         if (!owner) return;
-        var isOpen = delim.getAttribute('data-mf-role') === 'open';
+        var role = delim.getAttribute('data-mf-role');
+        if (role === 'heading') {
+          if (isStart) delRange.setStartAfter(delim); else delRange.setEndAfter(delim);
+          return;
+        }
+        var inImgBar = !!(delim.closest && delim.closest('.mf-delimiter-img-bar'));
+        var isOpen = inImgBar || role === 'open' || role === 'escape';
         if (isStart) { if (isOpen) delRange.setStartBefore(owner); else delRange.setStartAfter(owner); }
         else { if (isOpen) delRange.setEndBefore(owner); else delRange.setEndAfter(owner); }
       }
@@ -583,17 +920,23 @@
     }
   };
 
-  Editor.prototype.cleanPastedHtml = function (html, fallbackPlain, inlineContext) {
+  Editor.prototype.cleanPastedHtml = function (html, fallbackPlain, inlineContext, inTableCell) {
     try {
       var fragment = extractHtmlFragment(html);
       var doc = new DOMParser().parseFromString(MF.sanitizeFragment(fragment), 'text/html');
       var allowed = { P: 1, BR: 1, STRONG: 1, B: 1, EM: 1, I: 1, U: 1, DEL: 1, S: 1, MARK: 1, CODE: 1, PRE: 1, A: 1, IMG: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, UL: 1, OL: 1, LI: 1, BLOCKQUOTE: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TH: 1, TD: 1, HR: 1, SUP: 1, SUB: 1, KBD: 1 };
+      var tableBlockTags = { P: 1, DIV: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, UL: 1, OL: 1, LI: 1, BLOCKQUOTE: 1, PRE: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TH: 1, TD: 1, HR: 1 };
       var dedupTags = { strong: 1, em: 1, u: 1, del: 1, mark: 1, code: 1 };
       function scrub(root, active) {
         var out = '';
         for (var i = 0; i < root.childNodes.length; i++) {
           var n = root.childNodes[i];
-          if (n.nodeType === 3) { out += MF.escapeHtml(n.nodeValue.replace(/\u200b/g, '')); continue; }
+          if (n.nodeType === 3) {
+            var tv = n.nodeValue.replace(/\u200b/g, '');
+            if (inTableCell) tv = tv.replace(/[ \t]*\r?\n[ \t\r\n]*/g, ' ');
+            out += MF.escapeHtml(tv);
+            continue;
+          }
           if (n.nodeType !== 1) continue;
           var tag = n.tagName;
           if (/^(SCRIPT|STYLE|META|LINK|HEAD|SVG)$/.test(tag)) continue;
@@ -610,7 +953,8 @@
           if (tag === 'B') low = 'strong';
           if (tag === 'I') low = 'em';
           if (tag === 'S') low = 'del';
-          if (tag === 'BR' || tag === 'HR') { out += '<' + low + '>'; continue; }
+          if (tag === 'BR') { out += inTableCell ? ' ' : '<br>'; continue; }
+          if (tag === 'HR') { out += inTableCell ? ' ' : '<hr>'; continue; }
           if (tag === 'IMG') {
             var src = MF.inline.safeUrl(n.getAttribute('src') || '');
             var alt = n.getAttribute('alt') || '';
@@ -623,6 +967,11 @@
             nextActive[low] = true;
           }
           var inner = scrub(n, nextActive);
+          if (inTableCell && tableBlockTags[tag]) {
+            var trimmedInner = inner.trim();
+            if (trimmedInner) out += (out && !/\s$/.test(out) ? ' ' : '') + trimmedInner;
+            continue;
+          }
           if (!allowed[tag]) { out += inner; continue; }
           if (dedupTags[low] && active[low]) { out += inner; continue; }
           if (tag === 'A') {
@@ -635,11 +984,13 @@
         return out;
       }
       var res = scrub(doc.body, {}).replace(/^[\r\n]+|[\r\n]+$/g, '');
+      if (inTableCell) res = res.replace(/[ \t]*\r?\n[ \t\r\n]*/g, ' ').replace(/ {2,}/g, ' ');
       if (inlineContext) {
         var singleP = /^<p>([\s\S]*)<\/p>$/i.exec(res);
         if (singleP && !/<p\b|<\/p>/i.test(singleP[1])) res = singleP[1];
       }
       var plainStr = String(fallbackPlain || '').replace(/\u200b/g, '');
+      if (inTableCell) plainStr = plainStr.replace(/[ \t]*\r?\n[ \t\r\n]*/g, ' ');
       if (!/^[ \t\u00a0]/.test(plainStr)) res = res.replace(/^(?:[ \t\u00a0]|&nbsp;)+/, '');
       if (!/[ \t\u00a0]$/.test(plainStr)) res = res.replace(/(?:[ \t\u00a0]|&nbsp;)+$/, '');
       return res || MF.escapeHtml(plainStr);
@@ -1222,7 +1573,7 @@
 
   Editor.prototype.isViewVisuallyEmpty = function (view) {
     if (!view) return true;
-    if (view.querySelector('h1,h2,h3,h4,h5,h6,ul,ol,blockquote,table,pre,hr,img,.katex,.mf-math-block,.mf-fnref,.mf-code-wrap,.mf-mermaid,.mf-html,.mf-frontmatter,.mf-refdef')) {
+    if (view.querySelector('h1,h2,h3,h4,h5,h6,ul,ol,blockquote,table,pre,hr,img,.katex,.mf-math-block,.mf-fnref,.mf-entity,.mf-code-wrap,.mf-mermaid,.mf-html,.mf-frontmatter,.mf-refdef')) {
       return false;
     }
     return (view.textContent || '').replace(/\u200b/g, '').length === 0;
