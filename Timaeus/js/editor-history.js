@@ -66,8 +66,9 @@
     var structure = [], indices = new Map([[clone, -1]]);
     clone.querySelectorAll('*').forEach(function (el, i) {
       el.removeAttribute('data-mf-inline-id');
+      el.removeAttribute('data-mf-find-expanded');
       el.removeAttribute('contenteditable');
-      el.classList.remove('mf-has-markers', 'mf-inline-context');
+      el.classList.remove('mf-has-markers', 'mf-inline-context', 'mf-comment-expanded');
       if (!el.classList.length) el.removeAttribute('class');
       if (el.hasAttribute('data-mf-raw-open')) {
         if (el.getAttribute('data-mf-raw-close') === '</' + el.tagName.toLowerCase() + '>') {
@@ -211,6 +212,21 @@
     }
     var anchor = resolve(caret.anchor);
     var focus = caret.anchor === caret.focus ? anchor : resolve(caret.focus);
+    if (this.expandComment) {
+      var aEl = anchor.node && (anchor.node.nodeType === 1 ? anchor.node : anchor.node.parentElement);
+      var fEl = focus.node && (focus.node.nodeType === 1 ? focus.node : focus.node.parentElement);
+      var aComm = aEl && aEl.closest ? aEl.closest('.mf-comment') : null;
+      var fComm = fEl && fEl.closest ? fEl.closest('.mf-comment') : null;
+      if (aComm && !aComm.classList.contains('mf-comment-expanded')) {
+        this.expandComment(aComm, { focus: false, preserveSelection: true, silent: true });
+        if (anchor.node === aComm && anchor.offset >= 2) anchor.offset++;
+        if (focus !== anchor && focus.node === aComm && focus.offset >= 2) focus.offset++;
+      }
+      if (fComm && fComm !== aComm && !fComm.classList.contains('mf-comment-expanded')) {
+        this.expandComment(fComm, { focus: false, preserveSelection: true, silent: true });
+        if (focus.node === fComm && focus.offset >= 2) focus.offset++;
+      }
+    }
     restoreSelectionPoints(sel, anchor.node, anchor.offset, focus.node, focus.offset);
   };
 
@@ -344,7 +360,8 @@
       this._activeCell = null;
       view.innerHTML = entry.html;
       view.querySelectorAll(RICH_FIXED_CONTENT).forEach(function (el) { el.contentEditable = 'false'; });
-      this.normalizeRichView(view); // Rebuilds footnote anchors and table tools.
+      this.normalizeRichView(view); // Rebuilds footnote anchors, comment collapse state, and table tools.
+      if (this.prepareComments) this.prepareComments(view);
       this.prepareQuoteMarkers(view);
       this.syncEmptyBlockState(idx, view);
       view.focus({ preventScroll: true });
@@ -371,6 +388,9 @@
     if (this.editing < 0 || this.composing) return false;
     if (this.rich) return this.applyRichHistory(command);
     var el = this.viewport.getMountedElement(this.editing);
+    if (el && el.classList.contains('mf-refdef-widget-editing') && this.applyRefDefHistory) {
+      return this.applyRefDefHistory(el, command);
+    }
     var ta = this.rawHistoryInput(el);
     if (!ta) return false;
     var before = ta.value;

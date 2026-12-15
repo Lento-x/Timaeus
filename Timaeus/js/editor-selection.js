@@ -416,6 +416,16 @@
     var plain = (cd.getData('text/plain') || '').replace(/\r\n?/g, '\n');
     if (!this.rich) {
       var rawEl = this.viewport.getMountedElement(this.editing);
+      if (rawEl && rawEl.classList.contains('mf-refdef-widget-editing')) {
+        var synEl = rawEl.querySelector('.mf-refdef-syntax[contenteditable="true"]');
+        if (synEl && this.onRefDefSyntaxInput) {
+          e.preventDefault();
+          var synText = (mfMd || mfInlineMd || plain).replace(/\r?\n/g, ' ');
+          document.execCommand('insertText', false, synText);
+          this.onRefDefSyntaxInput(synEl);
+          return;
+        }
+      }
       var rawTa = rawEl && (rawEl.querySelector('.mf-code-area, .mf-math-area') || rawEl.querySelector('.mf-src'));
       var rawBlock = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
       var containedRaw = !!(rawTa && rawTa.classList.contains('mf-src') && rawBlock &&
@@ -505,7 +515,7 @@
     }
   };
 
-  var EDITOR_CHROME_CLASSES = ['mf-delimiter', 'mf-quote-marker', 'mf-table-tools', 'mf-code-bar', 'mf-fn-label', 'mf-fn-back', 'mf-hash', 'mf-src-gutter'];
+  var EDITOR_CHROME_CLASSES = ['mf-delimiter', 'mf-quote-marker', 'mf-table-tools', 'mf-code-bar', 'mf-fn-label', 'mf-fn-back', 'mf-hash', 'mf-src-gutter', 'mf-comment-toggle'];
   var EDITOR_CHROME_SELECTOR = '.' + EDITOR_CHROME_CLASSES.join(', .');
   var DOC_SELECTION_SKIP = EDITOR_CHROME_SELECTOR + ', .mf-frontmatter > summary, .mf-refdef > summary, .mf-refdef-edit, script, style';
   var SELECTION_ATOM = '.mf-math-block, .mf-math-inline, .katex, img, hr, br';
@@ -1134,7 +1144,7 @@
     if (up) test.setEnd(sel.anchorNode, sel.anchorOffset);
     else test.setStart(sel.anchorNode, sel.anchorOffset);
     var frag = test.cloneContents();
-    var ignore = frag.querySelectorAll('.mf-quote-marker, .mf-delimiter, .mf-table-tools, .mf-fn-label, .mf-fn-back');
+    var ignore = frag.querySelectorAll('.mf-quote-marker, .mf-delimiter, .mf-table-tools, .mf-fn-label, .mf-fn-back, .mf-comment-toggle');
     for (var i = 0; i < ignore.length; i++) ignore[i].remove();
     if (frag.querySelector('img')) return false;
     return cleanBoundary(frag.textContent).length === 0;
@@ -1846,7 +1856,9 @@
         left -= this.doc.getBlockText(target).length;
       }
     }
-    this.viewport.scrollToIndex(target, 'nearest');
+    if (!this.viewport.getMountedElement || !this.viewport.getMountedElement(target)) {
+      if (this.viewport.scrollToIndex) this.viewport.scrollToIndex(target, 'nearest');
+    }
     this.enter(target, plan.source ? { caretOffset: plan.seamOffset + marker.length } : { atStart: true });
     var view = this.rich && this.activeView();
     if (view) {
@@ -1854,7 +1866,8 @@
       global.getSelection().collapse(point.node, point.offset);
       this.syncRichHistoryCaret(view);
     }
-    this.keepTypewriterScroll();
+    if (this.ui && this.ui.getSettings && this.ui.getSettings().typewriter) this.keepTypewriterScroll();
+    else if (this.ensureCaretVisible) this.ensureCaretVisible();
     if (!plan.source) this.ui.toast('已插入图片 ' + saved.src);
     return true;
   };
@@ -1877,9 +1890,7 @@
     var targetIdx = this.doc.mergeBlocks(startIdx, endIdx, mergedRaw);
     if (targetIdx >= 0) {
       this.endEditSession();
-      this.viewport.scrollToIndex(targetIdx, 'nearest');
-      this.enter(targetIdx, mergedRaw ? { caretOffset: seamOffset } : { atStart: true });
-      this.keepTypewriterScroll();
+      this.enterKeepingScroll(targetIdx, mergedRaw ? { caretOffset: seamOffset } : { atStart: true });
       return true;
     }
     return false;

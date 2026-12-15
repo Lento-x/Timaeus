@@ -1059,6 +1059,278 @@
   };
 
   /* ====================================================================== *
+   * Live In-Place Base64 Reference Definition Delimiter Editor
+   * ====================================================================== */
+
+  var REFDEF_DATA_IMG_RE = /^data:image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|tiff?);base64,/i;
+
+  function syntaxTextOffset(root, node, offset) {
+    if (!root || !node || !root.contains(node)) return -1;
+    try {
+      var r = document.createRange();
+      r.selectNodeContents(root);
+      r.setEnd(node, offset);
+      return r.toString().replace(/[\u200b\r]/g, '').length;
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  function setSyntaxCaretOffset(root, targetOffset) {
+    if (!root) return false;
+    var sel = global.getSelection();
+    if (!sel) return false;
+    var want = Math.max(0, targetOffset || 0);
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    var node, acc = 0, lastNode = null;
+    while ((node = walker.nextNode())) {
+      lastNode = node;
+      var val = node.nodeValue || '';
+      var visLen = val.replace(/\u200b/g, '').length;
+      if (want <= acc + visLen) {
+        var rem = want - acc, pos = 0;
+        while (rem > 0 && pos < val.length) {
+          if (val.charAt(pos++) !== '\u200b') rem--;
+        }
+        try {
+          var r = document.createRange();
+          r.setStart(node, pos);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+          return true;
+        } catch (_) { return false; }
+      }
+      acc += visLen;
+    }
+    try {
+      var rEnd = document.createRange();
+      if (lastNode) rEnd.setStart(lastNode, lastNode.nodeValue.length);
+      else rEnd.setStart(root, root.childNodes.length);
+      rEnd.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(rEnd);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  function updateRefDefCardPreview(card, fullSource, parts, opts) {
+    if (!card) return;
+    var codeEl = card.querySelector('.mf-refdef-code');
+    if (codeEl) codeEl.textContent = fullSource.slice(0, 600);
+    var preview = card.querySelector('.mf-refdef-preview');
+    var metaFull = card.querySelector('.mf-refdef-meta-full');
+    var truncEl = card.querySelector('.mf-refdef-truncated');
+    if (parts) {
+      var resolved = MF.inline && MF.inline.resolveUrl ? MF.inline.resolveUrl(parts.url, opts) : parts.url;
+      if (preview && resolved && resolved !== '#') {
+        if (preview.getAttribute('src') !== resolved) preview.setAttribute('src', resolved);
+        preview.setAttribute('alt', parts.label);
+      }
+      var m = REFDEF_DATA_IMG_RE.exec(parts.url);
+      if (m && metaFull) {
+        var mime = m[1].toUpperCase();
+        if (mime === 'JPG') mime = 'JPEG';
+        if (mime === 'TIF') mime = 'TIFF';
+        if (mime === 'X-ICON' || mime === 'VND.MICROSOFT.ICON') mime = 'ICO';
+        var bytes = Math.round((parts.url.length - m[0].length) * 3 / 4);
+        var sizeStr = MF.formatDataSize ? MF.formatDataSize(bytes) : (bytes + ' B');
+        metaFull.textContent = 'Base64 内嵌图片 · ' + mime + ' · ' + sizeStr;
+        if (truncEl) {
+          if (fullSource.length > 600) {
+            truncEl.textContent = '仅显示源码前 600 字符 · 共 ' + sizeStr;
+            truncEl.style.display = '';
+          } else {
+            truncEl.style.display = 'none';
+          }
+        }
+      }
+    }
+  }
+
+  Editor.prototype.expandRefDef = function (card) {
+    if (!card || !card.classList.contains('mf-refdef-data')) return false;
+    if (this.hideCommentTip) this.hideCommentTip();
+    card.classList.add('mf-refdef-expanded');
+    var chip = card.querySelector(':scope > .mf-refdef-chip');
+    if (chip) chip.setAttribute('aria-expanded', 'true');
+    var idx = this.blockIndexFrom(card);
+    if (idx >= 0) this.viewport.invalidate(idx);
+    return true;
+  };
+
+  Editor.prototype.collapseRefDef = function (card) {
+    if (!card || !card.classList.contains('mf-refdef-data')) return false;
+    if (this.hideCommentTip) this.hideCommentTip();
+    var idx = this.blockIndexFrom(card);
+    if (idx >= 0 && this.editing === idx) {
+      if (!this.commit(false)) return false;
+      var freshEl = this.viewport.getMountedElement(idx);
+      var freshCard = freshEl && freshEl.querySelector('.mf-refdef-data');
+      if (freshCard) {
+        freshCard.classList.remove('mf-refdef-expanded');
+        var freshChip = freshCard.querySelector(':scope > .mf-refdef-chip');
+        if (freshChip) freshChip.setAttribute('aria-expanded', 'false');
+      }
+      this.viewport.invalidate(idx);
+      return true;
+    }
+    card.classList.remove('mf-refdef-expanded');
+    var chip = card.querySelector(':scope > .mf-refdef-chip');
+    if (chip) chip.setAttribute('aria-expanded', 'false');
+    if (idx >= 0) this.viewport.invalidate(idx);
+    return true;
+  };
+
+  Editor.prototype.mountRefDefWidget = function (el, _b, raw, opts) {
+    var card = el.querySelector('.mf-refdef-data');
+    var syntaxEl = card && card.querySelector('.mf-refdef-syntax');
+    if (!card || !syntaxEl) return false;
+    el.classList.remove('mf-raw-editing');
+    el.classList.add('mf-refdef-widget-editing');
+    card.classList.add('mf-refdef-expanded');
+    var chip = card.querySelector(':scope > .mf-refdef-chip');
+    if (chip) chip.setAttribute('aria-expanded', 'true');
+
+    var body = rawBody(raw);
+    var parts = MF.parseRefDefParts ? MF.parseRefDefParts(body) : null;
+    var savedUrl = null, abbrUrl = null;
+    if (parts && /^data:image\//i.test(parts.url) && parts.url.length > 96) {
+      savedUrl = parts.url;
+      abbrUrl = MF.abbreviateRefDefUrl ? MF.abbreviateRefDefUrl(parts.url) : parts.url;
+    }
+
+    var clickedOffset = -1;
+    if (opts && opts.range && syntaxEl.contains(opts.range.startContainer)) {
+      clickedOffset = syntaxTextOffset(syntaxEl, opts.range.startContainer, opts.range.startOffset);
+    }
+    syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml
+      ? MF.renderRefDefSyntaxHtml(parts, abbrUrl || (parts ? parts.url : null), body)
+      : MF.escapeHtml(body);
+    syntaxEl.contentEditable = 'true';
+
+    var initOffset = clickedOffset >= 0
+      ? clickedOffset
+      : (opts && opts.caretOffset != null
+          ? opts.caretOffset
+          : (parts ? (parts.open.length + parts.label.length) : syntaxEl.textContent.length));
+    initOffset = Math.max(0, Math.min(initOffset, syntaxEl.textContent.length));
+    syntaxEl._refdefState = {
+      savedUrl: savedUrl,
+      abbrUrl: abbrUrl,
+      initialSource: body,
+      history: [{ display: syntaxEl.textContent, offset: initOffset }],
+      pos: 0
+    };
+
+    if (!opts || opts.focus !== false) {
+      try { syntaxEl.focus({ preventScroll: true }); } catch (_) { syntaxEl.focus(); }
+      setSyntaxCaretOffset(syntaxEl, initOffset);
+    }
+    return true;
+  };
+
+  Editor.prototype._applyRefDefSyntaxDisplay = function (el, syntaxEl, displayText, caretOffset, recordHistory) {
+    var st = syntaxEl._refdefState;
+    var ta = el && el.querySelector('.mf-src');
+    if (!st || !ta) return;
+    var cleanDisplay = String(displayText || '').replace(/[\u200b\r]/g, '');
+    var full = cleanDisplay;
+    if (st.savedUrl && st.abbrUrl && cleanDisplay.indexOf(st.abbrUrl) >= 0) {
+      full = cleanDisplay.replace(st.abbrUrl, st.savedUrl);
+    }
+    var parts = MF.parseRefDefParts ? MF.parseRefDefParts(full) : null;
+    var nextDisplayUrl = null;
+    if (parts) {
+      if (/^data:image\//i.test(parts.url) && parts.url.length > 96) {
+        st.savedUrl = parts.url;
+        st.abbrUrl = MF.abbreviateRefDefUrl ? MF.abbreviateRefDefUrl(parts.url) : parts.url;
+        nextDisplayUrl = st.abbrUrl;
+      } else {
+        nextDisplayUrl = parts.url;
+      }
+    }
+    syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml
+      ? MF.renderRefDefSyntaxHtml(parts, parts ? nextDisplayUrl : null, cleanDisplay)
+      : MF.escapeHtml(cleanDisplay);
+    var finalDisplay = syntaxEl.textContent;
+    var clampedCaret = Math.max(0, Math.min(caretOffset == null ? finalDisplay.length : caretOffset, finalDisplay.length));
+    setSyntaxCaretOffset(syntaxEl, clampedCaret);
+
+    ta.value = full;
+    updateRefDefCardPreview(el.querySelector('.mf-refdef-data'), full, parts, this.ui.getRenderOpts());
+
+    if (recordHistory) {
+      var cur = st.history[st.pos];
+      if (!cur || cur.display !== finalDisplay) {
+        st.history = st.history.slice(0, st.pos + 1);
+        st.history.push({ display: finalDisplay, offset: clampedCaret });
+        if (st.history.length > 120) st.history.shift();
+        st.pos = st.history.length - 1;
+      }
+    }
+
+    var changed = ta.value !== st.initialSource;
+    if (changed !== this.changed) {
+      this.changed = changed;
+      this.window.onDirtyChange();
+    } else {
+      this.ui.updateChrome();
+    }
+    this.window.scheduleAutoSave();
+    this.viewport.invalidate(this.editing);
+  };
+
+  Editor.prototype.onRefDefSyntaxInput = function (syntaxEl) {
+    var el = syntaxEl && syntaxEl.closest('.mf-block');
+    if (!el || this.editing < 0 || this.viewport.getMountedElement(this.editing) !== el) return;
+    var sel = global.getSelection();
+    var off = sel && sel.rangeCount && syntaxEl.contains(sel.anchorNode)
+      ? syntaxTextOffset(syntaxEl, sel.anchorNode, sel.anchorOffset)
+      : syntaxEl.textContent.length;
+    this._applyRefDefSyntaxDisplay(el, syntaxEl, syntaxEl.textContent, off, true);
+  };
+
+  Editor.prototype.applyRefDefHistory = function (el, command) {
+    var syntaxEl = el && el.querySelector('.mf-refdef-syntax');
+    var st = syntaxEl && syntaxEl._refdefState;
+    if (!st) return false;
+    var next = command === 'undo' ? st.pos - 1 : st.pos + 1;
+    if (next < 0 || next >= st.history.length) {
+      if (this.changed || !(command === 'undo' ? this.doc.canUndo() : this.doc.canRedo()) || !this.commit(false)) return false;
+      return this.doc[command]();
+    }
+    st.pos = next;
+    var entry = st.history[next];
+    try { syntaxEl.focus({ preventScroll: true }); } catch (_) { syntaxEl.focus(); }
+    this._applyRefDefSyntaxDisplay(el, syntaxEl, entry.display, entry.offset, false);
+    return true;
+  };
+
+  Editor.prototype.onRefDefSyntaxKey = function (e, syntaxEl) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      var low = e.key.toLowerCase();
+      if (!e.shiftKey && low === 'z') { e.preventDefault(); this.doc.undo(); return; }
+      if ((e.shiftKey && low === 'z') || (!e.shiftKey && low === 'y')) { e.preventDefault(); this.doc.redo(); return; }
+      if (e.key === 'Enter') { e.preventDefault(); this.commit(false); return; }
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      this.commit(true);
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      this.commit(false);
+      return;
+    }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+    }
+  };
+
+  /* ====================================================================== *
    * Single-Block Containment for Raw .mf-src Boxes (html / frontmatter / refdef)
    * ====================================================================== */
 
@@ -1276,9 +1548,7 @@
     if (curIdx < 0) return false;
     var nextP = this.doc.appendEmptyParagraphAfter(curIdx);
     if (nextP >= 0) {
-      this.viewport.scrollToIndex(nextP, 'nearest');
-      this.enter(nextP, { atStart: true });
-      this.keepTypewriterScroll();
+      this.enterKeepingScroll(nextP, { atStart: true });
       return true;
     }
     return false;
@@ -1293,9 +1563,7 @@
     if (curIdx < 0) return false;
     var prevP = this.doc.insertEmptyParagraphBefore(curIdx);
     if (prevP >= 0) {
-      this.viewport.scrollToIndex(prevP, 'nearest');
-      this.enter(prevP, { atStart: true });
-      this.keepTypewriterScroll();
+      this.enterKeepingScroll(prevP, { atStart: true });
       return true;
     }
     return false;
@@ -1389,9 +1657,10 @@
     }
 
     var hasNext = !!(this.doc && this.doc.blockCount && idx + 1 < this.doc.blockCount());
+    var local = null;
     if (hasNext && MF.relex) {
       var syntax = this.ui && this.ui.getRenderOpts ? this.ui.getRenderOpts() : {};
-      var local = MF.relex(val + '\n', idx === 0 ? 0 : 1, true, syntax);
+      local = MF.relex(val + '\n', idx === 0 ? 0 : 1, true, syntax);
       var lastLocal = local.length ? local[local.length - 1] : null;
       if (lastLocal && ((lastLocal.type === 'code' && !lastLocal.indented && !lastLocal.closed) ||
           (lastLocal.type === 'math' && !lastLocal.oneLine && !lastLocal.closed))) {
@@ -1409,9 +1678,14 @@
     if (hasNext) {
       var nextBlock = this.doc.getBlock(idx + 1);
       if (nextBlock && nextBlock.type !== 'blank' && !info.closed) {
-        var eol = (oldRaw.match(/\r\n|\r|\n/) || ['\n'])[0];
-        if (!newRaw.endsWith(eol)) newRaw += eol;
-        newRaw += eol;
+        var nonBlankLocal = local ? local.filter(function (lb) { return lb.type !== 'blank'; }) : null;
+        var selfTerminatedRefDef = b.type === 'refdef' && nonBlankLocal &&
+          nonBlankLocal.length === 1 && nonBlankLocal[0].type === 'refdef';
+        if (!selfTerminatedRefDef) {
+          var eol = (oldRaw.match(/\r\n|\r|\n/) || ['\n'])[0];
+          if (!newRaw.endsWith(eol)) newRaw += eol;
+          newRaw += eol;
+        }
       }
     }
     return newRaw;

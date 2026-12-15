@@ -354,6 +354,8 @@
       group.spans.entity = this.makeDelimiter(owner, 'entity', entRaw);
       parent.insertBefore(group.spans.entity, owner.nextSibling);
     } else if (isHeadingOwner(owner)) {
+      var staleHead = owner.querySelectorAll(':scope > .mf-delimiter-heading');
+      for (var sh = 0; sh < staleHead.length; sh++) staleHead[sh].remove();
       var lvl = parseInt(owner.tagName.slice(1), 10) || 1;
       var hashes = new Array(lvl + 1).join('#') + ' ';
       var selH = global.getSelection();
@@ -2449,6 +2451,9 @@
     if (createdEl && createdEl.classList && createdEl.classList.contains('mf-fnref')) {
       this.prepareFootnoteRefs(container);
     }
+    if (createdEl && createdEl.classList && createdEl.classList.contains('mf-comment')) {
+      this.prepareComments(container);
+    }
 
     // Place caret cleanly inside/after the newly reconciled construct
     if (afterCaretNode) {
@@ -3453,10 +3458,66 @@
   /* ====================================================================== *
    * In-Place Rich HTML Comment Editing (.mf-comment)
    * ====================================================================== */
+  function commentAriaLabel(body) {
+    var s = String(body || '');
+    if (s.trim() === '') return '空 HTML 注释，点击展开';
+    var lines = s.split('\n').length;
+    return lines > 1 ? ('HTML 注释（' + lines + ' 行），点击展开') : 'HTML 注释，点击展开';
+  }
+
+  function makeCommentToggle() {
+    var tog = document.createElement('span');
+    tog.className = 'mf-comment-toggle';
+    tog.contentEditable = 'false';
+    tog.setAttribute('role', 'button');
+    tog.setAttribute('aria-label', '收起 HTML 注释');
+    return tog;
+  }
+
+  function commentPreviewSnippet(body) {
+    var s = String(body || '');
+    if (s.trim() === '') return '';
+    var multiLine = s.indexOf('\n') >= 0;
+    var firstLine = '';
+    var parts = s.split('\n');
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].trim() !== '') { firstLine = parts[i].replace(/\s+/g, ' ').trim(); break; }
+    }
+    var units = 0, cut = 0;
+    for (var j = 0; j < firstLine.length; j++) {
+      units += firstLine.charCodeAt(j) > 0x2e7f ? 2 : 1;
+      if (units > 12) break;
+      cut = j + 1;
+    }
+    var truncated = cut < firstLine.length || multiLine;
+    var head = firstLine.slice(0, cut).replace(/\s+$/, '');
+    return head + (truncated ? '…' : '');
+  }
+
+  function syncCommentMeta(c, bodyText) {
+    if (!c) return;
+    var body = bodyText != null ? String(bodyText) : '';
+    var isEmpty = body.trim() === '';
+    if (isEmpty) {
+      c.setAttribute('data-mf-comment-empty', '1');
+      c.removeAttribute('data-mf-comment-lines');
+      c.removeAttribute('data-mf-preview');
+    } else {
+      c.removeAttribute('data-mf-comment-empty');
+      var lines = body.split('\n').length;
+      if (lines > 1) c.setAttribute('data-mf-comment-lines', String(lines));
+      else c.removeAttribute('data-mf-comment-lines');
+      c.setAttribute('data-mf-preview', commentPreviewSnippet(body));
+    }
+    c.removeAttribute('title');
+    c.setAttribute('aria-label', commentAriaLabel(body));
+  }
+
   function commentFullText(node) {
     if (!node) return '';
     if (node.nodeType === 3) return (node.nodeValue || '').replace(/\u200b/g, '');
     if (node.nodeType !== 1 && node.nodeType !== 11) return '';
+    if (node.nodeType === 1 && node.classList && node.classList.contains('mf-comment-toggle')) return '';
     if (node.nodeType === 1 && node.tagName === 'BR') return '\n';
     var out = '';
     for (var i = 0; i < node.childNodes.length; i++) out += commentFullText(node.childNodes[i]);
@@ -3515,8 +3576,15 @@
   }
 
   function isCanonicalCommentEl(c, openTxt, bodyTxt, closeTxt) {
-    if (c.childNodes.length !== 3) return false;
-    var o = c.childNodes[0], b = c.childNodes[1], cl = c.childNodes[2];
+    var expanded = c.classList.contains('mf-comment-expanded');
+    var expectedLen = expanded ? 4 : 3;
+    if (c.childNodes.length !== expectedLen) return false;
+    var o = c.childNodes[0], b = c.childNodes[1];
+    var cl = expanded ? c.childNodes[3] : c.childNodes[2];
+    if (expanded) {
+      var tog = c.childNodes[2];
+      if (!tog || tog.nodeType !== 1 || !tog.classList.contains('mf-comment-toggle')) return false;
+    }
     if (o.nodeType !== 1 || !o.classList.contains('mf-comment-open') || o.childNodes.length !== 1 || o.firstChild.nodeType !== 3 || o.firstChild.nodeValue !== openTxt) return false;
     if (cl.nodeType !== 1 || !cl.classList.contains('mf-comment-close') || cl.childNodes.length !== 1 || cl.firstChild.nodeType !== 3 || cl.firstChild.nodeValue !== closeTxt) return false;
     if (b.nodeType !== 1 || !b.classList.contains('mf-comment-body')) return false;
@@ -3579,7 +3647,10 @@
         var closeTxt = m ? m[4] : degenerate[3];
         var suffix = m ? m[5] : degenerate[4];
 
-        if (!prefix && !suffix && isCanonicalCommentEl(c, openTxt, bodyTxt, closeTxt)) continue;
+        if (!prefix && !suffix && isCanonicalCommentEl(c, openTxt, bodyTxt, closeTxt)) {
+          syncCommentMeta(c, bodyTxt);
+          continue;
+        }
 
         var parent = c.parentNode;
         var pNode = null, sNode = null;
@@ -3588,13 +3659,18 @@
           parent.insertBefore(pNode, c);
           result.spilled = true;
         }
+        var wasExpanded = c.classList.contains('mf-comment-expanded');
         c.textContent = '';
         var openEl = makeCommentPart('mf-comment-delim mf-comment-open', openTxt);
         var bodyEl = makeCommentPart('mf-comment-body', bodyTxt);
         var closeEl = makeCommentPart('mf-comment-delim mf-comment-close', closeTxt);
         c.appendChild(openEl);
         c.appendChild(bodyEl);
+        if (wasExpanded) c.appendChild(makeCommentToggle());
         c.appendChild(closeEl);
+        syncCommentMeta(c, bodyTxt);
+        if (wasExpanded) c.removeAttribute('contenteditable');
+        else c.contentEditable = 'false';
         if (suffix) {
           sNode = document.createTextNode(suffix);
           parent.insertBefore(sNode, c.nextSibling);
@@ -3711,6 +3787,7 @@
     }
 
     bodyEl.textContent = nextBody;
+    syncCommentMeta(comment, nextBody);
     if (bodyEl.firstChild) setCollapsedCaret(bodyEl.firstChild, bStart + 1);
     else setCollapsedCaret(bodyEl, 0);
     this.markChanged(STRUCTURAL_HISTORY);
@@ -3718,14 +3795,143 @@
     return true;
   };
 
+  Editor.prototype.prepareComments = function (root) {
+    if (!root || !root.querySelectorAll) return;
+    var comments = root.querySelectorAll('.mf-comment');
+    for (var i = 0; i < comments.length; i++) {
+      var c = comments[i];
+      var bodyEl = c.querySelector(':scope > .mf-comment-body');
+      syncCommentMeta(c, bodyEl ? commentFullText(bodyEl) : '');
+      if (c.classList.contains('mf-comment-expanded')) {
+        c.removeAttribute('contenteditable');
+        var closeChild = c.querySelector(':scope > .mf-comment-close');
+        var existTog = c.querySelector(':scope > .mf-comment-toggle');
+        if (!existTog) c.insertBefore(makeCommentToggle(), closeChild);
+        else if (existTog.nextSibling !== closeChild) c.insertBefore(existTog, closeChild);
+      } else {
+        var tog = c.querySelector(':scope > .mf-comment-toggle');
+        if (tog) tog.remove();
+        c.contentEditable = 'false';
+      }
+    }
+  };
+
+  Editor.prototype.expandComment = function (comment, opts) {
+    if (!comment || !comment.isConnected || !comment.classList.contains('mf-comment')) return false;
+    opts = opts || {};
+    if (this.hideCommentTip) this.hideCommentTip();
+    var view = comment.closest('.mf-view');
+    comment.classList.add('mf-comment-expanded');
+    comment.removeAttribute('data-mf-find-expanded');
+    comment.removeAttribute('contenteditable');
+    var closeExpandEl = comment.querySelector(':scope > .mf-comment-close');
+    var existExpandTog = comment.querySelector(':scope > .mf-comment-toggle');
+    if (!existExpandTog) comment.insertBefore(makeCommentToggle(), closeExpandEl);
+    else if (existExpandTog.nextSibling !== closeExpandEl) comment.insertBefore(existExpandTog, closeExpandEl);
+    var bodyEl = comment.querySelector(':scope > .mf-comment-body');
+    syncCommentMeta(comment, bodyEl ? commentFullText(bodyEl) : '');
+    if (opts.focus !== false && view) {
+      try { view.focus({ preventScroll: true }); } catch (_) { view.focus(); }
+      if (!opts.preserveSelection) {
+        if (bodyEl) {
+          if (bodyEl.firstChild && bodyEl.firstChild.nodeType === 3) {
+            setCollapsedCaret(bodyEl.firstChild, opts.atStart ? 0 : bodyEl.firstChild.nodeValue.length);
+          } else {
+            setCollapsedCaret(bodyEl, 0);
+          }
+        } else {
+          setCollapsedCaret(comment, comment.childNodes.length);
+        }
+      }
+    }
+    if (!opts.silent) {
+      var idx = view ? this.blockIndexFrom(view) : -1;
+      if (idx >= 0) this.viewport.invalidate(idx);
+      if (opts.focus !== false) this.updateContext();
+    }
+    return true;
+  };
+
+  Editor.prototype.collapseComment = function (comment, opts) {
+    if (!comment || !comment.isConnected || !comment.classList.contains('mf-comment')) return false;
+    opts = opts || {};
+    if (this.hideCommentTip) this.hideCommentTip();
+    var view = comment.closest('.mf-view');
+    var bodyEl = comment.querySelector(':scope > .mf-comment-body');
+    syncCommentMeta(comment, bodyEl ? commentFullText(bodyEl) : '');
+    var tog = comment.querySelector(':scope > .mf-comment-toggle');
+    if (tog) tog.remove();
+    comment.classList.remove('mf-comment-expanded');
+    comment.removeAttribute('data-mf-find-expanded');
+    comment.contentEditable = 'false';
+    if (opts.placeCaretAfter && comment.parentNode) {
+      if (view) {
+        try { view.focus({ preventScroll: true }); } catch (_) { view.focus(); }
+      }
+      var nextSib = comment.nextSibling;
+      if (nextSib && nextSib.nodeType === 3) {
+        setCollapsedCaret(nextSib, nextSib.nodeValue.charAt(0) === '\u200b' ? 1 : 0);
+      } else {
+        var zw = document.createTextNode('\u200b');
+        comment.parentNode.insertBefore(zw, nextSib);
+        setCollapsedCaret(zw, 1);
+      }
+    }
+    if (!opts.silent) {
+      var idx = view ? this.blockIndexFrom(view) : -1;
+      if (idx >= 0) this.viewport.invalidate(idx);
+      if (opts.placeCaretAfter) this.updateContext();
+    }
+    return true;
+  };
+
+  Editor.prototype.collapseAllComments = function (root) {
+    if (!root || !root.querySelectorAll) return false;
+    var expanded = root.querySelectorAll('.mf-comment.mf-comment-expanded');
+    if (!expanded.length) return false;
+    for (var i = 0; i < expanded.length; i++) {
+      this.collapseComment(expanded[i], { preserveSelection: true, silent: true });
+    }
+    return true;
+  };
+
+  Editor.prototype.syncExpandedComments = function (view, sel) {
+    if (!view) return false;
+    var expanded = view.querySelectorAll('.mf-comment.mf-comment-expanded');
+    if (!expanded.length) return false;
+    if (this.mouseSelecting && sel && !sel.isCollapsed) return false;
+    var range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+    var changed = false;
+    for (var i = 0; i < expanded.length; i++) {
+      var c = expanded[i];
+      if (!c.isConnected) continue;
+      var keep = false;
+      if (range) {
+        if (c.contains(range.startContainer) || c.contains(range.endContainer)) {
+          keep = true;
+        } else if (!range.collapsed) {
+          try { if (range.intersectsNode(c)) keep = true; } catch (_) {}
+        }
+      }
+      if (!keep) {
+        this.collapseComment(c, { preserveSelection: true, silent: true });
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
   Editor.prototype.handleCommentBoundaryKey = function (e, view, sel, anchor, anchorEl) {
     if (!sel || !sel.isCollapsed || e.ctrlKey || e.metaKey || e.altKey) return false;
-    if (e.key !== 'Backspace' && e.key !== 'Delete') return false;
+    if (e.key !== 'Backspace' && e.key !== 'Delete' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return false;
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.shiftKey) return false;
 
-    // 1. Inside .mf-comment: Backspace at start of body deletes last char of `<!--`; Delete at end of body deletes first char of `-->`.
+    // 1. Inside .mf-comment: Backspace/Delete/Arrow keys glide smoothly over the internal `.mf-comment-toggle`
+    //    between `.mf-comment-body` and `.mf-comment-close`, and break delimiters at body boundaries.
     var inComment = anchorEl && anchorEl.closest ? anchorEl.closest('.mf-comment') : null;
     if (inComment && view.contains(inComment)) {
       var openEl = inComment.querySelector(':scope > .mf-comment-open');
+      var bodyEl = inComment.querySelector(':scope > .mf-comment-body');
       var closeEl = inComment.querySelector(':scope > .mf-comment-close');
       var abs = commentCaretOffset(inComment, { anchorNode: anchor, anchorOffset: sel.anchorOffset });
       var full = commentFullText(inComment);
@@ -3733,6 +3939,79 @@
       var closeLen = closeEl ? cleanTextOnly(closeEl.textContent).length : 3;
       var bodyEnd = Math.max(openLen, full.length - closeLen);
 
+      if (e.key === 'ArrowRight') {
+        if (bodyEl && bodyEl.contains(anchor) && abs === bodyEnd && closeEl && closeEl.firstChild) {
+          e.preventDefault();
+          setCollapsedCaret(closeEl.firstChild, 0);
+          return true;
+        }
+        if (abs >= full.length && inComment.parentNode) {
+          e.preventDefault();
+          var nextSib = inComment.nextSibling;
+          if (nextSib && nextSib.nodeType === 3) {
+            setCollapsedCaret(nextSib, nextSib.nodeValue.charAt(0) === '\u200b' ? 1 : 0);
+          } else {
+            var zwR = document.createTextNode('\u200b');
+            inComment.parentNode.insertBefore(zwR, nextSib);
+            setCollapsedCaret(zwR, 1);
+          }
+          this.updateContext();
+          return true;
+        }
+        return false;
+      }
+      if (e.key === 'ArrowLeft') {
+        if (closeEl && closeEl.contains(anchor) && abs === bodyEnd) {
+          e.preventDefault();
+          if (bodyEl && bodyEl.firstChild && bodyEl.firstChild.nodeType === 3) {
+            setCollapsedCaret(bodyEl.firstChild, bodyEl.firstChild.nodeValue.length);
+          } else if (bodyEl) {
+            setCollapsedCaret(bodyEl, 0);
+          } else if (openEl && openEl.firstChild) {
+            setCollapsedCaret(openEl.firstChild, openEl.firstChild.nodeValue.length);
+          }
+          return true;
+        }
+        return false;
+      }
+      if (e.key === 'Delete' && abs >= full.length) {
+        if (!this.richBoundary || !this.richBoundary(view, false)) {
+          e.preventDefault();
+          var rPost = document.createRange();
+          rPost.setStartAfter(inComment);
+          rPost.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(rPost);
+          this.updateContext();
+          return true;
+        }
+        return false;
+      }
+      if (e.key === 'Backspace' && closeEl && closeEl.contains(anchor) && abs === bodyEnd && bodyEnd > openLen && bodyEl) {
+        e.preventDefault();
+        this.syncRichHistoryCaret(view);
+        var bTxt = commentFullText(bodyEl);
+        var nextBTxt = bTxt.slice(0, -1);
+        bodyEl.textContent = nextBTxt;
+        syncCommentMeta(inComment, nextBTxt);
+        if (bodyEl.firstChild) setCollapsedCaret(bodyEl.firstChild, bodyEl.firstChild.nodeValue.length);
+        else setCollapsedCaret(bodyEl, 0);
+        this.markChanged(STRUCTURAL_HISTORY);
+        return true;
+      }
+      if (e.key === 'Backspace' && abs === 0) {
+        if (!this.richBoundary || !this.richBoundary(view, true)) {
+          e.preventDefault();
+          var rPre = document.createRange();
+          rPre.setStartBefore(inComment);
+          rPre.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(rPre);
+          this.updateContext();
+          return true;
+        }
+        return false;
+      }
       if (e.key === 'Backspace' && abs === openLen && openEl && openEl.firstChild) {
         e.preventDefault();
         this.syncRichHistoryCaret(view);

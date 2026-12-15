@@ -17,7 +17,7 @@
 
   var MF = global.MF || (global.MF = {});
 
-  var LIVE_SKIP = '.mf-code-bar, .mf-table-tools, .mf-delimiter, .mf-quote-marker, .mf-fn-back, .katex, script, style';
+  var LIVE_SKIP = '.mf-code-bar, .mf-table-tools, .mf-delimiter, .mf-quote-marker, .mf-fn-back, .mf-comment-toggle, .katex, script, style';
   var SYNC_BLOCK_LIMIT = 2500;
   var CHUNK_BLOCKS = 2000;
 
@@ -885,6 +885,23 @@
     // 3. Paint all visible matches + active match (zero selection / focus disruption)
     this.paintHighlights();
 
+    // 3b. Auto-expand collapsed HTML comment when active search match lives inside it
+    var activeComm = null;
+    if (this.activeTarget && this.activeTarget.range && (!this.ui.getMode || this.ui.getMode() !== 'source')) {
+      var aStart = this.activeTarget.range.startContainer;
+      var aEl = aStart && (aStart.nodeType === 1 ? aStart : aStart.parentElement);
+      activeComm = aEl && aEl.closest ? aEl.closest('.mf-comment') : null;
+    }
+    this.collapseFindComment(activeComm);
+    if (activeComm && !activeComm.classList.contains('mf-comment-expanded')) {
+      activeComm.setAttribute('data-mf-find-expanded', '1');
+      activeComm.classList.add('mf-comment-expanded');
+      this._findExpandedComment = activeComm;
+      viewport.invalidate(idx);
+      viewport.scrollToIndex(idx, 'center');
+      this.paintHighlights();
+    }
+
     // 4. Fine-tune scroll directly to the exact match line inside tall/wide blocks
     if (this.activeTarget) {
       this.scrollTargetIntoView(this.activeTarget);
@@ -935,7 +952,29 @@
     }
   };
 
+  FindReplace.prototype.collapseFindComment = function (keepEl) {
+    var prev = this._findExpandedComment;
+    if (!prev || prev === keepEl) return;
+    this._findExpandedComment = null;
+    if (prev.isConnected && prev.hasAttribute('data-mf-find-expanded')) {
+      var sel = global.getSelection ? global.getSelection() : null;
+      var caretInside = !!(sel && sel.rangeCount && (prev.contains(sel.anchorNode) || prev.contains(sel.focusNode)));
+      prev.removeAttribute('data-mf-find-expanded');
+      if (!caretInside) {
+        var tog = prev.querySelector(':scope > .mf-comment-toggle');
+        if (tog) tog.remove();
+        prev.classList.remove('mf-comment-expanded');
+        prev.contentEditable = 'false';
+        if (this.viewport && this.editor && this.editor.blockIndexFrom) {
+          var pIdx = this.editor.blockIndexFrom(prev);
+          if (pIdx >= 0) this.viewport.invalidate(pIdx);
+        }
+      }
+    }
+  };
+
   FindReplace.prototype.clearHighlights = function () {
+    this.collapseFindComment(null);
     this.editor?.source?.()?.clearHits();
     if (this._supportsHighlight) {
       try {

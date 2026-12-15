@@ -712,6 +712,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app;
     await a.openText('<!-- 第一段第二段 -->\n\n下面的文本\n', 'comment-multiline.md', null);
     a.editor.enter(0, { atStart: true });
+    a.editor.expandComment(a.editor.activeView().querySelector('.mf-comment'));
     const bodyNode = a.editor.activeView().querySelector('.mf-comment-body').firstChild;
     const r = document.createRange(); r.setStart(bodyNode, 4); r.collapse(true);
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
@@ -734,6 +735,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app;
     await a.openText('前文<!-- 甲乙 -->后文\n', 'comment-mixed-enter.md', null);
     a.editor.enter(0, { atStart: true });
+    a.editor.expandComment(a.editor.activeView().querySelector('.mf-comment'));
     const bodyNode = a.editor.activeView().querySelector('.mf-comment-body').firstChild;
     const r = document.createRange(); r.setStart(bodyNode, 2); r.collapse(true);
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
@@ -1335,6 +1337,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const ci = a.blocks.findIndex(b => b.isComment);
     a.editor.enter(ci, { atStart: true });
     const v = a.editor.activeView();
+    a.editor.expandComment(v.querySelector('.mf-comment'));
     const d = v.querySelector('.mf-comment-delim');
     const r = document.createRange(); r.setStart(d.firstChild, 0); r.collapse(true);
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
@@ -1460,6 +1463,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     await a.openText('前<!-- 注 -->后\n', 'audit7-comment.md', null);
     a.editor.enter(0, { atStart: true });
     let v = a.editor.activeView();
+    a.editor.expandComment(v.querySelector('.mf-comment'));
     const p = v.querySelector('p');
     const body = v.querySelector('.mf-comment-body');
     let r = document.createRange(); r.setStart(p.firstChild, 0); r.setEnd(body.firstChild, 1);
@@ -1553,6 +1557,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     await a.openText('<!-- 原注 -->\n', 'audit10-comment-paste.md', null);
     a.editor.enter(0, { atStart: true });
     const v = a.editor.activeView();
+    a.editor.expandComment(v.querySelector('.mf-comment'));
     const body = v.querySelector('.mf-comment-body');
     const r = document.createRange(); r.setStart(body.firstChild, body.firstChild.nodeValue.length); r.collapse(true);
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
@@ -1817,6 +1822,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     await a.openText('<!-- 原注 -->\n', 'cp2-comm.md', null);
     a.editor.enter(0, { atStart: true });
     let v = a.editor.activeView();
+    a.editor.expandComment(v.querySelector('.mf-comment'));
     const body = v.querySelector('.mf-comment-body');
     let r = document.createRange(); r.setStart(body.firstChild, body.firstChild.nodeValue.length); r.collapse(true);
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
@@ -2035,4 +2041,465 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     urlReplaceRes.zhMd === '请查阅https://example.com/docs' &&
     urlReplaceRes.enMd === 'see https://example.com here',
     urlReplaceRes);
+
+  // ============================================================================
+  // 21. Collapsible HTML Comments (Standalone + Inline: collapsed by default,
+  //     click to expand, toggle/caret-leave/commit to collapse, clean peek & Find)
+  // ============================================================================
+
+  // 21a. Standalone multi-line & inline comments start collapsed, keep compact height, and stay collapsed while editing nearby prose
+  const collapsedInitRes = await call(async () => {
+    const a = window.__app;
+    await a.openText([
+      '<!-- 第一行',
+      '第二行',
+      '第三行',
+      '第四行 -->',
+      '',
+      '前文<!-- 行内注释 -->后文',
+      '',
+      '<!-- 行首注释 -->紧跟正文',
+      '',
+      '<!---->',
+      ''
+    ].join('\n'), 'collapsible-comments-init.md', null);
+    const proseFontSize = parseFloat(getComputedStyle(a.dom.content.querySelector('.mf-block-paragraph p')).fontSize);
+    const comments = Array.from(a.dom.content.querySelectorAll('.mf-comment'));
+    const states = comments.map(c => {
+      const o = c.querySelector('.mf-comment-open');
+      const b = c.querySelector('.mf-comment-body');
+      const cl = c.querySelector('.mf-comment-close');
+      const cs = getComputedStyle(c);
+      const rect = c.getBoundingClientRect();
+      return {
+        expanded: c.classList.contains('mf-comment-expanded'),
+        ce: c.getAttribute('contenteditable'),
+        distinctCapsule: cs.borderTopStyle === 'dashed' && cs.borderRightStyle === 'dashed' &&
+          cs.borderBottomStyle === 'dashed' && cs.borderLeftStyle === 'dashed' &&
+          cs.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+          parseFloat(cs.fontSize) < proseFontSize,
+        delimsHidden: !!(o && cl && getComputedStyle(o).display === 'none' && getComputedStyle(cl).display === 'none'),
+        preview: c.getAttribute('data-mf-preview') || '',
+        bodyDisplay: b ? getComputedStyle(b).display : '',
+        w: Math.round(rect.width),
+        h: Math.round(rect.height),
+        emptyAttr: c.getAttribute('data-mf-comment-empty') || ''
+      };
+    });
+    // Entering and typing in paragraph around inline comment must NOT expand it!
+    const pIdx = a.blocks.findIndex(b => b.type === 'paragraph' && MF.blockText(a.li, b).includes('前文'));
+    a.editor.enter(pIdx, { atStart: true });
+    document.execCommand('insertText', false, '新增');
+    const inlineStillCollapsed = !a.editor.activeView().querySelector('.mf-comment').classList.contains('mf-comment-expanded');
+    a.editor.commit(false);
+    const pMdAfterProseEdit = MF.blockText(a.li, a.blocks[pIdx]).trim();
+    return { count: comments.length, states, inlineStillCollapsed, pMdAfterProseEdit };
+  });
+  rec('Collapsible Comments #1: collapsed comments hide delimiters, render distinct recessed dashed capsule (not blockquote bar), and stay collapsed during adjacent prose edits',
+    collapsedInitRes.count === 4 &&
+    collapsedInitRes.states.every(st => !st.expanded && st.ce === 'false' && st.distinctCapsule && st.delimsHidden && st.bodyDisplay === 'none' && st.w >= 12 && st.h > 10 && st.h < 42) &&
+    collapsedInitRes.states[0].preview === '第一行…' &&
+    collapsedInitRes.states[1].preview === '行内注释' &&
+    collapsedInitRes.states[3].emptyAttr === '1' && collapsedInitRes.states[3].preview === '' &&
+    collapsedInitRes.inlineStillCollapsed &&
+    collapsedInitRes.pMdAfterProseEdit === '新增前文<!-- 行内注释 -->后文',
+    collapsedInitRes);
+
+  // 21b. Real mouse click expands standalone multi-line comment (growing height), peek+collapse keeps doc clean, editing + toggle collapses back with edits preserved
+  await call(async () => {
+    const a = window.__app;
+    await a.openText('<!-- 第一行\n第二行\n第三行\n第四行 -->\n\n下方正文\n', 'collapsible-standalone.md', null);
+  });
+  const standaloneBeforeClick = await call(() => {
+    const a = window.__app;
+    const c = a.virt.nodes.get(0).querySelector('.mf-comment');
+    const p = a.virt.nodes.get(2).querySelector('p');
+    const r = c.getBoundingClientRect();
+    const cs = getComputedStyle(c);
+    return {
+      h: Math.round(r.height),
+      fontSize: parseFloat(cs.fontSize),
+      proseFontSize: p ? parseFloat(getComputedStyle(p).fontSize) : 16,
+      x: Math.round(r.left + r.width / 2),
+      y: Math.round(r.top + r.height / 2)
+    };
+  });
+  await sendMouseClick(standaloneBeforeClick.x, standaloneBeforeClick.y);
+  const standaloneAfterClick = await call(() => {
+    const a = window.__app;
+    const c = a.editor.activeView().querySelector('.mf-comment');
+    const o = c.querySelector('.mf-comment-open');
+    const b = c.querySelector('.mf-comment-body');
+    const cl = c.querySelector('.mf-comment-close');
+    const tog = c.querySelector('.mf-comment-toggle');
+    const r = c.getBoundingClientRect();
+    const clr = cl ? cl.getBoundingClientRect() : null;
+    const tr = tog ? tog.getBoundingClientRect() : null;
+    const togStyle = tog ? getComputedStyle(tog) : null;
+    const bodyStyle = b ? getComputedStyle(b) : null;
+    const cStyle = getComputedStyle(c);
+    const sel = window.getSelection();
+    return {
+      expanded: c.classList.contains('mf-comment-expanded'),
+      ce: c.getAttribute('contenteditable'),
+      delimsVisible: !!(o && cl && getComputedStyle(o).display !== 'none' && getComputedStyle(cl).display !== 'none'),
+      bodyDisplay: bodyStyle ? bodyStyle.display : '',
+      bodyFontSize: bodyStyle ? parseFloat(bodyStyle.fontSize) : 0,
+      expandedDashed: cStyle.borderTopStyle === 'dashed' && cStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
+      toggleInsideBetweenBodyAndClose: !!(tog && b && cl && b.nextSibling === tog && tog.nextSibling === cl && tr && clr && tr.right <= clr.left + 2),
+      toggleMinimalIcon: !!(tog && tog.textContent === '' && tr && tr.width > 8 && tr.width < 28 && togStyle && togStyle.borderTopWidth === '0px'),
+      h: Math.round(r.height),
+      caretInComment: !!(sel && sel.rangeCount && c.contains(sel.anchorNode)),
+      dirtyOnPeek: a.editor.changed || a.dirty,
+      tx: tr ? Math.round(tr.left + tr.width / 2) : -1,
+      ty: tr ? Math.round(tr.top + tr.height / 2) : -1
+    };
+  });
+  // Peek and collapse via toggle button without editing -> must stay clean!
+  await sendMouseClick(standaloneAfterClick.tx, standaloneAfterClick.ty);
+  const standaloneAfterPeekCollapse = await call(() => {
+    const a = window.__app;
+    const c = a.virt.nodes.get(0).querySelector('.mf-comment');
+    const r = c.getBoundingClientRect();
+    return {
+      expanded: c.classList.contains('mf-comment-expanded'),
+      ce: c.getAttribute('contenteditable'),
+      h: Math.round(r.height),
+      dirtyAfterPeekCollapse: a.editor.changed || a.dirty,
+      x: Math.round(r.left + r.width / 2),
+      y: Math.round(r.top + r.height / 2)
+    };
+  });
+  // Click to expand again, type inside body, undo/redo, then collapse via toggle!
+  await sendMouseClick(standaloneAfterPeekCollapse.x, standaloneAfterPeekCollapse.y);
+  await sendChars('已改');
+  const standaloneEdited = await call(() => {
+    const a = window.__app;
+    const c = a.editor.activeView().querySelector('.mf-comment');
+    const tog = c.querySelector('.mf-comment-toggle');
+    const tr = tog.getBoundingClientRect();
+    return {
+      tx: Math.round(tr.left + tr.width / 2),
+      ty: Math.round(tr.top + tr.height / 2)
+    };
+  });
+  await sendMouseClick(standaloneEdited.tx, standaloneEdited.ty);
+  const standaloneFinal = await call(() => {
+    const a = window.__app;
+    const collapsedBeforeCommit = !a.editor.activeView().querySelector('.mf-comment').classList.contains('mf-comment-expanded');
+    a.editor.commit(false);
+    const collapsedAfterCommit = !a.virt.nodes.get(0).querySelector('.mf-comment').classList.contains('mf-comment-expanded');
+    return { collapsedBeforeCommit, collapsedAfterCommit, md: a.serialize() };
+  });
+  rec('Collapsible Comments #2: real click expands comment into dashed annotation panel with muted editable delimiters, recessed body size, clean peek, and toggle collapse preserving edits',
+    standaloneAfterClick.expanded && standaloneAfterClick.ce === null &&
+    standaloneAfterClick.delimsVisible && standaloneAfterClick.bodyDisplay !== 'none' &&
+    standaloneBeforeClick.fontSize < standaloneBeforeClick.proseFontSize &&
+    standaloneAfterClick.bodyFontSize < standaloneBeforeClick.proseFontSize &&
+    standaloneAfterClick.expandedDashed &&
+    standaloneAfterClick.toggleInsideBetweenBodyAndClose &&
+    standaloneAfterClick.toggleMinimalIcon &&
+    standaloneAfterClick.h > standaloneBeforeClick.h * 2 &&
+    standaloneAfterClick.caretInComment && !standaloneAfterClick.dirtyOnPeek &&
+    !standaloneAfterPeekCollapse.expanded && standaloneAfterPeekCollapse.ce === 'false' &&
+    standaloneAfterPeekCollapse.h < 42 && !standaloneAfterPeekCollapse.dirtyAfterPeekCollapse &&
+    standaloneFinal.collapsedBeforeCommit && standaloneFinal.collapsedAfterCommit &&
+    standaloneFinal.md === '<!-- 第一行\n第二行\n第三行\n第四行 已改-->\n\n下方正文\n',
+    { standaloneBeforeClick, standaloneAfterClick, standaloneAfterPeekCollapse, standaloneFinal });
+
+  // 21c. Inline comment click-to-expand, edit, and auto-collapse when clicking back into surrounding prose
+  await call(async () => {
+    const a = window.__app;
+    await a.openText('前文<!-- 甲注 -->后文\n', 'collapsible-inline.md', null);
+  });
+  const inlineCoords = await call(() => {
+    const c = window.__app.virt.nodes.get(0).querySelector('.mf-comment');
+    const r = c.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  });
+  await sendMouseClick(inlineCoords.x, inlineCoords.y);
+  await sendChars('更新');
+  const inlineAfterEdit = await call(() => {
+    const a = window.__app;
+    const v = a.editor.activeView();
+    const c = v.querySelector('.mf-comment');
+    const expanded = c.classList.contains('mf-comment-expanded');
+    // Move caret back into trailing prose '后文' -> should auto-collapse the inline comment immediately!
+    const tailText = Array.from(v.querySelector('p').childNodes).find(n => n.nodeType === 3 && n.nodeValue.includes('后文'));
+    const r = document.createRange(); r.setStart(tailText, tailText.nodeValue.length); r.collapse(true);
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    a.editor.updateContext();
+    const autoCollapsed = !c.classList.contains('mf-comment-expanded') && c.getAttribute('contenteditable') === 'false';
+    const noNativeTitle = !c.hasAttribute('title') && (c.getAttribute('aria-label') || '').includes('HTML 注释');
+    // Undo inside block should restore previous comment text and expand comment since caret returns inside it
+    a.editor.applyRichHistory('undo');
+    const expandedOnUndo = v.querySelector('.mf-comment').classList.contains('mf-comment-expanded');
+    const mdAfterUndo = MF.viewToMarkdown(v, a.editor.ui.getRenderOpts()).trim();
+    a.editor.applyRichHistory('redo');
+    a.editor.commit(false);
+    const mdFinal = a.serialize().trim();
+    return { expanded, autoCollapsed, noNativeTitle, expandedOnUndo, mdAfterUndo, mdFinal };
+  });
+  rec('Collapsible Comments #3: inline comment expands on click, auto-collapses when caret moves to prose, and integrates cleanly with Undo/Redo',
+    inlineAfterEdit.expanded && inlineAfterEdit.autoCollapsed &&
+    inlineAfterEdit.noNativeTitle &&
+    inlineAfterEdit.expandedOnUndo && inlineAfterEdit.mdAfterUndo === '前文<!-- 甲注 -->后文' &&
+    inlineAfterEdit.mdFinal === '前文<!-- 甲注 更新-->后文',
+    inlineAfterEdit);
+
+  // 21d. Find jumping to a match inside a collapsed comment auto-expands it and collapses back when Find closes
+  const findCommentRes = await call(async () => {
+    const a = window.__app;
+    await a.openText('正文段\n\n<!-- 秘密关键词 -->\n', 'collapsible-find.md', null);
+    const c0 = () => a.virt.nodes.get(2)?.querySelector('.mf-comment');
+    const beforeFind = c0() ? c0().classList.contains('mf-comment-expanded') : null;
+    a.finder.open(false);
+    a.dom.findInput.value = '秘密关键词';
+    a.finder.runFind('秘密关键词', { jump: true, sync: true });
+    const duringFind = c0() ? c0().classList.contains('mf-comment-expanded') : null;
+    a.finder.close();
+    const afterClose = c0() ? c0().classList.contains('mf-comment-expanded') : null;
+    return { beforeFind, duringFind, afterClose };
+  });
+  rec('Collapsible Comments #4: Find auto-expands collapsed HTML comment for active match and collapses back on close',
+    findCommentRes.beforeFind === false && findCommentRes.duringFind === true && findCommentRes.afterClose === false,
+    findCommentRes);
+
+  // 21e. Hovering collapsed/expanded comments displays a sleek single-line side floating hint identifying HTML comment & expand/collapse action
+  const commentHoverTipRes = await call(async () => {
+    const a = window.__app;
+    await a.openText('前文<!-- 单行注 -->后文\n\n<!-- 第一行\n第二行\n第三行 -->\n\n<!---->\n', 'collapsible-hover-tip.md', null);
+    const tip = document.getElementById('comment-hover-tip');
+    const comments = Array.from(a.dom.content.querySelectorAll('.mf-comment'));
+    function probeHover(el) {
+      el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      const tr = tip.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      const shown = tip.classList.contains('show');
+      const text = tip.textContent.trim();
+      const sideGap = Math.round(tr.left - er.right);
+      const singleLine = tr.height > 12 && tr.height < 32;
+      const verticallyAligned = Math.abs((tr.top + tr.height / 2) - (er.top + er.height / 2)) < 4;
+      el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+      const hiddenAfterOut = !tip.classList.contains('show');
+      return { shown, text, sideGap, singleLine, verticallyAligned, hiddenAfterOut };
+    }
+    const inlineHover = probeHover(comments[0]);
+    const multiHover = probeHover(comments[1]);
+    const emptyHover = probeHover(comments[2]);
+
+    // Expand comment 0 and hover its collapse toggle -> should show collapse hint
+    a.editor.enter(0, { atStart: true });
+    const liveC0 = a.editor.activeView().querySelector('.mf-comment');
+    a.editor.expandComment(liveC0, { focus: true });
+    const hiddenOnExpand = !tip.classList.contains('show');
+    const toggleHover = probeHover(liveC0.querySelector('.mf-comment-toggle'));
+
+    // Verify ArrowRight/ArrowLeft/Backspace glide cleanly over the internal collapse toggle without deleting it
+    const b0 = liveC0.querySelector('.mf-comment-body');
+    const cl0 = liveC0.querySelector('.mf-comment-close');
+    const s = window.getSelection();
+    const r0 = document.createRange(); r0.setStart(b0.firstChild, b0.firstChild.nodeValue.length); r0.collapse(true);
+    s.removeAllRanges(); s.addRange(r0);
+    a.editor.activeView().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    const arrowRightIntoClose = s.anchorNode === cl0.firstChild && s.anchorOffset === 0;
+    a.editor.activeView().dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
+    const toggleSurvivedBs = !!liveC0.querySelector('.mf-comment-toggle');
+    const bodyAfterBs = b0.textContent;
+    a.editor.commit(false);
+    return { inlineHover, multiHover, emptyHover, hiddenOnExpand, toggleHover, arrowRightIntoClose, toggleSurvivedBs, bodyAfterBs };
+  });
+  rec('Collapsible Comments #5: hovering collapsed comment or internal collapse toggle floats single-line side hint and keys glide safely over internal toggle',
+    commentHoverTipRes.inlineHover.shown && commentHoverTipRes.inlineHover.text === 'HTML 注释·点击展开' &&
+    commentHoverTipRes.inlineHover.sideGap >= 4 && commentHoverTipRes.inlineHover.singleLine &&
+    commentHoverTipRes.inlineHover.verticallyAligned && commentHoverTipRes.inlineHover.hiddenAfterOut &&
+    commentHoverTipRes.multiHover.shown && commentHoverTipRes.multiHover.text === 'HTML 注释（3 行）·点击展开' &&
+    commentHoverTipRes.emptyHover.shown && commentHoverTipRes.emptyHover.text === '空 HTML 注释·点击展开' &&
+    commentHoverTipRes.hiddenOnExpand &&
+    commentHoverTipRes.toggleHover.shown && commentHoverTipRes.toggleHover.text === 'HTML 注释·点击收起' &&
+    commentHoverTipRes.toggleHover.hiddenAfterOut &&
+    commentHoverTipRes.arrowRightIntoClose && commentHoverTipRes.toggleSurvivedBs &&
+    commentHoverTipRes.bodyAfterBs === ' 单行注',
+    commentHoverTipRes);
+
+  // ============================================================================
+  // 22. Regression suite: Scroll stability on Enter/Backspace, non-blue comment
+  //     color across themes, and non-stacking heading shortcut delimiters
+  // ============================================================================
+
+  // 22a. Enter in tall paragraph & Backspace on empty line (including scrolled into 62vh bottom padding) never jump scrollTop
+  await call(async () => {
+    const a = window.__app;
+    const paras = [];
+    for (let i = 0; i < 36; i++) {
+      if (i === 10) paras.push(('这是一个很长的多行段落用于验证回车与退格不产生视口跳动。').repeat(18));
+      else paras.push('第 ' + i + ' 段正常正文。');
+    }
+    await a.openText(paras.join('\n\n') + '\n', 'scroll-stability.md', null);
+    const sc = a.dom.scroller;
+    const tallIdx = a.blocks.findIndex(b => b.type === 'paragraph' && MF.blockText(a.li, b).length > 300);
+    a.virt.scrollToIndex(tallIdx, 'start');
+    await new Promise(r => setTimeout(r, 40));
+    sc.scrollTop = Math.max(0, a.virt.topOffset() + a.virt.topOf(tallIdx) - 320);
+    a.virt.render(true, true);
+    await new Promise(r => setTimeout(r, 40));
+    a.editor.enter(tallIdx, { caretOffset: 15 });
+    window.__scrollCheck = { beforeTallEnter: Math.round(sc.scrollTop) };
+  });
+  await sendKey('Return');
+  const tallScrollRes = await call(() => {
+    const sc = window.__app.dom.scroller;
+    return { before: window.__scrollCheck.beforeTallEnter, afterEnter: Math.round(sc.scrollTop) };
+  });
+  await sendKey('Backspace');
+  const tallScrollAfterBs = await call(async () => {
+    const a = window.__app, sc = a.dom.scroller;
+    const afterBs = Math.round(sc.scrollTop);
+    // Now scroll all the way down into #write's 62vh bottom padding on a trailing empty line and press Backspace
+    a.editor.commit(false);
+    const paras = [];
+    for (let i = 0; i < 28; i++) paras.push('第 ' + i + ' 段短正文。');
+    await a.openText(paras.join('\n\n') + '\n\n\n', 'bottom-pad-bs.md', null);
+    sc.scrollTop = sc.scrollHeight;
+    a.virt.render(true, true);
+    await new Promise(r => setTimeout(r, 40));
+    let lastIdx = a.blocks.length - 1;
+    while (lastIdx > 0 && a.blocks[lastIdx].type === 'blank') lastIdx--;
+    a.editor.enter(lastIdx, { atStart: true });
+    sc.scrollTop = sc.scrollHeight;
+    await new Promise(r => setTimeout(r, 40));
+    const sr = sc.getBoundingClientRect();
+    const preRect = a.virt.getMountedElement(lastIdx).getBoundingClientRect();
+    window.__bottomCheck = { stBefore: Math.round(sc.scrollTop), relTopBefore: Math.round(preRect.top - sr.top) };
+    return { afterBs };
+  });
+  await sendKey('Backspace');
+  const bottomBsRes = await call(() => {
+    const a = window.__app, sc = a.dom.scroller, sr = sc.getBoundingClientRect();
+    const curEl = a.virt.getMountedElement(a.editor.editing);
+    const curRect = curEl ? curEl.getBoundingClientRect() : null;
+    const stAfter = Math.round(sc.scrollTop);
+    return {
+      stBefore: window.__bottomCheck.stBefore,
+      stAfter,
+      deltaSt: stAfter - window.__bottomCheck.stBefore,
+      relTopBefore: window.__bottomCheck.relTopBefore,
+      relTopAfter: curRect ? Math.round(curRect.top - sr.top) : null
+    };
+  });
+  rec('Scroll stability: Enter in tall paragraph and Backspace in 62vh bottom padding never jump the viewport',
+    tallScrollRes.afterEnter === tallScrollRes.before &&
+    tallScrollAfterBs.afterBs === tallScrollRes.before &&
+    Math.abs(bottomBsRes.deltaSt) <= 60 &&
+    Math.abs(bottomBsRes.relTopAfter - bottomBsRes.relTopBefore) <= 4,
+    { tallScrollRes, tallScrollAfterBs, bottomBsRes });
+
+  // 22b. HTML comment color is distinct from hyperlink color across built-in themes and no longer blue in light/dark
+  const commentColorRes = await call(async () => {
+    const a = window.__app;
+    const prevTheme = a.settings.theme;
+    await a.openText('<!-- 注释 --> [链接](https://example.com) 正文\n', 'comment-color.md', null);
+    const parseRgb = c => {
+      const ms = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(c || '');
+      if (ms) return [parseFloat(ms[1]), parseFloat(ms[2]), parseFloat(ms[3])];
+      const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c || '');
+      return m ? [+m[1] / 255, +m[2] / 255, +m[3] / 255] : null;
+    };
+    const themes = ['light', 'dark', 'sepia', 'paper', 'terminal', 'newsprint', 'pastel', 'nord', 'ink'];
+    const checks = {};
+    for (const t of themes) {
+      a.applyTheme(t);
+      const body = a.dom.content.querySelector('.mf-comment-body');
+      const link = a.dom.content.querySelector('a.mf-link');
+      const delim = a.dom.content.querySelector('.mf-comment-delim');
+      const bc = getComputedStyle(body).color;
+      const lc = getComputedStyle(link).color;
+      const dc = getComputedStyle(delim).color;
+      const rgb = parseRgb(bc);
+      checks[t] = { bc, lc, distinctFromLink: bc !== lc, distinctFromDelim: bc !== dc, notBlue: rgb ? rgb[2] <= Math.max(rgb[0], rgb[1]) : false };
+    }
+    a.applyTheme(prevTheme);
+    return checks;
+  });
+  rec('HTML comment color avoids blue link collision across all 9 built-in themes',
+    Object.values(commentColorRes).every(c => c.distinctFromLink && c.distinctFromDelim && c.notBlue),
+    commentColorRes);
+
+  // 22c. Heading level shortcuts (Ctrl+1..6 / Ctrl+0) transition delimiters cleanly (# -> ## -> ### -> none) with zero stacking + Undo/Redo
+  const headingShortcutRes = await call(async () => {
+    const a = window.__app;
+    await a.openText('# 标题文字\n', 'heading-shortcuts.md', null);
+    a.editor.enter(0, { caretOffset: 2 });
+    const v = a.editor.activeView();
+    const probe = () => {
+      const h = v.firstElementChild;
+      const delims = Array.from(v.querySelectorAll('.mf-delimiter'));
+      const sel = window.getSelection();
+      const caretInText = sel && sel.rangeCount && sel.anchorNode.nodeType === 3 ? sel.anchorOffset : -1;
+      return {
+        tag: h ? h.tagName : '',
+        delimCount: delims.length,
+        delimTexts: delims.map(d => d.textContent),
+        fullText: v.textContent.replace(/\u200b/g, ''),
+        caretInText,
+        md: MF.viewToMarkdown(v, a.editor.ui.getRenderOpts()).trim()
+      };
+    };
+    const s0 = probe();
+    a.fmt('h2');
+    const s1 = probe();
+    a.fmt('h3');
+    const s2 = probe();
+    a.fmt('h3'); // toggle back to paragraph
+    const s3 = probe();
+    a.fmt('h1');
+    const s4 = probe();
+
+    // Undo / Redo across shortcut transitions
+    a.editor.applyRichHistory('undo');
+    const u1 = probe();
+    a.editor.applyRichHistory('undo');
+    const u2 = probe();
+    a.editor.applyRichHistory('undo');
+    const u3 = probe();
+    a.editor.applyRichHistory('redo');
+    const r1 = probe();
+
+    // Shortcut while caret is directly inside the heading's muted delimiter ('# ')
+    a.fmt('h1');
+    const hDelim = v.querySelector('.mf-delimiter-heading');
+    const rd = document.createRange(); rd.setStart(hDelim.firstChild, 1); rd.collapse(true);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rd);
+    a.fmt('h4');
+    const fromDelim = probe();
+
+    // Heading with inline bold formatting + level shortcut: neither '#' nor '**' stacks!
+    a.editor.commit(false);
+    await a.openText('# 含**粗体**标题\n', 'heading-bold-shortcut.md', null);
+    a.editor.enter(0, { atStart: false });
+    const v2 = a.editor.activeView();
+    const strong = v2.querySelector('strong');
+    const rs = document.createRange(); rs.setStart(strong.firstChild, 1); rs.collapse(true);
+    sel.removeAllRanges(); sel.addRange(rs);
+    a.editor.updateContext();
+    a.fmt('h2');
+    a.fmt('h3');
+    const nestedDelims = Array.from(v2.querySelectorAll('.mf-delimiter')).map(d => d.textContent);
+    const nestedMd = MF.viewToMarkdown(v2, a.editor.ui.getRenderOpts()).trim();
+    a.editor.commit(false);
+    return { s0, s1, s2, s3, s4, u1, u2, u3, r1, fromDelim, nestedDelims, nestedMd };
+  });
+  rec('Heading shortcuts cleanly replace heading delimiters (# -> ## -> ### -> <p>) without stacking, preserve caret & Undo/Redo, and work with nested inline delimiters',
+    headingShortcutRes.s0.tag === 'H1' && headingShortcutRes.s0.delimCount === 1 && headingShortcutRes.s0.delimTexts[0] === '# ' &&
+    headingShortcutRes.s1.tag === 'H2' && headingShortcutRes.s1.delimCount === 1 && headingShortcutRes.s1.delimTexts[0] === '## ' && headingShortcutRes.s1.fullText === '## 标题文字' && headingShortcutRes.s1.caretInText === 2 &&
+    headingShortcutRes.s2.tag === 'H3' && headingShortcutRes.s2.delimCount === 1 && headingShortcutRes.s2.delimTexts[0] === '### ' && headingShortcutRes.s2.fullText === '### 标题文字' && headingShortcutRes.s2.caretInText === 2 &&
+    headingShortcutRes.s3.tag === 'P' && headingShortcutRes.s3.delimCount === 0 && headingShortcutRes.s3.fullText === '标题文字' && headingShortcutRes.s3.caretInText === 2 &&
+    headingShortcutRes.s4.tag === 'H1' && headingShortcutRes.s4.delimCount === 1 && headingShortcutRes.s4.delimTexts[0] === '# ' &&
+    headingShortcutRes.u1.tag === 'P' && headingShortcutRes.u1.delimCount === 0 &&
+    headingShortcutRes.u2.tag === 'H3' && headingShortcutRes.u2.delimCount === 1 && headingShortcutRes.u2.delimTexts[0] === '### ' &&
+    headingShortcutRes.u3.tag === 'H2' && headingShortcutRes.u3.delimCount === 1 && headingShortcutRes.u3.delimTexts[0] === '## ' &&
+    headingShortcutRes.r1.tag === 'H3' && headingShortcutRes.r1.delimCount === 1 && headingShortcutRes.r1.delimTexts[0] === '### ' &&
+    headingShortcutRes.fromDelim.tag === 'H4' && headingShortcutRes.fromDelim.delimCount === 1 && headingShortcutRes.fromDelim.delimTexts[0] === '#### ' &&
+    headingShortcutRes.nestedDelims.join('|') === '### |**|**' && headingShortcutRes.nestedMd === '### 含**粗体**标题',
+    headingShortcutRes);
 };

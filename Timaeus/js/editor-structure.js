@@ -17,9 +17,7 @@
     if (idx < 0) return false;
     const target = focus(idx, this.doc);
     if (target != null) {
-      this.viewport.scrollToIndex(target, 'nearest');
-      this.enter(target, {atStart: true});
-      this.keepTypewriterScroll();
+      this.enterKeepingScroll(target, {atStart: true});
     }
     return true;
   };

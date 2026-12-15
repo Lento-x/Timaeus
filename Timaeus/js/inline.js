@@ -66,15 +66,50 @@
     return opts.baseUrl.replace(/\/$/, '') + '/' + s.replace(/^\.\//, '');
   }
 
+  function commentAriaLabel(body) {
+    var s = String(body || '');
+    if (s.trim() === '') return '空 HTML 注释，点击展开';
+    var lines = s.split('\n').length;
+    return lines > 1 ? ('HTML 注释（' + lines + ' 行），点击展开') : 'HTML 注释，点击展开';
+  }
+
+  function commentPreviewSnippet(body) {
+    var s = String(body || '');
+    if (s.trim() === '') return '';
+    var multiLine = s.indexOf('\n') >= 0;
+    var firstLine = '';
+    var parts = s.split('\n');
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].trim() !== '') { firstLine = parts[i].replace(/\s+/g, ' ').trim(); break; }
+    }
+    var units = 0, cut = 0;
+    for (var j = 0; j < firstLine.length; j++) {
+      units += firstLine.charCodeAt(j) > 0x2e7f ? 2 : 1;
+      if (units > 12) break;
+      cut = j + 1;
+    }
+    var truncated = cut < firstLine.length || multiLine;
+    var head = firstLine.slice(0, cut).replace(/\s+$/, '');
+    return head + (truncated ? '…' : '');
+  }
+
   function renderCommentSpan(raw) {
     raw = String(raw == null ? '' : raw);
     if (raw.length < 7 && raw.slice(0, 4) === '<!--' && raw.slice(-3) === '-->') {
-      return '<span class="mf-comment"><span class="mf-comment-delim mf-comment-open">' +
+      return '<span class="mf-comment" contenteditable="false" data-mf-comment-empty="1" aria-label="' +
+        escapeHtml(commentAriaLabel('')) + '"><span class="mf-comment-delim mf-comment-open">' +
         escapeHtml(raw.slice(0, raw.length - 3)) + '</span><span class="mf-comment-body"></span>' +
         '<span class="mf-comment-delim mf-comment-close">--&gt;</span></span>';
     }
     var body = raw.slice(4, -3);
-    return '<span class="mf-comment"><span class="mf-comment-delim mf-comment-open">&lt;!--</span>' +
+    var isEmpty = body.trim() === '';
+    var lines = isEmpty ? 1 : body.split('\n').length;
+    var preview = isEmpty ? '' : commentPreviewSnippet(body);
+    var metaAttrs = (isEmpty ? ' data-mf-comment-empty="1"' : '') +
+      (lines > 1 ? ' data-mf-comment-lines="' + lines + '"' : '') +
+      (preview ? ' data-mf-preview="' + escapeHtml(preview) + '"' : '') +
+      ' aria-label="' + escapeHtml(commentAriaLabel(body)) + '"';
+    return '<span class="mf-comment" contenteditable="false"' + metaAttrs + '><span class="mf-comment-delim mf-comment-open">&lt;!--</span>' +
       '<span class="mf-comment-body">' + escapeHtml(body) + '</span>' +
       '<span class="mf-comment-delim mf-comment-close">--&gt;</span></span>';
   }

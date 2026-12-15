@@ -468,18 +468,30 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     I.sanitizeAttrs('<a href="java&Tab;script&colon;alert(1)">'), '<a href="#">');
 
   const dataCard = MF.renderBlock(refDoc.li, refImage, refOpts);
-  ok('data definition is closed by default and includes thumbnail and preview',
-    /^<details class="mf-refdef mf-refdef-data"[^>]*><summary>/.test(dataCard) &&
-    !/^<details[^>]*\sopen(?:[=>\s])/.test(dataCard) && dataCard.includes('class="mf-refdef-thumb"') &&
+  ok('data definition is collapsed by default and includes media chip, editable syntax delimiters, toggle, and preview',
+    /^<div class="mf-refdef mf-refdef-data"[^>]*><div class="mf-refdef-chip" /.test(dataCard) &&
+    !dataCard.includes('mf-refdef-expanded') &&
+    dataCard.includes('class="mf-refdef-thumb"') &&
+    dataCard.includes('class="mf-refdef-syntax"') &&
+    dataCard.includes('class="mf-refdef-delim mf-refdef-delim-open">[</span>') &&
+    dataCard.includes('class="mf-refdef-label-body">snap</span>') &&
+    dataCard.includes('class="mf-refdef-toggle"') &&
     dataCard.includes('class="mf-refdef-body"') && dataCard.includes('class="mf-refdef-preview"'));
-  ok('data definition shows Chinese metadata and a rounded size',
-    dataCard.includes('[snap]</span>') && dataCard.includes('内嵌图片 · PNG · 1.6 KB'));
-  eq('data definition summary snippet is bounded',
-    /class="mf-refdef-snippet">([^<]*)</.exec(dataCard)?.[1], dataImage.slice(0, 72) + '…');
+  ok('data definition shows concise metadata and rounded size without noisy Base64 summary snippet',
+    dataCard.includes('<span class="mf-refdef-bracket">[</span>snap<span class="mf-refdef-bracket">]</span>') &&
+    dataCard.includes('class="mf-refdef-meta">PNG · 1.6 KB</span>') &&
+    !dataCard.includes('mf-refdef-snippet'));
+  const parsedParts = MF.parseRefDefParts('[snap]: <' + dataImage + '> "title"');
+  ok('parseRefDefParts parses exact delimiters, label, url, angle brackets and title losslessly',
+    parsedParts && parsedParts.open === '[' && parsedParts.label === 'snap' &&
+    parsedParts.sep === ']: <' && parsedParts.url === dataImage &&
+    parsedParts.close === '>' && parsedParts.titleOpen === '"' && parsedParts.title === 'title' &&
+    parsedParts.titleClose === '"' &&
+    MF.abbreviateRefDefUrl(dataImage).length < 50 && MF.abbreviateRefDefUrl(dataImage).includes('…'));
   eq('data definition code preview is bounded',
     /class="mf-refdef-code">([\s\S]*?)<\/pre>/.exec(dataCard)?.[1], MF.escapeHtml(twoLineRaw.slice(0, 600)));
-  ok('truncated data definition explains how to view full source',
-    dataCard.includes('仅显示源码的前 600 个字符') && dataCard.includes('data-refdef-edit="1">编辑源码'));
+  ok('truncated data definition shows concise truncation notice and full-source edit action',
+    dataCard.includes('仅显示源码前 600 字符') && dataCard.includes('data-refdef-edit="1">编辑完整源码'));
   const smallImage = MF.lex('[icon]: data:image/x-icon;base64,AAAA');
   const smallCard = MF.renderBlock(smallImage.li, smallImage.blocks[0], {});
   ok('short definition shows bytes and the entire source without caching raw',
@@ -1137,6 +1149,9 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('scrollToIndex(5, start) includes topOffset', mockScroller.scrollTop, 48 + 200 - 24);
   mockScroller.scrollTop = mockVirt.heights.total + 48 - 400;
   eq('virtualizer progress reaches 1 at bottom with topOffset', mockVirt.progress(), 1);
+  mockVirt.setScrollTop(mockVirt.heights.total + 48 - 400 + 220);
+  eq('non-paged setScrollTop preserves bottom breathing-padding scroll positions',
+    mockScroller.scrollTop, mockVirt.heights.total + 48 - 400 + 220);
 
   const longContent = { offsetTop: 48, style: {} };
   let physicalTop = 0;
@@ -1942,8 +1957,17 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       c1.blocks.filter(b => b.type !== 'blank').map(b => b.type + (b.isComment ? '(c)' : '') + ':' + MF.blockRaw(c1.li, b).trim()).join(' | '),
       'html(c):<!-- 注释 --> | paragraph:下面的文本');
     const c1Html = MF.renderBlock(c1.li, c1.blocks[0], { live: true });
-    ok('standalone HTML comment renders boxless with muted delims and soft-blue body',
-      c1Html.includes('mf-comment-open') && c1Html.includes('mf-comment-body') && c1Html.includes('mf-comment-close') && !c1Html.includes('mf-html-source'));
+    ok('standalone HTML comment renders boxless and collapsed by default with editorial aria-label and no native title clash',
+      c1Html.includes('mf-comment-open') && c1Html.includes('mf-comment-body') && c1Html.includes('mf-comment-close') &&
+      c1Html.includes('contenteditable="false"') && !c1Html.includes('mf-comment-expanded') &&
+      c1Html.includes('aria-label="HTML 注释，点击展开"') && !c1Html.includes(' title=') && !c1Html.includes('mf-html-source'));
+    ok('empty, short, long, and multi-line HTML comments carry trimmed preview snippet & metadata directly on .mf-comment',
+      MF.inline.render('<!---->', { live: true }).includes('data-mf-comment-empty="1"') &&
+      !MF.inline.render('<!---->', { live: true }).includes('data-mf-preview=') &&
+      MF.inline.render('<!-- 行内注 -->', { live: true }).includes('data-mf-preview="行内注"') &&
+      MF.inline.render('<!-- 这是一段需要折叠的长注释文本 -->', { live: true }).includes('data-mf-preview="这是一段需要…"') &&
+      MF.inline.render('<!-- 行1\n行2\n行3 -->', { live: true }).includes('data-mf-comment-lines="3"') &&
+      MF.inline.render('<!-- 行1\n行2\n行3 -->', { live: true }).includes('data-mf-preview="行1…"'));
 
     const cMix = MF.lex('<!-- 注释 -->紧跟**加粗**\n');
     eq('single-line comment followed by trailing prose lexes as a normal rich paragraph',

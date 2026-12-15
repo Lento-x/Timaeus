@@ -358,7 +358,7 @@
     var len = MF.blockCharLen(this.li, b);
     var lines = Math.max(1, Math.ceil(len / cpl));
     switch (b.type) {
-      case 'refdef': return b.isDataImg ? 44 : 30;
+      case 'refdef': return b.isDataImg ? 38 : 30;
       case 'paragraph':
         if (len > 4000 && /data:image\//i.test(MF.blockText(this.li, b))) return 280;
         return lines * lh + fs;
@@ -380,10 +380,7 @@
         return qLines * lh + 28;
       }
       case 'html': {
-        if (b.isComment) {
-          var cLines = Math.max(lines, b.raw ? b.raw.split('\n').length : ((b.end || 1) - (b.start || 0)));
-          return cLines * lh + fs;
-        }
+        if (b.isComment) return lh + fs;
         return lines * lh + fs;
       }
       default: return lines * lh + fs;

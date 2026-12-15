@@ -115,7 +115,8 @@
     var wasPaged = this._paged;
     var relSt = Math.max(0, savedSt - off);
     var prevAnchorIdx = this.heights.indexAt(relSt);
-    var prevAnchorOff = (savedSt - off) - this.heights.prefix(prevAnchorIdx);
+    var prevAnchorTop = this.heights.prefix(prevAnchorIdx);
+    var prevAnchorOff = (savedSt - off) - prevAnchorTop;
     var editStrictlyAbove = prevAnchorIdx >= idx + removedCount;
 
     this.blocks = this.blockView(blocks);
@@ -171,6 +172,11 @@
     if (editStrictlyAbove) {
       var nextAnchorIdx = Math.max(0, Math.min(this.blocks.length - 1, prevAnchorIdx + delta));
       want = Math.max(0, off + this.heights.prefix(nextAnchorIdx) + prevAnchorOff);
+    } else if (prevAnchorIdx < idx) {
+      var curAnchorTop = this.heights.prefix(prevAnchorIdx);
+      if (Math.abs(curAnchorTop - prevAnchorTop) > 0.4) {
+        want = Math.max(0, off + curAnchorTop + prevAnchorOff);
+      }
     }
     if (wasPaged !== this._paged || Math.abs(want - this.getScrollTop()) > 0.5) this.setScrollTop(want);
     if (boundaryChanged || this._pageOffset !== before) this._positionNodes();
@@ -189,7 +195,7 @@
     // Retained editing/selection nodes can sit far outside the current page.
     // Clip their overflow so it cannot extend the browser's scroll range.
     this.content.style.overflow = paged ? 'clip' : '';
-    if (this.scroller.style) this.scroller.style.overflowAnchor = paged ? 'none' : '';
+    if (this.scroller.style) this.scroller.style.overflowAnchor = 'none';
   };
 
   Virtualizer.prototype._resetScrollPage = function (savedSt) {
@@ -220,13 +226,13 @@
   };
 
   Virtualizer.prototype.setScrollTop = function (logicalY) {
-    var maxLogical = this.maxScrollTop();
-    var target = Math.max(0, Math.min(maxLogical, logicalY));
     if (!this._paged) {
       this._pageOffset = 0;
-      this.scroller.scrollTop = target;
+      this.scroller.scrollTop = Math.max(0, logicalY);
       return;
     }
+    var maxLogical = this.maxScrollTop();
+    var target = Math.max(0, Math.min(maxLogical, logicalY));
     var vh = this.scroller.clientHeight || 1;
     var maxPhysical = this._maxPhysicalScrollTop(vh);
     if (maxLogical <= maxPhysical) {
@@ -522,11 +528,14 @@
       var st = this.getScrollTop();
       var targetY;
       if (align === 'nearest') {
-        if (pass === 0 && top >= st + 28 && top + bh <= st + vh - 40 && this.nodes.has(idx)) {
+        var visibleEnough = (top >= st && top + bh <= st + vh) || (top <= st && top + bh >= st + vh);
+        if (pass === 0 && visibleEnough && this.nodes.has(idx)) {
           this.render(true, true);
           return this.nodes.get(idx) || null;
         }
-        targetY = top < st + 28 ? (idx === 0 ? 0 : top - 28) : (top + bh - vh + 56);
+        if (top < st) targetY = idx === 0 ? 0 : (top - 12);
+        else if (top + bh > st + vh) targetY = top + bh - vh + 12;
+        else targetY = st;
       } else if (align === 'center') {
         targetY = top - Math.max(0, (vh - bh) / 2);
       } else {
@@ -545,8 +554,8 @@
         var desiredY;
         if (align === 'nearest') {
           var curSt = this.getScrollTop();
-          if (realTop >= curSt + 16 && realTop + realBh <= curSt + vh - 24) break;
-          desiredY = Math.max(0, realTop < curSt + 16 ? (idx === 0 ? 0 : realTop - 28) : (realTop + realBh - vh + 56));
+          if ((realTop >= curSt && realTop + realBh <= curSt + vh) || (realTop <= curSt && realTop + realBh >= curSt + vh)) break;
+          desiredY = Math.max(0, realTop < curSt ? (idx === 0 ? 0 : realTop - 12) : (realTop + realBh - vh + 12));
         } else if (align === 'center') {
           desiredY = Math.max(0, realTop - Math.max(0, (vh - realBh) / 2));
         } else {

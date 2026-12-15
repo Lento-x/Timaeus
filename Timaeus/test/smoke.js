@@ -517,7 +517,7 @@ async function runSmoke() {
     const decoded = await Promise.all(images.map(img => img.decode().then(
       () => img.complete && img.naturalWidth > 0, () => false
     )));
-    const card = q('details.mf-refdef-data');
+    const card = q('.mf-refdef-data');
     const result = { imageCount: images.length, decoded, payloadSize: largePng.length, roundTrip: a.serialize() === md };
     if (!card) return result;
 
@@ -531,19 +531,69 @@ async function runSmoke() {
       !clipDoc.body.querySelector('.mf-refdef, [data-mf-ref], [data-mf-ref-style]');
     result.wordCount = a._wordCount === window.MF.countWords(body);
 
-    const summary = card.querySelector('summary');
+    const chip = card.querySelector('.mf-refdef-chip');
+    const chipCs = getComputedStyle(chip);
     const collapsed = card.getBoundingClientRect().height;
-    result.collapsed = !card.open && collapsed > 0 && collapsed < 70 && summary.textContent.length < 160;
-    summary.querySelector('.mf-refdef-label').click();
+    result.collapsed = !card.classList.contains('mf-refdef-expanded') && collapsed > 0 && collapsed < 48 &&
+      chip.textContent.length < 80 && !chip.textContent.includes('data:image') &&
+      chipCs.borderTopWidth !== '0px' && chipCs.borderRightWidth !== '0px' && chipCs.borderBottomWidth !== '0px' &&
+      chipCs.backgroundColor !== 'rgba(0, 0, 0, 0)';
+    const tip = document.getElementById('comment-hover-tip');
+    chip.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    result.collapsedTip = tip.classList.contains('show') && tip.classList.contains('mf-comment-tip-refdef') &&
+      tip.textContent.trim() === 'Base64 图片·点击展开';
+    chip.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+    chip.querySelector('.mf-refdef-label').click();
     await new Promise(resolve => setTimeout(resolve, 50));
     const preview = card.querySelector('.mf-refdef-preview');
     const code = card.querySelector('.mf-refdef-code');
+    const toggle = card.querySelector('.mf-refdef-toggle');
+    const syntax = card.querySelector('.mf-refdef-syntax');
+    const delims = syntax ? Array.from(syntax.querySelectorAll('.mf-refdef-delim')).map(d => d.textContent) : [];
     if (preview) await preview.decode().catch(() => {});
     if (preview) preview.click();
-    result.expanded = card.open && !!preview && preview.naturalWidth > 0 && preview.getBoundingClientRect().height > 0 &&
+    toggle.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    result.expandedTip = tip.classList.contains('show') && tip.textContent.trim() === 'Base64 图片·点击收起';
+    toggle.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+    result.expanded = card.classList.contains('mf-refdef-expanded') && !!preview && preview.naturalWidth > 0 &&
+      preview.getBoundingClientRect().height > 0 &&
+      getComputedStyle(chip).display === 'none' &&
+      !!toggle && getComputedStyle(toggle).display !== 'none' &&
+      delims.join('|') === '[|]: <|>' &&
       !!code && code.textContent.length < 750 && parseFloat(getComputedStyle(code).fontSize) <= 12 &&
-      card.getBoundingClientRect().height > collapsed && !a.editor.isEditing();
-    card.querySelector('[data-refdef-edit]').click();
+      card.getBoundingClientRect().height > collapsed && !a.editor.isEditing() && !a.dirty;
+    // Direct in-place delimiter editing: remove angle brackets '<' and '>' on [image1]: <data:...> while preserving 200KB Base64 & CRLF!
+    syntax.click();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const inlineEditingActive = a.editor.isEditing() && q('.mf-block-refdef').classList.contains('mf-refdef-widget-editing') &&
+      syntax.getAttribute('contenteditable') === 'true';
+    const liveSynText = syntax.textContent;
+    syntax.textContent = liveSynText.replace(']: <', ']: ').replace(/>$/, '');
+    a.editor.onRefDefSyntaxInput(syntax);
+    const updatedDelims = Array.from(syntax.querySelectorAll('.mf-refdef-delim')).map(d => d.textContent);
+    toggle.click();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const serializedNoAngles = a.serialize();
+    const expectedNoAngles = md.replace('[image1]: <' + largePng + '>', '[image1]: ' + largePng);
+    a.undo();
+    const restoredAfterInlineUndo = a.serialize() === md;
+    result.inlineDelimiterEdit = inlineEditingActive &&
+      updatedDelims.join('|') === '[|]: ' &&
+      serializedNoAngles === expectedNoAngles &&
+      restoredAfterInlineUndo;
+
+    // Collapsing back after peek keeps doc clean
+    const freshCard = q('.mf-refdef-data');
+    const freshChip = freshCard.querySelector('.mf-refdef-chip');
+    freshChip.click();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    freshCard.querySelector('.mf-refdef-toggle').click();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    result.recollapsed = !freshCard.classList.contains('mf-refdef-expanded') && freshCard.getBoundingClientRect().height < 48 && !a.dirty;
+    // Re-open to click full-source edit button
+    freshChip.click();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    freshCard.querySelector('[data-refdef-edit]').click();
     const editor = q('.mf-block-refdef textarea');
     result.rawEditor = !!editor && editor.value === '[image1]: <' + largePng + '>' &&
       editor.getBoundingClientRect().height <= 261 && editor.scrollHeight > editor.clientHeight &&
@@ -585,7 +635,9 @@ async function runSmoke() {
     return result;
   })()`);
   rec('embedded references and inline PNGs decode immediately', refImages.imageCount === 3 && refImages.decoded.every(Boolean), refImages);
-  rec('reference image cards expand without entering the textarea', refImages.collapsed && refImages.expanded, refImages);
+  rec('reference image cards render distinct media chip, float expand/collapse hints, and support lossless in-place delimiter editing',
+    refImages.collapsed && refImages.collapsedTip && refImages.expanded && refImages.expandedTip &&
+    refImages.inlineDelimiterEdit && refImages.recollapsed, refImages);
   rec('reference source editor is bounded and round-trips CRLF intact', refImages.payloadSize > 150000 &&
     refImages.roundTrip && refImages.rawEditor && refImages.rawEditorRoundTrip, refImages);
   rec('rich editing keeps image references and the original definitions', refImages.edit, refImages);

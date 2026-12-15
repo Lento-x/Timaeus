@@ -139,6 +139,7 @@
     if (!node) return '';
     if (node.nodeType === 3) return clean(node.nodeValue);
     if (node.nodeType !== 1) return '';
+    if (node.classList && node.classList.contains('mf-comment-toggle')) return '';
     if (node.tagName === 'BR') return '\n';
     var out = '';
     for (var i = 0; i < node.childNodes.length; i++) out += commentNodeText(node.childNodes[i]);

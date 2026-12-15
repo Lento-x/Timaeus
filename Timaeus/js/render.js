@@ -335,10 +335,152 @@
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   }
 
+  var REFDEF_HEAD_RE = /^( {0,3}\[)((?:\\[^\r\n]|[^\[\]\\\r\n])+)(\]:[ \t]*(?:\r?\n[ \t]*)?)(<)?/;
+
+  function parseRefDefTail(rest, hasAngle) {
+    var pos = 0;
+    var close = '';
+    if (hasAngle) {
+      if (rest.charAt(0) !== '>') return null;
+      close = '>';
+      pos = 1;
+    }
+    var spStart = pos;
+    while (pos < rest.length && (rest.charAt(pos) === ' ' || rest.charAt(pos) === '\t')) pos++;
+    if (pos === rest.length) {
+      return { close: close, titleSep: '', titleOpen: '', title: '', titleClose: '', trail: rest.slice(spStart) };
+    }
+    if (pos === spStart) return null;
+    var titleSep = rest.slice(spStart, pos);
+    var opening = rest.charAt(pos);
+    if (opening !== '"' && opening !== "'" && opening !== '(') return null;
+    var closing = opening === '(' ? ')' : opening;
+    var tPos = pos + 1;
+    while (tPos < rest.length && rest.charAt(tPos) !== closing) {
+      var ch = rest.charAt(tPos);
+      if (ch === '\r' || ch === '\n' || (opening === '(' && ch === '(')) return null;
+      tPos += ch === '\\' ? 2 : 1;
+    }
+    if (rest.charAt(tPos) !== closing) return null;
+    var trail = rest.slice(tPos + 1);
+    if (/[^ \t]/.test(trail)) return null;
+    return {
+      close: close,
+      titleSep: titleSep,
+      titleOpen: opening,
+      title: rest.slice(pos + 1, tPos),
+      titleClose: closing,
+      trail: trail
+    };
+  }
+
+  function parseRefDefParts(rawBody) {
+    var s = String(rawBody || '');
+    var m = REFDEF_HEAD_RE.exec(s.slice(0, 600));
+    if (!m) return null;
+    var open = m[1], label = m[2], hasAngle = !!m[4];
+    var sep = m[3] + (m[4] || '');
+    var urlStart = m[0].length;
+    var urlEnd = -1;
+    if (hasAngle) {
+      urlEnd = s.indexOf('>', urlStart);
+      if (urlEnd < 0) return null;
+      var candidate = s.slice(urlStart, urlEnd);
+      if (/[<\r\n]/.test(candidate)) return null;
+    } else {
+      urlEnd = urlStart;
+      while (urlEnd < s.length && !/[\s<>]/.test(s.charAt(urlEnd))) urlEnd++;
+      var bare = s.slice(urlStart, urlEnd);
+      if (!bare || !/[:/#.\\]/.test(bare)) return null;
+    }
+    var url = s.slice(urlStart, urlEnd);
+    var tail = parseRefDefTail(s.slice(urlEnd), hasAngle);
+    if (!tail) return null;
+    return {
+      open: open,
+      label: label,
+      sep: sep,
+      hasAngle: hasAngle,
+      url: url,
+      close: tail.close,
+      titleSep: tail.titleSep,
+      titleOpen: tail.titleOpen,
+      title: tail.title,
+      titleClose: tail.titleClose,
+      trail: tail.trail
+    };
+  }
+
+  function abbreviateRefDefUrl(url) {
+    var u = String(url || '');
+    if (/^data:image\//i.test(u) && u.length > 96) {
+      return u.slice(0, 34) + '…' + u.slice(-8);
+    }
+    return u;
+  }
+
+  function renderRefDefSyntaxHtml(parts, displayUrl, fallbackText) {
+    if (!parts) {
+      return '<span class="mf-refdef-syntax-raw">' + esc(fallbackText || '') + '</span>';
+    }
+    var urlText = displayUrl != null ? displayUrl : abbreviateRefDefUrl(parts.url);
+    var html = '<span class="mf-refdef-delim mf-refdef-delim-open">' + esc(parts.open) + '</span>' +
+      '<span class="mf-refdef-label-body">' + esc(parts.label) + '</span>' +
+      '<span class="mf-refdef-delim mf-refdef-delim-sep">' + esc(parts.sep) + '</span>' +
+      '<span class="mf-refdef-url-body">' + esc(urlText) + '</span>';
+    if (parts.close) {
+      html += '<span class="mf-refdef-delim mf-refdef-delim-close">' + esc(parts.close) + '</span>';
+    }
+    if (parts.titleOpen) {
+      html += '<span class="mf-refdef-delim mf-refdef-delim-title">' + esc(parts.titleSep + parts.titleOpen) + '</span>' +
+        '<span class="mf-refdef-title-body">' + esc(parts.title) + '</span>' +
+        '<span class="mf-refdef-delim mf-refdef-delim-title">' + esc(parts.titleClose) + '</span>';
+    }
+    if (parts.trail) {
+      html += '<span class="mf-refdef-delim">' + esc(parts.trail) + '</span>';
+    }
+    return html;
+  }
+
+  function refDefPartsFromBlock(li, b) {
+    if (b.raw != null) {
+      return parseRefDefParts(b.raw.replace(/\r?\n$/, ''));
+    }
+    var sourceLength = MF.blockCharLen(li, b);
+    var start = li.lineStart(b.start);
+    var end = start + sourceLength;
+    if (end > start && li.text.charCodeAt(end - 1) === 10) end--;
+    if (end > start && li.text.charCodeAt(end - 1) === 13) end--;
+    if (end - start <= 1024) {
+      return parseRefDefParts(li.text.slice(start, end));
+    }
+    var head = li.text.slice(start, start + Math.min(end - start, 600));
+    var m = REFDEF_HEAD_RE.exec(head);
+    if (!m) return null;
+    var hasAngle = !!m[4];
+    var urlEnd = start + m[0].length + b.url.length;
+    if (urlEnd > end) return null;
+    var tail = parseRefDefTail(li.text.slice(urlEnd, end), hasAngle);
+    if (!tail) return null;
+    return {
+      open: m[1],
+      label: m[2],
+      sep: m[3] + (m[4] || ''),
+      hasAngle: hasAngle,
+      url: b.url,
+      close: tail.close,
+      titleSep: tail.titleSep,
+      titleOpen: tail.titleOpen,
+      title: tail.title,
+      titleClose: tail.titleClose,
+      trail: tail.trail
+    };
+  }
+
   function renderRefDef(li, b, opts) {
     if (opts && (opts.forExport || opts.forClipboard)) return '';
 
-    var label = '<span class="mf-refdef-label">[' + esc(b.label) + ']</span>';
+    var label = '<span class="mf-refdef-label"><span class="mf-refdef-bracket">[</span>' + esc(b.label) + '<span class="mf-refdef-bracket">]</span></span>';
     var url = esc(inline.resolveUrl(b.url, opts));
     if (!b.isDataImg) {
       var title = b.title == null ? '' : '<span class="mf-refdef-title">' + esc(b.title) + '</span>';
@@ -353,17 +495,31 @@
     var prefix = b.raw == null
       ? li.text.slice(start, start + Math.min(sourceLength, codeLimit))
       : b.raw.slice(0, codeLimit);
+    var sizeText = dataSize(b.dataBytes);
+    var metaText = esc(b.mime) + ' · ' + sizeText;
+    var parts = refDefPartsFromBlock(li, b);
+    var syntaxHtml = renderRefDefSyntaxHtml(parts, parts ? abbreviateRefDefUrl(parts.url) : null, prefix);
     var notice = sourceLength > codeLimit
-      ? '<p class="mf-refdef-truncated">仅显示源码的前 600 个字符，图片共 ' + dataSize(b.dataBytes) +
-        '。点击「编辑源码」查看完整内容。</p>' : '';
-    return '<details class="mf-refdef mf-refdef-data" contenteditable="false">' +
-           '<summary><img class="mf-refdef-thumb" src="' + url + '" alt="">' + label +
-           '<span class="mf-refdef-meta">内嵌图片 · ' + esc(b.mime) + ' · ' + dataSize(b.dataBytes) + '</span>' +
-           '<span class="mf-refdef-snippet">' + esc(b.url.slice(0, 72)) + (b.url.length > 72 ? '…' : '') + '</span>' +
-           '</summary><div class="mf-refdef-body">' +
+      ? '<span class="mf-refdef-truncated">仅显示源码前 600 字符 · 共 ' + sizeText + '</span>' : '';
+    var ariaLabel = 'Base64 图片引用 [' + esc(b.label) + ']（' + metaText + '），点击展开';
+    return '<div class="mf-refdef mf-refdef-data" contenteditable="false" data-mf-refdef-mime="' + esc(b.mime) + '" data-mf-refdef-size="' + esc(sizeText) + '">' +
+           '<div class="mf-refdef-chip" role="button" tabindex="0" aria-expanded="false" aria-label="' + ariaLabel + '">' +
+           '<img class="mf-refdef-thumb" src="' + url + '" alt="">' + label +
+           '<span class="mf-refdef-meta">' + metaText + '</span>' +
+           '<span class="mf-refdef-chevron" aria-hidden="true"></span>' +
+           '</div>' +
+           '<div class="mf-refdef-panel">' +
+           '<div class="mf-refdef-head">' +
+           '<div class="mf-refdef-syntax" spellcheck="false" data-mf-refdef-syntax="1">' + syntaxHtml + '</div>' +
+           '<button type="button" class="mf-refdef-toggle" aria-label="收起 Base64 图片引用"></button>' +
+           '</div>' +
+           '<div class="mf-refdef-body" contenteditable="false">' +
            '<img class="mf-refdef-preview" src="' + url + '" alt="' + esc(b.label) + '">' +
-           '<pre class="mf-refdef-code">' + esc(prefix) + '</pre>' + notice +
-           '<button type="button" class="mf-refdef-edit" data-refdef-edit="1">编辑源码</button></div></details>';
+           '<pre class="mf-refdef-code">' + esc(prefix) + '</pre>' +
+           '<div class="mf-refdef-foot">' +
+           '<span class="mf-refdef-meta-full">Base64 内嵌图片 · ' + metaText + '</span>' + notice +
+           '<button type="button" class="mf-refdef-edit" data-refdef-edit="1">编辑完整源码</button>' +
+           '</div></div></div></div>';
   }
 
   /* ------------------------------- headings ----------------------------- */
@@ -548,5 +704,9 @@
   MF.visitTextParagraphs = visitTextParagraphs;
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;
+  MF.formatDataSize = dataSize;
+  MF.parseRefDefParts = parseRefDefParts;
+  MF.abbreviateRefDefUrl = abbreviateRefDefUrl;
+  MF.renderRefDefSyntaxHtml = renderRefDefSyntaxHtml;
 
 })(typeof window !== 'undefined' ? window : globalThis);
