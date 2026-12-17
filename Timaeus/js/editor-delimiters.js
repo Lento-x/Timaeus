@@ -22,7 +22,6 @@
   var H = Editor._internal;
   var STRUCTURAL_HISTORY = H.STRUCTURAL_HISTORY;
   var cleanDelimiterVal = H.cleanDelimiterVal;
-  var cleanBoundary = H.cleanBoundary;
   var isPairedInlineOwner = H.isPairedInlineOwner;
   var inlineDefaultDelimiters = H.inlineDefaultDelimiters;
 
@@ -3234,12 +3233,7 @@
     // 2. Caret at start of heading body text + ArrowLeft -> step INTO muted '### ' heading delimiter!
     var inHeading = anchorEl && anchorEl.closest ? anchorEl.closest('h1,h2,h3,h4,h5,h6') : null;
     if (inHeading && view.contains(inHeading) && !anchorEl.closest('.mf-delimiter') && e.key === 'ArrowLeft') {
-      var rH = document.createRange();
-      rH.selectNodeContents(inHeading);
-      rH.setEnd(anchor, sel.anchorOffset);
-      var hFrag = rH.cloneContents();
-      hFrag.querySelectorAll('.mf-delimiter').forEach(function (d) { d.remove(); });
-      if (cleanBoundary(hFrag.textContent).length === 0) {
+      if (this.richBoundary(inHeading,true)) {
         var hg = this.inlineMarkerGroupFor(inHeading);
         if (!hg) { this.updateContext(); hg = this.inlineMarkerGroupFor(inHeading); }
         if (hg && hg.spans.heading && hg.spans.heading.isConnected) {
@@ -3258,12 +3252,7 @@
       curRaw = curRaw.parentElement;
     }
     if (insideRawOwner && !anchorEl.closest('.mf-delimiter')) {
-      var rRawB = document.createRange(); rRawB.selectNodeContents(insideRawOwner); rRawB.setEnd(anchor, sel.anchorOffset);
-      var rawBeforeLen = H.fragmentVisibleText(rRawB.cloneContents()).length;
-      var rRawA = document.createRange(); rRawA.selectNodeContents(insideRawOwner); rRawA.setStart(anchor, sel.anchorOffset);
-      var rawAfterLen = H.fragmentVisibleText(rRawA.cloneContents()).length;
-
-      if (rawBeforeLen === 0 && (e.key === 'Backspace' || e.key === 'ArrowLeft')) {
+      if ((e.key === 'Backspace' || e.key === 'ArrowLeft') && this.richBoundary(insideRawOwner,true)) {
         var rGrpL = this.inlineMarkerGroupFor(insideRawOwner);
         if (!rGrpL) { this.updateContext(); rGrpL = this.inlineMarkerGroupFor(insideRawOwner); }
         var rOpenSp = rGrpL && rGrpL.spans.open && rGrpL.spans.open.isConnected ? rGrpL.spans.open : null;
@@ -3280,7 +3269,7 @@
           return this.placeCaretInSpan(rOpenSp, Math.max(0, rOpenVal.length - 1));
         }
       }
-      if (rawAfterLen === 0 && (e.key === 'Delete' || e.key === 'ArrowRight')) {
+      if ((e.key === 'Delete' || e.key === 'ArrowRight') && this.richBoundary(insideRawOwner,false)) {
         var rGrpR = this.inlineMarkerGroupFor(insideRawOwner);
         if (!rGrpR) { this.updateContext(); rGrpR = this.inlineMarkerGroupFor(insideRawOwner); }
         var rCloseSp = rGrpR && rGrpR.spans.close && rGrpR.spans.close.isConnected ? rGrpR.spans.close : null;
@@ -4353,24 +4342,6 @@
     return false;
   };
 
-  function hasMeaningfulAfterBr(br) {
-    var boundary = br.parentElement;
-    while (boundary && !/^(P|H[1-6]|LI|TD|TH|BLOCKQUOTE|DIV)$/.test(boundary.tagName)) boundary = boundary.parentElement;
-    var cur = br;
-    while (cur && cur !== boundary) {
-      var nx = cur.nextSibling;
-      while (nx) {
-        if (nx.nodeType === 3 && nx.nodeValue.replace(/[\u200b \t\r\n]/g, '') !== '') return true;
-        if (nx.nodeType === 1 && nx.tagName !== 'BR' && !nx.classList.contains('mf-delimiter')) {
-          if (nx.textContent.replace(/[\u200b \t\r\n]/g, '') !== '' || nx.querySelector('img,input,svg,math')) return true;
-        }
-        nx = nx.nextSibling;
-      }
-      cur = cur.parentElement;
-    }
-    return false;
-  }
-
   Editor.prototype.reconcileTrailingRawBr = function (root) {
     if (!root) return false;
     var brs = root.querySelectorAll('br[data-mf-raw-br]');
@@ -4379,7 +4350,7 @@
     var mutated = false;
     for (var i = brs.length - 1; i >= 0; i--) {
       var br = brs[i];
-      if (!br.isConnected || hasMeaningfulAfterBr(br)) continue;
+      if (!br.isConnected || !MF.editContent.terminalBreak(br)) continue;
       var rawTag = br.getAttribute('data-mf-raw-br') || '<br>';
       var parent = br.parentNode;
       var caretAfterBr = false;

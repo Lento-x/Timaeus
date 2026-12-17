@@ -3,6 +3,7 @@
   'use strict';
 
   var MF = global.MF || (global.MF = {});
+  if (typeof module !== 'undefined' && module.exports) require('./edit-content.js');
   var BLOCK_TAGS = { P: 1, DIV: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, BLOCKQUOTE: 1, UL: 1, OL: 1, PRE: 1, TABLE: 1, HR: 1, DETAILS: 1 };
 
   function clean(text) { return String(text || '').replace(/[\u200b\u00a0]/g, function (c) { return c === '\u00a0' ? ' ' : ''; }); }
@@ -119,22 +120,6 @@
     return o + content + c;
   }
 
-  function terminalBreak(el) {
-    var boundary = el.parentElement;
-    while (boundary && !BLOCK_TAGS[boundary.tagName]) boundary = boundary.parentElement;
-    var current = el;
-    while (current && current !== boundary) {
-      var next = current.nextSibling;
-      while (next) {
-        if (next.nodeType === 3 && clean(next.nodeValue).trim()) return false;
-        if (next.nodeType === 1 && next.tagName !== 'BR' && (clean(next.textContent).trim() || next.querySelector('img,input,svg,math'))) return false;
-        next = next.nextSibling;
-      }
-      current = current.parentElement;
-    }
-    return !!boundary;
-  }
-
   function commentNodeText(node) {
     if (!node) return '';
     if (node.nodeType === 3) return clean(node.nodeValue);
@@ -220,7 +205,9 @@
     if (tag === 'BR') {
       var rawBr = el.getAttribute('data-mf-raw-br');
       if (rawBr !== null) return rawBr;
-      return terminalBreak(el) ? '' : '  \n';
+      var hard = el.getAttribute('data-mf-break');
+      if (hard === 'slash') return '\\\n';
+      return hard === 'space' || !MF.editContent.terminalBreak(el) ? '  \n' : '';
     }
     if (tag === 'IMG') {
       var rawImgHtml = el.getAttribute('data-mf-raw-html');
@@ -237,7 +224,6 @@
       var rawClose = el.getAttribute('data-mf-raw-close');
       var rawCtx = ctx && ctx.notLineStart ? ctx : Object.assign({}, ctx, { notLineStart: true });
       var rawContent = inlineChildren(el, rawCtx);
-      if (!rawContent) return '';
       return tablePipes(rawOpen, ctx) + rawContent + tablePipes(rawClose !== null ? rawClose : ('</' + tag.toLowerCase() + '>'), ctx);
     }
     if (tag === 'CODE') {
@@ -385,6 +371,8 @@
     return (/^(?:[ \t\u00a0\u200b]*>)*[ \t\u00a0\u200b]?/.exec(text))[0];
   }
 
+  MF.quoteMarkerPrefix = quoteMarkerPrefix;
+
   function stripQuotePrefix(marker, length) {
     while (length && marker.firstChild && marker.firstChild.nodeType === 3) {
       var text = marker.firstChild;
@@ -523,9 +511,17 @@
     });
   };
 
+  function itemMarker(item, ordered, number) {
+    const original = item.getAttribute?.('data-mf-prefix');
+    const m = original != null && /^( {0,3})(?:(\d{1,9})([.)])|([-+*]))([ \t]*)$/.exec(original);
+    if (!m || !!m[2] !== ordered) return ordered ? number+'. ' : '- ';
+    if (!ordered || Number(item.getAttribute('data-mf-number') ?? m[2]) === number) return original;
+    return m[1] + number + m[3] + (m[5] || ' ');
+  }
+
   function list(node, ctx) {
     var ordered = node.tagName === 'OL';
-    var number = ordered ? (parseInt(node.getAttribute('start'), 10) || 1) : 0;
+    var number = ordered ? Number(node.getAttribute('start') ?? 1) : 0;
     var items = Array.prototype.filter.call(node.children, function (el) { return el.tagName === 'LI'; });
     var out = [];
     for (var i = 0; i < items.length; i++) {
@@ -546,13 +542,14 @@
         var child = item.childNodes[j];
         if (child.nodeType === 1 && (child.tagName === 'UL' || child.tagName === 'OL')) {
           flushLiInline();
-          parts.push({ text: list(child, ctx).replace(/^\n+|\n+$/g, ''), nested: true });
+          parts.push({ text: list(child, ctx).replace(/^\n+|\n+$/g, ''), nested: true,
+            before: Number(child.getAttribute?.('data-mf-before')) || 0 });
         } else if (child.nodeType === 1 && child.classList.contains('mf-task')) {
           task = child.checked ? '[x] ' : '[ ] ';
         } else if (child.nodeType === 1 && BLOCK_TAGS[child.tagName]) {
           flushLiInline();
           var blkBody = block(child, ctx).replace(/^\n+|\n+$/g, '');
-          if (blkBody.trim()) parts.push({ text: blkBody });
+          if (blkBody) parts.push({ text: blkBody });
         } else if (child.nodeType === 1 && child.tagName === 'BR') {
           inlineBuf.push(inline(child, ctx));
           liAtStart = true;
@@ -564,18 +561,28 @@
         }
       }
       flushLiInline();
-      var marker = ordered ? (number + i) + '. ' : '- ';
+      var marker = itemMarker(item,ordered,number+i);
+      if (task) {
+        const original = item.getAttribute?.('data-mf-box');
+        if (original && /^ {0,3}\[[ xX]\][ \t]+$/.test(original)) {
+          task = original.replace(/\[([ xX])\]/, (_,x) => directTask.checked ? (x === 'X' ? '[X]' : '[x]') : '[ ]');
+        }
+      }
       var body = parts.map(function (part, idx) {
-        return (idx ? (part.nested ? '\n' : '\n\n') : '') + part.text;
+        return (idx ? (part.nested ? '\n'.repeat(1 + part.before) : '\n\n') : '') + part.text;
       }).join('').replace(/^\n+|\n+$/g, '');
+      // An empty parent must not absorb its first child's list marker.
+      if (parts[0]?.nested && item.querySelector(':scope > p:first-of-type')) body = '\n' + body;
       if (!task && (!ctx || ctx.tasks !== false) && /^ {0,3}\[[ xX]\][ \t]+/.test(body)) {
         body = body.replace(/^( {0,3})\[/, '$1\\[');
       }
+      if ((task || body) && !/[ \t]$/.test(marker)) marker += ' ';
       var text = marker + (task || '') + body;
-      var indent = new Array(marker.length + 1).join(' ');
+      var indent = ' '.repeat(MF.listMarker(marker)?.indent || marker.length);
       var lines = text.split('\n');
       for (var k = 1; k < lines.length; k++) lines[k] = lines[k] ? indent + lines[k] : '';
-      out.push(lines.join('\n'));
+      const gap = i && Number(item.getAttribute?.('data-mf-gap'));
+      out.push((gap > 0 ? '\n'.repeat(gap) : '') + lines.join('\n'));
     }
     return out.join('\n') + '\n\n';
   }
@@ -707,8 +714,11 @@
     var heading = /^H([1-6])$/.exec(tag);
     if (heading) return new Array(+heading[1] + 1).join('#') + ' ' + inlineChildren(el, Object.assign({}, ctx, { notLineStart: true })).trim() + '\n\n';
     if (tag === 'P') {
-      if (!clean(el.textContent).trim() && !el.querySelector('img,input,svg,math,a[data-mf-ref]')) return '';
-      return inlineChildren(el, ctx) + '\n\n';
+      // The inline serializer knows whether a textless object has source.
+      var paragraph = inlineChildren(el, ctx);
+      if (paragraph) return paragraph + '\n\n';
+      const gap = Number(el.getAttribute('data-mf-list-gap'));
+      return gap > 1 ? '\n'.repeat(gap - 1) : '';
     }
     if (tag === 'BLOCKQUOTE') return quote(el, ctx);
     if (tag === 'UL' || tag === 'OL') return list(el, ctx);

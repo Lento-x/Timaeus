@@ -1,4 +1,4 @@
-# Timaeus v3.4.12
+# Timaeus v3.4.13
 
 一个兼具 **Typora 纯粹所见即所得（WYSIWYG）写作体验** 与 **超大文件秒开架构** 的本地 Markdown 阅读 / 编辑器，彻底解决 Typora 的两大核心痛点：
 

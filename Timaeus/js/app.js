@@ -102,6 +102,7 @@
     d.settings = byId('settings'); d.toast = byId('toast');
     d.floatBar = byId('float-bar'); d.ctxMenu = byId('ctx-menu'); d.statsPopover = byId('stats-popover');
     d.ctxTableSection = byId('ctx-table-section'); d.ctxBlockSection = byId('ctx-block-section'); d.ctxTblDim = byId('ctx-tbl-dim');
+    d.ctxListSection = byId('ctx-list-section'); d.ctxListDim = byId('ctx-list-dim');
     d.helpModal = byId('help-modal'); d.helpFilter = byId('help-filter'); d.helpBody = byId('help-body');
     d.stFile = byId('st-file'); d.stPath = byId('st-path'); d.stMode = byId('st-mode');
     d.stBlocks = byId('st-blocks'); d.stChars = byId('st-chars'); d.stWords = byId('st-words');
@@ -142,6 +143,7 @@
         getLi: function () { return self.li; },
         getPartitionEpoch: function () { return self.doc.partitionEpoch; },
         sourceLineOf: function (idx) { return self.doc.sourceLineOf(idx); },
+        indexAtLine: function (line) { return self.doc.sourceLines.indexAt(Math.max(0,line-1)); },
         blockCount: function () { return self.doc.blockCount(); },
         getBlock: function (idx) { return MF.readDocumentData(self.doc.getBlock(idx)); },
         getBlockText: function (blockOrIdx) {
@@ -149,13 +151,13 @@
           return MF.blockText(self.doc.li, block);
         },
         indexOfId: function (id) { return self.doc.indexOfId(id); },
-        applyEdit: function (idx, newRaw) { return self.applyEdit(idx, newRaw); },
+        applyEdit: function (idx, newRaw, history) { return self.applyEdit(idx, newRaw, history); },
         splitBlockIntoTwo: function (idx, leftMd, rightMd, splitOpts) { return self.splitBlockIntoTwo(idx, leftMd, rightMd, splitOpts); },
         appendEmptyParagraphAfter: function (idx, ephemeral) { return self.appendEmptyParagraphAfter(idx, ephemeral); },
-        insertEmptyParagraphBefore: function (idx) { return self.insertEmptyParagraphBefore(idx); },
+        insertEmptyParagraphBefore: function (idx, headingRaw, history) { return self.insertEmptyParagraphBefore(idx, headingRaw, history); },
         convertBlockToEmptyParagraph: function (idx) { return self.convertBlockToEmptyParagraph(idx); },
         removeEmptyBlockAt: function (idx) { return self.removeEmptyBlockAt(idx); },
-        mergeBlocks: function (firstIdx, lastIdx, mergedRaw) { return self.mergeBlocks(firstIdx, lastIdx, mergedRaw); },
+        mergeBlocks: function (firstIdx, lastIdx, mergedRaw, joinTypes, options) { return self.mergeBlocks(firstIdx, lastIdx, mergedRaw, joinTypes, options); },
         canUndo: function () { return self.doc.canUndo(); },
         canRedo: function () { return self.doc.canRedo(); },
         undo: function () { return self.undo(); },
@@ -426,6 +428,9 @@
       case 'pastePlain': return this.pasteAsPlainText();
       case 'pasteMarkdown': return this.pasteAsMarkdown();
       case 'insertLocalImage': return this.insertLocalImage();
+      case 'mermaid': return this.insertMermaid();
+      case 'footnotedef': return this.insertFootnoteDef();
+      case 'frontmatter': return this.insertFrontmatter();
       case 'revealInFolder': return this.revealInFolder();
       case 'ctxCut':
       case 'ctxCopy':
@@ -472,6 +477,12 @@
   App.prototype.dispatch = function (act, opts) {
     var self = this;
     if (this.dom.ctxMenu) this.dom.ctxMenu.classList.add('hidden');
+    var ctxList = this._ctxList;
+    this._ctxList = null;
+    if (this.editor?.composing || this.sourcePane?.composing) return Promise.resolve(false);
+    if (ctxList && /^(indent|outdent|list|olist|tasklist)$/.test(act) && this.prepareContextListTarget) {
+      if (!this.prepareContextListTarget(ctxList)) return Promise.resolve(false);
+    }
     try {
       return Promise.resolve(this.action(act, opts)).catch(function (err) { self.toast('操作未完成：' + (err && err.message || err), 'error'); return false; });
     } catch (err) { this.toast('操作未完成：' + (err && err.message || err), 'error'); return Promise.resolve(false); }
@@ -491,7 +502,7 @@
       [byKey('f'), function () { self.dispatch('find'); }],
       [byKey('h'), function () { self.dispatch('replace'); }],
       [byKey(','), function () { self.dispatch('settings'); }],
-      [function (e) { return e.key === 'F1' || (mod(e) && e.shiftKey && (e.key === '?' || e.key === '/' || e.code === 'Slash')); }, function () { self.toggleHelp(); }],
+      [function (e) { return e.key === 'F1' || (mod(e) && e.shiftKey && !e.altKey && (e.key === '?' || e.key === '/' || e.code === 'Slash')); }, function () { self.toggleHelp(); }],
       [byKey('l', true), function () { self.toggleTheme(); }],
       [byKey('n', true), function () { self.dispatch('newWindow'); }],
       [byKey('n'), function () { self.dispatch('new'); }],
@@ -506,7 +517,8 @@
       [byKey('c', true), function () { self.dispatch('copyMarkdown'); }],
       [function (e) { return mod(e) && e.altKey && !e.shiftKey && low(e) === 'v'; }, function () { self.dispatch('pasteMarkdown'); }],
       [function (e) { return mod(e) && e.key === '\\'; }, function () { self.toggleOutline(); }],
-      [function (e) { return mod(e) && !e.shiftKey && e.key === '/'; }, function () { self.toggleSource(); }],
+      [function (e) { return mod(e) && !e.shiftKey && !e.altKey && e.key === '/'; }, function () { self.toggleSource(); }],
+      [function (e) { return mod(e) && e.altKey && !e.shiftKey && (e.code === 'Slash' || e.key === '/'); }, fmt('comment')],
       [function (e) { return e.key === 'F8'; }, function () { self.toggleFocusMode(); }],
       [function (e) { return e.key === 'F9'; }, function () { self.toggleTypewriter(); }],
       [function (e) { return mod(e) && !e.shiftKey && low(e) === 'b'; }, fmt('bold')],
@@ -519,11 +531,16 @@
       [byCode('KeyQ', true), fmt('quote')],
       [byCode('KeyI', true), fmt('image')],
       [byCode('KeyM', true), fmt('mathblock')],
+      [byCode('KeyE', true), fmt('mathinline')],
       [byCode('KeyH', true), fmt('mark')],
+      [byCode('KeyX', true), fmt('tasklist')],
       [byCode('BracketRight', true), fmt('list')],
       [byCode('BracketLeft', true), fmt('olist')],
+      [function (e) { return mod(e) && !e.shiftKey && !e.altKey && (e.code === 'BracketRight' || e.key === ']'); }, fmt('indent')],
+      [function (e) { return mod(e) && !e.shiftKey && !e.altKey && (e.code === 'BracketLeft' || e.key === '['); }, fmt('outdent')],
       [byCode('Backquote', true), fmt('code')],
       [function (e) { return e.altKey && e.shiftKey && e.code === 'Digit5'; }, fmt('strike')],
+      [function (e) { return mod(e) && e.shiftKey && !e.altKey && e.code === 'Digit0'; }, fmt('paragraph')],
       [function (e) { return mod(e) && !e.shiftKey && /^Digit[1-6]$/.test(e.code); }, function (e) { self.dispatch('h' + e.code.slice(5)); }],
       [byCode('Digit1', true), function () { self.showSidebarTab('outline'); }],
       [byCode('Digit2', true), function () { self.showSidebarTab('files'); }],
@@ -532,12 +549,13 @@
       [function (e) { return mod(e) && e.key === 'Home'; }, jump(0)],
       [function (e) { return mod(e) && e.key === 'End'; }, jump(function () { return self.blocks.length - 1; })],
       [function (e) { return mod(e) && e.code === 'Equal'; }, function () { self.zoomText(1); }],
-      [function (e) { return mod(e) && e.code === 'Minus'; }, function () { self.zoomText(-1); }],
-      [function (e) { return mod(e) && e.code === 'Digit0'; }, function () { self.action('zoomReset'); }],
+      [function (e) { return mod(e) && e.shiftKey && !e.altKey && e.code === 'Minus'; }, fmt('hr')],
+      [function (e) { return mod(e) && !e.shiftKey && e.code === 'Minus'; }, function () { self.zoomText(-1); }],
+      [function (e) { return mod(e) && !e.shiftKey && e.code === 'Digit0'; }, function () { self.action('zoomReset'); }],
       [function (e) { return e.key === 'Escape'; }, function () {
         if (self.openMenu) self.closeMenus(true);
         else if (self.dom.helpModal && !self.dom.helpModal.classList.contains('hidden')) self.closeHelp();
-        else if (self.dom.ctxMenu && !self.dom.ctxMenu.classList.contains('hidden')) self.dom.ctxMenu.classList.add('hidden');
+        else if (self.dom.ctxMenu && !self.dom.ctxMenu.classList.contains('hidden')) { self.dom.ctxMenu.classList.add('hidden'); self._ctxTable = null; self._ctxList = null; }
         else if (self.dom.statsPopover && !self.dom.statsPopover.classList.contains('hidden')) self.dom.statsPopover.classList.add('hidden');
         else if (!self.dom.findbar.classList.contains('hidden')) self.closeFind();
         else self.closeSettings();
@@ -548,7 +566,8 @@
   App.prototype.bindKeys = function () {
     var self = this, map = this.keymap();
     document.addEventListener('keydown', function (e) {
-      if (e.defaultPrevented || self._modalResolve || e.isComposing) return;
+      if (e.defaultPrevented || self._modalResolve || e.isComposing || e.keyCode === 229 ||
+          self.editor?.composing || self.sourcePane?.composing) return;
       var target = e.target, tag = target && target.tagName;
       var isEditorTextarea = target && target.classList && (target.classList.contains('mf-src') || target.classList.contains('mf-code-area') || target.classList.contains('mf-math-area'));
       var formInput = /^(INPUT|SELECT|TEXTAREA)$/.test(tag) && !isEditorTextarea && !target.closest('#source-pane');

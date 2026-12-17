@@ -14,6 +14,8 @@
         indentUnit:2, tabSize:4, viewportMargin:8, maxHighlightLength:5000,
         screenReaderLabel:'Markdown 源码', extraKeys:{
           Tab: cm => cm.somethingSelected() ? cm.indentSelection('add') : cm.replaceSelection('  '),
+          'Ctrl-]': cm => cm.indentSelection('add'),
+          'Ctrl-[': 'indentLess',
           'Ctrl-U':() => app.dispatch('underline'),
           'Shift-Tab':'indentLess', 'Ctrl-Z':() => app.undo(), 'Ctrl-Y':() => app.redo(),
           'Shift-Ctrl-Z':() => app.redo()
@@ -170,6 +172,7 @@
       }
     }
     history(undo) {
+      if (this.composing) return false;
       const key = undo ? 'undo' : 'redo';
       if (this.cm.historySize()[key]) {
         this.cm[key]();
@@ -179,6 +182,40 @@
     }
     format(kind) {
       const cm = this.cm;
+      if (this.composing) return false;
+      if (kind === 'indent' || kind === 'outdent') {
+        cm.indentSelection(kind === 'indent' ? 'add' : 'subtract');
+        cm.focus();
+        return true;
+      }
+      if (MF.sourceFormat.kinds.test(kind)) {
+        const doc = this.app.doc, a = cm.getCursor('from'), z = cm.getCursor('to');
+        const reversed = CodeMirror.cmpPos(cm.getCursor('anchor'), cm.getCursor('head')) > 0;
+        // Include enclosing fences and list ancestors. Pending changes can
+        // open a fence anywhere above the selection, invalidating model offsets.
+        const first = this.pending ? 0 : doc.sourceLines.indexAt(a.line);
+        const last = this.pending ? doc.blockCount() : doc.sourceLines.indexAt(z.line) + 1;
+        const base = doc.sourceLineOf(first) - 1;
+        const limit = last >= doc.blockCount() ? cm.lastLine() : doc.sourceLineOf(last) - 2;
+        const text = cm.getRange({line:base,ch:0}, {line:Math.max(limit,z.line),ch:null});
+        const index = new MF.LineIndex(text);
+        const offset = p => index.lineStart(p.line - base) + p.ch;
+        const change = MF.sourceFormat.plan(text, offset(a), offset(z), kind, this.app.renderOpts(), base);
+        if (change) cm.operation(() => {
+          const start = {line:a.line, ch:0};
+          const end = {line:z.line - Number(!z.ch && z.line > a.line), ch:null};
+          cm.replaceRange(change.value, start, end, 'format');
+          const pos = n => {
+            if (n > change.from + change.value.length) return z;
+            const rows = change.value.slice(0,n-change.from).split('\n');
+            return {line:a.line+rows.length-1, ch:rows.at(-1).length};
+          };
+          const left = pos(change.start), right = pos(change.end);
+          cm.setSelection(reversed ? right : left, reversed ? left : right);
+        });
+        cm.focus();
+        return true;
+      }
       const from = {line:cm.getCursor('from').line,ch:0};
       const to = {line:cm.getCursor('to').line,ch:null};
       // Reuse the Markdown toolbar transforms on just the selected lines.

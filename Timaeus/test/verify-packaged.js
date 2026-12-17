@@ -257,6 +257,8 @@ async function runChecks(send, shot) {
   flow.rec('continuous source editor and outline', pane.folded === 1 && pane.liveCaret && pane.sourceCaret && pane.styled && pane.raw === '# 甲\n\n正文',pane);
   await require('./writing-flow')(flow);
   await require('./code-editing')(flow);
+  await require('./content-boundaries')(flow);
+  await require('./editing-phases')(flow);
   for (const [source, pos, expected] of [
     ['~~~\nabc\n~~~', 0, '~~~\n\nXabc\n~~~'],
     ['~~~\nabc\n~~~', 1, '~~~\na\nXbc\n~~~'],

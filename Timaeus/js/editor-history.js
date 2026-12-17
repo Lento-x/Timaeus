@@ -304,6 +304,7 @@
     }
     var kind = opts.kind;
     var ordinary = kind === 'insert' || kind === 'delete';
+    snap.structural = !ordinary;
     var boundary = ordinary && richTextCrossesBoundary(cur.text, snap.text);
     var now = Date.now();
     var atTip = hist.pos === hist.entries.length - 1;
@@ -382,6 +383,32 @@
 
   Editor.prototype.rawHistoryInput = function (el) {
     return el && (el.querySelector('.mf-code-area, .mf-math-area') || el.querySelector('.mf-src'));
+  };
+
+  // Translate structural boundaries only when leaving a rich session.
+  // Ordinary typing keeps its normal coalescing. Parse inert history HTML,
+  // never the live selection or a clone of the whole document.
+  Editor.prototype.historyBeforeWrite = function (includeCurrent) {
+    const hist = this._richHistory, idx = this.editing, b = this.doc.getBlock(idx);
+    if (!this.changed || !this.rich || !hist?.pos || hist.idx !== idx || !b || b.empty) return;
+    const steps = [];
+    let budget = 1024 * 1024;
+    for (let i = hist.pos - 1; i > 0; i--) {
+      const entry = hist.entries[i];
+      if (!entry.structural && !hist.entries[i+1].structural) continue;
+      budget -= entry.html.length;
+      if (budget < 0) break;
+      const template = document.createElement('template');
+      template.innerHTML = entry.html;
+      const edit = this.readEdit(idx,b,template.content,null,false,true);
+      if (edit?.newRaw) steps.push(edit.newRaw);
+    }
+    steps.reverse();
+    if (includeCurrent) {
+      const draft = this.snapshotEdit();
+      if (draft?.text) steps.push(draft.text);
+    }
+    if (steps.length) return {id:b.id,steps};
   };
 
   Editor.prototype.nativeHistory = function (command) {

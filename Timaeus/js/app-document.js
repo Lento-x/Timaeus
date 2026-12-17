@@ -693,15 +693,18 @@
     return this._applyModelReceipt(receipt, { stage: true, silent: silent }) ? receipt.inserted.map(MF.readDocumentData) : null;
   };
 
-  App.prototype.applyEdit = function (idx, newRaw) { return this._splice(idx, newRaw, true); };
+  App.prototype.applyEdit = function (idx, newRaw, history) { return this._splice(idx, newRaw, true, history); };
 
-  App.prototype._splice = function (idx, newRaw, record) {
-    var receipt = this.doc.applyEdit(idx, newRaw, record ? undefined : { record: false });
+  App.prototype._splice = function (idx, newRaw, record, history) {
+    var receipt = this.doc.applyEdit(idx, newRaw, {record,history});
     return this._applyModelReceipt(receipt);
   };
 
   App.prototype.splitBlockIntoTwo = function (idx, leftMd, rightMd, splitOpts) {
-    var receipt = this.doc.splitBlockIntoTwo(idx, leftMd, rightMd, { emptyBeforeRight: !!(splitOpts && splitOpts.emptyBeforeRight) });
+    var receipt = this.doc.splitBlockIntoTwo(idx, leftMd, rightMd, {
+      history: splitOpts?.history,
+      emptyBeforeRight: !!splitOpts?.emptyBeforeRight, preserveTerminal: !!splitOpts?.preserveTerminal
+    });
     return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
   };
 
@@ -710,8 +713,8 @@
     return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
   };
 
-  App.prototype.insertEmptyParagraphBefore = function (idx) {
-    var receipt = this.doc.insertEmptyParagraphBefore(idx);
+  App.prototype.insertEmptyParagraphBefore = function (idx, headingRaw, history) {
+    var receipt = this.doc.insertEmptyParagraphBefore(idx, { headingRaw, history });
     return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
   };
 
@@ -723,8 +726,8 @@
     return this._applyModelReceipt(this.doc.removeEmptyBlockAt(idx));
   };
 
-  App.prototype.mergeBlocks = function (firstIdx, lastIdx, mergedRaw) {
-    var receipt = this.doc.mergeBlocks(firstIdx, lastIdx, mergedRaw);
+  App.prototype.mergeBlocks = function (firstIdx, lastIdx, mergedRaw, joinTypes, options) {
+    var receipt = this.doc.mergeBlocks(firstIdx, lastIdx, mergedRaw, { joinTypes, ...options });
     return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
   };
 
@@ -782,6 +785,7 @@
   };
 
   App.prototype._replayHistory = function (undo) {
+    if (this.editor?.composing || this.sourcePane?.composing) return false;
     if (this.sourcePane?.active && (this.sourcePane.history(undo) || this.sourcePane.pending)) return true;
     if (this.editor && this.editor.isEditing()) return this.editor.nativeHistory(undo ? 'undo' : 'redo');
     var receipt = undo ? this.doc.undo() : this.doc.redo();
@@ -815,17 +819,155 @@
     return true;
   };
 
+  App.prototype.insertMermaid = function () {
+    if (this.editor?.composing || this.sourcePane?.composing) return false;
+    var self = this;
+    var snippet = FENCE + 'mermaid\ngraph TD\n  A[开始] --> B[结束]\n' + FENCE;
+    if (!this.blocks.length) {
+      return this.newFile().then(function (ok) { if (ok) return self.insertMermaid(); return false; });
+    }
+    if (this.sourcePane?.active) {
+      this.sourcePane.cm.replaceSelection(snippet + '\n', 'end', 'insert');
+      this.sourcePane.cm.focus();
+      return true;
+    }
+    var curIdx = this.editor.isEditing() ? this.editor.editing : this.editor.lastIndex;
+    const current = curIdx >= 0 && this.doc.getBlock(curIdx);
+    const next = current && this.doc.getBlock(curIdx+1);
+    if (!this.commitActiveEdit()) return false;
+    if (current) {
+      // A split reuses the original ID on its first fragment. Anchor to
+      // the following sibling so the diagram follows the last fragment.
+      const end = next ? this.doc.indexOfId(next.id) : this.doc.blockCount();
+      curIdx = end > 0 ? end - 1 : this.doc.indexOfId(current.id);
+      if (curIdx < 0) return false;
+    }
+    var curBlock = curIdx >= 0 ? this.doc.getBlock(curIdx) : null;
+    if (curBlock && curBlock.empty && !curBlock.raw) {
+      if (!this._splice(curIdx, snippet + '\n', true)) return false;
+      this.editor.enterKeepingScroll(curIdx);
+      return true;
+    }
+    if (curBlock && curBlock.type !== 'blank') {
+      var oldRaw = MF.blockText(this.li, curBlock).replace(/\r?\n$/, '');
+      var newIdx = this.splitBlockIntoTwo(curIdx, oldRaw, snippet);
+      if (newIdx >= 0) {
+        this.editor.enterKeepingScroll(newIdx);
+        return true;
+      }
+      return false;
+    }
+    return this.insertBlock(snippet);
+  };
+
+  App.prototype.insertFootnoteDef = function () {
+    if (this.editor?.composing || this.sourcePane?.composing) return false;
+    var self = this;
+    if (this.settings.footnotes === false) {
+      this.toast('请先在 Markdown 设置中启用脚注语法。');
+      return false;
+    }
+    if (!this.blocks.length) {
+      return this.newFile().then(function (ok) { if (ok) return self.insertFootnoteDef(); return false; });
+    }
+    const cm = this.sourcePane?.active && this.sourcePane.cm;
+    if (!cm && !this.commitActiveEdit()) return false;
+    const opts = {...this.renderOpts(),katex:false,onFootnoteRef:reserve};
+    const {li,blocks} = cm ? MF.lex(cm.getValue(),opts) : this;
+    let maxId = '0';
+    function reserve(id) {
+      if (!/^\d+$/.test(id)) return;
+      id = id.replace(/^0+(?=\d)/,'');
+      if (id.length > maxId.length || (id.length === maxId.length && id > maxId)) maxId = id;
+    }
+    for (const b of blocks) {
+      if (b.type === 'footnote') reserve(b.footnoteId);
+      if (!/^(paragraph|heading|list|quote|table|footnote)$/.test(b.type)) continue;
+      const body = MF.blockText(li,b);
+      if (!body.includes('[^')) continue;
+      MF.renderBlock(li,b,opts,0);
+    }
+    var nextId = String(BigInt(maxId) + 1n);
+    var raw = '[^' + nextId + ']: 脚注说明';
+    if (this.sourcePane?.active) {
+      const from = cm.getCursor('from');
+      cm.replaceSelection((from.ch ? '\n\n' : '') + raw + '\n', 'end', 'insert');
+      this.sourcePane.cm.focus();
+      return true;
+    }
+    return this.insertBlock(raw);
+  };
+
+  App.prototype.insertFrontmatter = function () {
+    var self = this;
+    if (this.settings.frontmatter === false) {
+      this.toast('请先在 Markdown 设置中启用 Front matter（YAML）语法。');
+      return false;
+    }
+    if (!this.blocks.length) {
+      return this.newFile().then(function (ok) { if (ok) return self.insertFrontmatter(); return false; });
+    }
+    var template = '---\ntitle: \n---\n';
+    if (this.sourcePane?.active) {
+      var cm = this.sourcePane.cm;
+      if (this.sourcePane.composing) return false;
+      if (/^ {0,3}---[ \t]*$/.test(cm.getLine(0) || '') &&
+          MF.scan(new MF.LineIndex(cm.getValue()), 0, 1, [], 0, this.renderOpts())[0]?.type === 'frontmatter') {
+        cm.setCursor(Math.min(1, cm.lastLine()), (cm.getLine(1) || '').length);
+        cm.focus();
+        this.toast('文档顶部已存在前置元数据');
+        return true;
+      }
+      cm.replaceRange(template + '\n', { line: 0, ch: 0 }, { line: 0, ch: 0 }, 'insert');
+      cm.setCursor(1, 7);
+      cm.focus();
+      return true;
+    }
+    if (!this.commitActiveEdit()) return false;
+    var first = this.doc.getBlock(0);
+    if (first && first.type === 'frontmatter') {
+      this.virt.scrollToIndex(0, 'start');
+      this.editor.enter(0, { atStart: false });
+      this.toast('已定位到文档前置元数据');
+      return true;
+    }
+    var ok;
+    if (first && first.empty && !first.raw) {
+      ok = this._splice(0, template, true);
+    } else {
+      var firstRaw = first ? MF.blockText(this.li, first) : '';
+      var nl = firstRaw.match(/\r?\n/)?.[0] || '\n';
+      var fm = template.replace(/\n/g, nl) + (first && first.type === 'blank' ? '' : nl);
+      ok = this.mergeBlocks(0, 0, fm + firstRaw) >= 0;
+    }
+    if (!ok) return false;
+    this.virt.scrollToIndex(0, 'start');
+    this.editor.enter(0, { caretOffset: 11 });
+    return true;
+  };
+
   App.prototype.fmt = function (kind) {
     var self = this;
+    if (this.editor?.composing || this.sourcePane?.composing) return false;
+    const reason = this.editor.formatReason(kind,{},this.renderOpts());
+    if (reason) { this.toast(reason); return false; }
     if (!this.blocks.length) {
       this.newFile().then(function (ok) { if (ok) { self.editor.enter(0, { atStart: true }); self.fmt(kind); } });
       return;
     }
     if (this.sourcePane?.active) return this.sourcePane.format(kind);
-    if (this.editor.applyFormat(kind)) return;
+    // A rejected command still has a target. Never turn it into a new block.
+    if (this.editor.isEditing() || this.editor.lastIndex >= 0 || this.editor.selectionIndex() !== -1) {
+      return this.editor.applyFormat(kind);
+    }
+    if (kind === 'indent' || kind === 'outdent') {
+      this.toast('请先将光标移至列表项内（无序、有序或任务列表）再调整层级');
+      return;
+    }
     var T = {
       paragraph: '正文', bold: '**粗体**', italic: '*斜体*', underline: '<u>下划线</u>', strike: '~~删除线~~',
-      code: BT + '代码' + BT, link: '[链接](https://example.com)', footnote: '[^1]',
+      code: BT + '代码' + BT, link: '[链接](https://example.com)', footnote: '[^1]', mathinline: '$E = mc^2$',
+      comment: '<!-- 注释 -->',
       h1: '# 标题一', h2: '## 标题二', h3: '### 标题三', h4: '#### 标题四', h5: '##### 标题五', h6: '###### 标题六',
       mark: '==高亮==', list: '- 项目', olist: '1. 项目', tasklist: '- [ ] 待办事项', quote: '> 引用', mathblock: '$$\n\n$$',
       table: '| 列1 | 列2 |\n|---|---|\n| a | b |', codeblock: FENCE + 'js\n\n' + FENCE, image: '![描述](https://)', hr: '---'

@@ -624,6 +624,11 @@
     while (j < hardTo) {
       var l = li.get(j);
       if (RE.blank.test(l)) break;
+      if (opts.inListItem && !RE.hr.test(l)) {
+        if (RE.bullet.test(l)) break;
+        var nestedOrd = RE.ordered.exec(l);
+        if (nestedOrd && nestedOrd[2] === '1') break;
+      }
       // Test the setext underline before the thematic break: "---" is both.
       if (RE.setext.test(l)) {
         setext = true;
@@ -897,6 +902,7 @@
   MF.startsNewBlock = startsNewBlock;
   MF.startsHtmlBlock = startsHtmlBlock;
   MF.markerKey = markerKey;
+  MF.listMarker = listMarker;
   MF.RE = RE;
   MF.nextBlockId = function () { return uid++; };
 

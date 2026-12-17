@@ -3,7 +3,7 @@
 (function (global) {
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
-  const {STRUCTURAL_HISTORY, isQuoteParagraphEmpty, EMBEDDED_CONTENT_SELECTOR} = Editor._internal;
+  const {STRUCTURAL_HISTORY, isQuoteParagraphEmpty} = Editor._internal;
 
   function quoteFragment(raw, opts) {
     const lines = raw.replace(/\r?\n$/, '').split(/\r?\n/).map(s => s.replace(/^ {0,3}>[ \t]?/, ''));
@@ -66,7 +66,7 @@
     const b = backward ? draft.text : doc.getBlockText(right);
     const joined = joinSource(a, b, this.ui.getRenderOpts());
     if (!joined) return true;
-    if (this.replaceStructure(left, right, joined.raw, idx => idx)) {
+    if (this.replaceStructure(left, right, joined.raw, false)) {
       const p = this.activeView()?.querySelectorAll(':scope > blockquote > p')[joined.paragraph];
       this._editEol = a.match(/\r?\n/)?.[0];
       if (p) {
@@ -105,7 +105,7 @@
       const right = lines.slice(block.end - (count - ordinal - 1)).join(nl);
       // The editable paragraph needs one separator on each occupied side.
       const result = (left ? left + nl + nl : '') + (right ? nl + right + tail : '');
-      return {raw: result, afterLeft: !!left};
+      return {raw: result};
     }
     return null;
   }
@@ -118,14 +118,7 @@
       const at = Array.prototype.indexOf.call(quote.children, p);
       const split = draft && splitEmpty(draft.text, at, this.ui.getRenderOpts());
       if (!split) return;
-      this.replaceStructure(idx, idx, split.raw, (base, doc) => {
-        const pos = idx + (split.afterLeft ? 2 : 0);
-        if (doc.getBlock(pos)?.empty) return pos;
-        for (let i = base; i < Math.min(doc.blockCount(), pos + 3); i++) {
-          if (doc.getBlock(i).empty) return i;
-        }
-        return null;
-      });
+      this.replaceStructure(idx, idx, split.raw);
       return;
     }
 
@@ -144,14 +137,7 @@
   };
 
   function atQuoteEdge(line, sel, backward) {
-    var range = document.createRange();
-    range.selectNodeContents(line);
-    if (backward) range.setEnd(sel.anchorNode, sel.anchorOffset);
-    else range.setStart(sel.anchorNode, sel.anchorOffset);
-    var rest = range.cloneContents();
-    rest.querySelectorAll('.mf-quote-marker').forEach(MF.removeQuoteMarker);
-    rest.querySelectorAll('.mf-delimiter, .mf-task, .mf-table-tools, .mf-code-bar').forEach(function (el) { el.remove(); });
-    return !rest.textContent.replace(/\u200b/g, '') && !rest.querySelector(EMBEDDED_CONTENT_SELECTOR + ',br');
+    return !MF.editContent.hasSide(line,sel.anchorNode,sel.anchorOffset,backward);
   }
 
   // Native editing can absorb a neighbouring paragraph into the editable

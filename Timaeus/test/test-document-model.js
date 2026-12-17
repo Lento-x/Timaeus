@@ -26,6 +26,37 @@ function partition(doc) {
   return doc.blocks.map(b => [b.type, MF.blockText(doc.li, b), b.closed, b.level]);
 }
 
+test('draft checkpoints replay on both sides of a split, including after syntax changes', () => {
+  for (const changeSyntax of [false,true]) {
+    const doc = load('前\n\n甲\n\n后');
+    const history = {id:doc.getBlock(2).id,steps:['甲乙\n','**甲乙**\n']};
+    const receipt = doc.splitBlockIntoTwo(2,'**甲**','**乙**',{history});
+    const texts = ['甲','甲乙','**甲乙**','**甲**\n\n**乙**'].map(s=>'前\n\n'+s+'\n\n后');
+    assert.equal(doc.serialize(),texts[3]);
+    assert.equal(receipt.focusIndex,4);
+    if (changeSyntax) doc.setSyntax({tables:false});
+    for (const i of [2,1,0,1,2,3]) {
+      assert.ok(i < 3 && doc.undoStack.length > i ? doc.undo() : doc.redo());
+      assert.equal(doc.serialize(),texts[i]);
+      checkIndexes(doc);
+    }
+  }
+});
+
+test('history publication failure rolls back the entire pending structure edit', () => {
+  const doc = load('前\n\n- [x] 任务\n\n后');
+  const history = {id:doc.getBlock(2).id,steps:['- [x] \n','- \n']};
+  const failure = new Error('history failure');
+  const record = doc._record;
+  let count = 0;
+  doc._record = function (...args) {
+    record.apply(this,args);
+    if (++count===3) throw failure;
+  };
+  assertEditFailure(doc,failure,()=>doc.mergeBlocks(2,2,'',{history,focusEmpty:true}));
+  assert.equal(count,3);
+});
+
 function checkIndexes(doc) {
   assert.equal(doc.blockCount(), doc.blocks.length);
   assert.equal(doc.idIndex.size, doc.blocks.length);
@@ -219,6 +250,37 @@ test('split uses the local line ending and keeps supplied internal separators', 
     transact(doc, () => doc.redo());
     assert.equal(doc.serialize(), expected);
   }
+});
+
+test('guarded merge rejects a new list or an absorbed neighbor without publishing history', () => {
+  const doc = load('1\n\n. 甲\n\n后文');
+  const original = state(doc);
+  const guard = {joinTypes:['paragraph']};
+  assert.equal(doc.mergeBlocks(0,2,'1. 甲\n',guard),null);
+  assert.deepEqual(state(doc),original);
+  assert.equal(doc.canUndo(),false);
+  assert.equal(doc.revision,0);
+  const adjacent = load('甲\n\n乙\n# 标题\n');
+  const untouched = state(adjacent);
+  assert.equal(adjacent.mergeBlocks(0,2,'甲乙',guard),null);
+  assert.deepEqual(state(adjacent),untouched);
+  assert.equal(adjacent.canUndo(),false);
+  checkIndexes(adjacent);
+});
+
+test('rich split and heading insertion preserve EOF and have a single undo entry', () => {
+  const doc = load('甲乙');
+  transact(doc, () => doc.splitBlockIntoTwo(0,'甲','乙',{preserveTerminal:true}));
+  assert.equal(doc.serialize(),'甲\n\n乙');
+  transact(doc, () => doc.undo());
+  assert.equal(doc.serialize(),'甲乙');
+  const title = load('原文\r\n---');
+  const inserted = transact(title, () => title.insertEmptyParagraphBefore(0,{headingRaw:'新文\r\n---'}));
+  assert.equal(title.serialize(),'\r\n新文\r\n---');
+  assert.ok(title.getBlock(inserted.focusIndex).empty);
+  transact(title, () => title.undo());
+  assert.equal(title.serialize(),'原文\r\n---');
+  assert.equal(title.canUndo(),false);
 });
 
 test('consecutive Enter at a CRLF heading and its empty paragraph keeps CRLF through reopen', () => {

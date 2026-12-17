@@ -16,7 +16,6 @@
   var isMeaningfulInlineNode = H.isMeaningfulInlineNode;
   var restoreSelectionPoints = H.restoreSelectionPoints;
   var wrapInlineRunsInParagraphs = H.wrapInlineRunsInParagraphs;
-  var cleanBoundary = H.cleanBoundary;
   var isShiftSelection = H.isShiftSelection;
   var visibleTextLength = H.visibleTextLength;
 
@@ -108,6 +107,8 @@
     if (startEl && startEl.closest && startEl.closest('td,th')) {
       normalized = normalized.replace(/[ \t]*\n[ \t\n]*/g, ' ');
     }
+    if (normalized.includes('\n') && !startEl?.closest('pre,code') &&
+        this.pasteNestedBlocks(view,range,normalized,true)) return;
     var adj = this.adjacentChars(view, range);
     var pad = (!adj.inCode && normalized.indexOf('\n') < 0)
       ? computePasteSpaces(adj.prev, normalized, adj.next, {
@@ -124,6 +125,28 @@
   Editor.prototype.tryPasteInGuardedSpan = function (view, range, plain, fallbackMd) {
     var sel = global.getSelection();
     if (!view || !range || !sel) return { handled: false, range: range };
+    const info = this.inspectRange(range);
+    if (info.partial || info.crossCell || info.crossOwner) {
+      this.ui.toast('请在同一容器内选择完整内容后粘贴。');
+      return {handled:true};
+    }
+    if (info.protectedSource?.matches('.mf-quote-marker') || info.inPre) {
+      // Native insertText may split a PRE into DIVs. Its serializer reads
+      // textContent, so keep line endings in the text node itself.
+      const value = String(plain || fallbackMd || '').replace(/\r\n?/g,'\n');
+      const node = document.createTextNode(info.inPre ? value : value.replace(/\n+/g,' '));
+      this.syncRichHistoryCaret(view);
+      range.deleteContents();
+      range.insertNode(node);
+      sel.collapse(node,node.length);
+      this.markChanged(STRUCTURAL_HISTORY);
+      this.updateContext();
+      return {handled:true};
+    }
+    if (info.literal && !info.protectedSource) {
+      this.insertSmartPlainText(view,plain || fallbackMd);
+      return {handled:true};
+    }
     var pasteStartEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     var pasteEndEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
 
@@ -470,7 +493,8 @@
     // 4. Sanitize rich HTML paste so external font/background styles and CF_HTML wrapper newlines never pollute prose
     if (html) {
       e.preventDefault();
-      var largeBlockHtml = !inTableCell && html.length > 65536 && /<(?:p|div|h[1-6]|ul|ol|blockquote|table|pre|hr)\b/i.test(html);
+      var largeBlockHtml = !inTableCell && (html.length > 65536 || pasteStartEl?.closest('li,blockquote,.mf-fn-body')) &&
+        /<(?:p|div|h[1-6]|ul|ol|blockquote|table|pre|hr)\b/i.test(html);
       var cleanFrag = this.cleanPastedHtml(html, plain, !largeBlockHtml && (adj.hasInlineText || inTableCell), inTableCell);
       if (largeBlockHtml) {
         var blocks = document.createElement('div');
@@ -502,7 +526,7 @@
         if (this.wrapLevel1EscapesInView) this.wrapLevel1EscapesInView(view);
         this.prepareQuoteMarkers(view);
         if (view.querySelector('table')) this.prepareTableTools(view);
-        this.markChanged();
+        this.markChanged(STRUCTURAL_HISTORY);
         this.updateContext();
       }
       return;
@@ -666,7 +690,8 @@
       }
     }
 
-    var stripAttrs = ['data-mf-inline-id', 'data-mf-open', 'data-mf-close', 'data-mf-sep', 'data-mf-ref', 'data-mf-ref-style', 'data-mf-ref-original',
+    var stripAttrs = ['data-mf-prefix','data-mf-box','data-mf-number','data-mf-gap','data-mf-list-gap','data-mf-before',
+      'data-mf-break', 'data-mf-inline-id', 'data-mf-open', 'data-mf-close', 'data-mf-sep', 'data-mf-ref', 'data-mf-ref-style', 'data-mf-ref-original',
       'data-mf-row', 'data-mf-delimiter', 'data-mf-fn-source', 'data-mf-fn-part', 'data-mf-fn-initial', 'data-task-at', 'data-mf-autolink', 'data-mf-url-text', 'data-mf-url-abbreviated', 'data-mf-html-source', 'data-mf-html-fallback', 'data-mf-html-kind', 'data-mf-raw-open', 'data-mf-raw-close', 'data-mf-raw-html', 'data-mf-raw-br', 'data-mf-entity', 'data-mf-empty-link', 'data-mf-empty-hashes', 'contenteditable', 'spellcheck'];
     var els = div.querySelectorAll('*');
     for (var e = 0; e < els.length; e++) {
@@ -887,6 +912,16 @@
   };
 
   Editor.prototype.onCut = function (e) {
+    const current = this.rich && this.currentRange();
+    if (current && !current.collapsed && this.activeView()?.contains(current.commonAncestorContainer)) {
+      const info = this.inspectRange(current);
+      if (info.crossCell || (info.partial &&
+          !info.protectedSource?.matches('.mf-delimiter'))) {
+        e.preventDefault();
+        this.ui.toast('请在同一单元格或源码对象内剪切。');
+        return;
+      }
+    }
     if (this.writeDocClipboard(e, this.activeDocSelectionBounds())) {
       this.deleteContentSelection();
       return;
@@ -1009,6 +1044,67 @@
     }
   };
 
+  // Split only the paragraph under the caret. Serializing fragments of
+  // the whole view would duplicate the enclosing list/quote/definition.
+  Editor.prototype.pasteNestedBlocks = function (view,range,text,plain) {
+    if (!range) return false;
+    const start = range.startContainer;
+    if (!(start.nodeType === 1 ? start : start.parentElement).closest('li,blockquote,.mf-fn-body')) return false;
+    const line = this.inspectRange(range).sameLine;
+    if (!line || !line.matches('p,h1,h2,h3,h4,h5,h6')) {
+      this.ui.toast('请在一个段落内粘贴多段内容。');
+      return true;
+    }
+    const fragment = document.createDocumentFragment();
+    if (plain) {
+      for (const str of text.split(/\n{2,}/)) {
+        const p = document.createElement('p');
+        p.className = 'mf-p';
+        str.split('\n').forEach((s,i) => {
+          if (i) p.append(document.createElement('br'));
+          p.append(document.createTextNode(s));
+        });
+        fragment.append(p);
+      }
+    } else {
+      const opts = {...this.ui.getRenderOpts(),frontmatter:false};
+      const {li,blocks} = MF.lex(text,opts);
+      const tmp = document.createElement('div');
+      tmp.innerHTML = blocks.filter(b => b.type !== 'blank').map(b => MF.renderBlock(li,b,opts,1)).join('');
+      fragment.append(...tmp.childNodes);
+    }
+    if (!fragment.lastElementChild) return true;
+    this.syncRichHistoryCaret(view);
+    range = this.stripDelimitersPreservingSelection(view);
+    if (!range || !line.contains(range.commonAncestorContainer)) return true;
+    const tail = document.createRange();
+    tail.selectNodeContents(line);
+    tail.setStart(range.endContainer,range.endOffset);
+    const after = document.createElement('p');
+    after.className = 'mf-p';
+    after.append(tail.extractContents());
+    range.deleteContents();
+    if (plain && line.tagName === 'P') {
+      const first = fragment.firstElementChild;
+      if (!MF.editContent.hasContent(line)) line.querySelector(':scope > br:only-child')?.remove();
+      line.append(...first.childNodes);
+      first.remove();
+    }
+    const last = fragment.lastElementChild || line;
+    line.after(fragment);
+    if (last !== line && !MF.editContent.hasContent(line)) line.remove();
+    this.placeCaret(last,false);
+    if (MF.editContent.hasContent(after)) {
+      if (plain && last.tagName === 'P') last.append(...after.childNodes);
+      else last.after(after);
+    }
+    this.prepareQuoteMarkers(view);
+    if (view.querySelector('table')) this.prepareTableTools(view);
+    this.markChanged(STRUCTURAL_HISTORY);
+    this.updateContext();
+    return true;
+  };
+
   Editor.prototype.pasteMarkdownBlocks = function (mdText) {
     var idx = this.editing;
     if (idx < 0) return;
@@ -1018,6 +1114,7 @@
     this.syncMarkerState();
     var opts = Object.assign(this.ui.getRenderOpts(), { hadNewline: false });
     var range = sel && sel.rangeCount && sel.getRangeAt(0);
+    if (this.pasteNestedBlocks(view,range,mdText,false)) return true;
     var before = '', after = '';
     if (range && view.contains(range.commonAncestorContainer)) {
       var left = document.createRange(), right = document.createRange();
@@ -1032,17 +1129,20 @@
     }
     var combined = mdText;
     if (before) combined = before.replace(/\n+$/, '') + '\n\n' + combined.replace(/^\n+/, '');
+    const targetLine = this.doc.sourceLineOf(idx) + combined.trimEnd().split('\n').length - 1;
     if (after) combined = combined.replace(/\n+$/, '') + '\n\n' + after.replace(/^\n+/, '');
     if (combined && !/\n$/.test(combined) && (after || idx + 1 < this.doc.blockCount())) combined += '\n';
+    if (this.doc.getBlockText(idx).includes('\r\n')) combined = combined.replace(/\r?\n/g,'\r\n');
     if (combined === this.doc.getBlockText(idx)) {
-      this.commit(true);
-      return;
+      if (!this.changed) return true;
+      // A paste can restore the committed source over pending text. Keep
+      // the earlier draft available to Undo, even for this net-zero edit.
+      return this.writeStructure(() => this.doc.mergeBlocks(idx,idx,combined,undefined,
+        {history:this.historyBeforeWrite(true)}),
+        () => this.enterKeepingScroll(this.doc.indexAtLine(targetLine),{atStart:false}));
     }
-    this.clearDocSelection(false);
-    this.endEditSession();
-    var el = this.viewport.getMountedElement(idx);
-    this.cleanupWidgets(el);
-    this.doc.applyEdit(idx, combined);
+    return this.writeStructure(() => this.doc.applyEdit(idx, combined,this.historyBeforeWrite(true)) ? idx : -1,
+      () => this.enterKeepingScroll(this.doc.indexAtLine(targetLine),{atStart:false}));
   };
 
   Editor.prototype.pasteImageFile = async function (file, bounds, sourceTarget) {
@@ -1139,15 +1239,7 @@
   Editor.prototype.richBoundary = function (view, up) {
     var sel = global.getSelection();
     if (!sel || !sel.isCollapsed || !view.contains(sel.anchorNode)) return false;
-    var test = document.createRange();
-    test.selectNodeContents(view);
-    if (up) test.setEnd(sel.anchorNode, sel.anchorOffset);
-    else test.setStart(sel.anchorNode, sel.anchorOffset);
-    var frag = test.cloneContents();
-    var ignore = frag.querySelectorAll('.mf-quote-marker, .mf-delimiter, .mf-table-tools, .mf-fn-label, .mf-fn-back, .mf-comment-toggle');
-    for (var i = 0; i < ignore.length; i++) ignore[i].remove();
-    if (frag.querySelector('img')) return false;
-    return cleanBoundary(frag.textContent).length === 0;
+    return !MF.editContent.hasSide(view, sel.anchorNode, sel.anchorOffset, up, view.tagName === 'LI' ? view : null);
   };
 
   Editor.prototype.caretRangeAtPoint = function (x, y) {
@@ -1583,10 +1675,7 @@
 
   Editor.prototype.isViewVisuallyEmpty = function (view) {
     if (!view) return true;
-    if (view.querySelector('h1,h2,h3,h4,h5,h6,ul,ol,blockquote,table,pre,hr,img,.katex,.mf-math-block,.mf-fnref,.mf-entity,.mf-code-wrap,.mf-mermaid,.mf-html,.mf-frontmatter,.mf-refdef')) {
-      return false;
-    }
-    return (view.textContent || '').replace(/\u200b/g, '').length === 0;
+    return !MF.editContent.hasContent(view);
   };
 
   Editor.prototype.syncEmptyBlockState = function (idx, view) {
@@ -1605,7 +1694,7 @@
     for (var i = 0; i < view.children.length; i++) {
       if (view.children[i].tagName !== 'BR') { hasBlockChild = true; break; }
     }
-    if (!hasBlockChild && (view.textContent || '').replace(/\u200b/g, '').length === 0) {
+    if (!hasBlockChild && !MF.editContent.hasContent(view)) {
       view.innerHTML = '<p class="mf-p"><br></p>';
       this.placeCaret(view, true);
     }
@@ -1614,28 +1703,15 @@
   Editor.prototype.isFullViewSelection = function (view, range) {
     if (!view || !range || range.collapsed) return false;
     if (!view.contains(range.startContainer) || !view.contains(range.endContainer)) return false;
-    try {
-      var before = document.createRange();
-      before.selectNodeContents(view);
-      before.setEnd(range.startContainer, range.startOffset);
-      var bFrag = before.cloneContents();
-      var bIg = bFrag.querySelectorAll('.mf-quote-marker, .mf-delimiter, .mf-table-tools, .mf-fn-label, .mf-fn-back');
-      for (var i = 0; i < bIg.length; i++) bIg[i].remove();
-      if (bFrag.querySelector('img, .katex, .mf-fnref')) return false;
-      if ((bFrag.textContent || '').replace(/\u200b/g, '').length > 0) return false;
-
-      var after = document.createRange();
-      after.selectNodeContents(view);
-      after.setStart(range.endContainer, range.endOffset);
-      var aFrag = after.cloneContents();
-      var aIg = aFrag.querySelectorAll('.mf-quote-marker, .mf-delimiter, .mf-table-tools, .mf-fn-label, .mf-fn-back');
-      for (var j = 0; j < aIg.length; j++) aIg[j].remove();
-      if (aFrag.querySelector('img, .katex, .mf-fnref')) return false;
-      if ((aFrag.textContent || '').replace(/\u200b/g, '').length > 0) return false;
-      return true;
-    } catch (_) {
-      return false;
+    // Selecting the text of a container does not select the container.
+    // Explicit whole-view ranges still clear the block.
+    for (const node of [range.startContainer,range.endContainer]) {
+      const el = node.nodeType === 1 ? node : node.parentElement;
+      const owner = el?.closest('li,blockquote,td,th,pre,.mf-fn-body,.mf-comment,.mf-inline-html-raw,.mf-delimiter');
+      if (owner && view.contains(owner)) return false;
     }
+    return !MF.editContent.hasSide(view,range.startContainer,range.startOffset,true) &&
+      !MF.editContent.hasSide(view,range.endContainer,range.endOffset,false);
   };
 
   Editor.prototype.clearRichView = function (view, range) {
@@ -1875,10 +1951,13 @@
   Editor.prototype.mergeSelectionBlocks = function (startIdx, endIdx, prefixMd, suffixMd, seamOffset) {
     var mergedRaw = '';
     if (prefixMd || suffixMd) {
+      const first = this.doc.getBlockText(startIdx), last = this.doc.getBlockText(endIdx);
+      const nl = first.match(/\r?\n/)?.[0] || last.match(/\r?\n/)?.[0] || '\n';
+      const tail = last.match(/\r?\n$/)?.[0] || (endIdx + 1 < this.doc.blockCount() ? nl : '');
       if (prefixMd && suffixMd && SELECTION_BLOCK_PREFIX.test(prefixMd)) {
-        mergedRaw = prefixMd + '\n\n' + suffixMd + '\n';
+        mergedRaw = prefixMd + nl + nl + suffixMd + tail;
       } else {
-        mergedRaw = (prefixMd + suffixMd) + '\n';
+        mergedRaw = prefixMd + suffixMd + tail;
       }
     }
 
@@ -1886,9 +1965,9 @@
   };
 
   Editor.prototype.applySelectionDeletion = function (startIdx, endIdx, mergedRaw, seamOffset) {
-    this.clearDocSelection(false);
     var targetIdx = this.doc.mergeBlocks(startIdx, endIdx, mergedRaw);
     if (targetIdx >= 0) {
+      this.clearDocSelection(false);
       this.endEditSession();
       this.enterKeepingScroll(targetIdx, mergedRaw ? { caretOffset: seamOffset } : { atStart: true });
       return true;

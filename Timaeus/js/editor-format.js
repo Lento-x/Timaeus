@@ -257,7 +257,7 @@
         const prefix = kind === 'olist' ? number++ + '. ' :
           kind === 'tasklist' ? '- [' + (task ? task[1] : ' ') + '] ' : '- ';
         if (kind === 'tasklist' ? !task : task || !!b.ordered !== (kind === 'olist')) active = false;
-        lines[i] = prefix + original.slice(task ? task[0].length : 0);
+        lines[i] = prefix + original.slice(task && kind === 'tasklist' ? task[0].length : 0);
         const indent = kind === 'tasklist' ? 2 : prefix.length;
         for (let n = i + 1; n < item.end - b.start && n < lines.length; n++) {
           if (lines[n].trim()) lines[n] = ' '.repeat(indent) + MF.dedent(lines[n], item.indent);

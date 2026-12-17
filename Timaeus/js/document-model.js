@@ -492,13 +492,20 @@
       blocks: parsed.slice(skip, parsed.length - suffix) };
   };
 
-  DocumentModel.prototype._replaceRange = function (idx, count, newRaw, beforeCommit, finish) {
+  DocumentModel.prototype._replaceRange = function (idx, count, newRaw, beforeCommit, finish, joinTypes) {
     if (!validRange(this.blocks, idx, count)) return null;
     var plan, plain = this._plainReplacement(idx, count, newRaw);
     if (plain) {
       plan = { idx: idx, count: count, blocks: plain };
     } else {
       plan = this._parseReplacement(idx, count, newRaw);
+    }
+    if (joinTypes) {
+      // Reuse the contextual parse. A boundary key must not absorb a third
+      // block, create a new list/fence or turn a heading into a paragraph.
+      const content = plan.blocks.filter(b => b.type !== 'blank' && !b.empty);
+      if (plan.idx !== idx || plan.count !== count || content.length !== 1 ||
+          !joinTypes.includes(content[0].type)) return null;
     }
     return this._replaceBlocks(plan.idx, plan.count, plan.blocks, false, beforeCommit, finish);
   };
@@ -527,11 +534,40 @@
     };
   }
 
-  DocumentModel.prototype._finishEdit = function (receipt, record, focusIndex) {
+  // A structure write is atomic. Intermediate single-block drafts exist
+  // only in history, so a failed parse or write cannot close the editor or
+  // leave a half-committed document. Keep the same source patch anchors.
+  DocumentModel.prototype._recordDrafts = function (receipt, history) {
+    const change = receipt.inserted.change;
+    const at = change.beforeBlocks.findIndex(block => block.id === history.id);
+    if (at < 0) return;
+    const original = change.beforeBlocks[at];
+    let previous = MF.blockText(this.li,original);
+    for (const raw of history.steps) {
+      if (!raw || raw === previous || raw.endsWith('\n') !== previous.endsWith('\n')) continue;
+      const parsed = MF.relex(raw,original.start,false,this.syntax);
+      if (parsed.length !== 1 || parsed[0].raw !== raw || parsed[0].type === 'blank' ||
+          !/^(paragraph|heading|list|quote|table|footnote)$/.test(parsed[0].type)) continue;
+      const next = change.beforeBlocks.slice();
+      next[at] = {...parsed[0],id:original.id};
+      if (next.length === change.afterCount && next.every((b,i) => sameBlock(this.li,b,change.afterBlocks[i]))) continue;
+      const step = Object.defineProperties({},Object.getOwnPropertyDescriptors(change));
+      step.afterBlocks = next;
+      step.afterCount = next.length;
+      this._record(step,{beforeRevision:this.revision,revision:++this.changeSeq});
+      this.revision = this.changeSeq;
+      previous = raw;
+      change.beforeBlocks = next;
+    }
+  };
+
+  DocumentModel.prototype._finishEdit = function (receipt, record, focusIndex, history) {
     if (!receipt) return null;
+    if (record && history) this._recordDrafts(receipt,history);
+    const beforeRevision = this.revision;
     receipt.revision = this.revision = ++this.changeSeq;
     if (focusIndex !== undefined) receipt.focusIndex = focusIndex;
-    if (record) this._record(receipt.inserted.change, receipt);
+    if (record) this._record(receipt.inserted.change, {beforeRevision,revision:receipt.revision});
     return receipt;
   };
 
@@ -540,7 +576,7 @@
     var old = this.blocks[idx];
     if (!old.empty && MF.blockRaw(this.li, old) === newRaw) return null;
     return this._replaceRange(idx, 1, newRaw, opts && opts.beforeCommit, receipt =>
-      this._finishEdit(receipt, !opts || opts.record !== false, Math.min(idx, this.blocks.length - 1)));
+      this._finishEdit(receipt, !opts || opts.record !== false, Math.min(idx, this.blocks.length - 1),opts?.history));
   };
 
   DocumentModel.prototype.splitBlockIntoTwo = function (idx, leftMd, rightMd, opts) {
@@ -551,10 +587,12 @@
     var base = this.sourceLines.prefix(idx);
     var left = leftMd ? MF.relex(leftMd + eol, base, false, this.syntax) : [createEmptyParagraph(base, true)];
     var blank = makeBlankBlock(base + 1, eol);
-    var right = rightMd ? MF.relex(rightMd + eol, base + 2, false, this.syntax) : [createEmptyParagraph(base + 2, /\n$/.test(beforeRaw))];
+    const terminal = opts?.preserveTerminal && idx === this.blocks.length - 1 && !beforeRaw.endsWith('\n') ? '' : eol;
+    var right = rightMd ? MF.relex(rightMd + terminal, base + (opts?.emptyBeforeRight ? 4 : 2), false, this.syntax) :
+      [createEmptyParagraph(base + 2, /\n$/.test(beforeRaw))];
     if (rightMd && opts && opts.emptyBeforeRight) {
       // Caret was at the end of a line that still has content after it: open an empty paragraph in between.
-      right = [createEmptyParagraph(base + 2, true), makeBlankBlock(base + 3, eol)].concat(MF.relex(rightMd + eol, base + 4, false, this.syntax));
+      right = [createEmptyParagraph(base + 2, true), makeBlankBlock(base + 3, eol)].concat(right);
     }
     var nextBlock = this.blocks[idx + 1];
     var inserted = left.concat([blank], right);
@@ -562,7 +600,7 @@
       inserted.push(makeBlankBlock(base + 3, eol));
     }
     return this._replaceBlocks(idx, 1, inserted, false, opts && opts.beforeCommit, receipt =>
-      this._finishEdit(receipt, true, idx + left.length + 1));
+      this._finishEdit(receipt, true, idx + left.length + 1,opts?.history));
   };
 
   DocumentModel.prototype.appendEmptyParagraphAfter = function (idx, ephemeral, opts) {
@@ -591,6 +629,11 @@
     var empty = createEmptyParagraph(old.start || 0);
     var blank = makeBlankBlock((old.start || 0) + 1, eol);
     var oldClone = Object.assign({}, old, { id: MF.nextBlockId(), raw: beforeRaw });
+    if (typeof opts?.headingRaw === 'string') {
+      const parsed = MF.relex(opts.headingRaw, this.sourceLines.prefix(idx), false, this.syntax);
+      if (parsed.length !== 1 || parsed[0].type !== 'heading') return null;
+      oldClone = parsed[0];
+    }
     var prevBlock = idx > 0 ? this.blocks[idx - 1] : null;
     var needLeadingBlank = !!(prevBlock && prevBlock.type !== 'blank');
     var inserted = needLeadingBlank
@@ -598,7 +641,7 @@
       : [empty, blank, oldClone];
     var focusIdx = needLeadingBlank ? idx + 1 : idx;
     return this._replaceBlocks(idx, 1, inserted, false, opts && opts.beforeCommit, receipt =>
-      this._finishEdit(receipt, true, focusIdx));
+      this._finishEdit(receipt, true, focusIdx,opts?.history));
   };
 
   DocumentModel.prototype.convertBlockToEmptyParagraph = function (idx, opts) {
@@ -621,8 +664,13 @@
 
   DocumentModel.prototype.mergeBlocks = function (firstIdx, lastIdx, raw, opts) {
     if (!Number.isInteger(lastIdx) || typeof raw !== 'string') return null;
-    return this._replaceRange(firstIdx, lastIdx - firstIdx + 1, raw, opts && opts.beforeCommit, receipt =>
-      this._finishEdit(receipt, true));
+    return this._replaceRange(firstIdx, lastIdx - firstIdx + 1, raw, opts && opts.beforeCommit, receipt => {
+      if (opts?.focusEmpty) {
+        const empty = receipt.inserted.findIndex(b => b.empty);
+        if (empty >= 0) receipt.focusIndex = receipt.idx + empty;
+      }
+      return this._finishEdit(receipt, true, undefined,opts?.history);
+    }, opts?.joinTypes);
   };
 
   DocumentModel.prototype._finishRangeBatch = function (changes) {

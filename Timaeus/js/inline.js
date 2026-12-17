@@ -359,7 +359,7 @@
       } },
 
     { n: 'hardbr', re: /\\[ \t]*\n/y, trim: true,
-      fn: function () { return '<br>'; } },
+      fn: function (m, src, at, opts) { return isLiveRich(opts) ? '<br data-mf-break="slash">' : '<br>'; } },
 
     { n: 'entity', re: /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/y,
       fn: function (m, src, at, opts) {
@@ -400,7 +400,8 @@
     { n: 'refImg', re: /!\[((?:\\[\s\S]|[^\[\]\\])*)\](?:\[((?:\\[\s\S]|[^\[\]\\])*)\])?/y, fn: reference },
 
     { n: 'fnref', re: /\[\^([^\]\s]+)\](?!:)/y,
-      fn: function (m) {
+      fn: function (m, src, at, opts) {
+        if (opts?.onFootnoteRef) opts.onFootnoteRef(m[1]);
         var id = escapeHtml(m[1]);
         return '<sup class="mf-fnref" id="fnref-' + id + '" data-fn-id="' + id + '"><a href="#fn-' + id + '" draggable="false" title="单击编辑脚注引用 · Ctrl+点击跳转到脚注">' + id + '</a></sup>';
       } },
@@ -450,10 +451,11 @@
       fn: function (m, src, at, opts) { return '<mark>' + render(m[2], opts) + '</mark>'; } },
 
     { n: 'br', re: /\n/y, trim: true,
-      fn: function (m, src, at) {
+      fn: function (m, src, at, opts) {
         var i = at - 1, sp = 0;
         while (i >= 0 && src.charCodeAt(i) === 32) { sp++; i--; }
-        return sp >= 2 ? '<br>' : '\n';
+        if (sp < 2) return '\n';
+        return isLiveRich(opts) ? '<br data-mf-break="space">' : '<br>';
       } },
 
     { n: 'emptyHtml', re: /<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>[ \t]*<\/\1[ \t]*>/y,

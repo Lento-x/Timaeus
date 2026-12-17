@@ -26,6 +26,44 @@ for (const fence of ['~~~', F]) {
 function ok(name, cond, extra) { if (cond) pass++; else fails.push(name + (extra !== undefined ? ' :: ' + extra : '')); }
 function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want ' + JSON.stringify(b)); }
 
+{
+  function source(kind, text, start = 0, end = text.length, opts = {}) {
+    const edit = MF.sourceFormat.plan(text, start, end, kind, opts);
+    return edit ? text.slice(0, edit.from) + edit.value + text.slice(edit.to) : text;
+  }
+  const literal = '-5\n3.14\n*强调*\n#标签\n+7\n123)abc';
+  eq('source paragraph retains literal prefixes',source('paragraph',literal),literal);
+  eq('source paragraph clears real markers',source('paragraph','## 标题 ##\n\n- [x] 完成'), '标题\n\n完成');
+  eq('change ATX level preserves indentation, spacing and suffix',
+    source('h3','  ##  甲乙丙  ## '),'  ###  甲乙丙  ## ');
+  const unwrapped = MF.sourceFormat.plan('## 甲乙丙 ##',4,5,'paragraph');
+  eq('unwrapped heading keeps selection inside body',unwrapped.value.slice(unwrapped.start,unwrapped.end),'乙');
+  eq('source paragraph respects task setting',source('paragraph','- [x] 完成',0,8,{tasks:false}),'[x] 完成');
+  eq('source task keeps completion, continuation and depth',
+    source('tasklist','- [X] 甲\n  续行\n  * 子\n    + 孙\n- 乙'),'- [X] 甲\n  续行\n  * [ ] 子\n    + [ ] 孙\n- [ ] 乙');
+  eq('source list conversion adjusts nested indent and retains checkbox',
+    source('olist','> - 甲\n>   - [x] 乙'),'> 1. 甲\n>    1. [x] 乙');
+  eq('source list parent only cannot flatten unselected children',source('olist','- 甲\n  - 乙',0,3),'- 甲\n  - 乙');
+  eq('source format skips fenced code','~~~\n- 甲\n~~~\n乙',source('paragraph','~~~\n- 甲\n~~~\n- 乙'));
+  eq('source inclusive first, exclusive next line',source('list','甲\n乙',0,2),'- 甲\n乙');
+  eq('source indent single selection',source('indent','甲乙丙',1,2),'  甲乙丙');
+  eq('source indent stops at next line start',source('indent','甲\n乙',0,2),'  甲\n乙');
+  eq('source outdent restores lines',source('outdent','  甲\n\t乙'),'甲\n乙');
+  eq('source no indent does not touch history',MF.sourceFormat.plan('甲乙丙',1,2,'outdent'),null);
+  eq('source quote inside list preserves continuation', source('olist','- > 甲\n  > 乙'),'1. > 甲\n   > 乙');
+  eq('source nested fence body remains code',source('tasklist','- ~~~js\n  - a\n  ~~~'),'- ~~~js\n  - a\n  ~~~');
+  const join = MF.Editor._internal.joinText;
+  eq('join Setext across mixed line endings', join('前文\n标题\r\n---\n','正文\r\n',true),'前文\n标题正文\r\n---\r\n');
+  eq('join closed ATX heading',join('  ## 标题 ###  \r\n','正文',true),'  ## 标题正文 ###  ');
+  eq('join code spans avoids a literal double backtick',join(BT+'甲'+BT+'\n',BT+'乙'+BT,false,{}),BT+'甲乙'+BT);
+  eq('join underscore emphasis retains both sides',join('__甲__\n','__乙__',false,{}),'__甲乙__');
+  eq('join live underscore emphasis with marker metadata',
+    join('__甲__\n','__乙__',false,{live:true}),'__甲乙__');
+  eq('join live long code spans without changing the marker',
+    join(F+'甲'+F+'\n',F+'乙'+F,false,{live:true}),F+'甲乙'+F);
+  eq('join ordinary whitespace and terminal newline',join('甲  \n','  乙\r\n',false),'甲    乙\r\n');
+}
+
 // Exercise the virtual-selection path without building a DOM for any block.
 function formatAll(raw, kind, settings = {}) {
   const {li, blocks} = MF.lex(raw, settings);
@@ -1093,6 +1131,21 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
         ])]
       }, { hadNewline: false }),
       '<b>粗</b><br/><code class="c">x</code><a href="https://e.com" class="btn">链</a><img src="a.png" width="120">');
+    const paragraphSource = (...children) => MF.viewToMarkdown({
+      childNodes:[mkEl('P', {class:'mf-p'}, children)]
+    },{hadNewline:false});
+    eq('standalone NBSP entity remains source even without another visible glyph',
+      paragraphSource(mkEl('SPAN',{class:'mf-entity','data-mf-entity':'&nbsp;'},[{nodeType:3,nodeValue:'\u00a0'}])),'&nbsp;');
+    eq('empty link remains source',paragraphSource(mkEl('A',{href:'https://e.com'},[])),'[](https://e.com)');
+    eq('empty raw pair keeps HTML attributes',paragraphSource(mkEl('SPAN',{'data-mf-raw-open':'<span id="k">'},[])),'<span id="k"></span>');
+    eq('caret anchors are not whitespace content',paragraphSource({nodeType:3,nodeValue:'\u200b'}),'');
+    eq('user spaces are retained',paragraphSource({nodeType:3,nodeValue:'  '}),'  ');
+    for (const mode of ['forClipboard','forExport']) {
+      eq('hard break helpers excluded from '+mode,MF.inline.render('甲\\\n乙  \n丙',{live:true,[mode]:true}),'甲<br>乙<br>丙');
+      const parent = MF.lex('- \n  - [ ] 子');
+      ok('empty parent caret excluded from '+mode,
+        !MF.renderBlock(parent.li,parent.blocks[0],{live:true,[mode]:true},0).includes('<br>'));
+    }
     const emptyStruct = MF.lex('## \n\n[](https://e.com)\n\n![]()\n');
     const eBlocks = emptyStruct.blocks.filter(b => b.type !== 'blank');
     ok('empty heading, empty-text link, and empty-src image carry live visibility anchors but omit them on export',
@@ -2108,6 +2161,43 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       eq('inlineStylePlan preserves HTML entities with accurate DOM length ' + JSON.stringify(entOpts),
         entPlan.length + '|' + entPlan.build(false), '7|**前**&lt;**div**&gt;**后**');
     }
+
+    /* Audit #14: Empty nested list items must never become Setext H2 and keep editable caret box in live mode */
+    const nestedEmpty3 = '- 第一项\n- 第二项\n  - 嵌套项\n    - \n- [ ] 待办\n';
+    const nestedEmptyLex = MF.lex(nestedEmpty3);
+    eq('3-level list with empty leaf lexes as one list block', nestedEmptyLex.blocks.filter(b => b.type !== 'blank').length, 1);
+    const nestedEmptyLive = MF.renderBlock(nestedEmptyLex.li, nestedEmptyLex.blocks[0], { live: true, tasks: true }, 0);
+    ok('3-level empty bullet renders 3 nested ULs with no Setext H2 and editable caret box',
+      !nestedEmptyLive.includes('<h2') &&
+      (nestedEmptyLive.match(/<ul\b/g) || []).length === 3 &&
+      nestedEmptyLive.includes('<p class="mf-p"><br></p>'), nestedEmptyLive);
+    const nestedEmptyExport = MF.renderBlock(nestedEmptyLex.li, nestedEmptyLex.blocks[0], { live: true, forExport: true, tasks: true }, 0);
+    ok('3-level empty bullet export stays clean without <br> placeholder',
+      !nestedEmptyExport.includes('<h2') &&
+      (nestedEmptyExport.match(/<ul\b/g) || []).length === 3 &&
+      !nestedEmptyExport.includes('<p class="mf-p"><br></p>'), nestedEmptyExport);
+    for (const [label, md, tag] of [
+      ['nested empty * bullet', '- 父项\n  * \n', '<ul'],
+      ['nested empty + bullet', '- 父项\n  + \n', '<ul'],
+      ['nested empty - without trailing space', '- 父项\n  -\n', '<ul'],
+      ['nested empty 1. ordered', '- 父项\n  1. \n', '<ol']
+    ]) {
+      const l = MF.lex(md);
+      const html = MF.renderBlock(l.li, l.blocks[0], { live: true }, 0);
+      ok(label + ' renders nested list instead of H2/paragraph continuation',
+        !html.includes('<h2') && html.includes(tag) &&
+        (tag === '<ul' ? (html.match(/<ul\b/g) || []).length === 2 : html.includes('<ol')), html);
+    }
+    const listSetextH2 = MF.lex('- 标题项\n  ---\n');
+    ok('explicit --- Setext underline inside list item still renders H2',
+      MF.renderBlock(listSetextH2.li, listSetextH2.blocks[0], { live: true }, 0).includes('<h2'));
+    const listSetextH1 = MF.lex('- 标题项\n  ===\n');
+    ok('explicit === Setext underline inside list item still renders H1',
+      MF.renderBlock(listSetextH1.li, listSetextH1.blocks[0], { live: true }, 0).includes('<h1'));
+    const topSetextSingle = MF.lex('顶层标题\n-\n');
+    eq('top-level single-hyphen Setext heading still parses as H2', topSetextSingle.blocks[0].type + ':' + topSetextSingle.blocks[0].level, 'heading:2');
+    ok('FORMAT_ACTION supports mathinline, comment, indent, outdent',
+      ['mathinline', 'comment', 'indent', 'outdent'].every(k => MF.Editor.prototype.FORMAT_ACTION.test(k)));
   }
 
   /* ============ 9. No artificial size ceiling ============ */

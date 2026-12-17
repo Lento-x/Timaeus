@@ -1699,11 +1699,7 @@
     if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey &&
         ta.value === '' && ta.selectionStart === 0 && ta.selectionEnd === 0) {
       e.preventDefault();
-      var bIdx = this.editing;
-      this.endEditSession();
-      this.cleanupWidgets(this.viewport.getMountedElement(bIdx));
-      this.doc.convertBlockToEmptyParagraph(bIdx);
-      this.enter(bIdx, { atStart: true });
+      this.clearEmptyWidget();
       return true;
     }
 
@@ -1712,11 +1708,7 @@
       var s = ta.selectionStart, end = ta.selectionEnd;
       if (val === '') {
         e.preventDefault();
-        var emptyIdx = this.editing;
-        this.endEditSession();
-        this.cleanupWidgets(this.viewport.getMountedElement(emptyIdx));
-        this.doc.convertBlockToEmptyParagraph(emptyIdx);
-        this.enter(emptyIdx, { atStart: true });
+        this.clearEmptyWidget();
         return true;
       }
       var info = analyzeRawBlockBoundary(block.type, val, !!ta._mfHadTrailingSameLine);
@@ -1837,7 +1829,7 @@
   Editor.prototype.onWidgetKey = function (e, ta, isCode) {
     if (e.key === 'Tab' || ((e.ctrlKey || e.metaKey) && (e.key === '[' || e.key === ']'))) {
       e.preventDefault();
-      this.indentOutdent(ta, e.key === 'Tab' ? e.shiftKey : e.key === ']');
+      this.indentOutdent(ta, e.key === 'Tab' ? e.shiftKey : e.key === '[');
       return;
     }
     if (isCode && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1854,11 +1846,7 @@
     }
     if (e.key === 'Backspace' && ta.value === '' && ta.selectionStart === 0 && ta.selectionEnd === 0) {
       e.preventDefault();
-      var bIdx = this.editing;
-      this.endEditSession();
-      this.cleanupWidgets(this.viewport.getMountedElement(bIdx));
-      this.doc.convertBlockToEmptyParagraph(bIdx);
-      this.enter(bIdx, { atStart: true });
+      this.clearEmptyWidget();
       return;
     }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {

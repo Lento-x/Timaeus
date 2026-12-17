@@ -52,14 +52,20 @@
     {
       cat: 'shortcuts', title: '段落与块级结构',
       items: [
+        { label: '普通段落（取消当前标题样式）', keys: ['Ctrl', 'Shift', '0'] },
         { label: '一级至六级标题（再按退回正文）', keys: ['Ctrl', '1…6'] },
-        { label: '插入 / 转换表格', keys: ['Ctrl', 'T'] },
-        { label: '插入代码块', keys: ['Ctrl', 'Shift', 'K'] },
-        { label: '插入数学公式块', keys: ['Ctrl', 'Shift', 'M'] },
-        { label: '引用块（再按取消引用）', keys: ['Ctrl', 'Shift', 'Q'] },
         { label: '无序列表', keys: ['Ctrl', 'Shift', ']'] },
         { label: '有序列表', keys: ['Ctrl', 'Shift', '['] },
-        { label: '列表、代码和源码选区的缩进 / 反缩进', keys: ['Tab'], altKeys: ['Shift', 'Tab'] }
+        { label: '任务列表 / 切换待办复选框', keys: ['Ctrl', 'Shift', 'X'] },
+        { label: '列表增加缩进 / 嵌套子列表（一级 → 二级 → 三级…）', keys: ['Tab'], altKeys: ['Ctrl', ']'], note: '亦可使用顶部工具栏缩进按钮、「正文/列表」菜单或列表项右键菜单' },
+        { label: '列表减少缩进 / 提升列表层级', keys: ['Shift', 'Tab'], altKeys: ['Ctrl', '['], note: '顶层列表项执行减少缩进时，将取消列表格式退回正文' },
+        { label: '引用块（再按取消引用）', keys: ['Ctrl', 'Shift', 'Q'] },
+        { label: '插入 / 转换表格', keys: ['Ctrl', 'T'] },
+        { label: '插入代码块', keys: ['Ctrl', 'Shift', 'K'] },
+        { label: '插入数学公式块（$$）', keys: ['Ctrl', 'Shift', 'M'] },
+        { label: '插入水平分隔线（---）', keys: ['Ctrl', 'Shift', '-'] },
+        { label: '插入 HTML 注释（<!-- -->）', keys: ['Ctrl', 'Alt', '/'] },
+        { label: '插入 Mermaid 图表 / 脚注定义 / 前置元数据 (YAML)', code: '顶部「插入」菜单', note: '也可通过系统菜单栏「段落」快速插入上述扩展块级语法' }
       ]
     },
     {
@@ -71,6 +77,7 @@
         { label: '行内代码', keys: ['Ctrl', 'Shift', '`'] },
         { label: '删除线', keys: ['Alt', 'Shift', '5'] },
         { label: '高亮标记', keys: ['Ctrl', 'Shift', 'H'] },
+        { label: '行内数学公式（$...$）', keys: ['Ctrl', 'Shift', 'E'], note: '选中文本直接转为公式，未选中则弹窗输入 LaTeX；双击已有公式可编辑' },
         { label: '插入或编辑超链接', keys: ['Ctrl', 'K'] },
         { label: '插入脚注引用（光标触及时展开 [^ 和 ] 界定符）', keys: ['Ctrl', 'Shift', 'F'] },
         { label: '插入图片地址', keys: ['Ctrl', 'Shift', 'I'] }
@@ -105,7 +112,7 @@
         { label: '行内配对格式（保留原源码符号）', code: '** / __ · * / _ · ~~ / ~ · == · ` · <u>', note: '修改或删减淡色界定符可即时转换或解除格式，按 Ctrl+Z 可精确还原界定符与光标。' },
         { label: '超链接、引用链接与自动链接', code: '[文本](URL) · [文本][标签] · <URL>', note: '尖括号自动链接忠实显示 < >；裸露网址无隐藏界定符，直接按文本修改；引用链接支持就地修改标签与风格。' },
         { label: '图片与脚注引用', code: '![描述](路径) · ![描述][标签] · [^1]', note: '点击或光标触及图片时上方浮现淡色源码条（超长内嵌 Base64 自动折叠保护），删除 ! 可转为链接。' },
-        { label: '表格、列表、代码块与公式块', code: '专属交互组件 + 工具栏/快捷键', note: '表格支持跨单元格拖选加格式与吸顶工具条；代码块、Mermaid 流程图、KaTeX 数学公式块与任务列表继续使用专属所见即所得交互。' },
+        { label: '表格、多级列表、代码块、公式与扩展语法', code: '专属交互组件 + 工具栏/快捷键', note: '无序/有序/任务列表支持多级嵌套（Tab/Ctrl+] 缩进、Shift+Tab/Ctrl+[ 升级）；表格支持跨单元格拖选加格式与吸顶工具条；代码块、Mermaid 流程图、KaTeX 行内/块级公式、HTML 注释、脚注定义与 YAML 前置元数据均可由工具栏和快捷键直接创建与编辑。' },
         { label: '中英文括号选区包裹（纯字面文本）', code: '选中文字后按 【 ( 「 《 “ [', note: '仅包裹可见括号字符，不会暗中套用 Markdown 样式。' }
       ]
     },
@@ -120,8 +127,10 @@
       ]
     },
     {
-      cat: 'tips', title: '实时模式下的段落与引用',
+      cat: 'tips', title: '实时模式下的段落、列表与引用',
       items: [
+        { label: '创建与调整多级嵌套列表（二级、三级及更深层级）', keys: ['Tab'], altKeys: ['Shift', 'Tab'], note: '在非首项的列表项中按 Tab 或 Ctrl+] 缩进为下一级子列表，按 Shift+Tab 或 Ctrl+[ 升级回上一级；顶部工具栏与右键菜单也提供直观的缩进/升级入口，块级按钮会实时显示当前层级（如「无序 · 2级」）。' },
+        { label: '退出列表与删除空行', keys: ['Backspace'], altKeys: ['Enter'], note: '清空列表项后按 Backspace 或 Enter：子列表会先提升一级，顶层列表项会转为独立正文空行；再按 Backspace 即可自然删除该空行并回到上方区块。' },
         { label: '为多个段落设置格式', code: '跨段选取后应用格式', note: '选中多段正文按 Ctrl+Shift+Q，合成一个引用块，保留段落间隔。转换为代码块也会合并所选段落。' },
         { label: '将引用拆成两块', keys: ['Backspace'], note: '在引用中间的空行按退格键，将该行移出引用，保留为正文空行。' },
         { label: '删除引用内部的空行', keys: ['Delete'], note: '在引用中间的空行按删除键，上下两行仍在同一引用块内。' },
@@ -680,8 +689,10 @@
 
   App.prototype.updateFormatButtons = function (context) {
     this.formatContext = context || {};
+    var inSource = this.mode === 'source';
     // Native disabled buttons swallow clicks. Route attempts to the editor for guidance.
-    const blocked = !!this.formatContext.inTable;
+    const opts = this.renderOpts();
+    const blocked = !!this.editor.formatReason('codeblock',this.formatContext,opts);
     for (const btn of document.querySelectorAll('button[data-act="codeblock"]')) {
       if (blocked === (btn.getAttribute('aria-disabled') === 'true')) continue;
       btn.setAttribute('aria-disabled', String(blocked));
@@ -693,21 +704,40 @@
         delete btn.dataset.enabledTitle;
       }
     }
-    var buttons = document.querySelectorAll('#toolbar [data-act], #float-bar [data-act]');
+    var canIndent = inSource || (!!this.formatContext.canIndent && !this.editor.formatReason('indent',this.formatContext,opts));
+    var canOutdent = inSource || (!!this.formatContext.canOutdent && !this.editor.formatReason('outdent',this.formatContext,opts));
+    var indentBtns = document.querySelectorAll('#toolbar button[data-act="indent"], #block-menu button[data-act="indent"]');
+    for (var ii = 0; ii < indentBtns.length; ii++) indentBtns[ii].setAttribute('aria-disabled', String(!canIndent));
+    var outdentBtns = document.querySelectorAll('#toolbar button[data-act="outdent"], #block-menu button[data-act="outdent"]');
+    for (var io = 0; io < outdentBtns.length; io++) outdentBtns[io].setAttribute('aria-disabled', String(!canOutdent));
+
+    var buttons = document.querySelectorAll('#toolbar [data-act], #float-bar [data-act], #block-menu [data-act]');
     for (var i = 0; i < buttons.length; i++) {
       var act = buttons[i].getAttribute('data-act');
-      if (!/^(paragraph|bold|italic|underline|strike|code|link|footnote|mark|h[1-6]|list|olist|tasklist|quote|table|codeblock|image|hr|mathblock)$/.test(act)) continue;
+      if (!/^(paragraph|bold|italic|underline|strike|code|link|footnote|mark|mathinline|comment|h[1-6]|list|olist|tasklist|quote|table|codeblock|image|hr|mathblock)$/.test(act)) continue;
       var active = !!this.formatContext[act];
+      const disabled = !!this.editor.formatReason(act,this.formatContext,opts);
+      if (disabled !== (buttons[i].getAttribute('aria-disabled')==='true')) {
+        buttons[i].setAttribute('aria-disabled',String(disabled));
+      }
       buttons[i].classList.toggle('active', active);
-      buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+      if (buttons[i].hasAttribute('aria-pressed')) {
+        buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
     }
     var blockLabel = '正文';
     var blockKeys = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
     for (var j = 0; j < blockKeys.length; j++) if (this.formatContext[blockKeys[j]]) blockLabel = blockKeys[j].toUpperCase();
-    if (this.formatContext.tasklist) blockLabel = '任务列表';
-    else if (this.formatContext.list) blockLabel = '无序列表';
-    else if (this.formatContext.olist) blockLabel = '有序列表';
-    else if (this.formatContext.quote) blockLabel = '引用';
+    var listKind = this.formatContext.innerListKind ||
+      (this.formatContext.tasklist ? 'tasklist' : (this.formatContext.list ? 'list' : (this.formatContext.olist ? 'olist' : '')));
+    var listDepth = this.formatContext.listDepth || 0;
+    if (listKind) {
+      if (listDepth > 1) {
+        blockLabel = (listKind === 'tasklist' ? '任务' : (listKind === 'olist' ? '有序' : '无序')) + ' · ' + listDepth + '级';
+      } else {
+        blockLabel = listKind === 'tasklist' ? '任务列表' : (listKind === 'olist' ? '有序列表' : '无序列表');
+      }
+    } else if (this.formatContext.quote) blockLabel = '引用';
     else if (this.formatContext.codeblock) blockLabel = '代码块';
     var blockBtn = byId('btn-block-format');
     if (blockBtn) {
@@ -715,7 +745,7 @@
       blockBtn.classList.toggle('active', blockLabel !== '正文');
     }
     var insertBtn = byId('btn-insert');
-    if (insertBtn) insertBtn.classList.toggle('active', !!(this.formatContext.table || this.formatContext.mathblock || this.formatContext.image));
+    if (insertBtn) insertBtn.classList.toggle('active', !!(this.formatContext.table || this.formatContext.mathblock || this.formatContext.mathinline || this.formatContext.image));
   };
 
   App.prototype.updateFloatingBar = function (sel, view) {
@@ -869,6 +899,31 @@
         }
       }
       self._ctxTable = ctxTable;
+      var ctxList = null;
+      if (self.mode !== 'source' && !ctxTable && idx >= 0 && targetEl && targetEl.closest) {
+        var ctxView = targetEl.closest('.mf-view');
+        var ctxLi = ctxView ? targetEl.closest('li') : null;
+        if (ctxLi && ctxView.contains(ctxLi)) {
+          var depth = 0, walk = ctxLi;
+          while (walk && walk !== ctxView) {
+            if (walk.tagName === 'UL' || walk.tagName === 'OL') depth++;
+            walk = walk.parentElement;
+          }
+          var parentList = ctxLi.parentElement;
+          var kindLabel = ctxLi.classList.contains('mf-li-task') ? '任务列表' : (parentList && parentList.tagName === 'OL' ? '有序列表' : '无序列表');
+          var canIndentHere = !!(ctxLi.previousElementSibling && ctxLi.previousElementSibling.tagName === 'LI');
+          const sel = global.getSelection();
+          if (sel?.rangeCount && !sel.isCollapsed && sel.getRangeAt(0).intersectsNode(ctxLi)) {
+            canIndentHere = self.editor.listCommandState(ctxView,sel).canIndent;
+          }
+          ctxList = { blockIdx: idx, li: ctxLi, depth: depth || 1, canIndent: canIndentHere };
+          if (self.dom.ctxListDim) self.dom.ctxListDim.textContent = (depth || 1) + ' 级' + kindLabel;
+          var ctxIndBtn = self.dom.ctxListSection && self.dom.ctxListSection.querySelector('[data-act="indent"]');
+          if (ctxIndBtn) ctxIndBtn.setAttribute('aria-disabled', String(!canIndentHere));
+        }
+      }
+      self._ctxList = ctxList;
+      if (self.dom.ctxListSection) self.dom.ctxListSection.classList.toggle('hidden', !ctxList);
       if (self.dom.ctxTableSection) self.dom.ctxTableSection.classList.toggle('hidden', !ctxTable);
       if (self.dom.ctxBlockSection) self.dom.ctxBlockSection.classList.toggle('hidden', !!ctxTable);
 
@@ -883,11 +938,49 @@
       if (!menu.classList.contains('hidden') && !e.target.closest('#ctx-menu')) {
         menu.classList.add('hidden');
         self._ctxTable = null;
+        self._ctxList = null;
       }
       if (self.dom.statsPopover && !self.dom.statsPopover.classList.contains('hidden') && !e.target.closest('#stats-popover,#st-stats-btn')) {
         self.dom.statsPopover.classList.add('hidden');
       }
     });
+  };
+
+  App.prototype.prepareContextListTarget = function (ctxList) {
+    if (!ctxList || !this.editor || this.mode === 'source') return false;
+    var li = ctxList.li;
+    if (!li || !li.isConnected || ctxList.blockIdx < 0 || !this.blocks[ctxList.blockIdx]) return false;
+    const blockId = this.blocks[ctxList.blockIdx].id;
+    if (li.closest('.mf-block')?.getAttribute('data-id') !== String(blockId)) return false;
+    var sel = global.getSelection();
+    if (this.editor.editing === ctxList.blockIdx && sel && sel.rangeCount && !sel.isCollapsed) {
+      var curRange = sel.getRangeAt(0);
+      if (curRange.intersectsNode(li)) return true;
+    }
+    var target = li.querySelector(':scope > p') || li;
+    var range = document.createRange();
+    var firstText = null;
+    for (var i = 0; i < target.childNodes.length; i++) {
+      var ch = target.childNodes[i];
+      if (ch.nodeType === 3 && ch.nodeValue.replace(/\u200b/g, '').length) { firstText = ch; break; }
+    }
+    if (firstText) range.setStart(firstText, 0);
+    else {
+      var idx0 = 0;
+      while (idx0 < target.childNodes.length && target.childNodes[idx0].nodeType === 1 && target.childNodes[idx0].classList.contains('mf-task')) idx0++;
+      range.setStart(target, idx0);
+    }
+    range.collapse(true);
+    if (this.editor.editing !== ctxList.blockIdx) {
+      this.editor.enter(ctxList.blockIdx, { range: range });
+      if (this.blocks[this.editor.editing]?.id !== blockId ||
+          !this.editor.activeView()?.contains(li)) return false;
+    } else if (sel) {
+      sel.removeAllRanges();
+      sel.addRange(range);
+      this.editor.updateContext();
+    }
+    return true;
   };
 
   App.prototype.runTableAction = function (tblAct) {
@@ -1610,7 +1703,7 @@
     return layer.classList.contains('hidden') ? this.openHelp() : this.closeHelp();
   };
 
-  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.4.12') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
+  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.4.13') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
   App.prototype.aboutLarge = function () { this.toast('虚拟化渲染：仅渲染可视区块（约40个节点）；Fenwick 树增量管理高度；编辑只重排当前区块。'); };
 
 
@@ -1620,6 +1713,39 @@
       if (e.target.closest('#toolbar button, #float-bar button, #ctx-menu button, #table-tools-float button')) e.preventDefault();
     });
     document.addEventListener('click', function (e) { var btn = e.target.closest('[data-act]'); if (btn && !btn.disabled) self.dispatch(btn.getAttribute('data-act')); });
+
+    var tb = this.dom.toolbar;
+    if (tb && !('focusGroup' in HTMLElement.prototype)) {
+      var directButtons = function () {
+        return Array.prototype.filter.call(tb.querySelectorAll('button'), function (b) {
+          return !b.closest('.dropdown');
+        });
+      };
+      var syncTabStops = function (active) {
+        var all = directButtons();
+        var picked = active && !active.disabled && all.indexOf(active) >= 0 ? active : null;
+        if (!picked) picked = all.find(function (b) { return !b.disabled; }) || all[0];
+        for (var i = 0; i < all.length; i++) all[i].tabIndex = all[i] === picked ? 0 : -1;
+      };
+      syncTabStops();
+      tb.addEventListener('focusin', function (e) {
+        var b = e.target && e.target.closest && e.target.closest('button');
+        if (b && !b.closest('.dropdown')) syncTabStops(b);
+      });
+      tb.addEventListener('keydown', function (e) {
+        if (e.target && e.target.closest && e.target.closest('.dropdown')) return;
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+        var items = directButtons().filter(function (b) { return !b.disabled && b.offsetParent !== null; });
+        var cur = items.indexOf(document.activeElement);
+        if (cur < 0 || !items.length) return;
+        e.preventDefault();
+        var rtl = getComputedStyle(tb).direction === 'rtl';
+        var dir = e.key === 'ArrowRight' ? (rtl ? -1 : 1) : (e.key === 'ArrowLeft' ? (rtl ? 1 : -1) : 0);
+        var next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (cur + dir + items.length) % items.length;
+        syncTabStops(items[next]);
+        items[next].focus();
+      });
+    }
   };
 
   App.prototype.bindMenus = function () {

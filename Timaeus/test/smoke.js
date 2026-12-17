@@ -444,10 +444,13 @@ async function runSmoke() {
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
   async function editingCases() {
+    await require('./editing-phases.js')({run, sendKey, rec});
+    await require('./content-boundaries.js')({run, sendKey, rec});
     await require('./table-format.js')({run,rec,sendKey,sendMouseClick,sendMouseDrag,dialog,shots:SHOTS});
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./writing-flow.js')({run, sendKey, rec});
     await require('./mixed-editing.js')({run, sendKey, rec});
+    await require('./edit-safety.js')({run, sendKey, rec});
     await require('./code-editing.js')({run, sendKey, rec});
     await require('./quote-boundaries.js')({run, sendKey, rec});
     await require('./format-boundaries.js')({run, sendKey, rec});
@@ -487,7 +490,7 @@ async function runSmoke() {
   const welcomeBtns = await run('Array.from(document.querySelectorAll("#welcome [data-act]")).map(b=>b.getAttribute("data-act"))');
   rec('welcome has no stress button', welcomeBtns.indexOf('largeDemo') < 0, welcomeBtns);
   const chrome = await run('(function(){var uses=Array.from(document.querySelectorAll("#toolbar use"));var buttons=Array.from(document.querySelectorAll("#toolbar [data-act]"));return {actions:buttons.length,missing:uses.filter(function(u){return !document.querySelector(u.getAttribute("href"));}).length,strokes:buttons.filter(function(b){var i=b.querySelector("svg");return i&&getComputedStyle(i).strokeWidth!=="1.7px";}).length};})()');
-  rec('all toolbar actions and icon references preserved', chrome.actions === 39 && chrome.missing === 0, chrome);
+  rec('all toolbar actions and icon references preserved', chrome.actions === 50 && chrome.missing === 0, chrome);
   rec('toolbar icons use one stroke style', chrome.strokes === 0, chrome);
 
   const demo = await run('(async()=>{await window.__app.openDemo();const a=window.__app;const h=a.dom.content.innerHTML;return {blocks:a.blocks.length,nodes:a.virt.nodes.size,roundTrip:a.serialize()===a.originalText,h1:h.indexOf("<h1")>=0,code:h.indexOf("mf-code-wrap")>=0,table:h.indexOf("mf-table")>=0,task:h.indexOf("mf-task")>=0,mark:h.indexOf("<mark")>=0};})()');

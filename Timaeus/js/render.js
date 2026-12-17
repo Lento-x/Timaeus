@@ -65,6 +65,10 @@
         continue;
       }
       var html = renderBlock(sub, b, opts, depth + 1, offsets && offsets.slice(b.start, b.end));
+      if (!preserveBlanks && !markParts && opts?.live && !opts.forExport && !opts.forClipboard &&
+          !opts.forPlainText && b.type === 'list' && i >= 2 && bs[i-1].type === 'blank') {
+        html = html.replace(/^<[uo]l/, '$& data-mf-before="' + (bs[i-1].end - bs[i-1].start) + '"');
+      }
       if (markParts && html) html = html.replace(/^<[a-z][a-z0-9-]*/, '$& data-mf-fn-part="' + b.start + ':' + b.end + '"');
       out.push(html);
     }
@@ -139,7 +143,8 @@
   var TASK_MARKER = /^ {0,3}\[([ xX])\][ \t]+/;
 
   function listFragment(lines, opts) {
-    var fragment = parseLines(lines, opts);
+    var innerOpts = opts && opts.inListItem ? opts : Object.assign({}, opts, { inListItem: true });
+    var fragment = parseLines(lines, innerOpts);
     if (opts && opts.tasks === false) return fragment;
     var first = fragment.blocks.find(function (b) { return b.type !== 'blank'; });
     var marker = first && first.type === 'paragraph' && TASK_MARKER.exec(lines[first.start]);
@@ -191,6 +196,7 @@
 
   function renderList(li, b, opts, depth, offsets) {
     var tag = b.ordered ? 'ol' : 'ul';
+    const live = opts?.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText;
     var out = ['<' + tag + ' class="mf-list' + (b.tight ? ' mf-tight' : '') + '"' +
                (b.ordered && b.startNum !== 1 ? ' start="' + b.startNum + '"' : '') + '>'];
     var sourceLines = MF.blockLinesT(li, b);
@@ -214,8 +220,29 @@
           ? '<input type="checkbox" disabled' + (done ? ' checked' : '') + '>'
           : '<input type="checkbox" class="mf-task" data-task="1" data-task-at="' + pos + '"' + (done ? ' checked' : '') + '>';
       }
-      out.push('<li class="mf-li' + (task ? ' mf-li-task' : '') + '">' + task +
-               renderLines(lines, opts, depth, false, mapped, false, fragment) + '</li>');
+      var bodyHtml = renderLines(lines, opts, depth, false, mapped, false, fragment);
+      if (opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText) {
+        // A parent with no text still needs its own caret before its children.
+        if (!bodyHtml || (fragment.blocks[0]?.type === 'blank' && fragment.blocks[1]?.type === 'list')) {
+          bodyHtml = '<p class="mf-p"><br></p>' + bodyHtml;
+        }
+      }
+      let syntax = '';
+      if (live) {
+        const prefix = sourceLines[first].slice(0,item.prefix);
+        const expected = b.ordered ? (b.startNum + n) + '.' : '-';
+        if (prefix !== expected+' ') syntax += ' data-mf-prefix="'+esc(prefix)+'"';
+        if (b.ordered && !prefix.trim().startsWith(String(b.startNum+n))) syntax += ' data-mf-number="'+(b.startNum+n)+'"';
+        if (fragment.task) {
+          const box = TASK_MARKER.exec(lines[fragment.task.line])[0];
+          if (box !== (fragment.task.checked ? '[x] ' : '[ ] ')) syntax += ' data-mf-box="'+esc(box)+'"';
+        }
+        let gap = 0;
+        while (first > gap && !sourceLines[first-gap-1].trim()) gap++;
+        if (gap) syntax += ' data-mf-gap="'+gap+'"';
+      }
+      out.push('<li class="mf-li' + (task ? ' mf-li-task' : '') + '"' + syntax + '>' + task +
+               bodyHtml + '</li>');
     }
     out.push('</' + tag + '>');
     return out.join('');

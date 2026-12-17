@@ -1,0 +1,153 @@
+/* Source commands edit parser-owned prefixes. CodeMirror and local source
+ * fields share the same transformations and half-open selection rules. */
+(function (global) {
+  'use strict';
+  const MF = global.MF;
+  const kinds = /^(paragraph|h[1-6]|quote|list|olist|tasklist)$/;
+  const listKinds = /^(list|olist|tasklist)$/;
+
+  function transform(lines, first, last, kind, opts, base) {
+    let unsafe = false;
+    const selected = i => first <= i && i <= last;
+    function walk(inner, offset, depth, inList) {
+      const result = inner.slice();
+      if (depth > 16) return result;
+      const li = new MF.LineIndex(inner.join('\n'));
+      const syntax = inList ? { ...opts, inListItem: true } : opts;
+      const blocks = MF.scan(li, 0, li.count, [], depth || base, syntax);
+      let number = 1;
+      for (const b of blocks) {
+        const from = offset + b.start, to = offset + b.end - 1;
+        if (to < first || from > last) continue;
+        if (b.type === 'quote') {
+          const rows = inner.slice(b.start, b.end);
+          const body = rows.map(row => row.replace(MF.RE.quote, ''));
+          if (kind === 'paragraph' || kind === 'quote') {
+            if (kind === 'paragraph') body.forEach((line, j) => {
+              if (selected(from + j)) result[b.start + j] = line;
+            });
+          } else {
+            const changed = walk(body, from, depth + 1, inList);
+            changed.forEach((line, j) => {
+              result[b.start + j] = rows[j].slice(0, rows[j].length - body[j].length) + line;
+            });
+          }
+          continue;
+        }
+        if (b.type === 'list') {
+          let ordinal = 1;
+          for (const item of b.items) {
+            const at = item.start, i = offset + at, end = offset + item.end - 1;
+            if (end < first || i > last) continue;
+            const line = inner[at], body = line.slice(item.prefix);
+            const task = opts.tasks !== false && /^ {0,3}\[[xX ]\][ \t]+/.exec(body);
+            let width = item.indent;
+            if (selected(i)) {
+              if (kind === 'paragraph') {
+                result[at] = body.slice(task ? task[0].length : 0);
+                width = 0;
+              } else if (kind === 'list' || kind === 'olist') {
+                if (b.ordered !== (kind === 'olist')) {
+                  const prefix = /^ */.exec(line)[0] + (kind === 'list' ? '- ' : ordinal++ + '. ');
+                  result[at] = prefix + body;
+                  width = prefix.length;
+                }
+              } else if (kind === 'quote') {
+                result[at] = '> ' + line;
+              } else if (!MF.RE.fence.test(body) && !MF.RE.mathFence.test(body) && !MF.RE.indent4.test(body)) {
+                if (kind === 'tasklist') {
+                  if (!task) result[at] = line.slice(0, item.prefix) + '[ ] ' + body;
+                } else if (/^h/.test(kind) && body.trim()) {
+                  const prefix = line.slice(0, item.prefix) + (task ? task[0] : '');
+                  result[at] = prefix + heading(body.slice(task ? task[0].length : 0), kind);
+                }
+              }
+            }
+            if (end === i) continue;
+            // An unselected continuation must not become a sibling or leave
+            // its list just because the marker changed width.
+            if (width !== item.indent && end > last &&
+                inner.slice(last + 1 - offset, item.end).some(s => s.trim())) unsafe = true;
+            if (last <= i) continue;
+            const children = inner.slice(at, item.end);
+            children[0] = body;
+            for (let j = 1; j < children.length; j++) children[j] = MF.dedent(children[j], item.indent);
+            const wrap = kind === 'quote' && selected(i);
+            const changed = !width || wrap ? children : walk(children, i, depth + 1, true);
+            for (let j = 1; j < children.length && i + j <= last; j++) {
+              const original = inner[at + j];
+              if (!selected(i + j) || !original.trim()) continue;
+              const indent = original.slice(0, original.length - children[j].length);
+              result[at + j] = wrap ? '> ' + original :
+                (width === item.indent || !indent ? indent : ' '.repeat(width)) + changed[j];
+            }
+          }
+          continue;
+        }
+        if (inList || !/^(paragraph|heading|blank)$/.test(b.type)) continue;
+        if (b.setext && (first > from || last < to)) continue;
+        for (let i = Math.max(first, from); i <= Math.min(last, to); i++) {
+          const at = i - offset, line = inner[at];
+          if (kind === 'paragraph') {
+            if (b.type === 'heading') result[at] = b.setext ? (i === to ? '' : line) : stripHeading(line);
+          } else if (kind === 'quote') {
+            result[at] = '> ' + line;
+          } else if (b.setext && i === to) {
+            result[at] = '';
+          } else if (b.type !== 'blank' || first === last) {
+            if (listKinds.test(kind)) {
+              const marker = kind === 'list' ? '- ' : kind === 'tasklist' ? '- [ ] ' : number++ + '. ';
+              result[at] = marker + line;
+            } else result[at] = heading(line, kind);
+          }
+        }
+      }
+      return result;
+    }
+    const result = walk(lines, 0, 0, false);
+    return unsafe ? null : result;
+  }
+
+  function stripHeading(line) {
+    return MF.RE.atx.test(line) ? line.replace(/^ {0,3}#{1,6}[ \t]*/, '').replace(/[ \t]+#+[ \t]*$/, '') : line;
+  }
+  function heading(line, kind) {
+    const marker = '#'.repeat(Number(kind[1]));
+    return MF.RE.atx.test(line) ? line.replace(/^( {0,3})#{1,6}/, '$1' + marker) : marker + ' ' + line;
+  }
+
+  function plan(text, start, end, kind, opts = {}, base = 0) {
+    const index = new MF.LineIndex(text);
+    const first = text.slice(0, start).split('\n').length - 1;
+    const last = first + text.slice(start, end).split('\n').length - 1 -
+      Number(end > start && text[end - 1] === '\n');
+    const lines = text.split('\n');
+    let result;
+    if (kind === 'indent' || kind === 'outdent') {
+      result = lines.slice();
+      for (let i = first; i <= last; i++) {
+        result[i] = kind === 'indent' ? '  ' + lines[i] : lines[i].replace(/^(?:\t| {1,2})/, '');
+      }
+    } else result = transform(lines, first, last, kind, opts, base);
+    if (!result) return null;
+    const from = index.lineStart(first), to = index.lineEnd(last);
+    const value = result.slice(first, last + 1).join('\n');
+    if (value === text.slice(from, to)) return null;
+    function mapped(row, pos) {
+      const col = pos - index.lineStart(row);
+      const original = lines[row], after = result[row];
+      if (col === 0 && start !== end) return 0;
+      // Removing ATX syntax can shorten both ends of a line. Match the
+      // retained body before translating a selection inside the heading.
+      const before = kind === 'paragraph' && MF.RE.atx.test(original) && after === stripHeading(original)
+        ? original.replace(/[ \t]+#+[ \t]*$/, '') : original;
+      let common = 0;
+      while (common < before.length && common < after.length && before.at(-common-1) === after.at(-common-1)) common++;
+      return Math.min(after.length, Math.max(0, col + after.length - before.length, after.length - common));
+    }
+    const newEnd = end > to ? end + value.length - (to - from) :
+      from + value.length - result[last].length + mapped(last, end);
+    return { from, to, value, start: from + mapped(first, start), end: newEnd };
+  }
+  MF.sourceFormat = { kinds, plan };
+})(typeof window !== 'undefined' ? window : globalThis);
