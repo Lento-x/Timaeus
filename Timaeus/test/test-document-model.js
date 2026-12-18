@@ -18,6 +18,95 @@ function load(text) {
   return doc;
 }
 
+test('serialization joins untouched runs once across a mixed-EOL middle edit and replay', () => {
+  const md = Array.from({length:5000},(_,i) => '段'+i+'  '+(i%2 ? '\n\n' : '\r\n\r\n')).join('')+'尾';
+  const doc = load(md), slice = doc.li.sliceLines;
+  let reads = 0;
+  doc.li.sliceLines = function (...args) { reads++; return slice.apply(this,args); };
+  function check(text,limit) {
+    reads = 0;
+    assert.equal(doc.serialize(),text);
+    assert.ok(reads <= limit,reads+' reads, expected at most '+limit);
+  }
+  check(md,1);
+  const idx = doc.blocks.findIndex(b => MF.blockText(doc.li,b).startsWith('段2500 '));
+  const changed = md.replace('段2500  ','新段 ');
+  assert.ok(doc.applyEdit(idx,'新段 \r\n'));
+  check(changed,2);
+  assert.ok(doc.undo());
+  // Undo may materialize the changed block. It matches the original span again.
+  check(md,1);
+  assert.ok(doc.redo());
+  check(changed,2);
+});
+
+test('paged ids, heights and line counts match a flat scan across repeated page splits', () => {
+  let seed = 24531, next = 0;
+  const pick = n => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) % n;
+  const make = n => Array.from({length:n},() => ({id:++next,v:pick(13)}));
+  const rows = make(12288), ids = new MF.BlockIndex();
+  for (let i = 1024; i <= 3072; i++) rows[i].v = 0;
+  const measure = b => b.v;
+  ids.rebuild(rows);
+  const values = new MF.PagedMetrics().rebuild(rows,measure,true);
+  function verify() {
+    assert.equal(values.size,rows.length);
+    assert.equal(ids.size,rows.length);
+    let sum = 0;
+    rows.forEach(({id,v},i) => {
+      assert.equal(ids.get(id),i);
+      assert.equal(values.get(i),v);
+      assert.equal(values.prefix(i),sum);
+      if (sum && v) assert.equal(values.indexAt(sum),i);
+      sum += v;
+    });
+    assert.equal(values.total,sum);
+  }
+  function splice(at,count,insert) {
+    const removed = rows.splice(at,count,...insert);
+    ids.splice(rows,at,removed,insert.length);
+    values.splice(at,removed.length,insert,measure);
+    verify();
+  }
+  verify();
+  const snapshot = values.clone(), original = snapshot.total;
+  const indexCopy = new MF.BlockIndex(ids);
+  rows[1023].v = 200;
+  values.set(1023,200);
+  const same = rows[1023];
+  splice(1023,2,[...make(5),same]);
+  assert.equal(indexCopy.get(same.id),1023);
+  assert.equal(snapshot.total,original);
+  values.splice(1028,1,[same],() => { throw Error('lost measured height'); });
+  for (let i = 0; i < 65; i++) {
+    const pos = [0,rows.length,pick(rows.length+1)][i%3];
+    splice(pos,pick(1400),make(pick(800)));
+  }
+  splice(0,rows.length,[]);
+  splice(0,0,make(1201));
+});
+
+test('a failed middle split restores paged line positions and block identities', () => {
+  const raw = '甲\r\n\r\n'.repeat(5500)+'末尾', doc = load(raw);
+  const before = doc.blocks.map((b,i) => [b.id,doc.sourceLineOf(i)]);
+  assert.ok(doc.sourceLines instanceof MF.PagedMetrics);
+  doc._record = () => { throw Error('history failed'); };
+  assert.throws(() => doc.splitBlockIntoTwo(4096,'前','后'),/history failed/);
+  delete doc._record;
+  for (const round of [0,1]) {
+    if (round) {
+      doc.splitBlockIntoTwo(4096,'前','后');
+      assert.ok(doc.undo());
+    }
+    assert.equal(doc.serialize(),raw);
+    assert.equal(doc.blockCount(),before.length);
+    before.forEach(([id,line],i) => {
+      assert.equal(doc.indexOfId(id),i);
+      assert.equal(doc.sourceLineOf(i),line);
+    });
+  }
+});
+
 function state(doc) {
   return doc.blocks.map(b => [b.id, b.type, MF.blockText(doc.li, b), b.empty, b.ephemeral, b.hadNl]);
 }
@@ -25,6 +114,49 @@ function state(doc) {
 function partition(doc) {
   return doc.blocks.map(b => [b.type, MF.blockText(doc.li, b), b.closed, b.level]);
 }
+
+test('source and viewport indexes reuse capacity and roll back overlapping shifts', () => {
+  const map = new MF.HeightMap(0);
+  let serial = 0;
+  const rows = n => Array.from({length:n},() => ({id:++serial}));
+  const source = rows(5000), estimate = b => b.id % 13;
+  map.rebuild(source,estimate);
+  map.splice(1,1,rows(3),estimate);
+  const keys = ['h','ids','bit'], buffers = keys.map(k => map[k].buffer);
+  for (const [at,removed,added] of [[0,1,4],[1701,6,1],[4999,3,1],[30,3000,2],[15,1,3000]]) {
+    const original = keys.map(k => map[k]);
+    const snapshot = map.clone(), undo = map.checkpoint(Math.max(0,at-1),at+removed,true);
+    const entries = rows(added), expected = Array.from(snapshot.h);
+    expected.splice(at,removed,...entries.map(estimate));
+    map.splice(at,removed,entries,estimate);
+    if (added + removed < 10) keys.forEach((k,i) => assert.equal(map[k].buffer,buffers[i]));
+    assert.deepEqual(Array.from(map.h),expected);
+    let sum = 0;
+    expected.forEach((value,i) => assert.equal(map.prefix(i+1),sum+=value));
+    if (at) map.set(at-1,83);
+    undo();
+    for (const [i,key] of keys.entries()) {
+      assert.equal(map[key],original[i]);
+      assert.deepEqual(map[key],snapshot[key]);
+    }
+    assert.equal(map.total,snapshot.total);
+  }
+});
+
+test('a draft cannot overwrite a new revision or a recycled block at the same index', () => {
+  const doc = load('甲\n\n乙');
+  const draft = {idx:2,id:doc.getBlock(2).id,text:'草稿',sequence:doc.changeSeq,revision:doc.revision,epoch:doc.partitionEpoch};
+  assert.equal(doc.serializeDraft(draft),'甲\n\n草稿');
+  for (const key of ['idx','id','epoch','revision','sequence']) {
+    assert.throws(() => doc.serializeDraft({...draft,[key]:draft[key]+1}),/过期/);
+  }
+  doc.applyEdit(0,'新甲\n');
+  assert.throws(() => doc.serializeDraft(draft),/过期/);
+  assert.equal(doc.serialize(),'新甲\n\n乙');
+  assert.ok(doc.undo());
+  assert.equal(doc.revision,draft.revision);
+  assert.throws(() => doc.serializeDraft(draft),/过期/);
+});
 
 test('draft checkpoints replay on both sides of a split, including after syntax changes', () => {
   for (const changeSyntax of [false,true]) {

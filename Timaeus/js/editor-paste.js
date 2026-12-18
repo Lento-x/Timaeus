@@ -1,0 +1,698 @@
+/* Paste plain text, Markdown, HTML and images using the current selection. */
+(function (global) {
+  'use strict';
+  const MF = global.MF, Editor = MF.Editor;
+  const {fragmentVisibleText,isEditorChromeElement} = MF.editContent;
+  const {sanitizeFootnoteId,isContainedRawType} = MF.blockSyntax;
+  const {TIMAEUS_MARKDOWN,TIMAEUS_INLINE_MARKDOWN} = MF.clipboardTypes;
+  const {STRUCTURAL_HISTORY} = MF.editSession;
+
+  var WESTERN_WORD_CHAR = /[A-Za-z0-9\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u1E00-\u1EFF]/;
+  var CJK_CHAR = /[\u1100-\u11FF\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/;
+  var URL_OR_PATH_BEFORE_RE = /(?:https?:\/\/|www\.|mailto:|[A-Za-z]:\\|\.\.?\/|\/)[^\s]*$|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*$/i;
+  var URL_OR_PATH_AFTER_RE = /^[^\s]*(?::\/\/|@|\\|\/)/;
+
+  function isWesternWordChar(ch) { return !!ch && WESTERN_WORD_CHAR.test(ch); }
+  function isCjkChar(ch) { return !!ch && CJK_CHAR.test(ch); }
+  function isDigitChar(ch) { return !!ch && ch >= '0' && ch <= '9'; }
+
+  function computePasteSpaces(prevChar, text, nextChar, opts) {
+    if (opts && opts.enabled === false) return { before: '', after: '' };
+    var cleanText = String(text || '').replace(/\u200b/g, '');
+    if (!cleanText) return { before: '', after: '' };
+    var first = cleanText.charAt(0);
+    var last = cleanText.charAt(cleanText.length - 1);
+    var beforeCtx = opts && opts.beforeText ? String(opts.beforeText) : '';
+    var afterCtx = opts && opts.afterText ? String(opts.afterText) : '';
+    var skipLead = (isDigitChar(prevChar) && isDigitChar(first)) ||
+      (beforeCtx && URL_OR_PATH_BEFORE_RE.test(beforeCtx));
+    var skipTrail = (isDigitChar(last) && isDigitChar(nextChar)) ||
+      (afterCtx && URL_OR_PATH_AFTER_RE.test(afterCtx));
+    var lead = (!skipLead && !/^\s/.test(cleanText) && !isCjkChar(prevChar) && !isCjkChar(first) &&
+                isWesternWordChar(prevChar) && isWesternWordChar(first)) ? ' ' : '';
+    var trail = (!skipTrail && !/\s$/.test(cleanText) && !isCjkChar(last) && !isCjkChar(nextChar) &&
+                 isWesternWordChar(last) && isWesternWordChar(nextChar)) ? ' ' : '';
+    return { before: lead, after: trail };
+  }
+
+  function pasteSpaces(editor,adj,text,block) {
+    if (block || adj.inCode) return {before:'',after:''};
+    return computePasteSpaces(adj.prev,text,adj.next,{enabled:editor.isSmartPasteSpacesEnabled(),
+      beforeText:adj.beforeText,afterText:adj.afterText});
+  }
+
+  function extractHtmlFragment(html) {
+    var src = String(html || '');
+    var startTag = '<!--StartFragment-->';
+    var endTag = '<!--EndFragment-->';
+    var s = src.indexOf(startTag);
+    var e = src.lastIndexOf(endTag);
+    if (s >= 0 && e > s) return src.slice(s + startTag.length, e);
+    return src;
+  }
+
+  Editor.prototype.isSmartPasteSpacesEnabled = function () {
+    var s = this.ui && this.ui.getSettings ? this.ui.getSettings() : null;
+    return !s || s.smartPasteSpaces !== false;
+  };
+
+  Editor.prototype.adjacentChars = function (view, range) {
+    if (!view || !range) return { prev: '', next: '', beforeText: '', afterText: '', hasInlineText: false, inCode: false };
+    var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    var inCode = !!(startEl && startEl.closest && startEl.closest('code,pre,a[data-mf-autolink]'));
+    var host = (startEl && startEl.closest && startEl.closest('p,h1,h2,h3,h4,h5,h6,li,td,th')) || view;
+    if (!view.contains(host)) host = view;
+    var beforeText = '', afterText = '';
+    try {
+      var rBefore = document.createRange();
+      rBefore.selectNodeContents(host);
+      rBefore.setEnd(range.startContainer, range.startOffset);
+      beforeText = fragmentVisibleText(rBefore.cloneContents());
+    } catch (_) {}
+    try {
+      var rAfter = document.createRange();
+      rAfter.selectNodeContents(host);
+      rAfter.setStart(range.endContainer, range.endOffset);
+      afterText = fragmentVisibleText(rAfter.cloneContents());
+    } catch (_) {}
+    return {
+      prev: beforeText ? beforeText.charAt(beforeText.length - 1) : '',
+      next: afterText ? afterText.charAt(0) : '',
+      beforeText: beforeText,
+      afterText: afterText,
+      hasInlineText: !!(beforeText.trim() || afterText.trim()),
+      inCode: inCode
+    };
+  };
+
+  Editor.prototype.insertSmartPlainText = function (view, text) {
+    var normalized = String(text || '').replace(/\r\n?/g, '\n');
+    if (!normalized) return;
+    this.syncRichHistoryCaret(view);
+    var sel = global.getSelection();
+    var range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+    var startEl = range && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement);
+    if (startEl && startEl.closest && startEl.closest('td,th')) {
+      normalized = normalized.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+    }
+    if (normalized.includes('\n') && !startEl?.closest('pre,code') &&
+        this.pasteNestedBlocks(view,range,normalized,true)) return;
+    var adj = this.adjacentChars(view, range);
+    const pad = pasteSpaces(this,adj,normalized,normalized.includes('\n'));
+    var inserted = pad.before + normalized + pad.after;
+    this.exec('insertText', inserted);
+    this.finishRichInput(view, STRUCTURAL_HISTORY, inserted);
+  };
+
+  Editor.prototype.tryPasteInGuardedSpan = function (view, range, plain, fallbackMd) {
+    var sel = global.getSelection();
+    if (!view || !range || !sel) return { handled: false, range: range };
+    const info = this.inspectRange(range);
+    if (info.partial || info.crossCell || info.crossOwner) {
+      this.ui.toast('请在同一容器内选择完整内容后粘贴。');
+      return {handled:true};
+    }
+    if (info.protectedSource?.matches('.mf-quote-marker') || info.inPre) {
+      // Native insertText may split a PRE into DIVs. Its serializer reads
+      // textContent, so keep line endings in the text node itself.
+      const value = String(plain || fallbackMd || '').replace(/\r\n?/g,'\n');
+      const node = document.createTextNode(info.inPre ? value : value.replace(/\n+/g,' '));
+      this.syncRichHistoryCaret(view);
+      range.deleteContents();
+      range.insertNode(node);
+      sel.collapse(node,node.length);
+      this.markChanged(STRUCTURAL_HISTORY);
+      this.updateContext();
+      return {handled:true};
+    }
+    if (info.literal && !info.protectedSource) {
+      this.insertSmartPlainText(view,plain || fallbackMd);
+      return {handled:true};
+    }
+    var pasteStartEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    var pasteEndEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+
+    // 1b. Pasting inside an in-place HTML comment (.mf-comment): step outside at edges, sanitize '-->' inside body
+    var inPasteComment = pasteStartEl && pasteStartEl.closest ? pasteStartEl.closest('.mf-comment') : null;
+    if (inPasteComment && inPasteComment === (pasteEndEl && pasteEndEl.closest ? pasteEndEl.closest('.mf-comment') : null)) {
+      var steppedOutside = false;
+      if (range.collapsed) {
+        var cOpen = inPasteComment.querySelector(':scope > .mf-comment-open');
+        var cClose = inPasteComment.querySelector(':scope > .mf-comment-close');
+        if (cOpen && cOpen.contains(range.startContainer) && range.startOffset === 0) {
+          var rOutL = document.createRange(); rOutL.setStartBefore(inPasteComment); rOutL.collapse(true);
+          sel.removeAllRanges(); sel.addRange(rOutL);
+          range = rOutL;
+          steppedOutside = true;
+        } else if (cClose && cClose.contains(range.startContainer) && range.startOffset >= (range.startContainer.nodeType === 3 ? range.startContainer.nodeValue.length : cClose.childNodes.length)) {
+          var rOutR = document.createRange(); rOutR.setStartAfter(inPasteComment); rOutR.collapse(true);
+          sel.removeAllRanges(); sel.addRange(rOutR);
+          range = rOutR;
+          steppedOutside = true;
+        }
+      }
+      if (!steppedOutside) {
+        var commentPasteText = plain || fallbackMd || '';
+        var inBodyOnly = !!(pasteStartEl.closest('.mf-comment-body') && pasteEndEl.closest('.mf-comment-body'));
+        if (inBodyOnly) {
+          commentPasteText = commentPasteText.replace(/-->/g, '-- >');
+          var hostP = inPasteComment.parentElement;
+          var standaloneComment = !!(hostP && hostP.tagName === 'P' && hostP.parentElement === view && !inPasteComment.closest('blockquote,li') &&
+            Array.prototype.every.call(hostP.childNodes, function (ch) {
+              return ch === inPasteComment || (ch.nodeType === 3 && !ch.nodeValue.replace(/[\u200b \t]/g, ''));
+            }));
+          if (inPasteComment.closest('h1,h2,h3,h4,h5,h6,td,th')) {
+            commentPasteText = commentPasteText.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+          } else if (!standaloneComment) {
+            commentPasteText = commentPasteText.replace(/\n(?:[ \t]*\n)+/g, '\n');
+          }
+        }
+        if (commentPasteText) {
+          this.exec('insertText', commentPasteText);
+          this.finishRichInput(view, STRUCTURAL_HISTORY, commentPasteText);
+        }
+        return { handled: true, range: range };
+      }
+    }
+
+    // 1c. Pasting inside an inline raw HTML tag (.mf-inline-html-raw): step outside at edges, flatten to single line inside
+    var inPasteRawHtml = pasteStartEl && pasteStartEl.closest ? pasteStartEl.closest('.mf-inline-html-raw') : null;
+    if (inPasteRawHtml && inPasteRawHtml === (pasteEndEl && pasteEndEl.closest ? pasteEndEl.closest('.mf-inline-html-raw') : null)) {
+      var steppedOutRaw = false;
+      if (range.collapsed) {
+        var rRawPre = document.createRange();
+        rRawPre.selectNodeContents(inPasteRawHtml);
+        rRawPre.setEnd(range.startContainer, range.startOffset);
+        var rawOff = rRawPre.toString().replace(/\u200b/g, '').length;
+        var rawLen = (inPasteRawHtml.textContent || '').replace(/\u200b/g, '').length;
+        if (rawOff === 0) {
+          var rRawL = document.createRange(); rRawL.setStartBefore(inPasteRawHtml); rRawL.collapse(true);
+          sel.removeAllRanges(); sel.addRange(rRawL);
+          range = rRawL;
+          steppedOutRaw = true;
+        } else if (rawOff >= rawLen) {
+          var rRawR = document.createRange(); rRawR.setStartAfter(inPasteRawHtml); rRawR.collapse(true);
+          sel.removeAllRanges(); sel.addRange(rRawR);
+          range = rRawR;
+          steppedOutRaw = true;
+        }
+      }
+      if (!steppedOutRaw) {
+        var rawHtmlPaste = (plain || fallbackMd || '').replace(/[ \t]*\n[ \t\n]*/g, ' ');
+        if (rawHtmlPaste) {
+          this.exec('insertText', rawHtmlPaste);
+          this.finishRichInput(view, STRUCTURAL_HISTORY, rawHtmlPaste);
+        }
+        return { handled: true, range: range };
+      }
+    }
+
+    // 1d. Pasting inside a Level-2 muted delimiter (.mf-delimiter / .mf-raw-delim): single-line text only, block cross-boundary
+    var sDelim = pasteStartEl && pasteStartEl.closest ? pasteStartEl.closest('.mf-delimiter, .mf-raw-delim') : null;
+    var eDelim = pasteEndEl && pasteEndEl.closest ? pasteEndEl.closest('.mf-delimiter, .mf-raw-delim') : null;
+    if (sDelim || eDelim) {
+      if (sDelim && sDelim === eDelim) {
+        var isUrlDelim = sDelim.classList.contains('mf-delimiter-url');
+        var delimPaste = plain || fallbackMd || '';
+        delimPaste = isUrlDelim ? delimPaste.replace(/[\r\n]+/g, '') : delimPaste.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+        if (delimPaste) {
+          this.exec('insertText', delimPaste);
+          this.finishRichInput(view, STRUCTURAL_HISTORY, delimPaste);
+        }
+      }
+      return { handled: true, range: range };
+    }
+
+    return { handled: false, range: range };
+  };
+
+  Editor.prototype.insertInlineMarkdown = function (view, inlineMd) {
+    var md = String(inlineMd || '').replace(/\r\n?/g, '\n');
+    if (!md || !view) return false;
+    var sel = global.getSelection();
+    if (!sel || !sel.rangeCount) return false;
+    var range = sel.getRangeAt(0);
+    if (!view.contains(range.commonAncestorContainer)) return false;
+
+    this.syncRichHistoryCaret(view);
+    var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    var inTableCell = !!(startEl && startEl.closest && startEl.closest('td,th'));
+    if (inTableCell) md = md.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+
+    var adj = this.adjacentChars(view, range);
+    var rendered = MF.inline.render(md, this.ui.getRenderOpts());
+    var tmp = document.createElement('div');
+    tmp.innerHTML = rendered;
+    const pad = pasteSpaces(this,adj,tmp.textContent,md.includes('\n'));
+    if (pad.before) tmp.insertBefore(document.createTextNode(pad.before), tmp.firstChild);
+    if (pad.after) tmp.appendChild(document.createTextNode(pad.after));
+
+    this.updateInlineMarkers(null, []);
+    range.deleteContents();
+    var frag = document.createDocumentFragment();
+    var lastInserted = null;
+    while (tmp.firstChild) {
+      lastInserted = tmp.firstChild;
+      frag.appendChild(lastInserted);
+    }
+    if (!lastInserted) return false;
+    range.insertNode(frag);
+
+    var caretRange = document.createRange();
+    if (lastInserted.nodeType === 3) {
+      caretRange.setStart(lastInserted, lastInserted.nodeValue.length);
+    } else {
+      var nextSib = lastInserted.nextSibling;
+      if (nextSib && nextSib.nodeType === 3) {
+        caretRange.setStart(nextSib, nextSib.nodeValue.charAt(0) === '\u200b' ? 1 : 0);
+      } else {
+        var zw = document.createTextNode('\u200b');
+        lastInserted.parentNode.insertBefore(zw, nextSib);
+        caretRange.setStart(zw, 1);
+      }
+    }
+    caretRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(caretRange);
+
+    this.prepareFootnoteRefs(view);
+    this.normalizeRichView(view);
+    this.syncEmptyBlockState(this.editing, view);
+    this.markChanged(STRUCTURAL_HISTORY);
+    this.updateContext();
+    return true;
+  };
+
+  function isBlockLevelMarkdown(md) {
+    if (!md) return false;
+    var trimmed = md.replace(/^\n+|\n+$/g, '');
+    if (!trimmed) return false;
+    if (trimmed.indexOf('\n') >= 0) return true;
+    if (['atx','fence','mathFence','hr','quote','ul','ol','refdef','fndef'].some(k => MF.RE?.[k]?.test(trimmed))) return true;
+    if (/^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*][ \t]|\d{1,9}[.)][ \t]|```|~~~|\$\$|---|\*\*\*|___|\|.+\|)/.test(trimmed)) return true;
+    if (MF.startsHtmlBlock && MF.startsHtmlBlock(trimmed) && !/^ {0,3}<!--[\s\S]*?-->[ \t]*$/.test(trimmed)) return true;
+    return false;
+  }
+
+  function pasteRaw(editor,text,force) {
+    const el = editor.viewport.getMountedElement(editor.editing);
+    const input = editor.rawHistoryInput(el);
+    if (!input) return false;
+    const contained = input.classList.contains('mf-src') && editor.ui.getMode() !== 'source' &&
+      isContainedRawType(editor.doc.getBlock(editor.editing)?.type);
+    if (!contained && !force) return false;
+    if (contained) text = editor.sanitizeRawSrcPaste(input,text);
+    if (text !== null) editor.replaceRawSelection(input,text,input.selectionStart,input.selectionEnd);
+    return true;
+  }
+
+  function pasteText(editor,value,markdown) {
+    const text = String(value || '').replace(/\r\n?/g,'\n');
+    if (!text) return false;
+    if (editor.editing < 0 && editor.activeDocSelectionBounds() && !editor.deleteContentSelection()) return false;
+    if (editor.editing < 0) {
+      if (editor.lastIndex >= 0) editor.enter(editor.lastIndex);
+      else if (markdown && editor.doc.blockCount()) editor.enter(0,{atStart:true});
+    }
+    if (editor.editing < 0) return false;
+    if (!editor.rich) return pasteRaw(editor,text,true);
+    const view = editor.activeView();
+    if (!view) return false;
+    editor.syncRichHistoryCaret(view);
+    editor.ensureViewSelection(view);
+    const range = editor.currentRange();
+    if (!range || !view.contains(range.commonAncestorContainer)) return false;
+    const guarded = editor.tryPasteInGuardedSpan(view,range,text,markdown ? text : '');
+    if (guarded.handled) return true;
+    const node = guarded.range.startContainer, el = node.nodeType === 1 ? node : node.parentElement;
+    if (!markdown || el.closest('code:not([data-mf-raw-open]),pre')) editor.insertSmartPlainText(view,text);
+    else if (el.closest('td,th') || !isBlockLevelMarkdown(text)) return editor.insertInlineMarkdown(view,text);
+    else editor.pasteMarkdownBlocks(text);
+    return true;
+  }
+
+  Editor.prototype.pastePlainText = function (text) { return pasteText(this,text,false); };
+  Editor.prototype.pasteMarkdownText = function (text) { return pasteText(this,text,true); };
+
+  Editor.prototype.onPaste = function (e) {
+    var cd = e.clipboardData;
+    if (!cd) return;
+    var replacingDocSelection = this.editing < 0 && this.activeDocSelectionBounds();
+    if (this.editing < 0 && !replacingDocSelection) return;
+
+    // 1. Clipboard image paste -> save to .assets/ beside the document
+    var items = cd.items || [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].kind === 'file' && /^image\//i.test(items[i].type)) {
+        var file = items[i].getAsFile();
+        if (file) {
+          e.preventDefault();
+          var imageView = this.rich && this.activeView();
+          if (imageView) this.syncRichHistoryCaret(imageView);
+          this.pasteImageFile(file, replacingDocSelection);
+          return;
+        }
+      }
+    }
+
+    const mfMd = cd.getData(TIMAEUS_MARKDOWN) || '', mfInlineMd = cd.getData(TIMAEUS_INLINE_MARKDOWN) || '';
+    const plain = (cd.getData('text/plain') || '').replace(/\r\n?/g,'\n');
+    const html = cd.getData('text/html') || '';
+    if (!mfMd && !mfInlineMd && !plain && !html) { e.preventDefault(); return; }
+    if (replacingDocSelection) {
+      e.preventDefault();
+      // An HTML-only clipboard can sanitize to nothing. Validate before editing.
+      if (!mfMd && !mfInlineMd && !plain && !this.cleanPastedHtml(html,'',false,false).trim()) return;
+      if (!this.deleteContentSelection()) return;
+    }
+    if (this.editing < 0) return;
+    const view = this.rich && this.activeView();
+    if (view) this.syncRichHistoryCaret(view);
+    if (!this.rich) {
+      var rawEl = this.viewport.getMountedElement(this.editing);
+      if (rawEl && rawEl.classList.contains('mf-refdef-widget-editing')) {
+        var synEl = rawEl.querySelector('.mf-refdef-syntax[contenteditable="true"]');
+        if (synEl && this.onRefDefSyntaxInput) {
+          e.preventDefault();
+          var synText = (mfMd || mfInlineMd || plain).replace(/\r?\n/g, ' ');
+          document.execCommand('insertText', false, synText);
+          this.onRefDefSyntaxInput(synEl);
+          return;
+        }
+      }
+      if (pasteRaw(this,(mfMd || mfInlineMd || plain).replace(/\r\n?/g,'\n'),replacingDocSelection)) e.preventDefault();
+      return;
+    }
+    if (!view) return;
+    var sel = global.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    var range = sel.getRangeAt(0);
+
+    // 1b-1d. Guarded spans (.mf-comment, .mf-inline-html-raw, .mf-delimiter, .mf-raw-delim)
+    var guarded = this.tryPasteInGuardedSpan(view, range, plain, mfMd || mfInlineMd);
+    if (guarded.handled) {
+      e.preventDefault();
+      return;
+    }
+    range = guarded.range;
+    var pasteStartEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    var inTableCell = !!(pasteStartEl && pasteStartEl.closest && pasteStartEl.closest('td,th'));
+
+    if (mfMd && !inTableCell) {
+      e.preventDefault();
+      this.pasteMarkdownBlocks(mfMd);
+      return;
+    }
+    if (mfInlineMd && !(pasteStartEl && pasteStartEl.closest && pasteStartEl.closest('code:not([data-mf-raw-open]),pre'))) {
+      e.preventDefault();
+      this.insertInlineMarkdown(view, mfInlineMd);
+      return;
+    }
+
+    // 2. External plain-text paste strictly obeys Level-1 literal escaping (never covertly wraps URLs or parses Markdown blocks).
+    var adj = this.adjacentChars(view, range);
+
+    // 4. Sanitize rich HTML paste so external font/background styles and CF_HTML wrapper newlines never pollute prose
+    if (html) {
+      e.preventDefault();
+      var largeBlockHtml = !inTableCell && (html.length > 65536 || pasteStartEl?.closest('li,blockquote,.mf-fn-body')) &&
+        /<(?:p|div|h[1-6]|ul|ol|blockquote|table|pre|hr)\b/i.test(html);
+      var cleanFrag = this.cleanPastedHtml(html, plain, !largeBlockHtml && (adj.hasInlineText || inTableCell), inTableCell);
+      if (largeBlockHtml) {
+        var blocks = document.createElement('div');
+        blocks.innerHTML = cleanFrag;
+        this.pasteMarkdownBlocks(MF.viewToMarkdown(blocks, Object.assign(this.ui.getRenderOpts(), { hadNewline: false })) || plain);
+        return;
+      }
+      if (cleanFrag) {
+        if (!/<[a-z!/]/i.test(cleanFrag)) {
+          // Pure text after stripping <span>/styles -> insert via insertText to avoid Blink HTML SmartReplace quirks
+          var probePlain = document.createElement('div');
+          probePlain.innerHTML = cleanFrag;
+          this.insertSmartPlainText(view, probePlain.textContent || plain);
+          return;
+        }
+        var isBlockHtml = !inTableCell && /<(?:p|div|h[1-6]|ul|ol|li|blockquote|table|pre|hr)\b/i.test(cleanFrag);
+        var pad = { before: '', after: '' };
+        if (!adj.inCode && !isBlockHtml) {
+          var probe = document.createElement('div');
+          probe.innerHTML = cleanFrag;
+          pad = pasteSpaces(this,adj,probe.textContent,false);
+        }
+        this.exec('insertHTML', (pad.before ? '&nbsp;' : '') + cleanFrag + (pad.after ? '&nbsp;' : ''));
+        this.normalizeRichView(view);
+        if (this.wrapLevel1EscapesInView) this.wrapLevel1EscapesInView(view);
+        this.prepareQuoteMarkers(view);
+        if (view.querySelector('table')) this.prepareTableTools(view);
+        this.markChanged(STRUCTURAL_HISTORY);
+        this.updateContext();
+      }
+      return;
+    }
+
+    // 5. Plain-text paste: bypass Chromium SmartReplace so CJK never gets stray spaces while Western words keep clean spacing
+    if (plain) {
+      e.preventDefault();
+      this.insertSmartPlainText(view, plain);
+    }
+  };
+
+  Editor.prototype.cleanPastedHtml = function (html, fallbackPlain, inlineContext, inTableCell) {
+    try {
+      var fragment = extractHtmlFragment(html);
+      var doc = new DOMParser().parseFromString(MF.sanitizeFragment(fragment), 'text/html');
+      const blockTags = /^(P|H[1-6]|UL|OL|LI|BLOCKQUOTE|PRE|TABLE|THEAD|TBODY|TR|TH|TD)$/;
+      function scrub(root, active) {
+        var out = '';
+        for (var i = 0; i < root.childNodes.length; i++) {
+          var n = root.childNodes[i];
+          if (n.nodeType === 3) {
+            var tv = n.nodeValue.replace(/\u200b/g, '');
+            if (inTableCell) tv = tv.replace(/[ \t]*\r?\n[ \t\r\n]*/g, ' ');
+            out += MF.escapeHtml(tv);
+            continue;
+          }
+          if (n.nodeType !== 1) continue;
+          var tag = n.tagName;
+          if (/^(SCRIPT|STYLE|META|LINK|HEAD|SVG)$/.test(tag)) continue;
+          if (isEditorChromeElement(n)) continue;
+          if (tag === 'SUP' && n.classList && n.classList.contains('mf-fnref')) {
+            var fnId = sanitizeFootnoteId(n.textContent || n.getAttribute('data-fn-id') || '');
+            if (fnId) out += MF.inline.renderFootnoteRef(fnId);
+            continue;
+          }
+          const style = MF.inline.byTag[tag], low = style?.tag || tag.toLowerCase();
+          if (tag === 'BR') { out += inTableCell ? ' ' : '<br>'; continue; }
+          if (tag === 'HR') { out += inTableCell ? ' ' : '<hr>'; continue; }
+          if (tag === 'IMG') {
+            var src = MF.inline.safeUrl(n.getAttribute('src') || '');
+            var alt = n.getAttribute('alt') || '';
+            if (src && src !== '#') out += '<img class="mf-img" src="' + MF.escapeHtml(src) + '" alt="' + MF.escapeHtml(alt) + '">';
+            continue;
+          }
+          const inner = scrub(n,style && !active[low] ? {...active,[low]:true} : active);
+          const block = blockTags.test(tag);
+          if (inTableCell && (block || tag === 'DIV')) {
+            var trimmedInner = inner.trim();
+            if (trimmedInner) out += (out && !/\s$/.test(out) ? ' ' : '') + trimmedInner;
+            continue;
+          }
+          if (style ? active[low] : !block && !MF.inline.isWrapper(tag)) { out += inner; continue; }
+          if (tag === 'A') {
+            var href = MF.inline.safeUrl(n.getAttribute('href') || '');
+            out += '<a class="mf-link" href="' + MF.escapeHtml(href) + '" data-mf-url="' + MF.escapeHtml(href) + '">' + inner + '</a>';
+            continue;
+          }
+          out += '<' + low + '>' + inner + '</' + low + '>';
+        }
+        return out;
+      }
+      var res = scrub(doc.body, {}).replace(/^[\r\n]+|[\r\n]+$/g, '');
+      if (inTableCell) res = res.replace(/[ \t]*\r?\n[ \t\r\n]*/g, ' ').replace(/ {2,}/g, ' ');
+      if (inlineContext) {
+        var singleP = /^<p>([\s\S]*)<\/p>$/i.exec(res);
+        if (singleP && !/<p\b|<\/p>/i.test(singleP[1])) res = singleP[1];
+      }
+      var plainStr = String(fallbackPlain || '').replace(/\u200b/g, '');
+      if (inTableCell) plainStr = plainStr.replace(/[ \t]*\r?\n[ \t\r\n]*/g, ' ');
+      if (!/^[ \t\u00a0]/.test(plainStr)) res = res.replace(/^(?:[ \t\u00a0]|&nbsp;)+/, '');
+      if (!/[ \t\u00a0]$/.test(plainStr)) res = res.replace(/(?:[ \t\u00a0]|&nbsp;)+$/, '');
+      return res || MF.escapeHtml(plainStr);
+    } catch (e) {
+      return MF.escapeHtml(fallbackPlain);
+    }
+  };
+
+  // Split only the paragraph under the caret. Serializing fragments of
+  // the whole view would duplicate the enclosing list/quote/definition.
+  Editor.prototype.pasteNestedBlocks = function (view,range,text,plain) {
+    if (!range) return false;
+    const start = range.startContainer;
+    if (!(start.nodeType === 1 ? start : start.parentElement).closest('li,blockquote,.mf-fn-body')) return false;
+    const line = this.inspectRange(range).sameLine;
+    if (!line || !line.matches('p,h1,h2,h3,h4,h5,h6')) {
+      this.ui.toast('请在一个段落内粘贴多段内容。');
+      return true;
+    }
+    const fragment = document.createDocumentFragment();
+    if (plain) {
+      for (const str of text.split(/\n{2,}/)) {
+        const p = document.createElement('p');
+        p.className = 'mf-p';
+        str.split('\n').forEach((s,i) => {
+          if (i) p.append(document.createElement('br'));
+          p.append(document.createTextNode(s));
+        });
+        fragment.append(p);
+      }
+    } else {
+      const opts = {...this.ui.getRenderOpts(),frontmatter:false};
+      const {li,blocks} = MF.lex(text,opts);
+      const tmp = document.createElement('div');
+      tmp.innerHTML = blocks.filter(b => b.type !== 'blank').map(b => MF.renderBlock(li,b,opts,1)).join('');
+      fragment.append(...tmp.childNodes);
+    }
+    if (!fragment.lastElementChild) return true;
+    this.syncRichHistoryCaret(view);
+    range = this.stripDelimitersPreservingSelection(view);
+    if (!range || !line.contains(range.commonAncestorContainer)) return true;
+    const tail = document.createRange();
+    tail.selectNodeContents(line);
+    tail.setStart(range.endContainer,range.endOffset);
+    const after = document.createElement('p');
+    after.className = 'mf-p';
+    after.append(tail.extractContents());
+    range.deleteContents();
+    if (plain && line.tagName === 'P') {
+      const first = fragment.firstElementChild;
+      if (!MF.editContent.hasContent(line)) line.querySelector(':scope > br:only-child')?.remove();
+      line.append(...first.childNodes);
+      first.remove();
+    }
+    const last = fragment.lastElementChild || line;
+    line.after(fragment);
+    if (last !== line && !MF.editContent.hasContent(line)) line.remove();
+    this.placeCaret(last,false);
+    if (MF.editContent.hasContent(after)) {
+      if (plain && last.tagName === 'P') last.append(...after.childNodes);
+      else last.after(after);
+    }
+    this.prepareQuoteMarkers(view);
+    if (view.querySelector('table')) this.prepareTableTools(view);
+    this.markChanged(STRUCTURAL_HISTORY);
+    this.updateContext();
+    return true;
+  };
+
+  Editor.prototype.pasteMarkdownBlocks = function (mdText) {
+    var idx = this.editing;
+    if (idx < 0) return;
+    var view = this.activeView();
+    if (!view) return;
+    var sel = global.getSelection();
+    this.syncMarkerState();
+    var opts = Object.assign(this.ui.getRenderOpts(), { hadNewline: false });
+    var range = sel && sel.rangeCount && sel.getRangeAt(0);
+    if (this.pasteNestedBlocks(view,range,mdText,false)) return true;
+    var before = '', after = '';
+    if (range && view.contains(range.commonAncestorContainer)) {
+      var left = document.createRange(), right = document.createRange();
+      left.selectNodeContents(view);
+      right.selectNodeContents(view);
+      left.setEnd(range.startContainer, range.startOffset);
+      right.setStart(range.endContainer, range.endOffset);
+      before = this.markdownFromSelectionRange(left, opts);
+      after = this.markdownFromSelectionRange(right, opts);
+    } else {
+      before = MF.viewToMarkdown(view, opts);
+    }
+    var combined = mdText;
+    if (before) combined = before.replace(/\n+$/, '') + '\n\n' + combined.replace(/^\n+/, '');
+    const targetLine = this.doc.sourceLineOf(idx) + combined.trimEnd().split('\n').length - 1;
+    if (after) combined = combined.replace(/\n+$/, '') + '\n\n' + after.replace(/^\n+/, '');
+    if (combined && !/\n$/.test(combined) && (after || idx + 1 < this.doc.blockCount())) combined += '\n';
+    if (this.doc.getBlockText(idx).includes('\r\n')) combined = combined.replace(/\r?\n/g,'\r\n');
+    // A paste can restore the committed source over pending text. Keep its draft for Undo.
+    const same = combined === this.doc.getBlockText(idx);
+    if (same && !this.changed) return true;
+    return this.transact({first:idx,raw:combined,apply:!same},
+      () => this.enterKeepingScroll(this.doc.indexAtLine(targetLine),{atStart:false}));
+  };
+
+  Editor.prototype.pasteImageFile = async function (file, bounds, sourceTarget) {
+    var editor = this;
+    var block = editor.doc.getBlock(editor.editing);
+    if (!sourceTarget && !bounds && !block) return false;
+    const token = editor.editVersion(), filePath = editor.window.getFilePath(), rich = editor.rich;
+    var mode = bounds && editor.ui.getMode();
+    var selection = bounds && editor._docSel;
+    // Syntax changes replace the line index without changing the revision.
+    var lineIndex = bounds && editor.doc.getLi();
+
+    function isCurrent() {
+      if (editor.window.getFilePath() !== filePath || !editor.window.isCurrentEditor(editor) ||
+          !editor.isCurrentEdit(token)) return false;
+      if (sourceTarget) return sourceTarget.isCurrent();
+      if (bounds) {
+        if (editor.editing >= 0 || editor.ui.getMode() !== mode ||
+            editor._docSel !== selection || editor.doc.getLi() !== lineIndex) return false;
+        return editor.canUseDocSelection() && editor.sameDocSelection(bounds);
+      }
+      return editor.rich === rich;
+    }
+
+    var saved;
+    try {
+      var dataUrl = await new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || '')); };
+        reader.onerror = function () { reject(reader.error); };
+        reader.onabort = function () { resolve(''); };
+        reader.readAsDataURL(file);
+      });
+      var comma = dataUrl.indexOf(',');
+      var base64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+      if (!base64 || !isCurrent()) return false;
+      var ext = (file.type && file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      saved = await editor.window.saveImage(filePath, base64, ext);
+    } catch (err) {
+      if (isCurrent()) editor.ui.toast('保存图片失败：' + (err && err.message || err), 'error');
+      return false;
+    }
+    if (!isCurrent()) {
+      if ((bounds || sourceTarget) && saved && !saved.error && saved.src && editor.window.isCurrentEditor(editor)) {
+        editor.toastUnusedPastedImage(saved);
+      }
+      return false;
+    }
+    if (!saved || saved.error || typeof saved.src !== 'string' || !saved.src) {
+      editor.ui.toast('保存图片失败：' + (saved && saved.error || ''), 'error');
+      return false;
+    }
+
+    if (sourceTarget) return sourceTarget.insert(saved.src);
+    if (bounds) return editor.replaceDocSelectionWithImage(bounds, saved);
+
+    if (rich) {
+      if (!editor.insertImage(saved.src)) return false;
+      editor.ui.toast('已插入图片 ' + saved.src);
+      return true;
+    }
+    var el = editor.viewport.getMountedElement(editor.editing);
+    var ta = el && el.querySelector('.mf-src');
+    if (!ta) return false;
+    editor.replaceRawSelection(ta, '![](' + saved.src + ')', ta.selectionStart, ta.selectionEnd);
+    return true;
+  };
+
+  Editor.prototype.toastUnusedPastedImage = function (saved) {
+    var location = saved.path || (!/^data:/i.test(saved.src) && saved.src);
+    if (location) this.ui.toast('图片已保存，未插入：' + location);
+    else this.ui.toast('选区已变化，请重新粘贴图片。');
+  };
+
+  Editor.isWesternWordChar = isWesternWordChar;
+  Editor.isCjkChar = isCjkChar;
+  Editor.computePasteSpaces = computePasteSpaces;
+  Editor.extractHtmlFragment = extractHtmlFragment;
+})(typeof window !== 'undefined' ? window : globalThis);

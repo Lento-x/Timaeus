@@ -5,7 +5,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { createDocumentStore } = require('../electron/document-store');
-const { decodeText, encodeText } = require('../electron/text-codec');
+const publication = require('../electron/publication');
+const { decodeText, encodeText, inspectText } = require('../electron/text-codec');
 
 async function fixture(t, data) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'timaeus-store-'));
@@ -14,6 +15,14 @@ async function fixture(t, data) {
   await fs.writeFile(file, data);
   return file;
 }
+
+test('save checks the same encoding and invalid bytes as preview without returning the old text', () => {
+  for (const hex of ['', 'efbbbf', 'efbbbf61ff', 'fffe41', 'feffd800', 'fffefffe', 'e794b20d0a', 'feff0041']) {
+    const bytes = Buffer.from(hex, 'hex');
+    const { encoding, bom, lossy } = decodeText(bytes).format;
+    assert.deepEqual(inspectText(bytes), { encoding, bom, lossy });
+  }
+});
 
 test('format round trips preserve BOM, surrogate pairs and mixed line endings', async t => {
   const { readDoc, writeDestination } = createDocumentStore();
@@ -56,6 +65,21 @@ test('invalid input can only be converted to a distinct copy', async t => {
   }
 });
 
+test('large-file verification streams the last partial chunk and detects its replacement', async t => {
+  const prefix = 'x'.repeat(1024 * 1024);
+  const file = await fixture(t,prefix+'a');
+  const store = createDocumentStore();
+  const saved = await store.writeDestination(file,prefix+'b',null,{expectedVersion:(await store.readDoc(file)).version});
+  assert.deepEqual(saved.version,(await store.readDoc(file)).version);
+  const changed = createDocumentStore({publisher:{...publication,async publish(...args) {
+    await publication.publish(...args);
+    await fs.writeFile(file,prefix+'d');
+  }}});
+  const result = await changed.writeDestination(file,prefix+'c',null,{expectedVersion:saved.version});
+  assert.equal(result.code,'external-modified');
+  assert.deepEqual(result.observedVersion,(await store.readDoc(file)).version);
+});
+
 test('same-time modifications and changes after overwrite approval conflict', async t => {
   const file = await fixture(t, 'aaaa');
   const store = createDocumentStore();
@@ -87,10 +111,9 @@ for (const phase of ['sync', 'retry']) {
         }
         return handle;
       };
-    } else {
-      fsp.rename = async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); };
     }
-    const store = createDocumentStore({ fsp, platform: 'win32', wait: alter });
+    const publisher = phase === 'retry' ? {async publish() {throw Object.assign(new Error('busy'),{code:'EBUSY'});}} : undefined;
+    const store = createDocumentStore({ fsp, platform: 'win32', wait: alter, publisher });
     const { version } = await store.readDoc(file);
     const result = await store.writeDestination(file, 'mine', null, { expectedVersion: version });
     assert.equal(result.code, 'external-modified');
@@ -98,6 +121,144 @@ for (const phase of ['sync', 'retry']) {
     assert.deepEqual(await fs.readdir(path.dirname(file)), ['note.md']);
   });
 }
+
+test('create never overwrites a file that appeared after verification', async t => {
+  const file = await fixture(t,'unused')+'.new';
+  const store = createDocumentStore({publisher:{...publication,async publish(tmp,target,backup) {
+    await fs.writeFile(file,'another editor');
+    await publication.publish(tmp,target,backup);
+  }}});
+  const result = await store.writeDestination(file,'draft',null,{expectedVersion:null});
+  assert.equal(result.code,'external-modified');
+  assert.equal(await fs.readFile(file,'utf8'),'another editor');
+  assert.deepEqual((await fs.readdir(path.dirname(file))).sort(),['note.md','note.md.new']);
+});
+
+test('another editor replacing our completed save is not acknowledged as saved',async t => {
+  const file = await fixture(t,'initial');
+  const store = createDocumentStore({publisher:{...publication,async publish(...args) {
+    await publication.publish(...args);
+    await fs.writeFile(file,'other');
+  }}});
+  const result = await store.writeDestination(file,'draft');
+  assert.equal(result.code,'external-modified');
+  assert.equal((await store.readDoc(file)).text,'other');
+  if (publication.hasBackup) assert.equal(await fs.readFile(result.recoveryPath,'utf8'),'initial');
+});
+
+for (const phase of ['before replacement','after replacement']) {
+  test('identical bytes in a different file '+phase+' are detected',async t => {
+    const file = await fixture(t,'approved'), stamp = new Date(1700000000000);
+    await fs.utimes(file,stamp,stamp);
+    const store = createDocumentStore({publisher:{...publication,async publish(...args) {
+      const before = phase === 'before replacement';
+      if (!before) await publication.publish(...args);
+      await fs.rename(file,file+'.removed');
+      await fs.writeFile(file,before ? 'approved' : 'draft');
+      await fs.utimes(file,stamp,stamp);
+      if (before) await publication.publish(...args);
+    }}});
+    if (phase === 'before replacement' && !publication.hasBackup) return;
+    const result = await store.writeDestination(file,'draft');
+    assert.equal(result.code,phase === 'before replacement' ? 'save-race' : 'external-modified');
+    if (publication.hasBackup) assert.equal(await fs.readFile(result.recoveryPath,'utf8'),'approved');
+    assert.equal(await fs.readFile(file,'utf8'),'draft');
+  });
+}
+
+for (const failure of ['missing','unreadable','replaced backup']) {
+  test('confirmation retains the previous file on '+failure,async t => {
+    const file = await fixture(t,'approved');
+    const fsp = Object.create(fs);
+    let published = false, savedPath;
+    fsp.open = async (name,mode) => {
+      if (published && name === file && failure === 'unreadable') {
+        throw Object.assign(new Error('read denied'),{code:'EACCES'});
+      }
+      if (published && name === file && failure === 'replaced backup') {
+        await fs.rename(savedPath,savedPath+'.saved');
+        await fs.writeFile(savedPath,'unrelated');
+      }
+      return fs.open(name,mode);
+    };
+    const store = createDocumentStore({fsp,publisher:{hasBackup:true,async publish(tmp,target,backup) {
+      await fs.rename(target,backup);
+      await fs.rename(tmp,target);
+      if (failure === 'missing') await fs.unlink(target);
+      savedPath = backup;
+      published = true;
+    }}});
+    const result = await store.writeDestination(file,'draft');
+    assert.equal(result.code,failure === 'missing' ? 'external-modified' : 'save-race');
+    assert.equal(result.recoveryPath,savedPath);
+    assert.equal(await fs.readFile(savedPath,'utf8'),failure === 'replaced backup' ? 'unrelated' : 'approved');
+    if (failure === 'replaced backup') assert.equal(await fs.readFile(savedPath+'.saved','utf8'),'approved');
+  });
+}
+
+test('Windows guards the published path through backup cleanup and then releases it',
+  {skip:!publication.holdPublished},async t => {
+  const file = await fixture(t,'initial'), fsp = Object.create(fs);
+  let checked = 0;
+  fsp.unlink = async name => {
+    if (name.endsWith('.bak')) {
+      const denied = e => ['EBUSY','EPERM','EACCES'].includes(e.code);
+      assert.equal(await fs.readFile(file,'utf8'),'draft');
+      await assert.rejects(fs.writeFile(file,'interleaved'),denied);
+      await assert.rejects(fs.rename(file,file+'.swapped'),denied);
+      checked++;
+    }
+    return fs.unlink(name);
+  };
+  const result = await createDocumentStore({fsp}).writeDestination(file,'draft');
+  assert.ok(result.version,result.error);
+  assert.equal(checked,1);
+  await fs.writeFile(file,'later');
+  assert.equal(await fs.readFile(file,'utf8'),'later');
+});
+
+test('Windows protects the approved file from an in-place writer', {skip:!publication.hold},async t => {
+  const file = await fixture(t,'initial');
+  const writer = await fs.open(file,'r+');
+  try {
+    const store = createDocumentStore({wait:async()=>{}});
+    await assert.rejects(store.writeDestination(file,'draft'),{code:'EBUSY'});
+    assert.equal(await fs.readFile(file,'utf8'),'initial');
+  } finally { await writer.close(); }
+  await createDocumentStore().writeDestination(file,'unlocked');
+  assert.equal(await fs.readFile(file,'utf8'),'unlocked');
+});
+
+test('Windows retains a swapped-in version even with identical length and time', {skip:!publication.hasBackup},async t => {
+  const file = await fixture(t,'first'), stamp = new Date(1700000000000);
+  await fs.utimes(file,stamp,stamp);
+  const store = createDocumentStore({publisher:{...publication,async publish(tmp,target,backup) {
+    const replace = target+'.other';
+    await fs.writeFile(replace,'other');
+    await fs.utimes(replace,stamp,stamp);
+    // A plain overwrite rename is blocked by the live reader on Windows.
+    // A writer can still move the approved file away and reuse its name.
+    await fs.rename(target,target+'.old');
+    await fs.rename(replace,target);
+    await publication.publish(tmp,target,backup);
+  }}});
+  const result = await store.writeDestination(file,'draft');
+  assert.equal(result.code,'save-race');
+  assert.equal(await fs.readFile(result.recoveryPath,'utf8'),'other');
+  assert.equal(await fs.readFile(file,'utf8'),'draft');
+});
+
+test('never clean up a displaced version when replacement is interrupted',async t => {
+  const file = await fixture(t,'initial');
+  const store = createDocumentStore({publisher:{hasBackup:true,async publish(tmp,target,backup) {
+    await fs.rename(target,backup);
+    throw Object.assign(new Error('interrupted'),{code:'EBUSY'});
+  }}});
+  const result = await store.writeDestination(file,'draft');
+  assert.equal(result.code,'save-race');
+  assert.equal(await fs.readFile(result.recoveryPath,'utf8'),'initial');
+  assert.deepEqual(await fs.readdir(path.dirname(file)),[path.basename(result.recoveryPath)]);
+});
 
 test('expired publisher leaves disk untouched and removes the temporary file', async t => {
   const file = await fixture(t, 'before');

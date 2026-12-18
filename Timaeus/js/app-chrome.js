@@ -132,8 +132,9 @@
         { label: '创建与调整多级嵌套列表（二级、三级及更深层级）', keys: ['Tab'], altKeys: ['Shift', 'Tab'], note: '在非首项的列表项中按 Tab 或 Ctrl+] 缩进为下一级子列表，按 Shift+Tab 或 Ctrl+[ 升级回上一级；顶部工具栏与右键菜单也提供直观的缩进/升级入口，块级按钮会实时显示当前层级（如「无序 · 2级」）。' },
         { label: '退出列表与删除空行', keys: ['Backspace'], altKeys: ['Enter'], note: '清空列表项后按 Backspace 或 Enter：子列表会先提升一级，顶层列表项会转为独立正文空行；再按 Backspace 即可自然删除该空行并回到上方区块。' },
         { label: '为多个段落设置格式', code: '跨段选取后应用格式', note: '选中多段正文按 Ctrl+Shift+Q，合成一个引用块，保留段落间隔。转换为代码块也会合并所选段落。' },
-        { label: '将引用拆成两块', keys: ['Backspace'], note: '在引用中间的空行按退格键，将该行移出引用，保留为正文空行。' },
-        { label: '删除引用内部的空行', keys: ['Delete'], note: '在引用中间的空行按删除键，上下两行仍在同一引用块内。' },
+        { label: '在引用中另起一段', keys: ['Enter'], note: '新段落保留当前引用层级。连续回车可以留出空段。按 Shift+Enter 可在段内换行。' },
+        { label: '逐层退出引用', keys: ['Backspace'], note: '在段首按一次退格键，只退出一层引用。回到正文后再按一次，可接到上一段末尾。空段也可以移出引用，留作批注。' },
+        { label: '将下段接入引用', keys: ['Delete'], note: '在段末按删除键，下一段文字接到光标处，沿用当前引用层级。遇到表格、列表或代码块时会保留其结构。' },
         { label: '在代码块内换行', keys: ['Enter'], note: '按 Ctrl+Enter 离开代码块，在下方另起一段。' }
       ]
     },
@@ -366,14 +367,8 @@
       }
       var it = e.target.closest('.ol-item'); if (!it) return;
       var id = parseInt(it.getAttribute('data-id'), 10);
-      if (!self.focusOutlineHeading(id)) return;
-      if (self._activeOutlineBtn && self._activeOutlineBtn !== it) {
-        self._activeOutlineBtn.classList.remove('active');
-        self._activeOutlineBtn.removeAttribute('aria-current');
-      }
-      it.classList.add('active');
-      it.setAttribute('aria-current', 'location');
-      self._activeOutlineBtn = it;
+      const heading = self._outlineView.rows[+it.parentNode.dataset.row];
+      if (self.focusOutlineHeading(id)) self._outlineView.select(heading,true);
     });
     if (d.outlineFilter) {
       d.outlineFilter.addEventListener('input', function () {
@@ -501,21 +496,8 @@
   };
 
   App.prototype.buildOutline = function () {
-    var out = [];
-    for (var i = 0; i < this.doc.blockCount(); i++) {
-      var b = this.doc.getBlock(i);
-      if (b.type === 'heading') {
-        out.push({ id: b.id, idx: i, level: b.level || 1, text: b.text || MF.stripInline(MF.blockText(this.li, b)) });
-      }
-    }
-    const stack = [];
-    for (const item of out) {
-      while (stack.length && stack.at(-1).level >= item.level) stack.pop();
-      item.parent = stack.at(-1);
-      if (item.parent) item.parent.branch = true;
-      item.depth = stack.length;
-      stack.push(item);
-    }
+    clearTimeout(this._olT);
+    const out = MF.outline.headings(this.doc);
     this._folded = new Set(out.filter(o => o.branch && this._folded?.has(o.id)).map(o => o.id));
     this.outline = out;
     this.renderOutline();
@@ -523,63 +505,27 @@
 
   App.prototype.renderOutline = function (keepScroll) {
     const el = this.dom.outlineList, fold = byId('outline-fold');
-    this._outlineBtnById = null;
-    this._activeOutlineBtn = null;
+    this._outlineView ??= new MF.outline.OutlineList(el);
     const branches = this.outline.filter(o => o.branch);
     const collapse = branches.some(o => !this._folded.has(o.id));
     fold.disabled = !branches.length;
     fold.title = collapse ? '全部收起' : '全部展开';
     fold.setAttribute('aria-label',fold.title);
     fold.querySelector('path').setAttribute('d',collapse ? 'm7 4 5 5 5-5M7 20l5-5 5 5' : 'm7 9 5-5 5 5M7 15l5 5 5-5');
-    const q = this.outlineQuery, h = [];
-    for (const o of this.outline) {
-      o.hiddenBy = o.parent && (o.parent.hiddenBy || (this._folded.has(o.parent.id) ? o.parent : null));
-      if (q ? !o.text.toLowerCase().includes(q) : o.hiddenBy) continue;
-      const text = MF.escapeHtml(o.text || '(空)');
-      const open = !this._folded.has(o.id);
-      const turn = o.branch && !q ? '<button type="button" class="ol-turn" data-id="' + o.id +
-        '" aria-expanded="' + open + '" aria-label="' + (open ? '收起 ' : '展开 ') + text + '"></button>' : '<span class="ol-turn"></span>';
-      h.push('<div class="ol-row" style="--indent:' + o.depth*13 + 'px">' + turn +
-        '<button type="button" class="ol-item ol-lvl-' + o.level + '" data-id="' + o.id +
-        '" data-level="' + o.level + '" title="' + text + '">' + text + '</button></div>');
-    }
-    if (!h.length) h.push('<div class="ol-empty">' + (q ? '无匹配标题' : '无标题') + '</div>');
-    el.innerHTML = h.join('');
-    var map = new Map();
-    var btns = el.querySelectorAll('.ol-item');
-    for (var bIdx = 0; bIdx < btns.length; bIdx++) {
-      map.set(+btns[bIdx].getAttribute('data-id'), btns[bIdx]);
-    }
-    this._outlineBtnById = map;
+    this._outlineView.reset(this.outline,this.outlineQuery,this._folded);
     if (this.virt && this.blocks.length) this.updateOutlineActive(this.sourcePane?.firstBlock() ?? this.virt.visibleRange().first, keepScroll);
   };
 
+  Object.defineProperty(App.prototype,'_activeOutlineBtn',{get() { return this._outlineView?.current || null; }});
   App.prototype.updateOutlineActive = function (first, keepScroll) {
-    if (!this.outline.length || !this.dom.outlineList || !this._outlineBtnById) return;
+    if (!this.outline.length || !this._outlineView) return;
     if (this.dom.outline && (this.dom.outline.classList.contains('hidden') || this.sidebarTab !== 'outline')) return;
     var lo = 0, hi = this.outline.length - 1, current = null;
     while (lo <= hi) {
       var mid = (lo + hi) >> 1;
       if (this.outline[mid].idx <= first) { current = this.outline[mid]; lo = mid + 1; } else hi = mid - 1;
     }
-    if (current && !this.outlineQuery && current.hiddenBy) current = current.hiddenBy;
-    var activeBtn = current ? (this._outlineBtnById.get(current.id) || null) : null;
-    if (this._activeOutlineBtn && this._activeOutlineBtn !== activeBtn) {
-      this._activeOutlineBtn.classList.remove('active');
-      this._activeOutlineBtn.removeAttribute('aria-current');
-    }
-    if (activeBtn && this._activeOutlineBtn !== activeBtn) {
-      activeBtn.classList.add('active');
-      activeBtn.setAttribute('aria-current', 'location');
-    }
-    this._activeOutlineBtn = activeBtn;
-    if (activeBtn && !keepScroll) {
-      var listEl = this.dom.outlineList;
-      var top = activeBtn.offsetTop;
-      if (top < listEl.scrollTop || top + activeBtn.offsetHeight > listEl.scrollTop + listEl.clientHeight) {
-        activeBtn.scrollIntoView({ block: 'nearest' });
-      }
-    }
+    this._outlineView.select(current,keepScroll);
   };
   App.prototype.scheduleOutline = function () { var self = this; clearTimeout(this._olT); this._olT = setTimeout(function () { self.buildOutline(); }, 400); };
 
@@ -1045,13 +991,7 @@
       return true;
     }
     var range = sel.getRangeAt(0);
-    var div = document.createElement('div');
-    if (this.editor && this.editor.cloneRangeWithInlineAncestors && this.content && this.content.contains(range.commonAncestorContainer)) {
-      div.appendChild(this.editor.cloneRangeWithInlineAncestors(range, this.content));
-    } else {
-      div.appendChild(range.cloneContents());
-    }
-    var md = MF.viewToMarkdown(div, Object.assign(this.renderOpts(), { hadNewline: false }));
+    const md = this.editor.markdownFromSelectionRange(range,{...this.renderOpts(),hadNewline:false});
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(md);
     this.toast('已复制为 Markdown');
     return true;
@@ -1068,67 +1008,42 @@
     return '';
   };
 
-  App.prototype.pasteAsPlainText = async function (overrideText) {
-    try {
-      var text = typeof overrideText === 'string' ? overrideText : await this.readClipboardPlainText();
-      if (!text) return false;
-      if (this.sourcePane?.active) {
-        this.sourcePane.cm.replaceSelection(text, 'end', 'paste');
-        this.sourcePane.cm.focus();
-        return true;
-      }
-      if (this.editor && this.editor.pastePlainText) {
-        return this.editor.pastePlainText(text);
-      }
-      if (!this.editor.isEditing() && this.editor.lastIndex >= 0) this.editor.enter(this.editor.lastIndex);
-      if (this.editor.isEditing() && this.editor.rich) {
-        var richView = this.editor.activeView();
-        if (richView && this.editor.insertSmartPlainText) this.editor.insertSmartPlainText(richView, text);
-        else { document.execCommand('insertText', false, text); this.editor.markChanged(); }
-      } else if (this.editor.isEditing()) {
-        var el = this.virt.getMountedElement(this.editor.editing);
-        var ta = el && (el.querySelector('.mf-code-area') || el.querySelector('.mf-src'));
-        if (ta) this.editor.replaceRawSelection(ta, text, ta.selectionStart, ta.selectionEnd);
-      }
-      return true;
-    } catch (e) { return false; }
-  };
+  function insertionCheck(app) {
+    const {editor,mode,filePath} = app, version = editor.editVersion();
+    const source = app.sourcePane?.active && app.sourcePane.selectionCheck();
+    const selection = editor.getDocSelectionBounds();
+    return () => editor === app.editor && mode === app.mode && app.filePath === filePath &&
+      editor.isCurrentEdit(version) && (source ? source() : editor.sameDocSelection(selection));
+  }
 
-  App.prototype.pasteAsMarkdown = async function (overrideText) {
+  async function pasteText(app,value,markdown) {
     try {
-      var text = typeof overrideText === 'string' ? overrideText : await this.readClipboardPlainText();
-      if (!text) return false;
-      if (this.sourcePane?.active) {
-        this.sourcePane.cm.replaceSelection(text, 'end', 'paste');
-        this.sourcePane.cm.focus();
+      if (typeof value !== 'string') {
+        const valid = insertionCheck(app);
+        value = await app.readClipboardPlainText();
+        if (!valid()) return false;
+      }
+      if (!value) return false;
+      if (app.sourcePane?.active) {
+        app.sourcePane.cm.replaceSelection(value,'end','paste');
+        app.sourcePane.cm.focus();
         return true;
       }
-      if (this.editor && this.editor.pasteMarkdownText) {
-        return this.editor.pasteMarkdownText(text);
-      }
-      return false;
-    } catch (e) { return false; }
-  };
+      return markdown ? app.editor.pasteMarkdownText(value) : app.editor.pastePlainText(value);
+    } catch (_) { return false; }
+  }
+
+  App.prototype.pasteAsPlainText = function (text) { return pasteText(this,text,false); };
+  App.prototype.pasteAsMarkdown = function (text) { return pasteText(this,text,true); };
 
   App.prototype.insertLocalImage = async function () {
-    if (!PF.isElectron || !PF.pickImage) {
-      return this.fmt('image');
-    }
-    var picked = await PF.pickImage(this.filePath);
-    if (!picked) return false;
-    if (picked.error) { this.toast('无法插入图片：' + picked.error, 'error'); return false; }
-    var resolved = MF.inline.resolveUrl(picked.src, this.renderOpts());
-    var alt = (picked.name || '图片').replace(/\.[^.]+$/, '');
-    if (this.editor.isEditing() && this.editor.rich) {
-      var view = this.editor.activeView();
-      if (view) {
-        view.focus({ preventScroll: true });
-        this.editor.syncRichHistoryCaret(view);
-        this.editor.exec('insertHTML', '<img class="mf-img" src="' + MF.escapeHtml(resolved) + '" alt="' + MF.escapeHtml(alt) + '">');
-        this.editor.markChanged();
-        return true;
-      }
-    }
+    if (!PF.isElectron || !PF.pickImage) return this.fmt('image');
+    const valid = insertionCheck(this);
+    const picked = await PF.pickImage(this.filePath);
+    if (!picked || !valid()) return false;
+    if (picked.error) { this.toast('无法插入图片。'+picked.error,'error'); return false; }
+    const alt = (picked.name || '图片').replace(/\.[^.]+$/, '');
+    if (this.editor.rich) return this.editor.insertImage(picked.src,alt);
     return this.insertBlock('![' + alt + '](' + picked.src + ')');
   };
 
@@ -1703,7 +1618,7 @@
     return layer.classList.contains('hidden') ? this.openHelp() : this.closeHelp();
   };
 
-  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.4.13') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
+  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.5.0') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
   App.prototype.aboutLarge = function () { this.toast('虚拟化渲染：仅渲染可视区块（约40个节点）；Fenwick 树增量管理高度；编辑只重排当前区块。'); };
 
 

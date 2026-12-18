@@ -1,0 +1,916 @@
+/* Marker rendering and synchronization for every inline owner. */
+(function (global) {
+  'use strict';
+  const MF = global.MF, Editor = MF.Editor;
+  const {markerOwner,visibleTextLength} = MF.editContent;
+  const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE} = MF.inline;
+
+  Editor.prototype.linkUrl = function (anchor) {
+    var custom = anchor.getAttribute('data-mf-url');
+    if (custom !== null) return custom;
+    var href = anchor.getAttribute('href') || '';
+    var base = this.ui.getBaseUrl() || '';
+    return base && href.indexOf(base) === 0 ? href.slice(base.length) : href;
+  };
+
+  function cleanDelimiterVal(str) {
+    return String(str == null ? '' : str).replace(/[\u200b\r\n]/g, '');
+  }
+
+  function isPairedInlineOwner(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.hasAttribute && el.hasAttribute('data-mf-raw-open')) return false;
+    if (el.classList && el.classList.contains('mf-fnref')) return false;
+    var tag = el.tagName;
+    if (tag === 'CODE' && el.parentElement && el.parentElement.tagName === 'PRE') return false;
+    return !!MF.inline.byTag[tag];
+  }
+
+  function inlineDefaultDelimiters(owner) {
+    if (owner.classList.contains('mf-fnref')) return {open:'[^',close:']'};
+    return MF.inline.byTag[owner.tagName] || {open:'$',close:'$'};
+  }
+
+  function classifyPairedDelimiters(owner,open,close) {
+    const style = MF.inline.byTag[owner.tagName], {bold,italic} = MF.inline.formats;
+    if (open === style.open && close === style.close || open === close && style.pattern?.test(open)) return {valid:true};
+    const other = style === bold ? italic : style === italic ? bold : null;
+    return open === close && other?.pattern.test(open) ? {convert:other.tag.toUpperCase()} : {unwrap:true};
+  }
+
+  // A removed marker counts as empty. An inactive marker has no span and
+  // takes its value from the owner's source attributes or its defaults.
+  function markerText(span) {
+    return span?.isConnected ? cleanDelimiterVal(span.textContent) : '';
+  }
+
+  function pairedText(owner,group,role) {
+    const span = group?.spans[role];
+    return span ? markerText(span) : cleanDelimiterVal(owner.getAttribute('data-mf-'+role) ?? inlineDefaultDelimiters(owner)[role]);
+  }
+  Editor.prototype.inlineMarkerGroupFor = function (owner) {
+    return this._inlineMarkerGroups?.find(group => group.owner === owner) || null;
+  };
+
+  function detachMarkers(group) {
+    group.bar?.remove();
+    for (const span of Object.values(group.spans)) span?.remove();
+    group.owner.classList.remove('mf-has-markers','mf-inline-context');
+  }
+
+  Editor.prototype.removeMarkerGroup = function (group) {
+    if (!group) return;
+    detachMarkers(group);
+    this._inlineMarkerGroups = this._inlineMarkerGroups.filter(g => g !== group);
+  };
+
+  Editor.prototype.removeMarkersWithin = function (owner) {
+    this._inlineMarkerGroups = (this._inlineMarkerGroups || []).filter(group => {
+      if (!owner.contains(group.owner)) return true;
+      detachMarkers(group);
+      return false;
+    });
+  };
+
+  var ASCII_PUNCT = /^[!-/:-@[-\x60{-~]$/;
+  var RAW_HTML_SINGLE_EXACT_RE = /^<\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s>]|\/>)(?:"[^"]*"|'[^']*'|[^>"'])*>$/;
+  var RAW_HTML_OPEN_EXACT_RE = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>$/;
+  var RAW_HTML_CLOSE_EXACT_RE = /^<\/([a-zA-Z][a-zA-Z0-9-]*)[ \t]*>$/;
+  var RAW_HTML_IMG_EXACT_RE = /^<img(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*>$/i;
+
+  /* ====================================================================== *
+   * Owner Predicates & Helpers
+   * ====================================================================== */
+  function isEscapeOwner(el) {
+    return !!(el && el.nodeType === 1 && el.classList && el.classList.contains('mf-escape'));
+  }
+
+  function isEntityOwner(el) {
+    return !!(el && el.nodeType === 1 && el.classList && el.classList.contains('mf-entity') && !el.classList.contains('mf-entity-zw'));
+  }
+
+  function isHeadingOwner(el) {
+    return !!(el && el.nodeType === 1 && /^H[1-6]$/.test(el.tagName));
+  }
+
+  function isRawHtmlOwner(el) {
+    return !!(el && el.nodeType === 1 && el.hasAttribute && el.hasAttribute('data-mf-raw-open') &&
+      !(el.closest && el.closest('.mf-html, .mf-refdef')));
+  }
+
+  function isRawHtmlImageOwner(el) {
+    return !!(el && el.nodeType === 1 && el.tagName === 'IMG' && el.hasAttribute('data-mf-raw-html') &&
+      !(el.closest && el.closest('.mf-html, .mf-refdef')));
+  }
+
+  function isAngleAutolinkOwner(el) {
+    return !!(el && el.nodeType === 1 && el.tagName === 'A' && el.getAttribute('data-mf-autolink') === 'angle');
+  }
+
+  function isRefLinkOwner(el) {
+    return !!(el && el.nodeType === 1 && el.tagName === 'A' && el.hasAttribute('data-mf-ref'));
+  }
+
+  function isImageOwner(el) {
+    return !!(el && el.nodeType === 1 && el.tagName === 'IMG' &&
+      (el.classList.contains('mf-img') || el.hasAttribute('data-mf-raw-html')) &&
+      !(el.closest && el.closest('.mf-refdef, .mf-html')));
+  }
+
+  function abbreviateDataUrl(url) {
+    if (!url) return '';
+    if (/^data:image\//i.test(url) && url.length > 96) {
+      return url.slice(0, 32) + '…';
+    }
+    return url;
+  }
+
+  function makeRawDelim(text) {
+    var span = document.createElement('span');
+    span.className = 'mf-raw-delim';
+    span.textContent = text;
+    return span;
+  }
+
+  function makeInlineHtmlRaw(text, kind) {
+    var span = document.createElement('span');
+    span.className = 'mf-inline-html-raw';
+    if (kind) span.setAttribute('data-mf-html-kind', kind);
+    span.textContent = text;
+    return span;
+  }
+
+  function buildUnwrappedTagNodes(full) {
+    var nodes = [];
+    if (!full) return nodes;
+    var ltAt = full.indexOf('<');
+    if (ltAt >= 0) {
+      if (ltAt > 0) nodes.push(document.createTextNode(full.slice(0, ltAt)));
+      nodes.push(makeRawDelim('<'));
+      if (ltAt + 1 < full.length) nodes.push(document.createTextNode(full.slice(ltAt + 1)));
+      return nodes;
+    }
+    nodes.push(document.createTextNode(full));
+    return nodes;
+  }
+
+  function abbreviateRawImgTag(rawTag) {
+    var savedUrl = null;
+    var abbrUrl = null;
+    var display = String(rawTag || '').replace(/(\bsrc\s*=\s*)(["'])(data:image\/[^"']{97,})\2/i, function (full, pre, q, url) {
+      savedUrl = url;
+      abbrUrl = abbreviateDataUrl(url);
+      return pre + q + abbrUrl + q;
+    });
+    return { display: display, savedUrl: savedUrl, abbrUrl: abbrUrl };
+  }
+
+  function restoreRawImgTag(edited, group) {
+    if (group && group.savedDataUrl && group.abbrDataUrl && edited.indexOf(group.abbrDataUrl) >= 0) {
+      return edited.replace(group.abbrDataUrl, group.savedDataUrl);
+    }
+    if (group) {
+      group.savedDataUrl = null;
+      group.abbrDataUrl = null;
+    }
+    return edited;
+  }
+
+  function applySanitizedRawAttrs(el, rawTag, opts) {
+    if (!el || !rawTag) return false;
+    var safe = (opts && opts.sanitize === false) ? rawTag : MF.sanitizeFragment(rawTag);
+    var probe = document.createElement('div');
+    probe.innerHTML = safe;
+    var parsed = probe.firstElementChild;
+    if (!parsed || parsed.tagName !== el.tagName) return false;
+    var keepMarkers = el.classList.contains('mf-has-markers');
+    var keepContext = el.classList.contains('mf-inline-context');
+    var existing = Array.prototype.slice.call(el.attributes);
+    for (var i = 0; i < existing.length; i++) {
+      var nm = existing[i].name;
+      if (nm === 'data-mf-inline-id' || nm === 'data-mf-raw-open' || nm === 'data-mf-raw-close' || nm === 'data-mf-raw-html') continue;
+      el.removeAttribute(nm);
+    }
+    for (var j = 0; j < parsed.attributes.length; j++) {
+      var attr = parsed.attributes[j];
+      if (el.tagName === 'IMG' && attr.name.toLowerCase() === 'src') {
+        var resolved = MF.inline.resolveUrl(attr.value, opts);
+        el.setAttribute('src', resolved);
+      } else {
+        el.setAttribute(attr.name, attr.value);
+      }
+    }
+    if (el.tagName === 'IMG') {
+      var srcVal = parsed.getAttribute('src');
+      var resSrc = srcVal ? MF.inline.resolveUrl(srcVal, opts) : '';
+      el.classList.toggle('mf-img-empty', !srcVal || resSrc === '#');
+    } else if (el.tagName === 'A' && el.hasAttribute('href')) {
+      el.classList.add('mf-link');
+    }
+    if (keepMarkers) el.classList.add('mf-has-markers');
+    if (keepContext) el.classList.add('mf-inline-context');
+    return true;
+  }
+
+  function makeEscapeSpan(ch) {
+    var span = document.createElement('span');
+    span.className = 'mf-escape';
+    span.textContent = ch;
+    return span;
+  }
+
+  function restoreViewFocus(view) {
+    if (!view || !view.isConnected) return;
+    var active = document.activeElement;
+    // Only reclaim focus when DOM reparenting dropped it to body/null or focus is already inside view;
+    // never steal focus from findbar, modals, toolbar, or sidebar inputs.
+    if (!active || active === document.body || active === document.documentElement || view.contains(active)) {
+      try { view.focus({ preventScroll: true }); } catch (_) { view.focus(); }
+    }
+  }
+
+  function setCollapsedCaret(node, offset) {
+    var sel = global.getSelection();
+    if (!sel || !node || !node.isConnected) return false;
+    try {
+      var r = document.createRange();
+      var max = node.nodeType === 3 ? node.nodeValue.length : node.childNodes.length;
+      r.setStart(node, Math.max(0, Math.min(offset, max)));
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function caretOffsetInElement(el, sel) {
+    if (!el || !sel || !sel.rangeCount || !el.contains(sel.anchorNode)) return -1;
+    try {
+      var r = document.createRange();
+      r.selectNodeContents(el);
+      r.setEnd(sel.anchorNode, sel.anchorOffset);
+      return cleanDelimiterVal(r.toString()).length;
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  function mergeAdjacentRawDelims(parent) {
+    if (!parent) return;
+    var sel = global.getSelection();
+    var savedNode = sel && sel.rangeCount ? sel.anchorNode : null;
+    var savedOff = sel && sel.rangeCount ? sel.anchorOffset : 0;
+    var cur = parent.firstChild;
+    while (cur) {
+      var next = cur.nextSibling;
+      if (cur.nodeType === 1 && cur.classList.contains('mf-raw-delim')) {
+        var cleanCur = (cur.textContent || '').replace(/\u200b/g, '');
+        if (!cleanCur) {
+          cur.remove();
+          cur = next;
+          continue;
+        }
+        while (next && next.nodeType === 1 && next.classList.contains('mf-raw-delim')) {
+          var nextVal = (next.textContent || '').replace(/\u200b/g, '');
+          var prevLen = cleanCur.length;
+          var inNext = savedNode && next.contains(savedNode);
+          var inNextOff = inNext ? caretOffsetInElement(next, sel) : -1;
+          cleanCur += nextVal;
+          cur.textContent = cleanCur;
+          var afterNext = next.nextSibling;
+          next.remove();
+          next = afterNext;
+          if (inNext && cur.firstChild) {
+            savedNode = cur.firstChild;
+            savedOff = prevLen + Math.max(0, inNextOff);
+            setCollapsedCaret(savedNode, savedOff);
+          }
+        }
+      }
+      cur = next;
+    }
+  }
+
+  function cleanTextOnly(str) {
+    return String(str == null ? '' : str).replace(/\u200b/g, '');
+  }
+
+  Editor.prototype.imageUrl = function (img) {
+    if (!img) return '';
+    var custom = img.getAttribute('data-mf-url');
+    if (custom !== null) return custom;
+    var src = img.getAttribute('src') || '';
+    var opts = this.ui.getRenderOpts();
+    if (opts && opts.imageBases) {
+      for (var base of opts.imageBases) {
+        if (src.startsWith(base + '.assets/timaeus-')) return src.slice(base.length);
+      }
+    }
+    var baseUrl = this.ui.getBaseUrl() || '';
+    return baseUrl && src.indexOf(baseUrl) === 0 ? src.slice(baseUrl.length) : src;
+  };
+
+  /* ====================================================================== *
+   * Extended Muted Delimiter Creation, Sync & Removal
+   * ====================================================================== */
+  function placeCaretAtLinearOffset(nodes, targetOff) {
+    var rem = Math.max(0, targetOff);
+    var lastText = null;
+    for (var i = 0; i < nodes.length; i++) {
+      var nd = nodes[i];
+      if (!nd || !nd.isConnected) continue;
+      var tNode = nd.nodeType === 3 ? nd : (nd.firstChild && nd.firstChild.nodeType === 3 ? nd.firstChild : null);
+      if (tNode) {
+        var len = tNode.nodeValue.length;
+        if (rem <= len) { setCollapsedCaret(tNode, rem); return true; }
+        rem -= len;
+        lastText = tNode;
+      } else if (nd.nodeType === 1 && rem === 0) {
+        setCollapsedCaret(nd, 0);
+        return true;
+      }
+    }
+    if (lastText) { setCollapsedCaret(lastText, lastText.nodeValue.length); return true; }
+    return false;
+  }
+
+  function buildUnwrappedFootnoteNodes(openTxt, bodyTxt, closeTxt) {
+    var nodes = [];
+    if (openTxt) nodes.push(openTxt === '[^' ? makeRawDelim(openTxt) : document.createTextNode(openTxt));
+    if (bodyTxt) nodes.push(document.createTextNode(bodyTxt));
+    if (closeTxt) nodes.push(document.createTextNode(closeTxt));
+    return nodes;
+  }
+
+  Editor.prototype.makeDelimiter = function (owner, role, text) {
+    var span = document.createElement('span');
+    span.className = 'mf-delimiter mf-delimiter-' + role;
+    span.contentEditable = 'true';
+    span.spellcheck = false;
+    span.setAttribute('data-mf-for', owner.getAttribute('data-mf-inline-id'));
+    span.setAttribute('data-mf-role', role);
+    span.textContent = text;
+    return span;
+  };
+
+  function reference(owner,head) {
+    const style = owner.dataset.mfRefStyle || 'full';
+    const tail = style === 'full' ? {sep:'][',ref:owner.dataset.mfRef,close:']'} :
+      {close:style === 'collapsed' ? '][]' : ']'};
+    return {style,defaults:{...head,...tail}};
+  }
+
+  function describe(editor,owner) {
+    if (isRawHtmlOwner(owner)) {
+      const tag = owner.tagName.toLowerCase();
+      return {kind:'rawHtml',defaults:{open:owner.dataset.mfRawOpen || '<'+tag+'>',close:'</'+tag+'>'}};
+    }
+    if (isEscapeOwner(owner)) return {kind:'escape',defaults:{escape:'\\'}};
+    if (isEntityOwner(owner)) return {kind:'entity',defaults:{entity:owner.dataset.mfEntity || ''}};
+    if (isHeadingOwner(owner)) return {kind:'heading',defaults:{heading:'#'.repeat(+owner.tagName[1])+' '}};
+    if (isAngleAutolinkOwner(owner)) return {kind:'angle',defaults:{open:'<',close:'>'}};
+    if (isRefLinkOwner(owner)) return {kind:'refLink',...reference(owner,{open:'['})};
+    if (isRawHtmlImageOwner(owner)) {
+      const {display,savedUrl,abbrUrl} = abbreviateRawImgTag(owner.dataset.mfRawHtml || '<img src="">');
+      return {kind:'rawImg',defaults:{rawImg:display},savedDataUrl:savedUrl,abbrDataUrl:abbrUrl};
+    }
+    if (isImageOwner(owner)) {
+      const head = {open:'![',alt:owner.getAttribute('alt') || ''};
+      if (owner.hasAttribute('data-mf-ref')) return {kind:'image',isRef:true,...reference(owner,head)};
+      const fullUrl = editor.imageUrl(owner), url = abbreviateDataUrl(fullUrl);
+      return {kind:'image',isRef:false,fullUrl,abbreviatedDisplay:url === fullUrl ? null : url,
+        defaults:{...head,sep:'](',url,close:')'}};
+    }
+    if (owner.tagName === 'A') return {defaults:{open:'[',sep:'](',url:editor.linkUrl(owner),close:')'}};
+    const {open,close} = inlineDefaultDelimiters(owner);
+    return {defaults:{open,close}};
+  }
+
+  // The order used for mounting is also the order for cursor navigation.
+  // null stands for the actual editable content between marker spans.
+  Editor.prototype.createInlineMarkers = function (owner) {
+    if (!owner.parentNode) return;
+    if (!owner.dataset.mfInlineId) owner.dataset.mfInlineId = String(this._inlineMarkerId++);
+    const group = {owner,spans:{},...describe(this,owner)};
+    const {defaults,kind,spans} = group;
+    const order = group.order = Object.keys(defaults);
+    if (kind === 'image' || kind === 'rawImg') {
+      const bar = group.bar = document.createElement('span');
+      bar.className = 'mf-delimiter mf-delimiter-img-bar';
+      bar.contentEditable = 'false';
+      bar.dataset.mfFor = owner.dataset.mfInlineId;
+      for (const role of order) bar.append(spans[role] = this.makeDelimiter(owner,role,defaults[role]));
+      if (kind === 'rawImg') spans.rawImg.classList.add('mf-delimiter-raw-img');
+      if (group.abbreviatedDisplay) spans.url.dataset.mfUrlAbbreviated = '1';
+      owner.before(bar);
+    } else if (kind === 'heading') {
+      owner.querySelectorAll(':scope > .mf-delimiter-heading').forEach(n => n.remove());
+      const sel = global.getSelection();
+      const atStart = sel?.isCollapsed && sel.anchorNode === owner && !sel.anchorOffset;
+      owner.prepend(spans.heading = this.makeDelimiter(owner,'heading',defaults.heading));
+      if (atStart) {
+        const first = spans.heading.nextSibling;
+        if (first?.nodeType === 3) setCollapsedCaret(first,0);
+        else setCollapsedCaret(owner,1);
+      }
+    } else {
+      const after = [];
+      for (const role of order) {
+        const attr = kind === 'rawHtml' ? 'data-mf-raw-' : 'data-mf-';
+        const value = owner.getAttribute(attr+role) ?? defaults[role];
+        const span = spans[role] = this.makeDelimiter(owner,role,value);
+        if (role === 'open' || role === 'escape') owner.before(span);
+        else after.push(span);
+      }
+      if (after.length) owner.after(...after);
+      if (spans.open && !owner.matches('.katex,.mf-math,.mf-math-inline')) order.splice(1,0,null);
+    }
+    owner.classList.add('mf-has-markers');
+    this._inlineMarkerGroups.push(group);
+    this.syncMarkerState();
+  };
+
+  Editor.prototype.syncMarkerState = function () {
+    for (const group of this._inlineMarkerGroups || []) {
+      const {owner,kind,spans,defaults} = group;
+      if (!owner.isConnected || kind === 'escape' || kind === 'heading') continue;
+      const value = role => markerText(spans[role]);
+      if (kind === 'entity') {
+        const raw = value('entity');
+        if (ENTITY_EXACT_RE.test(raw) && !ENTITY_ZW_RE.test(raw) && raw !== owner.dataset.mfEntity) {
+          owner.dataset.mfEntity = defaults.entity = raw;
+          owner.textContent = MF.inline.decodeEntity(raw);
+          owner.classList.toggle('mf-entity-space',ENTITY_SPACE_RE.test(raw));
+        }
+      } else if (kind === 'rawHtml') {
+        const open = value('open'), close = value('close'), tag = owner.tagName.toLowerCase();
+        if (RAW_HTML_OPEN_EXACT_RE.exec(open)?.[1].toLowerCase() !== tag ||
+            RAW_HTML_CLOSE_EXACT_RE.exec(close)?.[1].toLowerCase() !== tag || /\/\s*>$/.test(open)) continue;
+        if (open !== owner.dataset.mfRawOpen) {
+          owner.dataset.mfRawOpen = defaults.open = open;
+          applySanitizedRawAttrs(owner,open,this.ui.getRenderOpts());
+        }
+        if (close !== defaults.close) owner.dataset.mfRawClose = close;
+        else owner.removeAttribute('data-mf-raw-close');
+      } else if (kind === 'rawImg') {
+        const raw = value('rawImg');
+        if (!RAW_HTML_IMG_EXACT_RE.test(raw)) continue;
+        const full = restoreRawImgTag(raw,group);
+        if (full !== owner.dataset.mfRawHtml) {
+          owner.dataset.mfRawHtml = full;
+          applySanitizedRawAttrs(owner,full,this.ui.getRenderOpts());
+        }
+      } else if (kind === 'image') {
+        if (spans.alt?.isConnected && value('alt') !== owner.alt) owner.alt = value('alt');
+        if (spans.ref?.isConnected && value('ref') !== owner.dataset.mfRef) owner.dataset.mfRef = value('ref');
+        if (!spans.url?.isConnected) continue;
+        const url = value('url');
+        if (url === group.abbreviatedDisplay) continue;
+        group.abbreviatedDisplay = null;
+        spans.url.removeAttribute('data-mf-url-abbreviated');
+        group.fullUrl = url;
+        if (url !== this.imageUrl(owner)) {
+          owner.dataset.mfUrl = url;
+          owner.setAttribute('src',MF.inline.resolveUrl(url,this.ui.getRenderOpts()));
+          owner.classList.toggle('mf-img-empty',!url);
+        }
+      } else {
+        for (const role of Object.keys(spans)) {
+          if (role === 'ref' && !spans.ref.isConnected) continue;
+          const attr = 'data-mf-'+role, old = owner.getAttribute(attr), next = value(role);
+          if (next !== (old ?? defaults[role])) owner.setAttribute(attr,next);
+        }
+      }
+    }
+  };
+
+  Editor.prototype.unwrapInlineOwner = function (owner, caretSpec, opts) {
+    if (!owner || !owner.parentNode) return false;
+    opts = opts || {};
+    var view = owner.closest ? owner.closest('.mf-view') : null;
+    if (!opts.quiet) this.syncRichHistoryCaret(view);
+    var group = this.inlineMarkerGroupFor(owner);
+    const openTxt = opts.openTxt === undefined ? pairedText(owner,group,'open') : cleanDelimiterVal(opts.openTxt);
+    const closeTxt = opts.closeTxt === undefined ? pairedText(owner,group,'close') : cleanDelimiterVal(opts.closeTxt);
+    const sel = global.getSelection();
+    if (!caretSpec && !opts.noCaret && sel?.rangeCount) {
+      caretSpec = {region:'preserve',node:sel.anchorNode,offset:sel.anchorOffset};
+      for (const region of ['open','close']) {
+        const offset = caretOffsetInElement(group?.spans[region],sel);
+        if (offset >= 0) { caretSpec = {region,offset}; break; }
+      }
+    }
+    this.removeMarkersWithin(owner);
+    owner.classList.remove('mf-has-markers','mf-inline-context');
+
+    var parent = owner.parentNode;
+
+    var openSpan = openTxt ? makeRawDelim(openTxt) : null;
+    if (openSpan) parent.insertBefore(openSpan, owner);
+
+    var firstMoved = owner.firstChild;
+    var lastMoved = owner.lastChild;
+    while (owner.firstChild) parent.insertBefore(owner.firstChild, owner);
+
+    var closeSpan = closeTxt ? makeRawDelim(closeTxt) : null;
+    if (closeSpan) parent.insertBefore(closeSpan, owner);
+
+    var prevSib = openSpan ? openSpan.previousSibling : (firstMoved ? firstMoved.previousSibling : owner.previousSibling);
+    var nextSib = owner.nextSibling;
+    owner.remove();
+
+    var targetNode = null, targetOffset = 0;
+    if (caretSpec) {
+      if (caretSpec.region === 'open') {
+        if (openSpan && openSpan.firstChild) {
+          targetNode = openSpan.firstChild;
+          targetOffset = Math.max(0, Math.min(caretSpec.offset, openTxt.length));
+        } else if (firstMoved && firstMoved.nodeType === 3) {
+          targetNode = firstMoved; targetOffset = 0;
+        } else if (prevSib && prevSib.nodeType === 3) {
+          targetNode = prevSib; targetOffset = prevSib.nodeValue.length;
+        } else {
+          targetNode = parent; targetOffset = firstMoved ? Array.prototype.indexOf.call(parent.childNodes, firstMoved) : 0;
+        }
+      } else if (caretSpec.region === 'close') {
+        if (closeSpan && closeSpan.firstChild) {
+          targetNode = closeSpan.firstChild;
+          targetOffset = Math.max(0, Math.min(caretSpec.offset, closeTxt.length));
+        } else if (lastMoved && lastMoved.nodeType === 3) {
+          targetNode = lastMoved; targetOffset = lastMoved.nodeValue.length;
+        } else if (nextSib && nextSib.nodeType === 3) {
+          targetNode = nextSib; targetOffset = 0;
+        } else {
+          targetNode = parent; targetOffset = lastMoved ? Array.prototype.indexOf.call(parent.childNodes, lastMoved) + 1 : parent.childNodes.length;
+        }
+      } else if (caretSpec.region === 'contentStart') {
+        if (firstMoved && firstMoved.nodeType === 3) { targetNode = firstMoved; targetOffset = 0; }
+        else if (openSpan && openSpan.firstChild) { targetNode = openSpan.firstChild; targetOffset = openTxt.length; }
+        else { targetNode = parent; targetOffset = firstMoved ? Array.prototype.indexOf.call(parent.childNodes, firstMoved) : 0; }
+      } else if (caretSpec.region === 'contentEnd') {
+        if (lastMoved && lastMoved.nodeType === 3) { targetNode = lastMoved; targetOffset = lastMoved.nodeValue.length; }
+        else if (closeSpan && closeSpan.firstChild) { targetNode = closeSpan.firstChild; targetOffset = 0; }
+        else { targetNode = parent; targetOffset = lastMoved ? Array.prototype.indexOf.call(parent.childNodes, lastMoved) + 1 : parent.childNodes.length; }
+      } else if (caretSpec.region === 'preserve') {
+        if (caretSpec.node === owner) {
+          if (caretSpec.offset === 0) {
+            if (firstMoved && firstMoved.nodeType === 3) { targetNode = firstMoved; targetOffset = 0; }
+            else if (openSpan && openSpan.firstChild) { targetNode = openSpan.firstChild; targetOffset = openTxt.length; }
+          } else {
+            if (lastMoved && lastMoved.nodeType === 3) { targetNode = lastMoved; targetOffset = lastMoved.nodeValue.length; }
+            else if (closeSpan && closeSpan.firstChild) { targetNode = closeSpan.firstChild; targetOffset = 0; }
+          }
+        } else if (caretSpec.node && caretSpec.node.isConnected) {
+          targetNode = caretSpec.node;
+          targetOffset = caretSpec.offset;
+        }
+      }
+    }
+
+    if (!parent.textContent && !parent.querySelector('img,input,svg,math,br')) {
+      var emptyZw = document.createTextNode('\u200b');
+      parent.appendChild(emptyZw);
+      targetNode = emptyZw;
+      targetOffset = 0;
+    }
+
+    if (!opts.noCaret && targetNode && sel) {
+      restoreViewFocus(view);
+      try {
+        var rFin = document.createRange();
+        var maxOff = targetNode.nodeType === 3 ? targetNode.nodeValue.length : targetNode.childNodes.length;
+        rFin.setStart(targetNode, Math.max(0, Math.min(targetOffset, maxOff)));
+        rFin.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(rFin);
+      } catch (_) {}
+    }
+    mergeAdjacentRawDelims(parent);
+    if (!opts.quiet) {
+      this.markChanged();
+      if (view && !opts.skipContext) this.updateContext();
+    }
+    return true;
+  };
+
+  Editor.prototype.convertInlineOwner = function (owner, newTag, openTxt, closeTxt) {
+    if (!owner || !owner.parentNode) return false;
+    this.syncRichHistoryCaret(owner.closest('.mf-view'));
+    var group = this.inlineMarkerGroupFor(owner);
+    var sel = global.getSelection();
+    var savedNode = sel && sel.rangeCount ? sel.anchorNode : null;
+    var savedOff = sel && sel.rangeCount ? sel.anchorOffset : 0;
+    var newEl = document.createElement(newTag.toLowerCase());
+    var inlineId = owner.getAttribute('data-mf-inline-id');
+    if (inlineId) newEl.setAttribute('data-mf-inline-id', inlineId);
+    newEl.setAttribute('data-mf-open', openTxt);
+    newEl.setAttribute('data-mf-close', closeTxt);
+    if (owner.classList.contains('mf-has-markers')) newEl.classList.add('mf-has-markers');
+    if (owner.classList.contains('mf-inline-context')) newEl.classList.add('mf-inline-context');
+    while (owner.firstChild) newEl.appendChild(owner.firstChild);
+    owner.parentNode.replaceChild(newEl, owner);
+    if (group) group.owner = newEl;
+    if (this._marked) {
+      var mIdx = this._marked.indexOf(owner);
+      if (mIdx >= 0) this._marked[mIdx] = newEl;
+    }
+    if (sel && savedNode) {
+      var restoreNode = savedNode === owner ? newEl : savedNode;
+      if (restoreNode.isConnected) {
+        try {
+          var rr = document.createRange();
+          rr.setStart(restoreNode, savedOff);
+          rr.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(rr);
+        } catch (_) {}
+      }
+    }
+    this.markChanged();
+    this.updateContext();
+    return newEl;
+  };
+
+  // Only one delimiter may have extra text. Text on its outer side
+  // belongs to the paragraph, text on the inner side to the formatted
+  // body (or the URL at the closing parenthesis of a link).
+  function spill(editor,view,group,open,close) {
+    const {owner,spans,defaults} = group;
+    const link = !!spans.url, paired = isPairedInlineOwner(owner);
+    let left = defaults.open, right = defaults.close;
+    if (paired) {
+      const style = MF.inline.byTag[owner.tagName];
+      left = style.open;
+      right = style.close;
+      const intact = style.pattern && [open,close].find(value => style.pattern.test(value));
+      if (intact) left = right = intact;
+    }
+    const opening = close === right;
+    if (!opening && open !== left) return false;
+    const role = opening ? 'open' : 'close', span = spans[role];
+    const value = opening ? open : close, expected = opening ? left : right;
+    if (!span?.isConnected || !expected || value.length <= expected.length) return false;
+    // Repeated brackets outside a footnote still belong to the prose.
+    const note = owner.classList.contains('mf-fnref');
+    const after = note ? !opening : value.startsWith(expected);
+    if (after ? !value.startsWith(expected) : !value.endsWith(expected)) return false;
+    const text = after ? value.slice(expected.length) : value.slice(0,-expected.length);
+    if (!note && (expected.includes('<') ? /[<>/]/.test(text) : text.includes(expected[0]))) return false;
+    const inside = opening === after;
+    if (inside && !paired && !link) return false;
+    span.textContent = expected;
+    if (paired || link) owner.setAttribute('data-mf-'+role,expected);
+    else owner.removeAttribute('data-mf-'+role);
+    if (inside && link && !opening) {
+      const url = cleanDelimiterVal(spans.url.textContent)+text;
+      spans.url.textContent = url;
+      owner.dataset.mfUrl = url;
+      owner.setAttribute('href',MF.inline.resolveUrl(url,editor.ui.getRenderOpts()));
+      editor.placeCaretInSpan(spans.url,url.length);
+      return true;
+    }
+    const parent = inside ? owner : span.parentNode;
+    const ref = inside ? (after ? owner.firstChild : null) : (after ? span.nextSibling : span);
+    let target = after ? ref : (ref ? ref.previousSibling : parent.lastChild);
+    if (target?.nodeType !== 3 || (!inside && !paired)) {
+      target = parent.insertBefore(document.createTextNode(''),ref);
+    }
+    target.data = after ? text+target.data.replace(/^\u200b+/,'') : target.data.replace(/\u200b+$/,'')+text;
+    setCollapsedCaret(target,after ? text.length : target.length);
+    if (paired) {
+      editor.markChanged();
+      editor.updateContext();
+    } else editor.normalizeLevel1Input(view,text);
+    return true;
+  }
+
+  Editor.prototype.reconcileInlineMarkers = function (view) {
+    if (!view || view.contentEditable !== 'true') return false;
+    var groups = (this._inlineMarkerGroups || []).slice();
+    var mutated = false;
+    for (var i = 0; i < groups.length; i++) {
+      var group = groups[i], owner = group.owner;
+      if (!owner.isConnected || !view.contains(owner)) {
+        this.removeMarkerGroup(group);
+        mutated = true;
+        continue;
+      }
+      if (group.kind && this.reconcileExtendedMarkers) {
+        if (this.reconcileExtendedMarkers(view, group)) mutated = true;
+        continue;
+      }
+      const {spans,defaults} = group;
+      const open = markerText(spans.open), close = markerText(spans.close);
+      if (owner.classList.contains('mf-fnref')) {
+        if (open === defaults.open && close === defaults.close) continue;
+        if (!spill(this,view,group,open,close)) {
+          const sel = global.getSelection();
+          const start = sel?.isCollapsed ? caretOffsetInElement(spans.open,sel) : -1;
+          const end = sel?.isCollapsed ? caretOffsetInElement(spans.close,sel) : -1;
+          const length = open.length + owner.textContent.replace(/\u200b/g,'').length;
+          this.unwrapFootnoteRef(owner,start >= 0 ? start : length + Math.max(0,end));
+        }
+        mutated = true;
+      } else if (isPairedInlineOwner(owner)) {
+        const decision = classifyPairedDelimiters(owner,open,close);
+        if (decision.valid) continue;
+        if (decision.convert) this.convertInlineOwner(owner,decision.convert,open,close);
+        else if (!spill(this,view,group,open,close)) this.unwrapInlineOwner(owner,null);
+        mutated = true;
+      } else if (owner.tagName === 'A') {
+        const sep = markerText(spans.sep), url = markerText(spans.url);
+        if (url !== this.linkUrl(owner)) {
+          owner.dataset.mfUrl = url;
+          owner.setAttribute('href',MF.inline.resolveUrl(url,this.ui.getRenderOpts()));
+        }
+        if (sep === defaults.sep && open === defaults.open && close === defaults.close) continue;
+        if (sep !== defaults.sep || !spill(this,view,group,open,close)) {
+          let index = 1, offset = null;
+          for (const [i,span] of [spans.open,null,spans.sep,spans.url,spans.close].entries()) {
+            const pos = caretOffsetInElement(span,global.getSelection());
+            if (pos >= 0) { index = i; offset = pos; break; }
+          }
+          this.unwrapOwnerToRawTokens(owner,[
+            {text:open,raw:true},{nodes:[...owner.childNodes]},{text:sep,raw:true},
+            {text:url,raw:false},{text:close,raw:true}
+          ],index,offset);
+        }
+        mutated = true;
+      } else if (owner.matches('.katex,.mf-math,.mf-math-inline')) {
+        if (open === defaults.open && close === defaults.close) continue;
+        if (!spill(this,view,group,open,close)) {
+          const tex = owner.dataset.mfTex || owner.querySelector('annotation[encoding="application/x-tex"]')?.textContent || owner.textContent;
+          const sel = global.getSelection(), start = caretOffsetInElement(spans.open,sel), end = caretOffsetInElement(spans.close,sel);
+          this.unwrapOwnerToRawTokens(owner,[
+            {text:open,raw:true},{text:tex,raw:false},{text:close,raw:true}
+          ],start >= 0 ? 0 : 2,start >= 0 ? start : end >= 0 ? end : close.length);
+        }
+        mutated = true;
+      }
+    }
+    return mutated;
+  };
+
+  // Snapshots and marker dismissal must strip exactly the same temporary
+  // attributes. Preserve non-default delimiter spellings and empty values.
+  function clearMarkerDefaults(owner) {
+    function trim(role,value) {
+      const attr = 'data-mf-'+role;
+      if (owner.getAttribute(attr) === value) owner.removeAttribute(attr);
+    }
+    let defaults;
+    if (owner.hasAttribute('data-mf-raw-open')) {
+      trim('raw-close','</'+owner.tagName.toLowerCase()+'>');
+      return;
+    }
+    if (isPairedInlineOwner(owner) || owner.classList.contains('mf-fnref')) defaults = inlineDefaultDelimiters(owner);
+    else if (isAngleAutolinkOwner(owner)) defaults = {open:'<',close:'>'};
+    else if (isRefLinkOwner(owner)) defaults = reference(owner,{open:'['}).defaults;
+    if (!defaults) return;
+    trim('open',defaults.open);
+    trim('close',defaults.close);
+    if (defaults.sep) trim('sep',defaults.sep);
+  }
+
+  function finishMarker(editor,owner) {
+    if (owner.classList.contains('mf-fnref')) {
+      const open = owner.dataset.mfOpen ?? '[^', close = owner.dataset.mfClose ?? ']';
+      const body = cleanTextOnly(owner.textContent);
+      if (open !== '[^' || close !== ']' || !body || /[\s\]]/.test(body)) {
+        const parent = owner.parentNode;
+        owner.replaceWith(...buildUnwrappedFootnoteNodes(open,body,close));
+        mergeAdjacentRawDelims(parent);
+        return;
+      }
+      editor.syncFootnoteRef(owner);
+    } else if (isPairedInlineOwner(owner)) {
+      const spec = inlineDefaultDelimiters(owner);
+      const openTxt = cleanDelimiterVal(owner.dataset.mfOpen ?? spec.open);
+      const closeTxt = cleanDelimiterVal(owner.dataset.mfClose ?? spec.close);
+      const decision = classifyPairedDelimiters(owner,openTxt,closeTxt);
+      if (decision.unwrap) return editor.unwrapInlineOwner(owner,null,{noCaret:true,quiet:true,openTxt,closeTxt});
+      if (decision.convert) return editor.convertInlineOwner(owner,decision.convert,openTxt,closeTxt);
+    }
+    clearMarkerDefaults(owner);
+  }
+
+  Editor.prototype.updateInlineMarkers = function (view,marked) {
+    this.syncMarkerState();
+    const keep = [];
+    for (const group of this._inlineMarkerGroups || []) {
+      const {owner} = group;
+      if (view?.contentEditable === 'true' && marked.includes(owner)) {
+        keep.push(group);
+        continue;
+      }
+      detachMarkers(group);
+      if (!this.mouseSelecting && owner.isConnected) finishMarker(this,owner);
+    }
+    this._inlineMarkerGroups = keep;
+    const root = view || this.activeView();
+    if (root?.isConnected) {
+      const alive = new Set();
+      for (const group of keep) {
+        if (group.bar) alive.add(group.bar);
+        for (const span of Object.values(group.spans)) alive.add(span);
+      }
+      for (const el of root.querySelectorAll('.mf-delimiter')) if (!alive.has(el)) el.remove();
+    }
+    if (view?.contentEditable !== 'true') return;
+    for (const owner of marked) if (!this.inlineMarkerGroupFor(owner)) this.createInlineMarkers(owner);
+  };
+
+  Editor.prototype.inlineEdge = function (owner,atStart,requireText) {
+    const walker = document.createTreeWalker(owner,NodeFilter.SHOW_TEXT);
+    let edge;
+    for (let n; (n = walker.nextNode());) {
+      if (n.parentElement.closest('.mf-delimiter') || (requireText && !visibleTextLength(n.data))) continue;
+      edge = n;
+      if (atStart) break;
+    }
+    return edge;
+  };
+
+  Editor.prototype.placeCaretInInlineOwner = function (owner,atStart) {
+    if (!owner?.isConnected) return false;
+    const node = this.inlineEdge(owner,atStart) || owner;
+    global.getSelection().collapse(node,atStart ? 0 : node.length ?? node.childNodes.length);
+    this.updateContext();
+    return true;
+  };
+  Editor.prototype.applyPairedDelimiterMutation = function (owner, role, newRoleText, caretOffset) {
+    const group = this.inlineMarkerGroupFor(owner), span = group?.spans[role];
+    if (span?.isConnected) span.textContent = newRoleText;
+    const openTxt = role === 'open' ? newRoleText : pairedText(owner,group,'open');
+    const closeTxt = role === 'close' ? newRoleText : pairedText(owner,group,'close');
+    owner.setAttribute('data-mf-open', openTxt);
+    owner.setAttribute('data-mf-close', closeTxt);
+    var decision = classifyPairedDelimiters(owner, openTxt, closeTxt);
+    if (decision.unwrap) {
+      this.unwrapInlineOwner(owner, { region: role, offset: caretOffset }, { openTxt: openTxt, closeTxt: closeTxt });
+      return true;
+    }
+    if (decision.convert) {
+      var converted = this.convertInlineOwner(owner, decision.convert, openTxt, closeTxt);
+      var newGrp = this.inlineMarkerGroupFor(converted);
+      if (newGrp && newGrp.spans[role]) this.placeCaretInSpan(newGrp.spans[role], caretOffset);
+      return true;
+    }
+    if (span?.isConnected) this.placeCaretInSpan(span,caretOffset);
+    this.markChanged();
+    return true;
+  };
+
+  // An inside Backspace edits the opening marker. From outside the
+  // same Backspace touches the closing marker of the preceding owner.
+  Editor.prototype.handlePairedOwnerBoundaryKey = function (e,view,edge,anchorEl,htmlOwner) {
+    const {backward,arrow,near} = edge;
+    const matches = htmlOwner || isPairedInlineOwner;
+    let owner = anchorEl;
+    while (owner && owner !== view && !matches(owner)) owner = owner.parentElement;
+    const inside = owner && owner !== view && !anchorEl.closest('.mf-delimiter') && this.richBoundary(owner,backward);
+    const opening = inside ? backward : !backward;
+    const role = opening ? 'open' : 'close';
+    let span;
+    if (!inside) {
+      if (near?.nodeType !== 1) return false;
+      if (near.matches('.mf-delimiter-' + role)) span = near;
+      owner = span ? markerOwner(view,span) : near;
+      if (!matches(owner)) return false;
+    }
+    let group = this.inlineMarkerGroupFor(owner);
+    if (!span && !group && (inside || htmlOwner)) {
+      this.updateContext();
+      group = this.inlineMarkerGroupFor(owner);
+    }
+    if (!span && group?.spans[role]?.isConnected) span = group.spans[role];
+    if (!span && (arrow || htmlOwner)) return false;
+    const value = cleanDelimiterVal(span?.textContent ?? owner.getAttribute('data-mf-' + role) ??
+      inlineDefaultDelimiters(owner)[role]);
+    if (!value && (!arrow || inside || htmlOwner)) return false;
+    e.preventDefault();
+    if (arrow) {
+      if (value) this.placeCaretInSpan(span,backward ? value.length-1 : 1);
+      else this.placeCaretInInlineOwner(owner,!backward);
+    } else {
+      const text = backward ? value.slice(0,-1) : value.slice(1);
+      const offset = backward ? text.length : 0;
+      if (htmlOwner) {
+        span.textContent = text;
+        this.placeCaretInSpan(span,offset);
+        this.reconcileExtendedMarkers(view,group);
+      } else this.applyPairedDelimiterMutation(owner,role,text,offset);
+    }
+    return true;
+  };
+
+  MF.markers = Object.freeze({clearMarkerDefaults,
+    cleanDelimiterVal,isPairedInlineOwner,inlineDefaultDelimiters,
+    ASCII_PUNCT,RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
+    isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeEscapeSpan,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,
+    restoreRawImgTag,applySanitizedRawAttrs,restoreViewFocus,setCollapsedCaret,caretOffsetInElement,
+    mergeAdjacentRawDelims,cleanTextOnly,placeCaretAtLinearOffset,buildUnwrappedFootnoteNodes
+  });
+})(typeof window !== 'undefined' ? window : globalThis);

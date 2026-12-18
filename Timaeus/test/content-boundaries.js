@@ -12,7 +12,7 @@ module.exports = async function ({run,sendKey,rec}) {
       e.enter(0);
       const view = e.activeView(), p = view.querySelector('p');
       const empty = e.isViewVisuallyEmpty(view) || (p && !p.parentElement.querySelector(':scope > ul') &&
-        MF.Editor._internal.isEmptyDirectParagraph(p));
+        MF.structure.isEmptyDirectParagraph(p));
       const rendered = MF.viewToMarkdown(view,{...a.renderOpts(),hadNewline:false});
       e.markChanged();
       const parent = view.querySelector('li:has(> ul)');
@@ -119,9 +119,10 @@ module.exports = async function ({run,sendKey,rec}) {
     getSelection().collapse(p.lastChild,0);
   },layers[0]);
   const snapshot = () => call(() => window.__app.editor.snapshotEdit()?.text);
-  const transitions = [];
+  const transitions = [], strayLists = [];
   for (let i = 1; i < layers.length; i++) {
     await sendKey('Backspace');
+    strayLists.push(await call(() => !!window.__app.editor.activeView().querySelector('ul:not(:has(li)),ol:not(:has(li))')));
     transitions.push(await snapshot());
   }
   for (let i = 1; i < layers.length; i++) {
@@ -130,7 +131,7 @@ module.exports = async function ({run,sendKey,rec}) {
   }
   const expected = layers.slice(1).concat(layers.slice(0,-1).reverse());
   rec('consecutive Backspace and undo visit task, list and quote one layer at a time',
-    transitions.every((raw,i) => raw === expected[i]),{transitions,expected});
+    !strayLists.some(Boolean) && transitions.every((raw,i) => raw === expected[i]),{transitions,expected,strayLists});
 
   for (const raw of ['- &nbsp;', '> [](https://example.com)']) {
     await call(async text => {

@@ -31,6 +31,135 @@ module.exports = async function ({ run, sendKey, rec }) {
   });
   const save = () => run('window.__app.serialize()');
 
+  for (const [source,key,expected] of [
+    ['> 甲乙','Enter','> 甲\n>\n> 乙'],
+    ['> 甲乙','Backspace','> 乙'],
+    ['> 甲乙','Delete','> 甲'],
+    ['> **甲乙**','Enter','> **甲**\n>\n> **乙**'],
+    ['> [甲乙](https://example.org)','Enter','> [甲](https://example.org)\n>\n> [乙](https://example.org)'],
+    ['> > > 甲乙','Enter','> > > 甲\n> > >\n> > > 乙'],
+    ['> ## 甲乙','Enter','> ## 甲\n>\n> 乙'],
+    ['> 甲\n\n乙','Delete','> 甲乙'],
+    ['> 甲\n\n## 乙 ##','Delete','> 甲乙'],
+    ['> 甲\n\n## 乙\n丙','Delete','> 甲乙\n\n丙'],
+    ['> 甲\n乙','Delete','> 甲乙'],
+    ['> 甲\n> 乙','Delete','> 甲乙'],
+    ['> ## 甲 ##\n>\n> 乙','Delete','> ## 甲乙 ##'],
+    ['> 甲\r\n>\r\n> 乙\n>\n> 丙','Delete','> 甲乙\n>\n> 丙'],
+    ['> 甲\n>\n> > ~~~~js\n> > a\n> > ~~~~','Enter','> 甲\n>\n> \n>\n> > ~~~~js\n> > a\n> > ~~~~'],
+    ['> 甲\n>\n> > |A|B|\n> > |---|---|\n> > |x|y|z|','Enter','> 甲\n>\n> \n>\n> > |A|B|\n> > |---|---|\n> > |x|y|z|'],
+    ['> > 甲\n>\n> 乙','Delete','> > 甲乙'],
+    ['> 甲\n>\n> ## 乙','Delete','> 甲乙'],
+    ['> 甲\n>\n> 乙','Delete','> 甲乙'],
+    ['> 甲\n>\n> > 乙\n> >\n> > 丙','Delete','> 甲乙\n> >\n> > 丙'],
+    ['> 甲\n>\n> $$\n> x\n> $$','Delete','> 甲\n>\n> $$\n> x\n> $$'],
+    ['> 甲\n>\n> |A|B|\n> |---|---|\n> |x|y|z|','Delete','> 甲\n>\n> |A|B|\n> |---|---|\n> |x|y|z|'],
+    ['> 甲\n>\n> ~~~js\n> x\n> ~~~','Enter','> 甲\n>\n> \n>\n> ~~~js\n> x\n> ~~~'],
+    ['- > 甲乙','Enter','- > 甲\n  >\n  > 乙'],
+    ['> - [x] 甲乙','Enter','> - [x] 甲\n> - [ ] 乙']
+  ]) {
+    await openAt(source,'甲');
+    await sendKey(key);
+    const after = await draft();
+    rec('Quote '+key+' after 甲 in '+JSON.stringify(source),
+      after.clean && after.raw === expected && after.dirty === (expected !== source), {after,expected});
+  }
+  for (const marker of ['> ','> > ','> > > ']) {
+    const source = marker+'甲', separator = '\n'+marker.trim()+'\n'+marker;
+    await openAt(source,'甲');
+    for (let i = 1; i <= 3; i++) {
+      await sendKey('Enter');
+      const state = await draft();
+      rec('Enter '+i+' adds two source lines at depth '+marker.length/2,
+        state.raw === source + separator.repeat(i),state);
+    }
+    const raw = await save();
+    const count = await call(async md => {
+      const a = window.__app;
+      await a.openText(md,'reopen.md',null);
+      a.editor.enter(0,{atStart:false});
+      return a.editor.activeView().querySelectorAll('blockquote p').length;
+    },raw);
+    await run('document.execCommand("insertText",false,"乙")');
+    const typed = await save();
+    rec('Empty paragraphs survive reopening and typing at depth '+marker.length/2,
+      count === 4 && typed === raw+'乙',{raw,count,typed});
+  }
+
+  await openAt('> > > 甲乙','甲乙');
+  await sendKey('Home');
+  for (const expected of ['> > 甲乙','> 甲乙','甲乙']) {
+    await sendKey('Backspace');
+    const state = await draft();
+    rec('Backspace removes one quote level to '+expected,state.raw === expected,state);
+  }
+
+  await openAt('> 甲\n>\n> 乙丙','乙丙');
+  await call(() => {
+    const marker = window.__app.editor.activeView().querySelectorAll('.mf-quote-marker')[1];
+    getSelection().collapse(marker.firstChild,marker.textContent.length);
+  });
+  await sendKey('Backspace');
+  const atMarker = await draft();
+  await run('document.execCommand("insertText",false,"丁")');
+  const continued = await save();
+  rec('Marker end is the paragraph start and typing continues outside the quote',
+    atMarker.raw === '> 甲\n\n乙丙' && continued === '> 甲\n\n丁乙丙',{atMarker,continued});
+
+  await openAt('> 甲乙','甲乙');
+  await sendKey('Enter');
+  await sendKey('Z',['control']);
+  await run('document.execCommand("insertText",false,"中")');
+  const restored = await save();
+  rec('Undo restores the original mid-paragraph caret',restored === '> 甲中乙',restored);
+
+  for (const sibling of ['~~~~js\n> > x\n> > ~~~~','|A|B|\n> > |---|---|\n> > |x|y|hidden|']) {
+    const raw = '> 甲乙\n>\n> > '+sibling;
+    await openAt(raw,'甲乙');
+    await run('document.execCommand("insertText",false,"中")');
+    await sendKey('Enter');
+    const result = await save();
+    rec('Draft and Enter retain the original nested object '+sibling.split('\n')[0],
+      result === raw.replace('甲乙','甲中\n>\n> 乙'),result);
+  }
+
+  await openAt('> 甲乙','甲乙');
+  const rejected = await call(() => {
+    const e = window.__app.editor, view = e.activeView();
+    document.execCommand('insertText',false,'改');
+    const merge = e.doc.mergeBlocks, sel = getSelection(), node = sel.anchorNode, offset = sel.anchorOffset;
+    try {
+      e.doc.mergeBlocks = () => -1;
+      view.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+      return {text:e.snapshotEdit()?.text,caret:node === sel.anchorNode && offset === sel.anchorOffset,
+        sameView:view === e.activeView(),dirty:e.changed};
+    } finally { e.doc.mergeBlocks = merge; }
+  });
+  rec('Rejected structural edits preserve draft, selection, and active view',
+    rejected.text === '> 甲改乙' && rejected.caret && rejected.sameView && rejected.dirty,rejected);
+
+  for (const [before, after, idx] of [
+    ['> 测试\n>\n>\n>\n>\n\n> 测试\n>', '> 测试\n>\n>\n>\n>\n\n测试\n>', 2],
+    ['> 测试\n>\n\n> 测试', '> 测试\n>\n\n测试', 2],
+    ['> 测试\n>\n> 测试', '> 测试\n\n测试', 0]
+  ]) {
+    await openAt(before,'测试',idx);
+    await call(() => {
+      const e = window.__app.editor;
+      const ps = [...e.activeView().querySelectorAll('blockquote p')];
+      e.placeCaretInQuoteParagraph(ps.filter(p => p.textContent.includes('测试')).at(-1),true);
+    });
+    await sendKey('Backspace');
+    const lifted = await draft();
+    rec('Backspace lifts the second 测试, preserving other lines '+JSON.stringify(before),
+      lifted.clean && lifted.raw === after, lifted);
+    if (!idx) {
+      await sendKey('Backspace');
+      const joined = await draft();
+      rec('Only the second Backspace joins the preceding quote', joined.raw === '> 测试测试',joined);
+    }
+  }
+
   for (const sibling of ['丁', '# 标题', '- [x] 已完成', '~~~\n> x\n> ~~~',
     '|甲|乙|\n> |---|---|\n> |一|二|额外单元格|']) {
     const source = '> 乙丙\n>\n> ' + sibling;
@@ -55,13 +184,11 @@ module.exports = async function ({ run, sendKey, rec }) {
       await sendKey(key);
       const state = await draft();
       const raw = await save();
-      if (key === 'Backspace' && sibling === '> 乙丙') {
-        rec('Backspace lifts only the first inner paragraph by one level',
-          state.clean && raw === '> 甲\n>\n> 乙丙',state);
-        continue;
-      }
-      rec(key + ' preserves a complex quote boundary before ' + sibling.split('\n')[0],
-        state.clean && !state.dirty && raw === source, { state, raw });
+      const expected = key === 'Backspace' && !sibling.startsWith('~~~')
+        ? source.replace(sibling,sibling.replace(/^(?:- \[x\] |- |> )/,sibling.includes('[x]') ? '- ' : ''))
+        : key === 'Delete' && sibling === '> 乙丙' ? '> 甲乙丙' : source;
+      rec(key + ' acts on the nearest quote, task, list or fence before ' + sibling.split('\n')[0],
+        state.clean && state.dirty === (expected !== source) && raw === expected, { state, raw, expected });
     }
   }
 
@@ -73,12 +200,19 @@ module.exports = async function ({ run, sendKey, rec }) {
       await openAt(source, key === 'Delete' ? '甲' : '乙', key === 'Delete' ? 0 : 2);
       await sendKey(key === 'Delete' ? 'End' : 'Home');
       await sendKey(key);
+      if (key === 'Backspace') {
+        const lifted = await draft();
+        rec('First Backspace only removes the quote marker '+JSON.stringify([nl,tail]),
+          lifted.raw === '> 甲' + nl + nl + '乙' + tail,lifted);
+        await sendKey(key);
+      }
       const one = await draft();
       await sendKey('Enter');
       const two = await draft();
       await sendKey('Z', ['control']);
       const undoTwo = await draft();
       await sendKey('Z', ['control']);
+      if (key === 'Backspace') await sendKey('Z',['control']);
       const undoOne = await draft();
       rec(key + ' joins separate quotes once and Enter separates paragraphs ' + JSON.stringify([nl, tail]),
         one.clean && one.raw === merged && two.clean && two.raw === connected &&
@@ -103,15 +237,25 @@ module.exports = async function ({ run, sendKey, rec }) {
         window.__app.editor.placeCaretInQuoteParagraph(back ? ps[0] : ps[ps.length-1], back);
       },back);
       await sendKey(key);
+      if (back) {
+        const lifted = await draft();
+        const expected = a + '\n\n' + b.split('\n>\n')[0].replace(/^> /gm,'') +
+          (b.includes('\n>\n') ? '\n\n' + b.split('\n>\n')[1] : '');
+        rec('First Backspace lifts one paragraph ' + b, lifted.raw === expected,lifted);
+        await sendKey(key);
+      }
       const after = await draft();
       await sendKey('Enter');
       const split = await draft();
       await sendKey('Z',['control']);
       const undone = await draft();
       await sendKey('Z',['control']);
+      if (back) await sendKey('Z',['control']);
+      const tail = back ? b.replace('\n>\n','\n\n') : b;
       const original = await draft();
       rec(key + ' joins multi-line quote seam ' + a + ' / ' + b,
-        after.raw === join && split.raw === a + '\n>\n' + b && undone.raw === join &&
+        after.raw === (back && b.includes('\n>\n') ? join.replace(b.slice(2),tail.slice(2)) : join) &&
+        split.raw === a + '\n>\n' + tail && undone.raw === after.raw &&
         original.raw === source, {after,split,undone,original});
     }
   }
@@ -125,6 +269,111 @@ module.exports = async function ({ run, sendKey, rec }) {
       const p = e.activeView().querySelectorAll('blockquote p')[n];
       e.placeCaretInQuoteParagraph(p, true);
     },md,n);
+  }
+  const typeHere = () => run('document.execCommand("insertText",false,"中")');
+  for (const [source,keys,expected] of [
+    ['> 甲\n> \n\n> 乙',['Delete','Enter'],'> 甲\n> \n>\n> |乙'],
+    ['> 甲\n> \n\n> 乙',['Delete','Backspace'],'> 甲|乙'],
+    ['> 甲\n> \n\n> 乙',['Delete','Delete'],'> 甲\n> |'],
+    ['> 甲\n> \n\n> 乙',['Delete','End','Backspace'],'> 甲\n> |'],
+    ['> 甲\n> \n\n> 乙',['Delete','Delete','Enter'],'> 甲\n> \n>\n> |'],
+    ['> 甲\n> \n\n> 乙',['Delete','Enter','Backspace'],'> 甲\n> \n\n|乙'],
+    ['> 甲\n> \n\n> 乙',['Delete','Enter','Enter'],'> 甲\n> \n>\n> \n>\n> |乙'],
+    ['> 甲\n> \n\n> 乙',['Enter'],'> 甲\n> \n>\n> |\n\n> 乙'],
+    ['> 甲\n> \n\n> 乙',['Backspace'],'> 甲\n\n|\n\n> 乙'],
+    ['> 甲\n> \n\n> 乙',['Delete','Z'],'> 甲\n> |\n\n> 乙'],
+    ['> 甲\n> \n> 乙',['Delete'],'> 甲\n> |乙'],
+    ['> 甲\n> \n> 乙',['Backspace'],'> 甲\n\n|\n\n> 乙'],
+    ['> 甲\n> \n\n> 乙\n> 丙',['Delete'],'> 甲\n> |乙\n> 丙'],
+    ['> 甲\n> \n\n> **乙**',['Delete'],'> 甲\n> |**乙**'],
+    ['> 甲\n> \n\n> [乙](https://example.org)',['Delete'],'> 甲\n> |[乙](https://example.org)'],
+    ['> 甲\n> \n\n> 乙\n>\n> 丙',['Delete','End','Delete'],'> 甲\n> 乙|丙']
+  ]) {
+    await openEmpty(source,1);
+    for (const key of keys) await sendKey(key,key === 'Z' ? ['control'] : []);
+    const before = await draft();
+    await typeHere();
+    const raw = await save();
+    rec('Empty continuation '+keys.join(' ')+' '+JSON.stringify(source),
+      before.raw === expected.replace('\n\n|\n\n','\n\n\n').replace('|','') &&
+      raw === expected.replace('|','中'), {before,raw,expected});
+  }
+  const distances = await call(async () => {
+    const a = window.__app, gaps = [];
+    for (const sep of ['','>\n']) {
+      await a.openText('> 测试\n'+sep+'> \n\n> 测试','gaps.md',null);
+      const [p,q] = a.dom.content.querySelectorAll('blockquote:first-child > p');
+      gaps.push(q.getBoundingClientRect().top - p.getBoundingClientRect().bottom);
+    }
+    return gaps;
+  });
+  rec('A single quote newline has no paragraph margin, a separator has one',
+    Math.abs(distances[0]) < 1 && distances[1] > 2,distances);
+  await openEmpty('> 测试\n> \n\n> 测试',1);
+  await sendKey('Delete');
+  const position = await call(() => {
+    const r = getSelection().getRangeAt(0), p = window.__app.editor.activeView().querySelector('p');
+    // Chromium returns both visual sides of a newline for a collapsed
+    // range. Use the following glyph to disambiguate its insertion edge.
+    const box = p.getBoundingClientRect(), letter = r.cloneRange();
+    letter.setEnd(r.startContainer,r.startOffset+1);
+    const glyph = letter.getBoundingClientRect();
+    return {delta:glyph.top-box.top,line:parseFloat(getComputedStyle(p).lineHeight),
+      atStart:Math.abs(glyph.left-box.left) < 1 && [...r.getClientRects()].some(rect =>
+        Math.abs(rect.top-glyph.top) < 1 && Math.abs(rect.left-glyph.left) < 1)};
+  });
+  await typeHere();
+  const inserted = await save();
+  rec('Delete places the caret visibly on line two before the repeated word',
+    position.atStart && position.delta >= position.line && position.delta < 2*position.line &&
+    inserted === '> 测试\n> 中测试',{position,inserted});
+  for (const sep of ['','>\n']) {
+    const source = '> 甲\n'+sep+'> \n\n乙';
+    await openAt(source,'乙',2);
+    await sendKey('Home');
+    await sendKey('Backspace');
+    await typeHere();
+    const raw = await save();
+    rec('Backspace from prose into an empty quote line '+JSON.stringify(source),
+      raw === '> 甲\n'+sep+'> 中乙',raw);
+  }
+  for (const [source,index,expected] of [
+    ['> 测试\n> \n\n> 测试',1,'> 测试\n> |测试'],
+    ['> 测试\n>\n> \n\n> 测试',1,'> 测试\n>\n> |测试'],
+    ['> 甲\r\n> \r\n\r\n乙\r\n',1,'> 甲\r\n> |乙\r\n'],
+    ['> > 甲\n> > \n\n> 乙',1,'> > 甲\n> > |乙'],
+    ['> **甲**\n> \n\n> 乙\n>\n> 丙',1,'> **甲**\n> |乙\n>\n> 丙'],
+    ['> 甲\n> \n>\n> 乙',1,'> 甲\n> |乙'],
+    ['> 甲\n> 乙\n> \n\n> 丙',1,'> 甲\n> 乙\n> |丙'],
+    ['> 甲  \n> 乙\n> \n\n> 丙',1,'> 甲  \n> 乙\n> |丙'],
+    ['> 甲\n> \n> \n\n> 乙',2,'> 甲\n> \n> |乙'],
+    ['> 甲\n>\n\n> 乙',1,'> 甲\n>\n> |乙'],
+    ['> 甲\n>\n>\n\n> 乙',2,'> 甲\n>\n>\n> |乙'],
+    ['> 甲\n> \n\n> \n>\n> 乙',1,'> 甲\n> |\n>\n> 乙']
+  ]) {
+    await openEmpty(source,index);
+    await sendKey('Delete');
+    const joined = await draft();
+    await sendKey('Z',['control']);
+    const undo = await draft();
+    await sendKey('Z',['control','shift']);
+    await typeHere();
+    const typed = await save();
+    rec('Delete on an empty quote line keeps the insertion point '+JSON.stringify(source),
+      joined.raw === expected.replace('|','') && undo.raw === source &&
+      typed === expected.replace('|','中'), {joined,undo,typed,expected});
+  }
+  for (const sep of ['','>\n']) {
+    const source = '> 甲\n'+sep+'> \n\n> 乙';
+    await openEmpty(source,1);
+    await typeHere();
+    const typed = await draft();
+    await sendKey('Enter');
+    await typeHere();
+    const more = await save();
+    rec('Typing and splitting retains the original quote spacing '+JSON.stringify(source),
+      typed.raw === '> 甲\n'+sep+'> 中\n\n> 乙' &&
+      more === '> 甲\n'+sep+'> 中\n>\n> 中\n\n> 乙',{typed,more});
   }
   for (const nl of ['\n','\r\n']) {
     const source = ['> 前','> 甲','>','>','> 乙','> 后'].join(nl);
@@ -159,17 +408,17 @@ module.exports = async function ({ run, sendKey, rec }) {
     ['> 甲\n>\n>\n> 乙',1,'Delete','> 甲\n>\n> 乙'],
     ['>\n> 乙',0,'Backspace','\n> 乙'],
     ['> 甲\n>',1,'Backspace','> 甲\n\n'],
-    ['> 甲\n>',1,'Enter','> 甲\n\n'],
-    ['> 甲\n>',1,'Delete','> 甲'],
+    ['> 甲\n>',1,'Enter','> 甲\n>\n>\n> '],
+    ['> 甲\n>',1,'Delete','> 甲\n>'],
     ['前\n\n>\n> 乙\n\n后',0,'Backspace','前\n\n\n> 乙\n\n后'],
     ['前\n\n> 甲\n>\n\n后',1,'Backspace','前\n\n> 甲\n\n\n后'],
     ['前\n\n>\n\n后',0,'Backspace','前\n\n\n后'],
-    ['>',0,'Delete',''],
+    ['>',0,'Delete','>'],
     ['>',0,'Backspace',''],
     ['> 甲\n>\n>\n>\n> 乙',1,'Backspace','> 甲\n\n\n>\n> 乙'],
     ['> 甲\n>\n>\n>\n> 乙',2,'Backspace','> 甲\n>\n\n\n> 乙'],
-    ['> > 甲\n> >\n> >\n> > 乙',1,'Backspace','> > 甲\n>\n>\n> > 乙'],
-    ['> ~~~js\n> abc\n> ~~~\n>',0,'Enter','> ~~~js\n> abc\n> ~~~\n\n'],
+    ['> > 甲\n> >\n> >\n> > 乙',1,'Backspace','> > 甲\n>\n> \n>\n> > 乙'],
+    ['> ~~~js\n> abc\n> ~~~\n>',0,'Enter','> ~~~js\n> abc\n> ~~~\n>\n>\n> '],
     ['前\n\n> 甲\n>\n>\n> 乙\n\n后',1,'Backspace','前\n\n> 甲\n\n\n> 乙\n\n后']
   ]) {
     await openEmpty(md,n);

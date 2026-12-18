@@ -18,35 +18,8 @@
   var MF = global.MF || (global.MF = {});
   var esc = MF.escapeHtml;
   var inline = MF.inline;
-  var MAX_DEPTH = 16;
-
-  /* ---------------------------------------------------------------------- */
-
-  function dedent(line, n) {
-    var i = 0, w = 0;
-    while (i < line.length && w < n) {
-      var c = line.charCodeAt(i);
-      if (c === 32) { w++; i++; }
-      else if (c === 9) { w += 4 - (w % 4); i++; }
-      else break;
-    }
-    return line.slice(i);
-  }
-
-  function parseLines(lines, opts) {
-    var sub = new MF.LineIndex(lines.join('\n'));
-    return { li: sub, blocks: MF.scan(sub, 0, sub.count, [], 1, opts) };
-  }
-
-  // One unoccupied source line between two children belongs to Markdown
-  // paragraph separation. Only the remaining lines have editable caret boxes.
-  function editableBlankCount(blocks, i) {
-    var b = blocks[i];
-    var internal = i > 0 && blocks[i - 1].type !== 'blank' &&
-      i + 1 < blocks.length && blocks[i + 1].type !== 'blank';
-    return Math.max(0, b.end - b.start - (internal ? 1 : 0));
-  }
-  MF.editableBlankCount = editableBlankCount;
+  if (typeof module !== 'undefined' && module.exports) require('./containers.js');
+  const {parse:parseContainer,parseLines,offsets:childOffsets,MAX_DEPTH} = MF.containers;
 
   /** Lex and render a fragment of already-extracted lines. */
   function renderLines(lines, opts, depth, preserveBlanks, offsets, markParts, fragment) {
@@ -57,14 +30,16 @@
     for (var i = 0; i < bs.length; i++) {
       var b = bs[i];
       if (b.raw == null) b.raw = sub.sliceLines(b.start, b.end);
+      const tight = b.tight ? ' data-mf-quote-tight="1"' : '';
       if (b.type === 'blank') {
         if (preserveBlanks) {
-          var emitCount = editableBlankCount(bs, i);
-          for (var k = 0; k < emitCount; k++) out.push('<p class="mf-p"><br></p>');
+          const attr = b.explicit && opts?.live ? ' data-mf-quote-empty="1"' : '';
+          out.push('<p class="mf-p"' + attr + tight + '><br></p>');
         }
         continue;
       }
       var html = renderBlock(sub, b, opts, depth + 1, offsets && offsets.slice(b.start, b.end));
+      if (tight) html = html.replace(/^<p/, '<p' + tight);
       if (!preserveBlanks && !markParts && opts?.live && !opts.forExport && !opts.forClipboard &&
           !opts.forPlainText && b.type === 'list' && i >= 2 && bs[i-1].type === 'blank') {
         html = html.replace(/^<[uo]l/, '$& data-mf-before="' + (bs[i-1].end - bs[i-1].start) + '"');
@@ -120,80 +95,10 @@
 
   function renderQuote(li, b, opts, depth, offsets) {
     var source = MF.blockLinesT(li, b);
-    var lines = quoteLines(source);
-    var starts = sourceOffsets(li, b, offsets);
-    var mapped = lines.map(function (line, i) { return starts[i] + source[i].length - line.length; });
-    return '<blockquote class="mf-quote">' + renderLines(lines, opts, depth, true, mapped) + '</blockquote>';
+    const fragment = parseContainer(b,source,opts);
+    const mapped = childOffsets(sourceOffsets(li,b,offsets),source,fragment);
+    return '<blockquote class="mf-quote">' + renderLines(fragment.lines, opts, depth, true, mapped, false, fragment) + '</blockquote>';
   }
-
-  function quoteLines(lines) {
-    return lines.map(function (l) { return l.replace(/^ {0,3}>[ \t]?/, ''); });
-  }
-
-  /* -------------------------------- lists ------------------------------- */
-
-  function listItemLines(sourceLines, b, item) {
-    var lines = sourceLines.slice(item.start - b.start, item.end - b.start);
-    if (!lines.length) return lines;
-    lines[0] = lines[0].slice(item.prefix);
-    for (var k = 1; k < lines.length; k++) lines[k] = dedent(lines[k], item.indent);
-    return lines;
-  }
-
-  var TASK_MARKER = /^ {0,3}\[([ xX])\][ \t]+/;
-
-  function listFragment(lines, opts) {
-    var innerOpts = opts && opts.inListItem ? opts : Object.assign({}, opts, { inListItem: true });
-    var fragment = parseLines(lines, innerOpts);
-    if (opts && opts.tasks === false) return fragment;
-    var first = fragment.blocks.find(function (b) { return b.type !== 'blank'; });
-    var marker = first && first.type === 'paragraph' && TASK_MARKER.exec(lines[first.start]);
-    if (marker) {
-      fragment.task = { line: first.start, column: marker[0].indexOf('[') + 1, checked: marker[1].toLowerCase() === 'x' };
-      first.raw = fragment.li.sliceLines(first.start, first.end).slice(marker[0].length);
-      first.empty = !first.raw.trim();
-    }
-    return fragment;
-  }
-
-  // Map editable lines to source offsets using exactly the container parsing
-  // used by renderQuote/renderList. Never treat nested code or tables as prose.
-  function visitTextParagraphs(block, raw, opts, visit, visitTable) {
-    var index = new MF.LineIndex(raw);
-    function walk(b, lines, base, depth) {
-      if (depth > MAX_DEPTH) return;
-      function descend(inner, offset, fragment) {
-        fragment.blocks.forEach(function (child) {
-          var body = inner.slice(child.start, child.end);
-          if (fragment.task && fragment.task.line === child.start) body[0] = body[0].replace(TASK_MARKER, '');
-          walk(child, body, offset + child.start, depth + 1);
-        });
-      }
-      if (b.type === 'quote') {
-        var inner = quoteLines(lines);
-        descend(inner, base, parseLines(inner, opts));
-      } else if (b.type === 'list') {
-        for (var i = 0; i < b.items.length; i++) {
-          var item = b.items[i], content = listItemLines(lines, b, item);
-          descend(content, base + item.start - b.start, listFragment(content, opts));
-        }
-      } else if (b.type === 'table' && visitTable) {
-        visitTable(lines, row => index.lineEnd(base + row) - lines[row].length);
-      } else if (b.type === 'paragraph' || b.type === 'heading') {
-        if (b.setext) lines.pop();
-        var ranges = lines.map(function (line, n) {
-          var end = index.lineEnd(base + n);
-          var text = b.type === 'heading' && !b.setext ? line.replace(/^ {0,3}#{1,6}[ \t]*/, '') : line;
-          var start = end - text.length;
-          if (b.type === 'heading' && !b.setext) text = text.replace(/[ \t]+#+[ \t]*$/, '');
-          return { start: start, end: start + text.length };
-        });
-        visit(ranges, base, b);
-      }
-    }
-    walk(block, raw.split(/\r?\n/), 0, 0);
-  }
-
   function renderList(li, b, opts, depth, offsets) {
     var tag = b.ordered ? 'ol' : 'ul';
     const live = opts?.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText;
@@ -204,14 +109,10 @@
 
     for (var n = 0; n < b.items.length; n++) {
       var item = b.items[n];
-      var lines = listItemLines(sourceLines, b, item);
+      const fragment = parseContainer(b,sourceLines,opts,item);
+      const {lines} = fragment, first = item.start-b.start;
       if (!lines.length) continue;
-
-      var first = item.start - b.start;
-      var mapped = lines.map(function (line, k) {
-        return starts[first + k] + sourceLines[first + k].length - line.length;
-      });
-      var fragment = listFragment(lines, opts);
+      const mapped = childOffsets(starts,sourceLines,fragment,first);
       var task = '';
       if (fragment.task) {
         var done = fragment.task.checked;
@@ -234,7 +135,7 @@
         if (prefix !== expected+' ') syntax += ' data-mf-prefix="'+esc(prefix)+'"';
         if (b.ordered && !prefix.trim().startsWith(String(b.startNum+n))) syntax += ' data-mf-number="'+(b.startNum+n)+'"';
         if (fragment.task) {
-          const box = TASK_MARKER.exec(lines[fragment.task.line])[0];
+          const box = fragment.task.marker;
           if (box !== (fragment.task.checked ? '[x] ' : '[ ] ')) syntax += ' data-mf-box="'+esc(box)+'"';
         }
         let gap = 0;
@@ -255,13 +156,13 @@
   function codeBody(li, b) {
     var lines = MF.blockLinesT(li, b);
     if (b.indented) {
-      return lines.map(function (l) { return dedent(l, 4); }).join('\n');
+      return lines.map(line => MF.dedent(line,4)).join('\n');
     }
     var end = lines.length;
     if (b.closed && end > 1 && FENCE_HEAD.test(lines[end - 1])) end--;
     var fenceIndent = MF.indentOf(lines[0] || '');
     var bodyLines = lines.slice(1, end);
-    if (fenceIndent > 0) bodyLines = bodyLines.map(function (l) { return dedent(l, fenceIndent); });
+    if (fenceIndent > 0) bodyLines = bodyLines.map(line => MF.dedent(line,fenceIndent));
     return bodyLines.join('\n');
   }
 
@@ -283,11 +184,14 @@
   /* -------------------------------- math -------------------------------- */
 
   function renderMath(li, b, opts) {
-    var raw = mathBody(li, b);
+    return renderMathBody(mathBody(li,b),opts);
+  }
+
+  function renderMathBody(raw,opts) {
     if (opts && opts.katex && global.katex) {
       try {
         return '<div class="mf-math-block" data-mf-tex="' + esc(raw) + '">' +
-               global.katex.renderToString(raw, { throwOnError: false, displayMode: true }) + '</div>';
+               global.katex.renderToString(raw || '\\;', { throwOnError: false, displayMode: true }) + '</div>';
       } catch (e) { /* fall through to literal */ }
     }
     return '<div class="mf-math-block mf-math-raw" data-mf-tex="' + esc(raw) + '" title="LaTeX source (KaTeX not loaded)">' + esc(raw) + '</div>';
@@ -565,25 +469,13 @@
     return MF.blockLinesT(li, b).map(function (l) { return l.replace(/^ +/, ''); }).join('\n');
   }
 
-  function footnoteSource(raw) {
-    var lines = raw.replace(/\r?\n$/, '').split(/\r?\n/);
-    var prefixes = lines.map(function (line, i) {
-      var m = (i === 0 ? MF.footnoteDefinition : MF.footnoteIndent).exec(line);
-      return m ? m[0] : '';
-    });
-    return { lines: lines, prefixes: prefixes, body: lines.map(function (line, i) {
-      return line.slice(prefixes[i].length);
-    }) };
-  }
-
   function renderFootnote(li, b, opts, depth, offsets) {
     var raw = MF.blockText(li, b);
-    var source = footnoteSource(raw);
-    var id = esc(b.footnoteId);
-    var starts = sourceOffsets(li, b, offsets);
-    var mapped = source.prefixes.map(function (prefix, i) { return starts[i] + prefix.length; });
+    const source = MF.blockLinesT(li,b), fragment = parseContainer(b,source,opts);
+    const id = esc(b.footnoteId);
+    const mapped = childOffsets(sourceOffsets(li,b,offsets),source,fragment);
     var exportOnly = opts && (opts.forClipboard || opts.forExport);
-    var body = renderLines(source.body, opts, depth, false, mapped, !exportOnly);
+    var body = renderLines(fragment.lines,opts,depth,false,mapped,!exportOnly,fragment);
     var open = '<div class="mf-footnote-def" id="fn-' + id + '" data-fn-id="' + id + '"';
     if (exportOnly) return open + '>' + body + '</div>';
     return open + ' data-mf-fn-source="' + esc(JSON.stringify(raw)) + '">' +
@@ -655,9 +547,8 @@
     return htmlToText(inline.render(src, opts));
   }
 
-  function plainLines(lines, opts, depth, separator, fragment) {
-    if (depth > MAX_DEPTH) return lines.join('\n');
-    fragment = fragment || parseLines(lines, opts);
+  function plainLines(fragment, opts, depth, separator) {
+    if (depth > MAX_DEPTH) return fragment.lines.join('\n');
     return fragment.blocks.filter(function (b) { return b.type !== 'blank' && b.type !== 'refdef'; })
       .map(function (b) { return plainBlock(fragment.li, b, opts, depth); }).join(separator);
   }
@@ -676,15 +567,12 @@
         return inlineText(paragraphText(li, b), opts);
       }
       case 'footnote':
-        return plainLines(opts.footnotes === false ? MF.blockLinesT(li, b) : footnoteSource(MF.blockText(li, b)).body,
-          opts, depth + 1, '\n\n');
-      case 'quote': return plainLines(quoteLines(MF.blockLinesT(li, b)), opts, depth + 1, '\n\n');
+      case 'quote':
+        return plainLines(parseContainer(b,MF.blockLinesT(li,b),opts),opts,depth+1,'\n\n');
       case 'list': {
-        var source = MF.blockLinesT(li, b);
-        return b.items.filter(function (item) { return item.end > item.start; }).map(function (item) {
-          var lines = listItemLines(source, b, item);
-          return plainLines(lines, opts, depth + 1, '\n', listFragment(lines, opts));
-        }).join('\n');
+        const source = MF.blockLinesT(li,b);
+        return b.items.filter(item => item.end > item.start)
+          .map(item => plainLines(parseContainer(b,source,opts,item),opts,depth+1,'\n')).join('\n');
       }
       case 'table': {
         var lines = MF.blockLinesT(li, b);
@@ -724,13 +612,11 @@
     return out.join('\n');
   }
 
+  MF.renderMathBody = renderMathBody;
   MF.renderBlock = renderBlock;
   MF.blockToPlainText = blockToPlainText;
   MF.renderDocument = renderDocument;
   MF.renderLines = renderLines;
-  MF.visitTextParagraphs = visitTextParagraphs;
-  MF.footnoteSource = footnoteSource;
-  MF.dedent = dedent;
   MF.formatDataSize = dataSize;
   MF.parseRefDefParts = parseRefDefParts;
   MF.abbreviateRefDefUrl = abbreviateRefDefUrl;

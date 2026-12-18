@@ -58,14 +58,15 @@
       new ResizeObserver(() => { if (this.active) cm.refresh(); }).observe(root);
     }
 
-    pasteImage(file) {
+    selectionCheck() {
       const cm = this.cm, doc = cm.getDoc(), gen = cm.changeGeneration();
       const anchor = cm.getCursor('anchor'), head = cm.getCursor('head');
-      // Never replace a different selection if the save dialog ran asynchronously.
+      return () => this.active && doc === cm.getDoc() && cm.isClean(gen) &&
+        !CodeMirror.cmpPos(anchor,cm.getCursor('anchor')) && !CodeMirror.cmpPos(head,cm.getCursor('head'));
+    }
+    pasteImage(file) {
       return this.app.editor.pasteImageFile(file,null,{
-        isCurrent: () => this.active && doc === cm.getDoc() && cm.isClean(gen) &&
-          !CodeMirror.cmpPos(anchor,cm.getCursor('anchor')) && !CodeMirror.cmpPos(head,cm.getCursor('head')),
-        insert: src => this.app.insertBlock('![](' + src + ')')
+        isCurrent:this.selectionCheck(),insert:src => this.app.insertBlock('![](' + src + ')')
       });
     }
     get active() { return this.app.mode === 'source'; }
@@ -142,7 +143,7 @@
       // Keep CRLF and mixed separators on unchanged lines. A virtual final
       // character makes adding/removing the terminal newline an ordinary edit.
       const raw = old.includes('\n') ?
-        MF.Editor._internal.restoreRawSeparators(old + '#',text + '#').slice(0,-1) :
+        MF.blockSyntax.restoreRawSeparators(old + '#',text + '#').slice(0,-1) :
         text.replace(/\n/g,this.eol);
       return {first,last,raw,old};
     }

@@ -1,0 +1,495 @@
+/* HTML, front matter and reference definitions stay within their own source block. */
+(function (global) {
+  'use strict';
+  const MF = global.MF, Editor = MF.Editor;
+  const {rawBody,parseCodeRaw,restoreRawSeparators,isContainedRawType,currentLineSlice,
+    analyzeRawBlockBoundary,sanitizeRawSrcInsertion} = MF.blockSyntax;
+
+  var REFDEF_DATA_IMG_RE = /^data:image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|tiff?);base64,/i;
+
+  function updateRefDefCardPreview(card, fullSource, parts, opts) {
+    if (!card) return;
+    var codeEl = card.querySelector('.mf-refdef-code');
+    if (codeEl) codeEl.textContent = fullSource.slice(0, 600);
+    var preview = card.querySelector('.mf-refdef-preview');
+    var metaFull = card.querySelector('.mf-refdef-meta-full');
+    var truncEl = card.querySelector('.mf-refdef-truncated');
+    if (parts) {
+      var resolved = MF.inline && MF.inline.resolveUrl ? MF.inline.resolveUrl(parts.url, opts) : parts.url;
+      if (preview && resolved && resolved !== '#') {
+        if (preview.getAttribute('src') !== resolved) preview.setAttribute('src', resolved);
+        preview.setAttribute('alt', parts.label);
+      }
+      var m = REFDEF_DATA_IMG_RE.exec(parts.url);
+      if (m && metaFull) {
+        var mime = m[1].toUpperCase();
+        if (mime === 'JPG') mime = 'JPEG';
+        if (mime === 'TIF') mime = 'TIFF';
+        if (mime === 'X-ICON' || mime === 'VND.MICROSOFT.ICON') mime = 'ICO';
+        var bytes = Math.round((parts.url.length - m[0].length) * 3 / 4);
+        var sizeStr = MF.formatDataSize ? MF.formatDataSize(bytes) : (bytes + ' B');
+        metaFull.textContent = 'Base64 内嵌图片 · ' + mime + ' · ' + sizeStr;
+        if (truncEl) {
+          if (fullSource.length > 600) {
+            truncEl.textContent = '仅显示源码前 600 字符 · 共 ' + sizeStr;
+            truncEl.style.display = '';
+          } else {
+            truncEl.style.display = 'none';
+          }
+        }
+      }
+    }
+  }
+
+  Editor.prototype.expandRefDef = function (card) {
+    if (!card || !card.classList.contains('mf-refdef-data')) return false;
+    if (this.hideCommentTip) this.hideCommentTip();
+    card.classList.add('mf-refdef-expanded');
+    var chip = card.querySelector(':scope > .mf-refdef-chip');
+    if (chip) chip.setAttribute('aria-expanded', 'true');
+    var idx = this.blockIndexFrom(card);
+    if (idx >= 0) this.viewport.invalidate(idx);
+    return true;
+  };
+
+  Editor.prototype.collapseRefDef = function (card) {
+    if (!card || !card.classList.contains('mf-refdef-data')) return false;
+    if (this.hideCommentTip) this.hideCommentTip();
+    var idx = this.blockIndexFrom(card);
+    if (idx >= 0 && this.editing === idx) {
+      if (!this.commit(false)) return false;
+      var freshEl = this.viewport.getMountedElement(idx);
+      var freshCard = freshEl && freshEl.querySelector('.mf-refdef-data');
+      if (freshCard) {
+        freshCard.classList.remove('mf-refdef-expanded');
+        var freshChip = freshCard.querySelector(':scope > .mf-refdef-chip');
+        if (freshChip) freshChip.setAttribute('aria-expanded', 'false');
+      }
+      this.viewport.invalidate(idx);
+      return true;
+    }
+    card.classList.remove('mf-refdef-expanded');
+    var chip = card.querySelector(':scope > .mf-refdef-chip');
+    if (chip) chip.setAttribute('aria-expanded', 'false');
+    if (idx >= 0) this.viewport.invalidate(idx);
+    return true;
+  };
+
+  Editor.prototype.mountRefDefWidget = function (el, _b, raw, opts) {
+    var card = el.querySelector('.mf-refdef-data');
+    var syntaxEl = card && card.querySelector('.mf-refdef-syntax');
+    if (!card || !syntaxEl) return false;
+    el.classList.remove('mf-raw-editing');
+    el.classList.add('mf-refdef-widget-editing');
+    card.classList.add('mf-refdef-expanded');
+    var chip = card.querySelector(':scope > .mf-refdef-chip');
+    if (chip) chip.setAttribute('aria-expanded', 'true');
+
+    var body = rawBody(raw);
+    var parts = MF.parseRefDefParts ? MF.parseRefDefParts(body) : null;
+    var savedUrl = null, abbrUrl = null;
+    if (parts && /^data:image\//i.test(parts.url) && parts.url.length > 96) {
+      savedUrl = parts.url;
+      abbrUrl = MF.abbreviateRefDefUrl ? MF.abbreviateRefDefUrl(parts.url) : parts.url;
+    }
+
+    var clickedOffset = -1;
+    if (opts && opts.range && syntaxEl.contains(opts.range.startContainer)) {
+      clickedOffset = this.charOffsetAtPoint(syntaxEl, opts.range.startContainer, opts.range.startOffset);
+    }
+    syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml
+      ? MF.renderRefDefSyntaxHtml(parts, abbrUrl || (parts ? parts.url : null), body)
+      : MF.escapeHtml(body);
+    syntaxEl.contentEditable = 'true';
+
+    var initOffset = clickedOffset >= 0
+      ? clickedOffset
+      : (opts && opts.caretOffset != null
+          ? opts.caretOffset
+          : (parts ? (parts.open.length + parts.label.length) : syntaxEl.textContent.length));
+    initOffset = Math.max(0, Math.min(initOffset, syntaxEl.textContent.length));
+    syntaxEl._refdefState = {
+      savedUrl: savedUrl,
+      abbrUrl: abbrUrl,
+      initialSource: body,
+      history: [{ display: syntaxEl.textContent, offset: initOffset }],
+      pos: 0
+    };
+
+    if (!opts || opts.focus !== false) {
+      try { syntaxEl.focus({ preventScroll: true }); } catch (_) { syntaxEl.focus(); }
+      this.placeCaretAtTextOffset(syntaxEl,initOffset,true);
+    }
+    return true;
+  };
+
+  Editor.prototype._applyRefDefSyntaxDisplay = function (el, syntaxEl, displayText, caretOffset, recordHistory) {
+    var st = syntaxEl._refdefState;
+    var ta = el && el.querySelector('.mf-src');
+    if (!st || !ta) return;
+    var cleanDisplay = String(displayText || '').replace(/[\u200b\r]/g, '');
+    var full = cleanDisplay;
+    if (st.savedUrl && st.abbrUrl && cleanDisplay.indexOf(st.abbrUrl) >= 0) {
+      full = cleanDisplay.replace(st.abbrUrl, st.savedUrl);
+    }
+    var parts = MF.parseRefDefParts ? MF.parseRefDefParts(full) : null;
+    var nextDisplayUrl = null;
+    if (parts) {
+      if (/^data:image\//i.test(parts.url) && parts.url.length > 96) {
+        st.savedUrl = parts.url;
+        st.abbrUrl = MF.abbreviateRefDefUrl ? MF.abbreviateRefDefUrl(parts.url) : parts.url;
+        nextDisplayUrl = st.abbrUrl;
+      } else {
+        nextDisplayUrl = parts.url;
+      }
+    }
+    syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml
+      ? MF.renderRefDefSyntaxHtml(parts, parts ? nextDisplayUrl : null, cleanDisplay)
+      : MF.escapeHtml(cleanDisplay);
+    var finalDisplay = syntaxEl.textContent;
+    var clampedCaret = Math.max(0, Math.min(caretOffset == null ? finalDisplay.length : caretOffset, finalDisplay.length));
+    this.placeCaretAtTextOffset(syntaxEl,clampedCaret,true);
+
+    ta.value = full;
+    updateRefDefCardPreview(el.querySelector('.mf-refdef-data'), full, parts, this.ui.getRenderOpts());
+
+    if (recordHistory) {
+      var cur = st.history[st.pos];
+      if (!cur || cur.display !== finalDisplay) {
+        st.history = st.history.slice(0, st.pos + 1);
+        st.history.push({ display: finalDisplay, offset: clampedCaret });
+        if (st.history.length > 120) st.history.shift();
+        st.pos = st.history.length - 1;
+      }
+    }
+
+    var changed = ta.value !== st.initialSource;
+    if (changed !== this.changed) {
+      this.changed = changed;
+      this.window.onDirtyChange();
+    } else {
+      this.ui.updateChrome();
+    }
+    this.window.scheduleAutoSave();
+    this.viewport.invalidate(this.editing);
+  };
+
+  Editor.prototype.onRefDefSyntaxInput = function (syntaxEl) {
+    var el = syntaxEl && syntaxEl.closest('.mf-block');
+    if (!el || this.editing < 0 || this.viewport.getMountedElement(this.editing) !== el) return;
+    var sel = global.getSelection();
+    var off = sel && sel.rangeCount && syntaxEl.contains(sel.anchorNode)
+      ? this.charOffsetAtPoint(syntaxEl, sel.anchorNode, sel.anchorOffset)
+      : syntaxEl.textContent.length;
+    this._applyRefDefSyntaxDisplay(el, syntaxEl, syntaxEl.textContent, off, true);
+  };
+
+  Editor.prototype.applyRefDefHistory = function (el, command) {
+    var syntaxEl = el && el.querySelector('.mf-refdef-syntax');
+    var st = syntaxEl && syntaxEl._refdefState;
+    if (!st) return false;
+    var next = command === 'undo' ? st.pos - 1 : st.pos + 1;
+    if (next < 0 || next >= st.history.length) {
+      if (this.changed || !(command === 'undo' ? this.doc.canUndo() : this.doc.canRedo()) || !this.commit(false)) return false;
+      return this.doc[command]();
+    }
+    st.pos = next;
+    var entry = st.history[next];
+    try { syntaxEl.focus({ preventScroll: true }); } catch (_) { syntaxEl.focus(); }
+    this._applyRefDefSyntaxDisplay(el, syntaxEl, entry.display, entry.offset, false);
+    return true;
+  };
+
+  Editor.prototype.onRefDefSyntaxKey = function (e, syntaxEl) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      var low = e.key.toLowerCase();
+      if (!e.shiftKey && low === 'z') { e.preventDefault(); this.doc.undo(); return; }
+      if ((e.shiftKey && low === 'z') || (!e.shiftKey && low === 'y')) { e.preventDefault(); this.doc.redo(); return; }
+      if (e.key === 'Enter') { e.preventDefault(); this.commit(false); return; }
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      this.commit(true);
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      this.commit(false);
+      return;
+    }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+    }
+  };
+
+  Editor.prototype.exitRawBlock = function (above) {
+    const id = this.doc.getBlock(this.editing)?.id;
+    const carets = {before:this.structuralCaret()};
+    if (id == null || !this.commit(false)) return false;
+    const idx = this.doc.indexOfId(id);
+    if (idx < 0) return false;
+    const target = this.writeEditPlan({write:history => above ?
+      this.doc.insertEmptyParagraphBefore(idx,undefined,history) :
+      this.doc.appendEmptyParagraphAfter(idx,false,history)}, {carets});
+    if (target < 0) return false;
+    this.enterKeepingScroll(target,{atStart:true});
+    carets.after = this.structuralCaret();
+    return true;
+  };
+
+  Editor.prototype.guardRawSrcBeforeInput = function (e, ta) {
+    if (!ta || (this.ui && this.ui.getMode && this.ui.getMode() === 'source')) return false;
+    var block = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
+    if (!block || !isContainedRawType(block.type)) return false;
+    var it = e.inputType || '';
+    if (it.indexOf('insert') !== 0) return false;
+    var val = ta.value;
+    var s = ta.selectionStart, end = ta.selectionEnd;
+    var info = analyzeRawBlockBoundary(block.type, val, !!ta._mfHadTrailingSameLine);
+    if (info.closed) {
+      if (s >= info.hardTextBoundary) {
+        e.preventDefault();
+        return true;
+      }
+      if (it !== 'insertFromPaste' && end <= info.closeStart && typeof e.data === 'string' && e.data) {
+        var next = val.slice(0, s) + e.data + val.slice(end);
+        var nextInfo = analyzeRawBlockBoundary(block.type, next, !!ta._mfHadTrailingSameLine);
+        if (nextInfo.closed && nextInfo.closeEnd < next.length &&
+            next.slice(nextInfo.closeEnd).trim() !== '' &&
+            nextInfo.closeStart < info.closeStart + e.data.length) {
+          e.preventDefault();
+          return true;
+        }
+      }
+    } else if (it === 'insertLineBreak' || it === 'insertParagraph') {
+      if (block.type === 'refdef') {
+        if (val.slice(end).trim() === '' && !/\]:[ \t]*$/.test(val.slice(0, s))) {
+          e.preventDefault();
+          return true;
+        }
+      }
+      var line = currentLineSlice(val, s);
+      if (s === end && /^[ \t]*$/.test(line.text)) {
+        e.preventDefault();
+        return true;
+      }
+    }
+    return false;
+  };
+
+  Editor.prototype.enforceRawSrcBoundary = function (ta) {
+    if (!ta || this.composing || (this.ui && this.ui.getMode && this.ui.getMode() === 'source')) return false;
+    var idx = this.blockIndexFrom(ta);
+    if (idx < 0 || idx !== this.editing) return false;
+    var block = this.doc && this.doc.getBlock ? this.doc.getBlock(idx) : null;
+    if (!block || !isContainedRawType(block.type)) return false;
+    var val = ta.value;
+    var info = analyzeRawBlockBoundary(block.type, val, !!ta._mfHadTrailingSameLine);
+    if (info.closed) {
+      if (ta._mfHadTrailingSameLine && info.trailingOnCloseLine.length === 0) {
+        ta._mfHadTrailingSameLine = false;
+        info = analyzeRawBlockBoundary(block.type, val, false);
+      }
+      if (val.length > info.hardTextBoundary) {
+        var clamped = val.slice(0, info.hardTextBoundary);
+        var caret = Math.min(ta.selectionStart, clamped.length);
+        ta.value = clamped;
+        try { ta.setSelectionRange(caret, caret); } catch (_) {}
+        return true;
+      }
+    }
+    return false;
+  };
+
+  Editor.prototype.sanitizeRawSrcPaste = function (ta, text) {
+    var block = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
+    if (!block || !isContainedRawType(block.type)) return text;
+    return sanitizeRawSrcInsertion(block.type, ta.value, ta.selectionStart, ta.selectionEnd, text, !!ta._mfHadTrailingSameLine);
+  };
+
+  Editor.prototype.containRawEdit = function (idx, b, oldRaw, rawVal, hadTrailingSameLine) {
+    var originalBody = rawBody(oldRaw);
+    if (rawVal === originalBody) return oldRaw;
+    var val = String(rawVal || '').replace(/\r\n?/g, '\n');
+    val = val.replace(/(?:\n[ \t]*)+$/, '');
+    if (val.trim() === '') return restoreRawSeparators(oldRaw, '');
+
+    var info = analyzeRawBlockBoundary(b.type, val, !!hadTrailingSameLine);
+    if (info.closed) {
+      var limit = hadTrailingSameLine ? info.closeLineEnd : info.hardTextBoundary;
+      if (val.length > limit) val = val.slice(0, limit);
+    } else if (b.type === 'refdef') {
+      val = val.replace(/\n(?:[ \t]*\n)+/g, '\n').replace(/^(?:[ \t]*\n)+/, '');
+    } else if (b.type === 'html') {
+      val = val.replace(/\n(?:[ \t]*\n)+/g, '\n').replace(/^(?:[ \t]*\n)+/, '');
+    }
+
+    var hasNext = !!(this.doc && this.doc.blockCount && idx + 1 < this.doc.blockCount());
+    var local = null;
+    if (hasNext && MF.relex) {
+      var syntax = this.ui && this.ui.getRenderOpts ? this.ui.getRenderOpts() : {};
+      local = MF.relex(val + '\n', idx === 0 ? 0 : 1, true, syntax);
+      var lastLocal = local.length ? local[local.length - 1] : null;
+      if (lastLocal && ((lastLocal.type === 'code' && !lastLocal.indented && !lastLocal.closed) ||
+          (lastLocal.type === 'math' && !lastLocal.oneLine && !lastLocal.closed))) {
+        // Prevent an unclosed fence/math opener from swallowing blocks below.
+        var lines = val.split('\n');
+        var openLine = Math.max(0, Math.min(lines.length - 1, lastLocal.start));
+        lines[openLine] = lines[openLine].replace(/^( {0,3})((?:\x60{3,}|~{3,}|\$\$))/, '$1\\$2');
+        val = lines.join('\n');
+      } else if (idx === 0 && b.type !== 'frontmatter' && /^ {0,3}---[ \t]*$/.test(val)) {
+        val = val.replace(/^( {0,3})---/, '$1\\---');
+      }
+    }
+
+    var newRaw = restoreRawSeparators(oldRaw, val);
+    if (hasNext) {
+      var nextBlock = this.doc.getBlock(idx + 1);
+      if (nextBlock && nextBlock.type !== 'blank' && !info.closed) {
+        var nonBlankLocal = local ? local.filter(function (lb) { return lb.type !== 'blank'; }) : null;
+        var selfTerminatedRefDef = b.type === 'refdef' && nonBlankLocal &&
+          nonBlankLocal.length === 1 && nonBlankLocal[0].type === 'refdef';
+        if (!selfTerminatedRefDef) {
+          var eol = (oldRaw.match(/\r\n|\r|\n/) || ['\n'])[0];
+          if (!newRaw.endsWith(eol)) newRaw += eol;
+          newRaw += eol;
+        }
+      }
+    }
+    return newRaw;
+  };
+
+  Editor.prototype.handleRawSrcKey = function (e, ta) {
+    if (!ta || (this.ui && this.ui.getMode && this.ui.getMode() === 'source')) return false;
+    var block = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
+    if (!block || !isContainedRawType(block.type)) return false;
+
+    if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey &&
+        ta.value === '' && ta.selectionStart === 0 && ta.selectionEnd === 0) {
+      e.preventDefault();
+      this.clearEmptyWidget();
+      return true;
+    }
+
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      var val = ta.value;
+      var s = ta.selectionStart, end = ta.selectionEnd;
+      if (val === '') {
+        e.preventDefault();
+        this.clearEmptyWidget();
+        return true;
+      }
+      var info = analyzeRawBlockBoundary(block.type, val, !!ta._mfHadTrailingSameLine);
+      if (s === 0 && end === 0 && info.allowBeforeEnter) {
+        e.preventDefault();
+        this.exitRawBlock(true);
+        return true;
+      }
+      if (info.closed) {
+        if (s >= info.enterExitFrom) {
+          e.preventDefault();
+          if (!ta._mfHadTrailingSameLine && val.length > info.closeEnd) {
+            ta.value = val.slice(0, info.closeEnd);
+            this.onRawSrcInput(ta);
+          }
+          this.exitRawBlock(false);
+          return true;
+        }
+        if (s === end && s > info.closeStart && s < info.closeEnd) {
+          e.preventDefault();
+          return true;
+        }
+        // Inside closed body (e.g. multi-line comment or YAML frontmatter):
+        // return false for frontmatter so YAML list continuation still works,
+        // and return true only after letting native textarea insert newline for HTML.
+        return false;
+      }
+      if (block.type === 'refdef') {
+        if (val.slice(end).trim() === '' && !/\]:[ \t]*$/.test(val.slice(0, s))) {
+          e.preventDefault();
+          this.exitRawBlock(false);
+          return true;
+        }
+        var refLine = currentLineSlice(val, s);
+        if (s === end && /^[ \t]*$/.test(refLine.text)) {
+          e.preventDefault();
+          if (val.slice(end).trim() === '') {
+            ta.value = val.replace(/(?:\n[ \t]*)+$/, '');
+            this.onRawSrcInput(ta);
+            this.exitRawBlock(false);
+          }
+          return true;
+        }
+        return false;
+      }
+      // Open HTML block (Types 6-7 or unclosed Types 1-5):
+      var curLine = currentLineSlice(val, s);
+      if (s === end && /^[ \t]*$/.test(curLine.text)) {
+        e.preventDefault();
+        if (val.slice(end).trim() === '') {
+          ta.value = val.replace(/(?:\n[ \t]*)+$/, '');
+          this.onRawSrcInput(ta);
+          this.exitRawBlock(false);
+        }
+        return true;
+      }
+      return false;
+    }
+
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      var up = e.key === 'ArrowUp';
+      var p = ta.selectionStart;
+      if (p !== ta.selectionEnd) return false;
+      var ls = ta.value.lastIndexOf('\n', p - 1) + 1;
+      var le = ta.value.indexOf('\n', p); if (le === -1) le = ta.value.length;
+      if (up && ls === 0 && p <= le) {
+        e.preventDefault();
+        this.moveVertical(true, false);
+        return true;
+      }
+      if (!up && le === ta.value.length && p >= ls) {
+        e.preventDefault();
+        this.moveVertical(false, true);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  Editor.prototype.onRawSrcInput = function (ta) {
+    var clamped = this.enforceRawSrcBoundary(ta);
+    this.autoGrow(ta);
+    var el = ta.closest('.mf-block');
+    if (el) {
+      var codeBox = el.querySelector('.mf-code-editor');
+      if (codeBox) {
+        clearTimeout(this._mermaidTimer);
+        var parsed = parseCodeRaw(ta.value);
+        codeBox._parsed = parsed;
+        codeBox.querySelector('.mf-lang-input').value = parsed.info;
+        codeBox.querySelector('.mf-code-area').value = parsed.body;
+        this.refreshCodeMirror(codeBox);
+      }
+      var mathBox = el.querySelector('.mf-math-editor');
+      if (mathBox) {
+        const mBody = MF.blockSyntax.mathSource(ta.value);
+        mathBox.querySelector('.mf-math-area').value = mBody;
+        this.refreshMathPreview(el, mBody);
+      }
+    }
+    var i = this.blockIndexFrom(ta);
+    if (i >= 0) {
+      if (i !== this.editing) this.viewport.invalidate(i);
+      if (clamped && this._rawHistoryStart && ta.value === this._rawHistoryStart.source) {
+        if (this.changed) {
+          this.changed = false;
+          if (this.window && this.window.onDirtyChange) this.window.onDirtyChange();
+        }
+        this.viewport.invalidate(i);
+        return;
+      }
+      this.markChanged();
+    }
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

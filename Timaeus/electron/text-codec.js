@@ -25,16 +25,21 @@ function describeEol(text) {
   return { dominantEol, mixedEol: counts.size > 1 };
 }
 
-function decodeText(bytes) {
+// Saving needs the old encoding and validity, but not a second copy of the
+// original UTF-8 text or an EOL histogram for content about to be replaced.
+function inspectText(bytes, preview = false) {
   const detected = Object.keys(boms).find(encoding => bytes.subarray(0, boms[encoding].length).equals(boms[encoding]));
   const encoding = detected || 'utf8';
   const body = detected ? bytes.subarray(boms[detected].length) : bytes;
   // Decode with replacement for preview, and validate the original bytes independently.
-  const text = encoding === 'utf8' ? body.toString('utf8') :
+  const text = encoding === 'utf8' ? (preview ? body.toString('utf8') : undefined) :
     new TextDecoder(encoding === 'utf16le' ? 'utf-16le' : 'utf-16be', { ignoreBOM: true }).decode(body);
   const lossy = encoding === 'utf8' ? !isUtf8(body) : !encodeText(text, { encoding }).equals(body);
-  return { text, format: { encoding, bom: !!detected, ...describeEol(text), lossy } };
+  const format = { encoding, bom: !!detected, lossy };
+  return preview ? { text, format: { ...format, ...describeEol(text) } } : format;
 }
+
+const decodeText = bytes => inspectText(bytes, true);
 
 function encodeText(text, { encoding = 'utf8', bom = false } = {}) {
   if (!Object.hasOwn(boms, encoding)) throw new Error('不支持的文件编码。');
@@ -43,4 +48,4 @@ function encodeText(text, { encoding = 'utf8', bom = false } = {}) {
   return bom ? Buffer.concat([boms[encoding], body]) : body;
 }
 
-module.exports = { decodeText, encodeText, describeEol };
+module.exports = { decodeText, encodeText, describeEol, inspectText };

@@ -97,7 +97,7 @@
     range.setEndBefore(close);
     const start = [range.startContainer,range.startOffset], end = [range.endContainer,range.endOffset];
     sel.setBaseAndExtent(...(reversed ? end : start),...(reversed ? start : end));
-    this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
+    this.markChanged(global.MF.editSession.STRUCTURAL_HISTORY);
     this.updateContext();
     return true;
   };
@@ -134,24 +134,14 @@
     if (!anchor || !view.contains(anchor)) return {};
     const owner = anchor.closest('pre.mf-pre,td,th,li,blockquote,.mf-fn-body');
     return {
-      anchor, owner, selected: !!sel.rangeCount && !sel.isCollapsed,
+      anchor, owner, host:anchor.closest('p,h1,h2,h3,h4,h5,h6'),
+      selected: !!sel.rangeCount && !sel.isCollapsed,
       pre: owner?.tagName === 'PRE' ? owner : null,
       cell: owner?.matches('td,th') ? owner : null,
       delimiter: anchor.closest('.mf-delimiter'),
       source: anchor.closest('.mf-comment,.mf-inline-html-raw,.mf-raw-delim'),
       note: anchor.closest('.mf-fn-body')
     };
-  };
-
-  // Only reached after the inline owner declined a collapsed deletion.
-  // Ask the nearest container once, never a list above a table or quote.
-  Editor.prototype.containerDeletion = function (view, sel, context, backward) {
-    const {anchor,owner,cell} = context;
-    if (cell) return this.richBoundary(cell, backward);
-    if (owner?.tagName === 'LI') return this.listBoundary(view,owner,backward);
-    if (owner?.tagName === 'BLOCKQUOTE') return this.deleteQuoteBoundary(view,sel,anchor,backward);
-    if (!owner) return this.deleteEmptySiblingParagraph(view,anchor,backward);
-    return false;
   };
 
   function offset(root, node, pos) {
@@ -194,7 +184,7 @@
       code.textContent = ta.value + '\u200b';
       sel.setBaseAndExtent(code.firstChild, ta.selectionStart, code.firstChild, ta.selectionEnd);
     }
-    this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
+    this.markChanged(global.MF.editSession.STRUCTURAL_HISTORY);
     this.keepTypewriterScroll();
   };
 })(typeof window !== 'undefined' ? window : globalThis);

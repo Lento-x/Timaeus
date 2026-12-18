@@ -60,7 +60,7 @@ function stopApp(child) {
   });
 }
 
-async function verifyPage(page, shot) {
+async function verifyPage(page, shot, document) {
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   let id = 0;
   const pending = new Map();
@@ -88,13 +88,13 @@ async function verifyPage(page, shot) {
       ws.onopen = () => { clearTimeout(timer); resolve(); };
       ws.onerror = () => { clearTimeout(timer); reject(new Error('DevTools connection failed')); };
     });
-    return await runChecks(send, shot);
+    return await runChecks(send, shot, document);
   } finally {
     ws.close();
   }
 }
 
-async function runChecks(send, shot) {
+async function runChecks(send, shot, document) {
   await send('Runtime.enable');
   await send('Page.enable');
   const metricsExpression = 'JSON.stringify({app:!!window.__app,blocks:window.__app?window.__app.blocks.length:0,nodes:window.__app?window.__app.virt.nodes.size:0,name:window.__app?window.__app.fileName:"",roundTrip:window.__app?(window.__app.serialize()===window.__app.originalText):false})';
@@ -134,6 +134,24 @@ async function runChecks(send, shot) {
   const source = sourceCheck.result.value;
   console.log('PACKAGED_SOURCE ' + JSON.stringify(source));
   if (!source || !source.changed || !source.restored || !source.roundTrip || !source.nodes || source.nodes >= 200) return 12;
+  // Only the private copy created by main is eligible for this write.
+  const saved = await send('Runtime.evaluate', {
+    expression:'('+(async expectedPath => {
+      const a = window.__app, pf = window.markflow, file = a.filePath;
+      if (file !== expectedPath) throw Error('Unexpected packaged test target');
+      const original = await pf.read(file);
+      const put = (text,version) => pf.save(file,text,version.mtimeMs,false,{expectedVersion:version,format:original.format});
+      const first = await put('> 验证保存\r\n',original.version);
+      if (!first?.ok) throw Error(JSON.stringify(first));
+      const stale = await put('不应写入',original.version);
+      const read = await pf.read(file);
+      const restored = await put(original.text,first.version);
+      return {ok:stale.code === 'external-modified' && read.text === '> 验证保存\r\n' &&
+        restored.ok && (await pf.read(file)).text === original.text};
+    }).toString()+')('+JSON.stringify(document)+')',awaitPromise:true,returnByValue:true
+  });
+  if (!saved.result?.value?.ok) throw Error(saved.exceptionDetails?.exception?.description || 'Packaged save failed');
+  console.log('PACKAGED_PASS save, reject stale revision and restore private 5 MB copy');
   const quotes = await send('Runtime.evaluate', {
     expression: '(' + (async () => {
       const a = window.__app;
@@ -193,7 +211,7 @@ async function runChecks(send, shot) {
       return result.result.value;
     },
     async sendKey(key, mods = []) {
-      const code = {Enter:13,Delete:46,Backspace:8,Z:90}[key];
+      const code = {Enter:13,End:35,Home:36,Delete:46,Backspace:8,Z:90}[key];
       const modifiers = (mods.includes('control') ? 2 : 0) | (mods.includes('shift') ? 8 : 0);
       for (const type of ['keyDown','keyUp']) {
         await send('Input.dispatchKeyEvent', {
@@ -256,6 +274,8 @@ async function runChecks(send, shot) {
   }).toString() + ')()');
   flow.rec('continuous source editor and outline', pane.folded === 1 && pane.liveCaret && pane.sourceCaret && pane.styled && pane.raw === '# 甲\n\n正文',pane);
   await require('./writing-flow')(flow);
+  await require('./paragraph-keys')(flow);
+  await require('./quote-boundaries')(flow);
   await require('./code-editing')(flow);
   await require('./content-boundaries')(flow);
   await require('./editing-phases')(flow);
@@ -306,7 +326,7 @@ async function main() {
     const page = await findPage(child, port, exe);
     if (!page) return 4;
     const shot = process.env.TIMAEUS_PACK_SHOT || path.join(__dirname, 'shots', '09-packaged-5MB.png');
-    return await verifyPage(page, shot);
+    return await verifyPage(page, shot, document);
   } finally {
     await stopApp(child);
     // Windows may release Chromium's profile handles after taskkill returns.

@@ -444,6 +444,7 @@ async function runSmoke() {
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
   async function editingCases() {
+    await require('./paragraph-keys.js')({run,sendKey,rec});
     await require('./editing-phases.js')({run, sendKey, rec});
     await require('./content-boundaries.js')({run, sendKey, rec});
     await require('./table-format.js')({run,rec,sendKey,sendMouseClick,sendMouseDrag,dialog,shots:SHOTS});
@@ -455,6 +456,16 @@ async function runSmoke() {
     await require('./quote-boundaries.js')({run, sendKey, rec});
     await require('./format-boundaries.js')({run, sendKey, rec});
     await require('./two-level-editing.js')({run, rec, sendKey, sendChars, sendMouseClick, clipboard, win, wait});
+  }
+  if (process.env.TIMAEUS_SMOKE_PARAGRAPHS === '1') {
+    await require('./content-boundaries.js')({run,sendKey,rec});
+    await require('./paragraph-keys.js')({run,sendKey,rec});
+    return finishSmoke();
+  }
+  if (process.env.TIMAEUS_SMOKE_QUOTES === '1') {
+    await require('./quote-boundaries.js')({run, sendKey, rec});
+    await require('./writing-flow.js')({run, sendKey, rec});
+    return finishSmoke();
   }
   if (process.env.TIMAEUS_SMOKE_EDITING === '1') {
     await editingCases();
@@ -2989,7 +3000,7 @@ async function runSmoke() {
     bsTyped === '退格回顶行',
     { navInit, navDown, navUp1, navUp2, navUp3, navUp4, navTyped, bsInit, bsStep1, bsStep2, bsStep3, bsStep4, bsTyped });
 
-  // Connected blockquote Enter continuation (> abc + Enter + d => > abc\n>\n> d) + nested + exit + Backspace merge
+  // Enter always continues. Backspace removes one level before a join.
   async function sendEnterKey() {
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' });
     win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' });
@@ -3025,7 +3036,7 @@ async function runSmoke() {
   await wait(50);
   await run('window.__app.editor.enter(0,{atStart:false})');
   await sendEnterKey();
-  await sendEnterKey();
+  await sendKey('Backspace');
   await sendChars('outer');
   const qStepOut = await run('window.__app.serialize()');
 
@@ -3033,7 +3044,7 @@ async function runSmoke() {
   await wait(50);
   await run('window.__app.editor.enter(0,{atStart:false})');
   await sendEnterKey();
-  await sendEnterKey();
+  await sendKey('Backspace');
   await sendChars('outside');
   const qExit = await run('window.__app.serialize()');
 
@@ -3041,16 +3052,18 @@ async function runSmoke() {
   await wait(50);
   await run('(function(){ var a=window.__app; a.editor.enter(0,{atStart:false}); var p2=document.querySelectorAll("#write blockquote p")[1]; a.editor.placeCaretInQuoteParagraph(p2, true); })()');
   await sendKey('Backspace');
+  const qLift = await run('window.__app.editor.snapshotEdit()?.text');
+  await sendKey('Backspace');
   const qMerge = await run('window.__app.serialize()');
 
-  rec('Enter inside blockquote keeps paragraphs connected via > lines, supports nested step-out, double-Enter exit & Backspace merge',
+  rec('Enter continues a quote, Backspace steps out one level before merging',
     qNewDoc.raw === '> abc\n>\n> d' && qNewDoc.bqCount === 1 && qNewDoc.pCount === 2 &&
     qThreeP === '> abc\n>\n> d\n>\n> e\n' &&
     qNested === '> > abc\n> >\n> > d\n' &&
     qStepOut === '> > abc\n>\n> outer\n' &&
     qExit === '> abc\n\noutside\n' &&
-    qMerge === '> abcd\n',
-    { qNewDoc, qThreeP, qNested, qStepOut, qExit, qMerge });
+    qLift === 'd\n' && qMerge === '> abcd\n',
+    { qNewDoc, qThreeP, qNested, qStepOut, qExit, qLift, qMerge });
 
   /* ============ Structural Typography Spacing & Immediate Bold Delimiter Unwrapping ============ */
   const structuredDoc = [
@@ -3402,8 +3415,8 @@ async function runSmoke() {
       const ps = [...view.querySelectorAll('blockquote p')];
       const ok = ps[n].contains(getSelection().anchorNode) && ps.every(p =>
         p.querySelectorAll(':scope > .mf-quote-marker').length === 1 && p.getBoundingClientRect().height > 10);
-      const undo = e.applyRichHistory('undo') && e.snapshotEdit().text;
-      const redo = e.applyRichHistory('redo') && e.snapshotEdit().text;
+      const undo = a.undo() && a.serialize();
+      const redo = a.redo() && a.serialize();
       e.commit(false);
       return { ok, undo, redo, raw: a.serialize() };
     }).toString() + ')(' + at + ')');
@@ -3452,12 +3465,12 @@ async function runSmoke() {
   rec('blockquote preserves blank lines visually and in Markdown across open, Enter, blur/save, Delete and typing',
     qBlankOpen.count === 4 && qBlankOpen.heights.every(h => h > 10) &&
     qBlankAfterBlur.raw === qBlankDoc && qBlankAfterBlur.count === 4 && qBlankAfterBlur.heights.every(h => h > 10) &&
-    qBlankCreated.raw === '> a\n>\n>\n>\n> b\n' && qBlankCreated.count === 4 &&
-    qBlankAfterDelete.raw === '> a\n>\n>\n> b\n' && qBlankAfterDelete.count === 3 &&
+    qBlankCreated.raw === '> a\n>\n> \n>\n> \n>\n> b\n' && qBlankCreated.count === 4 &&
+    qBlankAfterDelete.raw === '> a\n>\n> \n>\n> b\n' && qBlankAfterDelete.count === 3 &&
     qBlankTyped === '> a\n>\n> mid\n>\n> b\n',
     { qBlankOpen, qBlankAfterBlur, qBlankCreated, qBlankAfterDelete, qBlankTyped });
 
-  /* ============ Exiting Tall Blockquote via Double-Enter Must Not Jump Viewport ============ */
+  /* ============ Exiting a tall blockquote must not jump the viewport ============ */
   const tallQuoteDoc = [
     '# 标题一', '',
     Array(8).fill('前置段落内容，用来让引用块位于页面中部偏下位置，从而可以向下滚动越过引用块顶部。').join('\r\n\r\n'), '',
@@ -3478,7 +3491,7 @@ async function runSmoke() {
     return { qi: qi, st: Math.round(s.scrollTop), qTop: Math.round(qTop), qH: Math.round(qH), max: Math.round(s.scrollHeight - s.clientHeight) };
   })()`);
   await sendEnterKey();
-  await sendEnterKey();
+  await sendKey('Backspace');
   await wait(120);
   const qNoJumpAfter = await run(`(function(){
     var a = window.__app, s = a.dom.scroller;
@@ -3493,7 +3506,7 @@ async function runSmoke() {
       inView: edTop >= st && edTop <= st + s.clientHeight - 20
     };
   })()`);
-  rec('exiting a tall blockquote via double-Enter opens a non-quoted paragraph without jumping the viewport',
+  rec('exiting a tall blockquote via Enter and Backspace preserves the viewport',
     qNoJumpAfter.edType === 'paragraph' &&
     qNoJumpAfter.edIdx === qNoJumpInit.qi + 2 &&
     Math.abs(qNoJumpAfter.delta) <= 4 &&

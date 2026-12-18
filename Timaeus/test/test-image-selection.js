@@ -56,7 +56,8 @@ function fixture(t, mode = 'live', text = original) {
   editor.enter = (idx, opts) => {
     editor.editing = idx;
     editor.rich = editor.isRichBlock(doc.getBlock(idx));
-    carets.push(opts);
+    if (opts.placeCaret) opts.placeCaret(view);
+    else carets.push(opts);
   };
   editor.activeView = () => view;
   editor.pointAtCharOffset = (node, offset) => ({ node, offset });
@@ -211,7 +212,7 @@ for (const mode of ['live', 'source']) {
     assert.equal(f.doc.revision, before.revision + 1);
     assert.equal(f.doc.undoStack.length, 1);
     if (mode === 'source') assert.deepEqual(f.carets, [{ caretOffset: 7 + marker.length }]);
-    else assert.deepEqual(f.carets, [{ atStart: true }, 2]);
+    else assert.deepEqual(f.carets, [2]);
 
     const reopened = new MF.DocumentModel();
     reopened.load(expected);
@@ -265,7 +266,7 @@ test('live paste preserves partial endpoint Markdown and puts the caret after th
   (await f.saving).resolve({ src });
   assert.equal(await pending, true);
   assert.equal(f.doc.serialize(), '**alp**![图片](' + src + ')_ta_\n\ngamma');
-  assert.deepEqual(f.carets, [{ atStart: true }, 5]);
+  assert.deepEqual(f.carets, [5]);
   assert.ok(f.doc.undo());
   assert.equal(f.doc.serialize(), '**alpha**\n\n_beta_\n\ngamma');
 });
@@ -275,15 +276,16 @@ test('single-block live paste keeps the existing in-place insertion', async t =>
   const inserts = [];
   f.editor.clearDocSelection(false);
   f.editor.enter(0, { atStart: true });
-  f.editor.activeView().focus = () => {};
-  f.editor.ensureViewSelection = () => {};
-  f.editor.exec = (...args) => inserts.push(args);
-  f.editor.markChanged = () => { f.editor.changed = true; };
+  f.editor.insertImage = src => {
+    inserts.push(src);
+    f.editor.changed = true;
+    return true;
+  };
   const pending = f.paste();
   await f.finishRead();
   (await f.saving).resolve({ src });
   assert.equal(await pending, true);
-  assert.deepEqual(inserts, [['insertHTML', '<img class="mf-img" src="' + src + '" alt="图片">']]);
+  assert.deepEqual(inserts,[src]);
   assert.equal(f.editor.changed, true);
   assert.equal(f.doc.serialize(), original);
   assert.equal(f.doc.canUndo(), false);

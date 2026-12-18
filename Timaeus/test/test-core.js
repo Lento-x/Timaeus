@@ -17,7 +17,7 @@ const F = BT + BT + BT;
 require('../js/editor-widgets.js');
 for (const fence of ['~~~', F]) {
   const body = 'before\n' + fence + fence + '\nafter';
-  const raw = MF.Editor._internal.buildCodeRaw({ fence }, body, 'js');
+  const raw = MF.blockSyntax.buildCodeRaw({ fence }, body, 'js');
   const parsed = MF.lex(raw);
   eq('embedded closing fence stays inside one block ' + fence, parsed.blocks.length, 1);
   eq('fence retains marker and body ' + fence, raw, fence[0].repeat(7) + 'js\n' + body + '\n' + fence[0].repeat(7));
@@ -52,10 +52,17 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
   eq('source no indent does not touch history',MF.sourceFormat.plan('甲乙丙',1,2,'outdent'),null);
   eq('source quote inside list preserves continuation', source('olist','- > 甲\n  > 乙'),'1. > 甲\n   > 乙');
   eq('source nested fence body remains code',source('tasklist','- ~~~js\n  - a\n  ~~~'),'- ~~~js\n  - a\n  ~~~');
-  const join = MF.Editor._internal.joinText;
+  const join = MF.blockSyntax.joinText;
   eq('join Setext across mixed line endings', join('前文\n标题\r\n---\n','正文\r\n',true),'前文\n标题正文\r\n---\r\n');
   eq('join closed ATX heading',join('  ## 标题 ###  \r\n','正文',true),'  ## 标题正文 ###  ');
   eq('join code spans avoids a literal double backtick',join(BT+'甲'+BT+'\n',BT+'乙'+BT,false,{}),BT+'甲乙'+BT);
+  eq('join adjacent equal bold markers',join('**甲**','**乙**',false,{live:true}),'**甲乙**');
+  eq('join cannot extend a bare link',join('https://example.com','/path',false,{live:true}),null);
+  eq('join cannot turn prose into a bare link',join('https:/','/example.com',false,{live:true}),null);
+  eq('join cannot turn a link into an image',join('!','[甲](pic.png)',false,{live:true}),null);
+  eq('join cannot turn independent text into a link',join('[甲]','(url)',false,{live:true}),null);
+  eq('adjacent HTML and Markdown markers keep distinct attributes',
+    join('<strong class="a">甲</strong>','**乙**',false,{live:true}),'<strong class="a">甲</strong>**乙**');
   eq('join underscore emphasis retains both sides',join('__甲__\n','__乙__',false,{}),'__甲乙__');
   eq('join live underscore emphasis with marker metadata',
     join('__甲__\n','__乙__',false,{live:true}),'__甲乙__');
@@ -110,6 +117,18 @@ function formatAll(raw, kind, settings = {}) {
     '**A** | **B**\n---|---\n  **a\\|b** | **词**  | hidden\n**x** |');
   eq('table inside quote keeps its container', formatAll('> A|B\n> ---|---\n> C|D','bold'),
     '> **A**|**B**\n> ---|---\n> **C**|**D**');
+  for (const nl of ['\n','\r\n']) {
+    const source = ['正文','','[^n]: 脚注','','    > - [x] 任务','    > - 乙','','    ~~~','    原样','    ~~~'].join(nl);
+    const settings = {footnotes:true,tasks:true,mark:true,strike:true,html:true};
+    for (const [kind,open,close = open] of [['bold','**'],['italic','*'],['mark','=='],['strike','~~'],
+      ['code',BT],['underline','<u>','</u>']]) {
+      const expected = source.replace(/正文|脚注|任务|乙/g,word => open+word+close);
+      eq('format prose, footnote, nested quote and task '+kind+' '+nl.length,
+        formatAll(source,kind,settings),expected);
+      eq('unformat preserves prefix, task, fence and line endings '+kind+' '+nl.length,
+        formatAll(expected,kind,settings),source);
+    }
+  }
   eq('paragraph with initial underline remains editable', MF.lex('<u>甲</u> **乙**').blocks[0].type, 'paragraph');
   eq('multiline raw HTML remains a block', MF.lex('<u>\n甲\n</u>').blocks[0].type, 'html');
   const mixed = formatAll('**甲**及乙\n\n丙', 'bold');
@@ -1361,6 +1380,8 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('serializer writes all reference styles without resolved data or title', refMarkdown,
     '[**details**][ Read \t ME ] ![][SNAP] ![sNaP][] ![snap] [Read ME][] [Read ME]');
   const serializeInline = node => MF.viewToMarkdown({ childNodes: [node] }, { hadNewline: false });
+  eq('typing before a link leaves its unedited delimiters implicit',
+    serializeInline(makeInlineEl('A','乙',{href:'./page','data-mf-open':'['})), '[乙](./page)');
   eq('serializer preserves original markup in a collapsed label',
     serializeInline(makeRefNode('A', 'text', '__text__', 'collapsed', { 'data-mf-ref-original': 'text' })), '[__text__][]');
   for (const style of ['shortcut', 'collapsed']) {
@@ -1469,6 +1490,38 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('quote with 2 blank > lines renders 1 empty paragraph between a and b',
     R('> a\n>\n>\n> b\n'),
     '<blockquote class="mf-quote"><p class="mf-p">a</p><p class="mf-p"><br></p><p class="mf-p">b</p></blockquote>');
+  // Each set bit represents a paragraph containing text. An empty paragraph
+  // retains its space after the last marker across a render/serialize cycle.
+  for (let depth = 1; depth <= 4; depth++) {
+    const marker = '> '.repeat(depth);
+    for (const sep of ['\n','\n'+marker.trim()+'\n']) {
+      for (const parts of [['甲',''],['','乙'],['甲','','乙'],['甲','','','乙']]) {
+        const raw = parts.map(s => marker+s).join(sep), tight = sep === '\n';
+        const rows = [];
+        MF.visitQuote(raw.split('\n'),{},null,b => rows.push(b));
+        eq('quote tight boundaries '+JSON.stringify(raw),JSON.stringify(rows.map(b => !!b.tight)),
+          JSON.stringify(parts.map((_,i) => i > 0 && tight)));
+        let children = parts.map((s,i) => Object.assign(s ? makeQuoteP(s,marker) : makeEmptyQuoteP(marker),
+          {dataset:{mfQuoteEmpty:s ? undefined : '1', mfQuoteTight:rows[i].tight ? '1' : undefined}}));
+        for (let d = 0; d < depth; d++) children = [makeBq(children)];
+        eq('quote continuation round trip '+JSON.stringify(raw),
+          MF.viewToMarkdown({childNodes:children},{hadNewline:false}),raw);
+      }
+    }
+    for (let mask = 0; mask < 32; mask++) {
+      const parts = Array.from({length:5},(_,i) => mask & (1 << i) ? '文'+i : '');
+      const raw = parts.map(s => marker+s).join('\n'+marker.trim()+'\n');
+      const rows = [];
+      MF.visitQuote(raw.split('\n'),{},null,(b,node,d,start,end) => rows.push([d,start,end,b.type]));
+      eq('quote source spans '+depth+'/'+mask, JSON.stringify(rows),
+        JSON.stringify(parts.map((s,i) => [depth,2*i,2*i+1,s ? 'paragraph' : 'blank'])));
+      let children = parts.map(s => s ? makeQuoteP(s,marker) :
+        Object.assign(makeEmptyQuoteP(marker),{dataset:{mfQuoteEmpty:'1'}}));
+      for (let n = 0; n < depth; n++) children = [makeBq(children)];
+      eq('quote explicit blank round trip '+depth+'/'+mask,
+        MF.viewToMarkdown({childNodes:children},{hadNewline:false}),raw);
+    }
+  }
   eq('quote with 3 blank > lines renders 2 empty paragraphs between a and b',
     R('> a\n>\n>\n>\n> b\n'),
     '<blockquote class="mf-quote"><p class="mf-p">a</p><p class="mf-p"><br></p><p class="mf-p"><br></p><p class="mf-p">b</p></blockquote>');
@@ -1817,6 +1870,23 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('autosave resumes with the unsaved revision after the queue drains', autosave.text, 'Autosave after queue drains\n');
     autosave.finish({ mtime: 33 });
     eq('resumed autosave clears the saved revision', await app._savePromise && !app.dirty, true);
+
+    let notice;
+    app.showDialog = async options => { notice = options; return 'ok'; };
+    edit('Keep my draft');
+    const last = app.save({silent:true});
+    take('save').finish({code:'save-race',error:'conflict',recoveryPath:'/docs/previous.bak'});
+    eq('a late replacement keeps the draft dirty and displays the recovery path',
+      !await last && app.dirty && app.doc.serialize() === 'Keep my draft\n' &&
+      notice?.detail === '/docs/previous.bak',true);
+    eq('a late replacement pauses later autosaves',
+      !await app.save({silent:true}) && !writes.length,true);
+    app._setSavePause('');
+    notice = null;
+    const missingTarget = app.save({silent:true});
+    take('save').finish({code:'external-modified',error:'lost',observedVersion:null,recoveryPath:'/docs/retained.bak'});
+    eq('a missing target after publication shows the backup even during autosave',
+      !await missingTarget && app.dirty && notice?.detail === '/docs/retained.bak' && !!app._savePause,true);
   }
   await checkSaveRequests();
 
@@ -2079,7 +2149,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
 
     /* Raw-box single-block containment helpers (frontmatter / refdef / non-comment HTML) */
     require('../js/editor.js');
-    const H = MF.Editor._internal;
+    const H = MF.blockSyntax;
     const fmInfo = H.analyzeRawBlockBoundary('frontmatter', '---\ntitle: a\n---', false);
     ok('frontmatter boundary detects closing --- accurately',
       fmInfo.kind === 'frontmatter' && fmInfo.closed && fmInfo.closeStart === 13 && fmInfo.closeEnd === 16 && !fmInfo.allowBeforeEnter);

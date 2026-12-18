@@ -3,7 +3,7 @@
   'use strict';
 
   var MF = global.MF || (global.MF = {});
-  if (typeof module !== 'undefined' && module.exports) require('./edit-content.js');
+  if (typeof module !== 'undefined' && module.exports) { require('./edit-content.js'); require('./block-syntax.js'); }
   var BLOCK_TAGS = { P: 1, DIV: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, BLOCKQUOTE: 1, UL: 1, OL: 1, PRE: 1, TABLE: 1, HR: 1, DETAILS: 1 };
 
   function clean(text) { return String(text || '').replace(/[\u200b\u00a0]/g, function (c) { return c === '\u00a0' ? ' ' : ''; }); }
@@ -96,19 +96,19 @@
     return prefix + '[' + text + '][' + label + ']';
   }
 
-  function codeSpan(text) {
-    var body = clean(text).replace(/\n/g, ' ');
-    var runs = body.match(/`+/g) || [];
-    var max = 0;
-    for (var i = 0; i < runs.length; i++) max = Math.max(max, runs[i].length);
-    var fence = new Array(max + 2).join('`');
-    var pad = /^\s|\s$|^`|`$/.test(body) ? ' ' : '';
-    return fence + pad + body + pad + fence;
+  function codeSpan(el) {
+    const body = clean(el.textContent).replace(/\n/g,' ');
+    const left = el.getAttribute('data-mf-open'), right = el.getAttribute('data-mf-close');
+    if (left !== null && (!/^\x60+$/.test(left) || left !== (right ?? '\x60'))) {
+      return inlineDelimiters(el,body,'\x60','\x60');
+    }
+    // A retained fence may be too short after typing another backtick.
+    const {open,close} = MF.inline.codeMarkers(body,left?.length);
+    return open + body + close;
   }
 
   function mathText(node) {
-    var annotation = node.querySelector && node.querySelector('annotation[encoding="application/x-tex"]');
-    return clean(annotation ? annotation.textContent : node.textContent).trim();
+    return node.getAttribute('data-mf-tex') ?? clean(MF.editContent.extractMathTex(node)).trim();
   }
 
   function inlineDelimiters(el, content, open, close) {
@@ -177,8 +177,7 @@
     if (el.classList.contains('mf-raw-delim')) return clean(el.textContent);
     if (el.classList.contains('mf-inline-html-raw')) return tablePipes(clean(el.textContent), ctx);
     if (el.classList.contains('katex') || el.classList.contains('mf-math') || el.classList.contains('mf-math-inline')) {
-      var customTex = el.getAttribute('data-mf-tex');
-      var texBody = customTex !== null ? customTex : mathText(el);
+      const texBody = mathText(el);
       return inlineDelimiters(el, texBody.replace(/\$/g, '\\$'), '$', '$');
     }
     if (el.classList.contains('mf-fnref')) {
@@ -227,8 +226,7 @@
       return tablePipes(rawOpen, ctx) + rawContent + tablePipes(rawClose !== null ? rawClose : ('</' + tag.toLowerCase() + '>'), ctx);
     }
     if (tag === 'CODE') {
-      var code = el.hasAttribute('data-mf-open') ? inlineDelimiters(el, clean(el.textContent), '`', '`') : codeSpan(el.textContent);
-      return tablePipes(code, ctx);
+      return tablePipes(codeSpan(el),ctx);
     }
     if (tag === 'A') {
       var isOpen = el.hasAttribute('data-mf-open');
@@ -270,56 +268,37 @@
       href = tablePipes(href, ctx);
       var content = inlineChildren(el, ctx);
       if (isOpen) {
-        var open = el.getAttribute('data-mf-open'), sep = el.getAttribute('data-mf-sep'), close = el.getAttribute('data-mf-close');
+        // The editor only stores delimiters that changed. Typing beside
+        // "[" can leave the other two at their implicit defaults.
+        var open = el.getAttribute('data-mf-open'), sep = el.getAttribute('data-mf-sep') ?? '](', close = el.getAttribute('data-mf-close') ?? ')';
         if (!open || !sep || !close) return content;
         return open + content + sep + href + titleSuffix(el) + close;
       }
       return '[' + content + '](' + (href || '') + titleSuffix(el) + ')';
     }
 
-    var isStrong = tag === 'STRONG' || tag === 'B';
-    var isEm = tag === 'EM' || tag === 'I';
-    var isU = tag === 'U';
-    var isDel = tag === 'DEL' || tag === 'S' || tag === 'STRIKE';
-    var isMark = tag === 'MARK';
-    var spanBold = false, spanItalic = false, spanDel = false, spanMark = false;
-    if (tag === 'SPAN' || tag === 'FONT') {
-      var style = el.style || {};
-      spanBold = /bold|[6-9]00/i.test(style.fontWeight || '');
-      spanItalic = /italic/i.test(style.fontStyle || '');
-      spanDel = /line-through/i.test(style.textDecoration || style.textDecorationLine || '');
-      spanMark = !!(style.backgroundColor && el.hasAttribute && el.hasAttribute('data-mf-mark'));
+    const spec = MF.inline.byTag[tag];
+    if (spec) {
+      if (ctx?.['in_'+spec.kind]) return inlineChildren(el,ctx);
+      const content = inlineChildren(el,{...ctx,['in_'+spec.kind]:true});
+      return content && inlineDelimiters(el,content,spec.open,spec.close);
     }
-    var addStrong = (isStrong || spanBold) && !(ctx && ctx.inStrong);
-    var addEm = (isEm || spanItalic) && !(ctx && ctx.inEm);
-    var addU = isU && !(ctx && ctx.inU);
-    var addDel = (isDel || spanDel) && !(ctx && ctx.inDel);
-    var addMark = (isMark || spanMark) && !(ctx && ctx.inMark);
-    var childCtx = ctx;
-    if (addStrong || addEm || addU || addDel || addMark) {
-      childCtx = Object.assign({}, ctx);
-      if (addStrong) childCtx.inStrong = true;
-      if (addEm) childCtx.inEm = true;
-      if (addU) childCtx.inU = true;
-      if (addDel) childCtx.inDel = true;
-      if (addMark) childCtx.inMark = true;
-    }
-
-    var content = inlineChildren(el, childCtx);
-    if (!content) return '';
-    if (isStrong) return (ctx && ctx.inStrong) ? content : inlineDelimiters(el, content, '**', '**');
-    if (isEm) return (ctx && ctx.inEm) ? content : inlineDelimiters(el, content, '*', '*');
-    if (isU) return (ctx && ctx.inU) ? content : inlineDelimiters(el, content, '<u>', '</u>');
-    if (isDel) return (ctx && ctx.inDel) ? content : inlineDelimiters(el, content, '~~', '~~');
-    if (isMark) return (ctx && ctx.inMark) ? content : inlineDelimiters(el, content, '==', '==');
-    if (tag === 'KBD') return '<kbd>' + content + '</kbd>';
-    if (tag === 'SUP' && !el.classList.contains('mf-fnref')) return '<sup>' + content + '</sup>';
-    if (tag === 'SUB') return '<sub>' + content + '</sub>';
     if (tag === 'SPAN' || tag === 'FONT') {
-      if (addStrong) content = '**' + content + '**';
-      if (addEm) content = '*' + content + '*';
-      if (addDel) content = '~~' + content + '~~';
-      if (addMark) content = '==' + content + '==';
+      const active = MF.inline.styleKinds(el).filter(kind => !ctx?.['in_'+kind]);
+      if (!active.length) return inlineChildren(el,ctx);
+      const nested = {...ctx};
+      for (const kind of active) nested['in_'+kind] = true;
+      let text = inlineChildren(el,nested);
+      for (const kind of active) {
+        const {open,close} = MF.inline.formats[kind];
+        if (text) text = open + text + close;
+      }
+      return text;
+    }
+    var content = inlineChildren(el,ctx);
+    if (content && (tag === 'KBD' || tag === 'SUB' || (tag === 'SUP' && !el.classList.contains('mf-fnref')))) {
+      const name = tag.toLowerCase();
+      return '<'+name+'>'+content+'</'+name+'>';
     }
     return content;
   }
@@ -345,18 +324,15 @@
     return out.join('');
   }
 
+  MF.inlineMarkdown = inlineChildren;
+
   function fencedCode(text, lang, head) {
     var body = clean(text);
     var m = /^( {0,3})(\x60{3,}|~{3,})(.*)$/.exec(head || '');
     var indent = m ? m[1] : '';
-    var original = m ? m[2] : '\x60\x60\x60';
-    var marker = original[0];
-    var runs = body.match(marker === '~' ? /~+/g : /\x60+/g) || [];
-    var size = original.length;
-    for (var run of runs) size = Math.max(size, run.length + 1);
-    var fence = indent + marker.repeat(size);
-    if (indent) body = body.replace(/^/gm, indent);
-    return fence + (m ? m[3] : lang || '') + '\n' + body + '\n' + fence + '\n\n';
+    if (indent) body = body.replace(/^/gm,indent);
+    const parsed = m && {fenced:true,indent,fence:m[2],info:m[3].trim(),infoSource:m[3]};
+    return MF.blockSyntax.buildCodeRaw(parsed,body,parsed ? parsed.info : lang) + '\n\n';
   }
 
   // A contenteditable marker can acquire text, images or inline markup during
@@ -436,11 +412,17 @@
         if (sub) segs.push({ text: sub.text, firstDepth: sub.firstDepth, lastDepth: sub.lastDepth, empty: false });
       } else if (child.nodeType === 1 && child.tagName === 'P') {
         var pDepth = quoteDepthOf(child.querySelector(':scope > .mf-quote-marker'), depth);
-        var pText = quoteLines(inlineChildren(child, ctx), quotePrefixForDepth(pDepth));
+        // A real trailing newline in a paragraph survives deletion of the
+        // last character on its continuation. Only a placeholder BR is empty.
+        const bodyText = inlineChildren(child, ctx);
+        const prefix = quotePrefixForDepth(pDepth);
+        const pText = bodyText && prefix + bodyText.replace(/\n/g,'\n'+prefix);
+        const tight = child.dataset?.mfQuoteTight;
         if (pText) {
-          segs.push({ text: pText, firstDepth: pDepth, lastDepth: pDepth, empty: false });
+          segs.push({ text: pText, firstDepth: pDepth, lastDepth: pDepth, empty: false, tight });
         } else if (pDepth > 0) {
-          segs.push({ text: quotePrefixForDepth(pDepth).trim(), firstDepth: pDepth, lastDepth: pDepth, empty: true });
+          const explicit = child.dataset?.mfQuoteEmpty;
+          segs.push({text:explicit ? prefix : prefix.trim(), firstDepth:pDepth, lastDepth:pDepth, empty:!explicit, tight});
         }
       } else if (child.nodeType === 1) {
         var body = block(child, ctx);
@@ -451,33 +433,17 @@
     }
     flushInline();
     if (!segs.length) return null;
-    var parts = [];
-    for (var k = 0; k < segs.length; ) {
-      if (!segs[k].empty) {
-        if (k > 0 && !segs[k - 1].empty) {
-          var sepDepth = Math.min(depth, segs[k - 1].lastDepth, segs[k].firstDepth);
-          parts.push(sepDepth > 0 ? ('\n' + quotePrefixForDepth(sepDepth).trim() + '\n') : '\n\n');
-        }
-        parts.push(segs[k].text);
-        k++;
-        continue;
+    const parts = [];
+    const lastText = segs.findLastIndex(s => !s.empty);
+    for (let i = 0; i < segs.length; i++) {
+      const cur = segs[i], prev = segs[i-1];
+      if (prev) {
+        const shared = Math.min(depth, prev.lastDepth, cur.firstDepth);
+        // A legacy run of bare blank markers shares one paragraph separator.
+        const separate = !cur.tight && !prev.empty && i <= lastText;
+        parts.push(!shared ? '\n\n' : separate ? '\n' + quotePrefixForDepth(shared).trim() + '\n' : '\n');
       }
-      var end = k;
-      while (end < segs.length && segs[end].empty) end++;
-      var prevD = k > 0 ? segs[k - 1].lastDepth : -1;
-      var nextD = end < segs.length ? segs[end].firstDepth : -1;
-      if (prevD > 0 && nextD > 0) {
-        var gapDepth = Math.min(prevD, nextD, segs[k].firstDepth);
-        parts.push('\n' + quotePrefixForDepth(gapDepth).trim() + '\n');
-      } else if (prevD >= 0) {
-        parts.push(prevD > 0 ? '\n' : '\n\n');
-      }
-      for (var m = k; m < end; m++) {
-        if (m > k) parts.push('\n');
-        parts.push(segs[m].text);
-      }
-      if (nextD >= 0) parts.push(nextD > 0 ? '\n' : '\n\n');
-      k = end;
+      parts.push(cur.text);
     }
     return {
       text: parts.join(''),
@@ -494,23 +460,17 @@
   // Fences and tables have source spelling (and possibly extra table cells)
   // that the rendered object cannot reconstruct when a sibling is unquoted.
   MF.snapshotQuoteObjects = function (quote, lines, ctx) {
-    var objects = quote.querySelectorAll(':scope > .mf-code-wrap, :scope > .mf-mermaid, :scope > .mf-table-wrap');
-    if (!objects.length) return;
-    var inner = lines.map(function (line) { return line.replace(/^ {0,3}>[ \t]?/, ''); });
-    var li = new MF.LineIndex(inner.join('\n'));
-    var blocks = MF.scan(li, 0, li.count, [], 1, ctx).filter(function (b) { return b.type === 'code' || b.type === 'table'; });
-    if (objects.length !== blocks.length) return;
-    objects.forEach(function (node, i) {
-      var b = blocks[i];
-      if ((b.type === 'table') !== node.classList.contains('mf-table-wrap')) return;
-      var source = inner.slice(b.start, b.end).join('\n');
-      var baseline = block(node, ctx);
-      if (baseline === source + '\n\n') return;
-      node.dataset.mfQuoteSource = source;
-      node.dataset.mfQuoteBaseline = baseline;
+    MF.visitQuote(lines,ctx,quote,(b,node,depth,start,end,inner) => {
+      if ((b.type !== 'code' && b.type !== 'table') ||
+          !node.matches('.mf-code-wrap,.mf-mermaid,.mf-table-wrap')) return;
+      const source = inner.slice(b.start,b.end).join('\n');
+      const baseline = block(node,ctx);
+      if (baseline !== source + '\n\n') {
+        node.dataset.mfQuoteSource = source;
+        node.dataset.mfQuoteBaseline = baseline;
+      }
     });
   };
-
   function itemMarker(item, ordered, number) {
     const original = item.getAttribute?.('data-mf-prefix');
     const m = original != null && /^( {0,3})(?:(\d{1,9})([.)])|([-+*]))([ \t]*)$/.exec(original);
@@ -737,8 +697,7 @@
         return tbl ? table(tbl, ctx) : '';
       }
       if (el.classList.contains('mf-math-block') || el.hasAttribute('data-mf-math')) {
-        var blkTex = el.getAttribute('data-mf-tex');
-        return '$$\n' + (blkTex !== null ? blkTex : mathText(el)) + '\n$$\n\n';
+        return '$$\n' + mathText(el) + '\n$$\n\n';
       }
       if (el.classList.contains('mf-html')) return (el.classList.contains('mf-html-source') ? el.textContent : el.innerHTML) + '\n\n';
       var hasBlock = false;

@@ -67,5 +67,262 @@
     return false;
   }
 
-  MF.editContent = {hasContent, hasSide, explicitBreak, terminalBreak};
+  function fragmentVisibleText(frag) {
+    var ignore = frag.querySelectorAll('.mf-quote-marker, .mf-delimiter, .mf-table-tools, .mf-fn-label, .mf-fn-back');
+    for (var i = 0; i < ignore.length; i++) ignore[i].remove();
+    return (frag.textContent || '').replace(/\u200b/g, '');
+  }
+
+  var RICH_BLOCK_TAG_RE = /^(P|DIV|H[1-6]|BLOCKQUOTE|UL|OL|PRE|TABLE|HR|DETAILS)$/;
+  function isMeaningfulInlineNode(node) {
+    return node.nodeType === 1 || (node.nodeType === 3 && node.nodeValue.replace(/\u200b/g, '').trim() !== '');
+  }
+
+  function restoreSelectionPoints(sel, aNode, aOff, fNode, fOff) {
+    if (sel.setBaseAndExtent) {
+      sel.setBaseAndExtent(aNode, aOff, fNode, fOff);
+      return;
+    }
+    var r = document.createRange();
+    r.setStart(aNode, aOff);
+    r.setEnd(fNode, fOff);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
+  function wrapInlineRunsInParagraphs(container, preserveSpaces = false) {
+    if (!container || !container.childNodes || !container.childNodes.length) return false;
+    var nodes = Array.prototype.slice.call(container.childNodes);
+    const useful = preserveSpaces ? n => n.nodeType === 1 || (n.nodeType === 3 && visibleTextLength(n.data)) : isMeaningfulInlineNode;
+    var hasBlock = false, hasInline = false;
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.nodeType === 1 && RICH_BLOCK_TAG_RE.test(n.tagName)) hasBlock = true;
+      else if (useful(n)) hasInline = true;
+    }
+    if (!hasInline) return false;
+
+    var sel = global.getSelection ? global.getSelection() : null;
+    var saved = (sel && sel.rangeCount && container.contains(sel.anchorNode) && container.contains(sel.focusNode))
+      ? { aNode: sel.anchorNode, aOff: sel.anchorOffset, fNode: sel.focusNode, fOff: sel.focusOffset }
+      : null;
+
+    var run = [], runStart = 0;
+    function flushRun() {
+      if (!run.length) return;
+      var meaningful = !hasBlock || run.some(useful);
+      if (meaningful) {
+        var p = document.createElement('p');
+        p.className = 'mf-p';
+        container.insertBefore(p, run[0]);
+        if (saved) {
+          if (saved.aNode === container && saved.aOff >= runStart && saved.aOff <= runStart + run.length) {
+            saved.aNode = p; saved.aOff -= runStart;
+          }
+          if (saved.fNode === container && saved.fOff >= runStart && saved.fOff <= runStart + run.length) {
+            saved.fNode = p; saved.fOff -= runStart;
+          }
+        }
+        for (var k = 0; k < run.length; k++) p.appendChild(run[k]);
+      }
+      run = [];
+    }
+
+    for (var j = 0; j < nodes.length; j++) {
+      var ch = nodes[j];
+      if (ch.nodeType === 1 && RICH_BLOCK_TAG_RE.test(ch.tagName)) {
+        flushRun();
+      } else {
+        if (!run.length) runStart = j;
+        run.push(ch);
+      }
+    }
+    flushRun();
+
+    if (saved && sel && container.contains(saved.aNode) && container.contains(saved.fNode)) {
+      try { restoreSelectionPoints(sel, saved.aNode, saved.aOff, saved.fNode, saved.fOff); } catch (_) {}
+    }
+    return true;
+  }
+
+  function visibleTextLength(text) {
+    return text.indexOf('\u200b') < 0 ? text.length : text.replace(/\u200b/g, '').length;
+  }
+
+  var EDITOR_CHROME_CLASSES = ['mf-delimiter', 'mf-quote-marker', 'mf-table-tools', 'mf-code-bar', 'mf-fn-label', 'mf-fn-back', 'mf-hash', 'mf-src-gutter', 'mf-comment-toggle'];
+  var EDITOR_CHROME_SELECTOR = '.' + EDITOR_CHROME_CLASSES.join(', .');
+  var DOC_SELECTION_SKIP = EDITOR_CHROME_SELECTOR + ', .mf-frontmatter > summary, .mf-refdef > summary, .mf-refdef-edit, script, style';
+  var SELECTION_ATOM = '.mf-math-block, .mf-math-inline, .katex, img, hr, br';
+
+  function isEditorChromeElement(el) {
+    if (!el || el.nodeType !== 1 || !el.classList) return false;
+    for (var i = 0; i < EDITOR_CHROME_CLASSES.length; i++) {
+      if (el.classList.contains(EDITOR_CHROME_CLASSES[i])) return true;
+    }
+    return false;
+  }
+
+
+  function extractMathTex(node) {
+    var tex = node.getAttribute('data-mf-tex');
+    if (tex !== null) return tex;
+    var ann = node.querySelector && node.querySelector('annotation[encoding="application/x-tex"]');
+    return ann ? (ann.textContent || '') : (node.textContent || '');
+  }
+
+
+  function inlineMathNode(tex,opts) {
+    const box = document.createElement('span');
+    box.innerHTML = MF.inline.renderMath(tex,opts);
+    const node = box.firstElementChild;
+    node.contentEditable = 'false';
+    node.dataset.mfTex = tex;
+    return node;
+  }
+
+  function markerOwner(view,span) {
+    const id = span?.getAttribute('data-mf-for');
+    return id ? view.querySelector('[data-mf-inline-id="' + CSS.escape(id) + '"]') : null;
+  }
+
+  function atomText(node) {
+    if (node.tagName === 'IMG') return node.getAttribute('alt') || '';
+    if (node.tagName === 'HR') return '---';
+    if (node.tagName === 'BR') return '\n';
+    return extractMathTex(node);
+  }
+
+  // Walk both directions over the same units. Math and images have visible
+  // text but can only be addressed before or after the element by a DOM Range.
+  function walkSelectionText(parent, visit) {
+    for (var node = parent.firstChild, i = 0; node; node = node.nextSibling, i++) {
+      if (node.nodeType === 3) {
+        if (visit(node, node.nodeValue, i, false)) return true;
+      } else if (node.nodeType === 1 && !node.matches(DOC_SELECTION_SKIP)) {
+        if (node.matches(SELECTION_ATOM)) {
+          if (visit(node, atomText(node), i, true)) return true;
+        } else if (walkSelectionText(node, visit)) return true;
+      }
+    }
+    return false;
+  }
+
+  // Measure several non-overlapping descendants in one walk, with the same
+  // chrome filtering and atomic offsets used by pointAtCharOffset.
+  function selectionSpans(root, elements) {
+    const targets = new Map(elements.map(el => [el, null]));
+    let offset = 0;
+    walkSelectionText(root, (leaf, value, index, atom) => {
+      const start = offset, length = visibleTextLength(value);
+      offset += atom ? Math.max(1, length) : length;
+      for (let el = leaf; el && el !== root; el = el.parentNode) {
+        if (!targets.has(el)) continue;
+        const span = targets.get(el);
+        if (span) span.end = offset;
+        else targets.set(el, {start, end: offset});
+        break;
+      }
+    });
+    return Array.from(targets.values());
+  }
+
+  // A quote splice may turn a standalone blank into a continuation of the
+  // preceding paragraph. Locate its line using rendered text, not Markdown
+  // character counts (formatting markers and links have different widths).
+  function pointAtLineStart(view, line) {
+    let point;
+    walkSelectionText(view,(leaf,value,index,atom) => {
+      if (atom) {
+        if (leaf.tagName !== 'BR' || leaf.hasAttribute('data-mf-raw-br') || --line) return false;
+        point = {node:leaf.parentNode,offset:index+1};
+      } else {
+        for (let at = value.indexOf('\n'); at >= 0; at = value.indexOf('\n',at+1)) {
+          if (--line) continue;
+          point = {node:leaf,offset:at+1};
+          break;
+        }
+      }
+      return !!point;
+    });
+    return point;
+  }
+
+  function charOffsetAtPoint(view, node, offset) {
+    if (!view || !node || !view.contains(node)) return 0;
+    var prefix = document.createRange();
+    prefix.setStart(view, 0);
+    prefix.setEnd(node, offset);
+    var length = 0;
+    walkSelectionText(view, function (leaf, value, index, atom) {
+      if (!atom && leaf === node) {
+        length += visibleTextLength(value.slice(0, offset));
+        return true;
+      }
+      if (atom && leaf.contains(node)) {
+        if (offset > 0) length += Math.max(1, visibleTextLength(value));
+        return true;
+      }
+      var end = atom ? prefix.comparePoint(leaf.parentNode, index + 1) : prefix.comparePoint(leaf, value.length);
+      if (end > 0) return true;
+      length += atom ? Math.max(1, visibleTextLength(value)) : visibleTextLength(value);
+      return false;
+    });
+    return length;
+  }
+
+  function pointAtCharOffset(view, targetOffset) {
+    if (!view) return null;
+    if (targetOffset === Infinity) return { node: view, offset: view.childNodes.length };
+    var remaining = Math.max(0, targetOffset);
+    var point = { node: view, offset: 0 };
+    walkSelectionText(view, function (leaf, value, index, atom) {
+      var length = visibleTextLength(value);
+      if (atom) {
+        length = Math.max(1, length);
+        point = { node: leaf.parentNode, offset: index + (remaining > length / 2 ? 1 : 0) };
+      } else {
+        var offset = Math.min(remaining, length);
+        if (value.length !== length) {
+          offset = 0;
+          var count = 0;
+          while (offset < value.length && count < remaining) {
+            if (value.charCodeAt(offset++) !== 0x200b) count++;
+          }
+        }
+        point = { node: leaf, offset: offset };
+      }
+      if (remaining <= length) return true;
+      remaining -= length;
+      return false;
+    });
+    return point;
+  }
+
+  function cloneRangeWithInlineAncestors(range, stopContainer) {
+    var frag = range.cloneContents();
+    var cur = range.commonAncestorContainer;
+    if (cur && cur.nodeType === 3) cur = cur.parentElement;
+    var wrappers = [];
+    while (cur && cur !== stopContainer && !RICH_BLOCK_TAG_RE.test(cur.tagName)) {
+      if (cur.classList && (cur.classList.contains('mf-view') || cur.classList.contains('mf-block'))) break;
+      if (isEditorChromeElement(cur)) break;
+      var t = cur.tagName;
+      if (MF.inline.isWrapper(t) || cur.hasAttribute('data-mf-raw-open')) {
+        if (!(t === 'CODE' && cur.parentElement && cur.parentElement.tagName === 'PRE')) wrappers.push(cur);
+      }
+      cur = cur.parentElement;
+    }
+    var out = frag;
+    for (var w = 0; w < wrappers.length; w++) {
+      var clone = wrappers[w].cloneNode(false);
+      clone.appendChild(out);
+      out = clone;
+    }
+    return out;
+  }
+
+  MF.editContent = Object.freeze({charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,
+    cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,explicitBreak,terminalBreak,fragmentVisibleText,
+    RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,restoreSelectionPoints,wrapInlineRunsInParagraphs,
+    visibleTextLength,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -7,17 +7,120 @@
   var MF = global.MF;
   var Editor = MF && MF.Editor;
   if (!Editor) return;
-  var H = Editor._internal;
-  var STRUCTURAL_HISTORY = H.STRUCTURAL_HISTORY;
-  var RICH_HISTORY_LIMIT = H.RICH_HISTORY_LIMIT;
-  var RICH_HISTORY_SKIP = H.RICH_HISTORY_SKIP;
-  var RICH_FIXED_CONTENT = H.RICH_FIXED_CONTENT;
-  var cleanDelimiterVal = H.cleanDelimiterVal;
-  var isPairedInlineOwner = H.isPairedInlineOwner;
-  var inlineDefaultDelimiters = H.inlineDefaultDelimiters;
-  var restoreSelectionPoints = H.restoreSelectionPoints;
-  var visibleTextLength = H.visibleTextLength;
+  const {STRUCTURAL_HISTORY,RICH_HISTORY_LIMIT,RICH_HISTORY_SKIP,RICH_FIXED_CONTENT} = MF.editSession;
+  const {cleanDelimiterVal,clearMarkerDefaults} = MF.markers;
+  const {restoreSelectionPoints,visibleTextLength} = MF.editContent;
 
+  // Each plain edit is one replacement relative to the initial text.
+  // No chains to replay, so trimming or branching history cannot orphan it.
+  function plainText(view) {
+    const p = view.firstChild;
+    if (!p || p.nextSibling || p.tagName !== 'P' || p.className !== 'mf-p' ||
+        p.attributes.length !== 1 || p.childElementCount) return;
+    return p.textContent.replace(/\u200b/g,'');
+  }
+
+  function patched(base,change) {
+    return base.slice(0,change.from) + change.insert + base.slice(change.to);
+  }
+
+  // A layout is shared across consecutive edits until an element, attribute
+  // or text boundary changes. Never keep DOM nodes or a chain of patches.
+  const supported = /^(?:P|H[1-6]|DIV|BLOCKQUOTE|UL|OL|LI|INPUT|BR|HR|SPAN|A|IMG|STRONG|B|EM|I|S|DEL|STRIKE|U|MARK|CODE|SUP|SUB|PRE|TABLE|THEAD|TBODY|TR|TH|TD)$/;
+  function captureLayout(root,previous) {
+    if (root.querySelector('.katex,[data-mf-raw-open],[data-mf-raw-html],.mf-html,.mf-comment')) return;
+    const children = [], values = [];
+    let size = 0;
+    function walk(parent,at) {
+      for (const n of parent.childNodes) {
+        if (n.nodeType === 3) {
+          children.push({at,slot:values.length});
+          values.push(n.data);
+          size += n.length;
+        } else {
+          if (n.nodeType !== 1 || !supported.test(n.tagName)) return false;
+          const attrs = [];
+          size += n.tagName.length*2 + 5;
+          for (const a of n.attributes) {
+            // Attribute names from arbitrary HTML need not be valid for setAttribute.
+            if (!/^[a-zA-Z_][\w.:-]*$/.test(a.name) || /^on/i.test(a.name)) return false;
+            attrs.push(a.name,a.value);
+            size += a.name.length + a.value.length + 4;
+          }
+          const index = children.length;
+          children.push({at,tag:n.tagName,attrs});
+          if (!walk(n,index)) return false;
+        }
+      }
+      return true;
+    }
+    if (!walk(root,-1)) return;
+    const same = previous && previous.children.length === children.length && children.every((node,i) => {
+      const old = previous.children[i];
+      return node.at === old.at && node.tag === old.tag && node.slot === old.slot && sameArray(node.attrs,old.attrs);
+    });
+    const layout = same ? previous : {children,base:values};
+    const edits = [];
+    if (same) for (let i = 0; i < values.length; i++) {
+      if (values[i] !== layout.base[i]) edits.push({slot:i,...difference(layout.base[i],values[i])});
+    }
+    return {layout,edits,size};
+  }
+
+  function fieldValues(entry) {
+    const fields = entry.layout.base.slice();
+    for (const edit of entry.edits) fields[edit.slot] = patched(fields[edit.slot],edit);
+    return fields;
+  }
+
+  function textOf(hist,entry) {
+    if (entry.layout) return fieldValues(entry).join('');
+    return entry.change ? patched(hist.entries[0].text,entry.change) : entry.text;
+  }
+
+  function sameContent(hist,current,next) {
+    if (next.plain) return current.plain && textOf(hist,current) === next.text;
+    if (!next.layout) return next.html === current.html;
+    return current.layout === next.layout && current.edits.length === next.edits.length &&
+      current.edits.every((a,i) => {
+        const b = next.edits[i];
+        return a.slot === b.slot && a.from === b.from && a.to === b.to && a.insert === b.insert;
+      });
+  }
+
+  function restoreEntry(root,hist,entry) {
+    const doc = root.ownerDocument;
+    if (entry.layout) {
+      const values = fieldValues(entry), nodes = [], fragment = doc.createDocumentFragment();
+      for (const {at,tag,attrs,slot} of entry.layout.children) {
+        const node = tag ? doc.createElement(tag) : doc.createTextNode(values[slot]);
+        if (tag) for (let i = 0; i < attrs.length; i += 2) node.setAttribute(attrs[i],attrs[i+1]);
+        (nodes[at] || fragment).appendChild(node);
+        nodes.push(node);
+      }
+      root.replaceChildren(fragment);
+    } else if (entry.plain) {
+      const p = doc.createElement('p');
+      p.className = 'mf-p';
+      p.textContent = textOf(hist,entry);
+      root.replaceChildren(p);
+    } else root.innerHTML = entry.html;
+  }
+
+  Editor.prototype.startRichHistory = function (idx,view) {
+    const first = this.captureRichSnapshot(view);
+    // A cursor movement without a DOM change needs only logical points.
+    // takeRecords also sees mutations in the current input event, before
+    // the observer's microtask. Actual writes always capture fresh content.
+    this._richHistory?.observer?.disconnect();
+    const hist = this._richHistory = {idx,entries:[first],pos:0,lastAt:0,lastKind:null};
+    if (!global.MutationObserver) return;
+    hist.observer = new global.MutationObserver(() => { hist.dirty = true; });
+    hist.observer.observe(view,{subtree:true,childList:true,characterData:true,attributes:true});
+  };
+
+  // HTML serialization joins adjacent text nodes and drops empty ones. Use the
+  // same logical children for caret paths, even when a live marker splits text.
   function richHistoryChildren(parent) {
     var children = [];
     for (var node = parent.firstChild, i = 0; node; node = node.nextSibling, i++) {
@@ -60,7 +163,9 @@
     return path && node;
   }
 
-  Editor.prototype.captureRichHtml = function (view) {
+  function captureContent(view,previous) {
+    const plain = plainText(view);
+    if (plain !== undefined) return {plain:true,text:plain,structure:'-1:P'};
     var clone = view.cloneNode(true);
     clone.querySelectorAll(RICH_HISTORY_SKIP).forEach(function (el) { el.remove(); });
     var structure = [], indices = new Map([[clone, -1]]);
@@ -70,23 +175,7 @@
       el.removeAttribute('contenteditable');
       el.classList.remove('mf-has-markers', 'mf-inline-context', 'mf-comment-expanded');
       if (!el.classList.length) el.removeAttribute('class');
-      if (el.hasAttribute('data-mf-raw-open')) {
-        if (el.getAttribute('data-mf-raw-close') === '</' + el.tagName.toLowerCase() + '>') {
-          el.removeAttribute('data-mf-raw-close');
-        }
-      } else if (isPairedInlineOwner(el) || el.classList.contains('mf-fnref')) {
-        var defaults = inlineDefaultDelimiters(el);
-        if (el.getAttribute('data-mf-open') === defaults.open) el.removeAttribute('data-mf-open');
-        if (el.getAttribute('data-mf-close') === defaults.close) el.removeAttribute('data-mf-close');
-      } else if (el.tagName === 'A' && el.getAttribute('data-mf-autolink') === 'angle') {
-        if (el.getAttribute('data-mf-open') === '<') el.removeAttribute('data-mf-open');
-        if (el.getAttribute('data-mf-close') === '>') el.removeAttribute('data-mf-close');
-      } else if (el.tagName === 'A' && el.hasAttribute('data-mf-ref')) {
-        var rStyle = el.getAttribute('data-mf-ref-style') || 'full';
-        if (el.getAttribute('data-mf-open') === '[') el.removeAttribute('data-mf-open');
-        if (rStyle === 'full' && el.getAttribute('data-mf-sep') === '][') el.removeAttribute('data-mf-sep');
-        if (el.getAttribute('data-mf-close') === (rStyle === 'collapsed' ? '][]' : ']')) el.removeAttribute('data-mf-close');
-      }
+      clearMarkerDefaults(el);
       if (el.matches('input.mf-task')) el.toggleAttribute('checked', el.checked);
       // Quote markers carry the serializer's per-paragraph depth, including
       // edited markers and empty lines. Only their editability is transient.
@@ -98,8 +187,10 @@
     while ((node = walker.nextNode())) {
       if (node.nodeValue.indexOf('\u200b') >= 0) node.nodeValue = node.nodeValue.replace(/\u200b/g, '');
     }
-    return { html: clone.innerHTML, structure: structure.join(','), text: clone.textContent };
-  };
+    clone.normalize();
+    const layout = captureLayout(clone,previous);
+    return {structure:structure.join(','),...(layout || {html:clone.innerHTML,text:clone.textContent})};
+  }
 
   Editor.prototype.captureRichCaret = function (view) {
     var sel = global.getSelection();
@@ -139,8 +230,7 @@
     var el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
     var delimiter = el && (el.closest('.mf-delimiter[data-mf-role]') || el.closest('.mf-delimiter'));
     if (delimiter && delimiter.contains(sel.focusNode)) {
-      var id = delimiter.getAttribute('data-mf-for');
-      var owner = id && view.querySelector('[data-mf-inline-id="' + id + '"]');
+      const owner = MF.editContent.markerOwner(view,delimiter);
       var ownerPath = owner && richHistoryPath(view, owner);
       if (ownerPath) {
         var range = document.createRange();
@@ -230,13 +320,13 @@
     restoreSelectionPoints(sel, anchor.node, anchor.offset, focus.node, focus.offset);
   };
 
-  Editor.prototype.captureRichSnapshot = function (view) {
-    var snapshot = this.captureRichHtml(view);
+  Editor.prototype.captureRichSnapshot = function (view,previous) {
+    const snapshot = captureContent(view,previous);
     snapshot.caret = this.captureRichCaret(view);
     return snapshot;
   };
 
-  function sameIntArray(a, b) {
+  function sameArray(a, b) {
     if (a === b) return true;
     if (!a || !b || a.length !== b.length) return false;
     for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -247,7 +337,7 @@
     if (a === b) return true;
     if (!a || !b) return false;
     return a.child === b.child && a.offset === b.offset && a.charOffset === b.charOffset &&
-      !!a.placeholder === !!b.placeholder && sameIntArray(a.path, b.path);
+      !!a.placeholder === !!b.placeholder && sameArray(a.path, b.path);
   }
 
   function sameRichCaret(a, b) {
@@ -255,7 +345,7 @@
     if (!a || !b || a.kind !== b.kind) return false;
     if (a.kind === 'delimiter') {
       return a.role === b.role && a.offset === b.offset && a.focusOffset === b.focusOffset &&
-        sameIntArray(a.ownerPath, b.ownerPath) && sameRichPoint(a.anchor, b.anchor) && sameRichPoint(a.focus, b.focus);
+        sameArray(a.ownerPath, b.ownerPath) && sameRichPoint(a.anchor, b.anchor) && sameRichPoint(a.focus, b.focus);
     }
     return sameRichPoint(a.anchor, b.anchor) && sameRichPoint(a.focus, b.focus);
   }
@@ -264,10 +354,11 @@
     var hist = this._richHistory;
     if (!view || !hist || hist.idx !== this.editing || this._applyingRichHistory || this.composing) return;
     var entry = hist.entries[hist.pos];
-    var liveHtml = view.innerHTML;
-    if (hist.syncedLiveHtml !== liveHtml) {
-      if (this.captureRichHtml(view).html !== entry.html) return;
-      hist.syncedLiveHtml = liveHtml;
+    if (view !== this.activeView()) return;
+    if (!hist.observer || hist.dirty || hist.observer.takeRecords().length) {
+      hist.dirty = !sameContent(hist,entry,captureContent(view,entry.layout));
+      if (hist.dirty) return;
+      hist.observer?.takeRecords();
     }
     var caret = this.captureRichCaret(view);
     if (!caret) return;
@@ -277,13 +368,18 @@
 
 
 
-  function richTextCrossesBoundary(before, after) {
+  function difference(before, after) {
     var start = 0, endBefore = before.length, endAfter = after.length;
     while (start < endBefore && start < endAfter && before[start] === after[start]) start++;
     while (start < endBefore && start < endAfter && before[endBefore - 1] === after[endAfter - 1]) {
       endBefore--; endAfter--;
     }
-    return /[\s\p{P}]/u.test(before.slice(start, endBefore) + after.slice(start, endAfter));
+    return {from:start,to:endBefore,insert:after.slice(start,endAfter)};
+  }
+
+  function crossesBoundary(before,after) {
+    const {from,to,insert} = difference(before,after);
+    return /[\s\p{P}]/u.test(before.slice(from,to)+insert);
   }
 
   Editor.prototype.recordRichHistory = function (opts) {
@@ -292,10 +388,10 @@
     var view = this.activeView();
     if (!view) return;
     opts = opts || STRUCTURAL_HISTORY;
-    var snap = this.captureRichSnapshot(view);
-    var cur = hist.entries[hist.pos];
-    if (snap.html === cur.html) {
-      hist.syncedLiveHtml = view.innerHTML;
+    const cur = hist.entries[hist.pos], snap = this.captureRichSnapshot(view,cur.layout);
+    hist.observer?.takeRecords();
+    hist.dirty = false;
+    if (sameContent(hist,cur,snap)) {
       if (snap.caret && !sameRichCaret(cur.caret, snap.caret)) {
         cur.caret = snap.caret;
         hist.lastKind = null;
@@ -305,7 +401,11 @@
     var kind = opts.kind;
     var ordinary = kind === 'insert' || kind === 'delete';
     snap.structural = !ordinary;
-    var boundary = ordinary && richTextCrossesBoundary(cur.text, snap.text);
+    const boundary = ordinary && crossesBoundary(textOf(hist,cur),textOf(hist,snap));
+    if (snap.plain && hist.entries[0].plain) {
+      snap.change = difference(hist.entries[0].text,snap.text);
+      delete snap.text;
+    }
     var now = Date.now();
     var atTip = hist.pos === hist.entries.length - 1;
     hist.entries.length = hist.pos + 1;
@@ -322,7 +422,6 @@
     }
     hist.lastKind = boundary ? null : kind;
     hist.lastAt = now;
-    hist.syncedLiveHtml = view.innerHTML;
   };
 
 
@@ -350,6 +449,7 @@
     }
 
     this.syncRichHistoryCaret(view);
+    this._draftRevision++;
     hist.pos = next;
     hist.lastKind = null;
     this._pendingInputType = null;
@@ -359,7 +459,7 @@
       this.updateInlineMarkers(null, []);
       this.removeTableTools(view);
       this._activeCell = null;
-      view.innerHTML = entry.html;
+      restoreEntry(view,hist,entry);
       view.querySelectorAll(RICH_FIXED_CONTENT).forEach(function (el) { el.contentEditable = 'false'; });
       this.normalizeRichView(view); // Rebuilds footnote anchors, comment collapse state, and table tools.
       if (this.prepareComments) this.prepareComments(view);
@@ -369,7 +469,6 @@
       this.suppressMarkers = false;
       this.restoreRichCaret(view, entry.caret);
       this.updateContext();
-      hist.syncedLiveHtml = view.innerHTML;
       this.updateFloatingTableTools();
       this.viewport.invalidate(idx);
     } finally {
@@ -385,10 +484,42 @@
     return el && (el.querySelector('.mf-code-area, .mf-math-area') || el.querySelector('.mf-src'));
   };
 
+  // Store logical points only. DOM nodes and view HTML must not escape a session.
+  Editor.prototype.structuralCaret = function (pos) {
+    const hist = this._richHistory;
+    if (!this.rich && this._rawHistoryStart && this.editing >= 0) {
+      const active = this.editTarget(), input = active && this.rawHistoryInput(active.el);
+      if (input && active.b.type !== 'refdef') {
+        return {id:active.b.id, input:active.b.type, start:input.selectionStart,
+          end:input.selectionEnd, direction:input.selectionDirection};
+      }
+    }
+    if (hist?.idx !== this.editing) return;
+    return {id:this.doc.getBlock(this.editing).id, caret:hist.entries[pos ?? hist.pos].caret, eol:this._editEol};
+  };
+
+  Editor.prototype.restoreStructuralCaret = function (point) {
+    if (point.selection) return this.restoreSelectionBookmark(point.selection);
+    const idx = this.doc.indexOfId(point.id);
+    if (!(idx >= 0)) return;
+    const block = this.doc.getBlock(idx);
+    if (point.input) {
+      if (block?.type !== point.input || this.isRichBlock(block) || this.ui.getMode() === 'source') return;
+      this.enterKeepingScroll(idx,{atStart:true});
+      const input = this.rawHistoryInput(this.viewport.getMountedElement(idx));
+      input?.setSelectionRange(point.start,point.end,point.direction);
+      this.ensureCaretVisible();
+      return;
+    }
+    if (!this.isRichBlock(block)) return;
+    this.enterKeepingScroll(idx,{placeCaret:view => this.restoreRichCaret(view,point.caret)});
+    this._editEol = point.eol;
+  };
+
   // Translate structural boundaries only when leaving a rich session.
-  // Ordinary typing keeps its normal coalescing. Parse inert history HTML,
-  // never the live selection or a clone of the whole document.
-  Editor.prototype.historyBeforeWrite = function (includeCurrent) {
+  // Ordinary typing keeps its normal coalescing. Recreate only the
+  // relevant structural steps in an inert template.
+  Editor.prototype.historyBeforeWrite = function (includeCurrent, draft) {
     const hist = this._richHistory, idx = this.editing, b = this.doc.getBlock(idx);
     if (!this.changed || !this.rich || !hist?.pos || hist.idx !== idx || !b || b.empty) return;
     const steps = [];
@@ -396,19 +527,20 @@
     for (let i = hist.pos - 1; i > 0; i--) {
       const entry = hist.entries[i];
       if (!entry.structural && !hist.entries[i+1].structural) continue;
-      budget -= entry.html.length;
+      budget -= entry.size ?? (entry.plain ? textOf(hist,entry).length : entry.html.length);
       if (budget < 0) break;
       const template = document.createElement('template');
-      template.innerHTML = entry.html;
+      if (entry.html != null) template.innerHTML = entry.html;
+      else restoreEntry(template.content,hist,entry);
       const edit = this.readEdit(idx,b,template.content,null,false,true);
-      if (edit?.newRaw) steps.push(edit.newRaw);
+      if (edit?.newRaw) steps.push({text:edit.newRaw,caret:this.structuralCaret(i)});
     }
     steps.reverse();
     if (includeCurrent) {
-      const draft = this.snapshotEdit();
-      if (draft?.text) steps.push(draft.text);
+      const text = (draft || this.snapshotEdit())?.text;
+      if (text) steps.push({text,caret:this.structuralCaret()});
     }
-    if (steps.length) return {id:b.id,steps};
+    return {id:b.id,steps,initial:this.structuralCaret(0),last:includeCurrent ? null : this.structuralCaret()};
   };
 
   Editor.prototype.nativeHistory = function (command) {

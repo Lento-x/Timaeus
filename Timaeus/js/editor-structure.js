@@ -3,105 +3,196 @@
   'use strict';
   const Editor = global.MF.Editor;
   const MF = global.MF;
-  const terminal = raw => raw.match(/\r?\n$/)?.[0] || '';
-  const body = raw => raw.replace(/\r?\n$/, '');
+  const {STRUCTURAL_HISTORY} = MF.editSession;
+  const {terminal,body,headingParts,writeHeading,joinText} = MF.blockSyntax;
 
-  // A heading's suffix belongs after the text being joined. A Setext
-  // underline owns its preceding newline, including a possible CR.
-  function headingParts(raw) {
-    const setext = /\r?\n {0,3}[=-]+[ \t]*$/.exec(raw);
-    if (setext) return { prefix: '', text: raw.slice(0, setext.index), suffix: setext[0] };
-    const marker = /^ {0,3}#{1,6}(?:[ \t]+|$)/.exec(raw);
-    if (!marker) return null;
-    const prefix = marker[0];
-    const rest = raw.slice(prefix.length);
-    const suffix = rest.match(/[ \t]+#+[ \t]*$/)?.[0] || '';
-    return { prefix, text: rest.slice(0, rest.length - suffix.length), suffix };
-  }
+  Editor.prototype.joinProse = function (left,right,heading,opts) {
+    const text = MF.blockSyntax.joinProse(left,right,heading,opts);
+    if (text !== null) return text;
+    this.ui.toast('合并会改变段落或行内格式，已保留原文。');
+    return null;
+  };
 
-  function writeHeading(parts, text) {
-    const gap = parts.prefix && text && !/[ \t]$/.test(parts.prefix) ? ' ' : '';
-    return parts.prefix + gap + text + parts.suffix;
-  }
-
-  function retainHeadingStyle(block, raw, draft) {
-    const original = headingParts(body(raw));
-    const generated = MF.RE.atx.exec(body(draft));
-    if (!original || !generated || generated[2].length !== block.level || !generated[3]) return draft;
-    const candidate = writeHeading(original, generated[3]) + terminal(draft);
-    // A Setext body can become a list or a fence when edited. Keep the
-    // serializer's ATX form in that case.
-    if (block.setext && MF.scan(new MF.LineIndex(candidate), 0, 1, [], 1)[0]?.type !== 'heading') return draft;
-    return candidate;
-  }
-  Editor._internal.retainHeadingStyle = retainHeadingStyle;
-
-  function joinText(left, right, isHeading, opts) {
-    if (!left || !right) return left || right;
-    const a = body(left), b = body(right);
-    const parts = isHeading && headingParts(a);
-    const x = parts ? parts.text : a;
-    let combined = x + b;
-    // Closing and opening delimiter runs can turn into literal text or
-    // change the code span. Only coalesce pairs with equivalent rendering.
-    if (/[*_\x60~=]$/.test(x) && /^[*_\x60~=]/.test(b)) {
-      const lhs = MF.renderInline(x, opts), rhs = MF.renderInline(b, opts);
-      if (MF.renderInline(combined, opts) !== lhs + rhs) {
-        const close = /<\/(strong|em|del|mark|code)>$/.exec(lhs);
-        // Live rendering annotates non-default Markdown markers. Accept only
-        // those paired attributes, never arbitrary HTML styling or metadata.
-        const open = /^<(strong|em|del|mark|code)(?: class="mf-code")?(?: data-mf-open="(_{1,2}|~|\x60+)" data-mf-close="\2")?>/.exec(rhs);
-        if (!close || close[1] !== open?.[1]) return null;
-        const expected = lhs.slice(0, close.index) + rhs.slice(open[0].length);
-        const tokens = open[2] ? [open[2]] : ['**','__','~~','==','*','_','\x60'];
-        const token = tokens.find(t =>
-          x.endsWith(t) && b.startsWith(t) && MF.renderInline(x.slice(0,-t.length) + b.slice(t.length), opts) === expected);
-        if (!token) return null;
-        combined = x.slice(0,-token.length) + b.slice(token.length);
-      }
-    }
-    return (parts ? writeHeading(parts, combined) : combined) + terminal(right);
-  }
-  Editor._internal.joinText = joinText;
-
-  // Callers prepare the change without extracting nodes from the live view.
-  // The model rolls back rejected writes. Keep the live draft and its local
-  // history until a receipt confirms that the document actually changed.
-  Editor.prototype.writeStructure = function (write, focus) {
-    const idx = this.editing, el = this.viewport.getMountedElement(idx);
-    if (this.composing || !el || String(this.doc.getBlock(idx)?.id) !== el.getAttribute('data-id')) return false;
+  // Only the host writes to the model. Restore a selection cleared by a
+  // rejecting host, including a failed commit from an active draft.
+  Editor.prototype.writeEditPlan = function (plan,history) {
+    const {first,last = first,raw,joinTypes,focusEmpty,write} = plan;
+    const selection = this._docSel, anchor = this._selAnchor;
     let target;
     try {
-      target = write();
-    } catch (_) {
-      target = -1;
+      if (write) target = write(history);
+      else if (plan.apply) target = this.doc.applyEdit(first,raw,history) ? first : -1;
+      else target = this.doc.mergeBlocks(first,last,raw,joinTypes,{history,focusEmpty});
+    } catch (error) {
+      console.error('Edit rejected',error);
     }
-    if (!Number.isInteger(target) || target < 0) {
+    if (Number.isInteger(target) && target >= 0) return target;
+    if (selection && !this._docSel) {
+      this._docSel = selection;
+      this._selAnchor = anchor;
+      this.syncDocSelectionVisual();
+    }
+    return -1;
+  };
+
+  // A plan either replaces a Markdown range or supplies a specialized model
+  // write (e.g. two paragraphs with an empty half). No DOM is extracted
+  // and no draft or selection is released before the write succeeds.
+  Editor.prototype.transact = function (plan, focus) {
+    const {first,last = first,draft,bounds} = plan;
+    if (this.composing) return false;
+    const active = this.editTarget();
+    if (bounds) {
+      if (this.changed || bounds.start.blockId !== this.doc.getBlock(first)?.id ||
+          bounds.end.blockId !== this.doc.getBlock(last)?.id) {
+        this.ui.toast('选区已变化，请重新选择。');
+        return false;
+      }
+    } else if (!active || (draft && !this.isCurrentEdit(draft))) return false;
+    const carets = {before:bounds ? this.selectionBookmark(bounds) : this.structuralCaret()};
+    let target;
+    try {
+      target = this.writeEditPlan(plan,{...this.historyBeforeWrite(true,draft),carets});
+    } catch (error) {
+      console.error('History preparation failed',error);
+    }
+    if (!(target >= 0)) {
       this.ui.toast('无法安全完成这次编辑，已保留原文和选区。');
       return false;
     }
-    this.endEditSession();
-    if (el.isConnected && el.classList.contains('mf-editing')) this.cleanupWidgets(el);
-    if (focus) focus(target);
+    if (bounds) this.clearDocSelection(false);
+    if (active) this.endEditSession();
+    const el = active?.el;
+    if (el?.isConnected && el.classList.contains('mf-editing')) this.cleanupWidgets(el);
+    try {
+      focus?.(target);
+      carets.after = this.selectionBookmark(this.getDocSelectionBounds()) || this.structuralCaret();
+    } catch (error) {
+      console.error('Caret restoration failed',error);
+      this.ui.toast('修改已保留，无法恢复光标位置。');
+    }
     return true;
+  };
+
+  Editor.prototype.structureDraft = function () {
+    this.syncMarkerState();
+    return this.snapshotEdit();
   };
 
   Editor.prototype.clearEmptyWidget = function () {
     const idx = this.editing;
-    return this.writeStructure(() => this.doc.convertBlockToEmptyParagraph(idx) ? idx : -1,
+    return this.transact({write:history => this.doc.convertBlockToEmptyParagraph(idx,history) ? idx : -1},
       target => this.enterKeepingScroll(target, {atStart:true}));
   };
 
-  function piece(host, node, offset, left) {
+  function side(host, point, left) {
     const range = document.createRange();
     range.selectNodeContents(host);
-    if (left) range.setEnd(node, offset);
-    else range.setStart(node, offset);
-    const part = left ? host.cloneNode(false) : document.createElement('p');
-    part.append(range.cloneContents());
-    part.querySelectorAll('.mf-delimiter').forEach(n => n.remove());
-    return part;
+    if (left) range.setEnd(point.startContainer,point.startOffset);
+    else range.setStart(point.endContainer,point.endOffset);
+    return range;
   }
+
+  // Both sides are read before we touch the live DOM. The right side starts
+  // as prose even when the left side retains a heading or a note prefix.
+  function splitParts(host, range, endHost = host) {
+    const left = host.cloneNode(false), right = document.createElement('p');
+    right.className = 'mf-p';
+    left.append(side(host,range,true).cloneContents());
+    right.append(side(endHost,range,false).cloneContents());
+    for (const part of [left,right]) part.querySelectorAll('.mf-delimiter').forEach(n => n.remove());
+    return {left,right};
+  }
+
+  // Keydown and beforeinput arrive here with the same nearest container.
+  // Preserve the enclosing structure and only cross a real document edge.
+  Editor.prototype.paragraphKey = function (e,view,sel,ctx) {
+    if (!sel?.rangeCount || !ctx.anchor) return false;
+    const {anchor,host,owner,cell,note,source} = ctx;
+    const list = owner?.tagName === 'LI', quote = owner?.tagName === 'BLOCKQUOTE';
+    if (e.key === 'Enter') {
+      const range = sel.getRangeAt(0);
+      if (e.shiftKey && (host || list)) {
+        if (ctx.selected && this.inspectRange(range).crossOwner) return true;
+        const br = document.createElement('br'), caret = document.createTextNode('\u200b');
+        br.dataset.mfBreak = 'space';
+        range.deleteContents();
+        range.insertNode(br);
+        br.after(caret);
+        sel.collapse(caret,1);
+        this.markChanged();
+      } else if (list) this.enterListItem(view,owner,sel);
+      else if (quote) return this.quoteKey(view,sel,anchor,'Enter');
+      else if (host && host.parentElement === note) this.splitContainerParagraph(view,host,range);
+      else if (host?.parentElement === view) this.splitRichBlock(view,host,range);
+      else return false;
+      return true;
+    }
+    const backward = e.key === 'Backspace';
+    if (!e.shiftKey) {
+      if (source && owner) return this.richBoundary(source,backward);
+      if (cell) return this.richBoundary(cell,backward);
+      // Quote edges run before inline markers. A declined edit belongs
+      // to the native text or the editable prefix, never an outer list.
+      if (quote) return false;
+      if (host?.parentElement === owner && this.richBoundary(host,backward)) {
+        const other = backward ? host.previousElementSibling : host.nextElementSibling;
+        if (backward && /^H[1-6]$/.test(host.tagName)) return this.demoteHeading(view,host);
+        if (other?.tagName === 'P' && host.tagName === 'P') {
+          return this.joinParagraphNodes(backward ? other : host,backward ? host : other);
+        }
+        if (other && !other.matches('.mf-task')) return true;
+      }
+      if (list) return this.listBoundary(view,owner,backward);
+      if (!owner && this.deleteEmptySiblingParagraph(view,anchor,backward)) return true;
+    }
+    if (note) return this.richBoundary(note,backward);
+    if (!this.richBoundary(view,backward)) return false;
+    const first = view.firstElementChild;
+    if (backward && first?.matches('h1,h2,h3,h4,h5,h6')) {
+      return this.demoteHeading(view,first);
+    }
+    if (backward && first?.matches('ul,ol')) {
+      const p = first.querySelector(':scope > li:first-child > p:first-of-type');
+      if (p) {
+        this.placeCaretInQuoteParagraph(p,true);
+        this.listBoundary(view,p.parentElement,true);
+      }
+      return true;
+    }
+    return (!backward || first?.tagName === 'P') && (this.joinBoundary(view,backward) ||
+      (backward && !this.editing && this.isViewVisuallyEmpty(view)) || !!anchor.closest('.mf-comment'));
+  };
+
+  Editor.prototype.demoteHeading = function (view,heading) {
+    this.updateInlineMarkers(null,[]);
+    const p = document.createElement('p');
+    p.className = 'mf-p';
+    p.append(...heading.childNodes);
+    heading.replaceWith(p);
+    this.prepareQuoteMarkers(view);
+    this.placeCaretInQuoteParagraph(p,true);
+    this.markChanged(STRUCTURAL_HISTORY);
+    this.updateContext();
+    return true;
+  };
+
+  // Footnotes and quotes nested in list items stay in their owner's draft.
+  Editor.prototype.splitContainerParagraph = function (view, host, range) {
+    if (!host.contains(range.commonAncestorContainer)) return;
+    const {left,right} = splitParts(host,range);
+    for (const p of [left,right]) {
+      if (!MF.editContent.hasContent(p)) {
+        p.replaceChildren(document.createElement('br'));
+        if (host.parentElement.tagName === 'BLOCKQUOTE') p.dataset.mfQuoteEmpty = '1';
+      }
+    }
+    host.replaceWith(left,right);
+    this.prepareQuoteMarkers(view);
+    this.placeCaretInQuoteParagraph(right,true);
+    this.markChanged(STRUCTURAL_HISTORY);
+    this.keepTypewriterScroll();
+  };
 
   Editor.prototype.splitRichBlock = function (view, host, range) {
     const idx = this.editing, block = this.doc.getBlock(idx);
@@ -109,8 +200,7 @@
       (node.nodeType === 1 ? node : node.parentElement)?.closest('p,h1,h2,h3,h4,h5,h6');
     const startHost = hostOf(range.startContainer), endHost = hostOf(range.endContainer);
     if (startHost?.parentElement !== view || endHost?.parentElement !== view) return false;
-    const left = piece(startHost, range.startContainer, range.startOffset, true);
-    const right = piece(endHost, range.endContainer, range.endOffset, false);
+    const {left,right} = splitParts(startHost,range,endHost);
     const before = document.createElement('div'), after = document.createElement('div');
     const opts = {...this.ui.getRenderOpts(), hadNewline:false};
     const original = this.doc.getBlockText(idx);
@@ -132,7 +222,7 @@
     if (heading && atStart) {
       const raw = unchanged && originalHeading ? original :
         (originalHeading && b ? writeHeading(originalHeading, b) : '#'.repeat(+left.tagName[1]) + ' ' + b) + terminal(original);
-      return this.writeStructure(() => this.doc.insertEmptyParagraphBefore(idx, raw,this.historyBeforeWrite(true)), focus);
+      return this.transact({write:history => this.doc.insertEmptyParagraphBefore(idx,raw,history)},focus);
     }
     if (unchanged && !b && !block.empty) a = body(original);
     else if (unchanged && atStart && !block.empty) b = body(original);
@@ -142,15 +232,15 @@
         // Keep internal separators on their original lines. The separator
         // between halves is supplied separately by the document model.
         const joined = a.replace(/\r\n/g, '\n') + '\n' + b;
-        const restored = body(Editor._internal.restoreRawSeparators(original, joined));
+        const restored = body(MF.blockSyntax.restoreRawSeparators(original, joined));
         const cut = new MF.LineIndex(restored), row = (a.match(/\n/g) || []).length;
         a = restored.slice(0, cut.lineEnd(row));
         b = restored.slice(cut.lineStart(row + 1));
       }
     }
-    return this.writeStructure(() => this.doc.splitBlockIntoTwo(idx, a, b, {
-      emptyBeforeRight: !!endHost.nextSibling && !rightContent, preserveTerminal:true,history:this.historyBeforeWrite(true)
-    }), focus);
+    return this.transact({write:history => this.doc.splitBlockIntoTwo(idx, a, b, {
+      emptyBeforeRight: !!endHost.nextSibling && !rightContent, preserveTerminal:true,history
+    })}, focus);
   };
 
   Editor.prototype.joinBoundary = function (view, backward) {
@@ -164,20 +254,22 @@
       const clone = view.cloneNode(true);
       (backward ? clone.firstElementChild : clone.lastElementChild).remove();
       const old = doc.getBlockText(idx);
-      const raw = MF.Editor._internal.restoreRawSeparators(old,
+      const raw = MF.blockSyntax.restoreRawSeparators(old,
         MF.viewToMarkdown(clone, {...this.ui.getRenderOpts(), hadNewline:false}));
-      this.writeStructure(() => doc.mergeBlocks(idx, idx, raw,undefined,{history:this.historyBeforeWrite(true)}), () => {
+      this.transact({first:idx,raw}, () => {
         const target = doc.indexOfId(other.id);
         if (target >= 0) this.enterKeepingScroll(target, {atStart:!backward});
       });
       return true;
     }
     if (!edge || !/^(P|H[1-6])$/.test(edge.tagName)) return false;
-    this.syncMarkerState();
-    const draft = this.snapshotEdit();
+    const draft = this.structureDraft();
     if (!draft) return true;
     const current = doc.getBlock(idx);
     const here = draft.text, there = other.empty ? '' : doc.getBlockText(other);
+    if (backward && other.type === 'quote' && current.type === 'paragraph' && here) {
+      return this.joinPreviousQuote(neighbor,there,draft);
+    }
     const left = backward ? other : current, right = backward ? current : other;
     const first = Math.min(idx,neighbor), last = Math.max(idx,neighbor);
     const paragraph = b => b.type === 'paragraph' || (b.isComment && !b.hasBlank);
@@ -199,24 +291,11 @@
         seam = this.charOffsetAtPoint(root, root, root.childNodes.length);
       } else seam = this.textOffsetInView(view);
     }
-    this.writeStructure(() => doc.mergeBlocks(first, last, merged, types,{history:this.historyBeforeWrite(true)}), target => {
-      this.enterKeepingScroll(target, {atStart:!seam});
-      if (!rightRaw) return;
-      if (this.rich && seam) {
-        const root = this.activeView(), point = this.pointAtCharOffset(root, seam);
-        if (point) global.getSelection().collapse(point.node, point.offset);
-        this.syncRichHistoryCaret(root);
-        this.ensureCaretVisible();
-      }
+    this.transact({first,last,raw:merged,joinTypes:types,draft}, target => {
+      this.enterKeepingScroll(target, {atStart:!seam,placeCaret: rightRaw && seam ?
+        root => this.placeCaretAtTextOffset(root,seam,true) : undefined});
     });
     return true;
-  };
-
-  Editor.prototype.replaceStructure = function (first, last, raw, focusEmpty = true) {
-    if (this.editing < first || this.editing > last) return false;
-    return this.writeStructure(() => this.doc.mergeBlocks(first,last,raw,undefined,{
-      focusEmpty,history:this.historyBeforeWrite(true)
-    }),target => this.enterKeepingScroll(target,{atStart:true}));
   };
 
   function blankItem(item) {
@@ -237,7 +316,7 @@
     const sel = global.getSelection();
     if (!sel || !saved || !view.contains(saved.aNode) || !view.contains(saved.fNode)) return false;
     try {
-      Editor._internal.restoreSelectionPoints(sel, saved.aNode, saved.aOff, saved.fNode, saved.fOff);
+      MF.editContent.restoreSelectionPoints(sel, saved.aNode, saved.aOff, saved.fNode, saved.fOff);
       return true;
     } catch (_) {
       return false;
@@ -341,14 +420,10 @@
         if (remove) {
           boxes[i]?.remove();
           li.classList.remove('mf-li-task');
-        } else if (!boxes[i]) {
-          const cb = document.createElement('input');
-          cb.type = 'checkbox'; cb.className = 'mf-task'; cb.dataset.task = '1';
-          li.prepend(cb); li.classList.add('mf-li-task');
-        }
+        } else if (!boxes[i]) makeTask(li);
       });
     } else if ((list.tagName === 'OL') === ordered) {
-      for (const li of items.slice().reverse()) this.outdentListItem(view,li,{batch:true,preserveSelection:false});
+      for (const li of items.slice().reverse()) this.moveListItem(view,li,true,true);
     } else {
       const converted = document.createElement(ordered ? 'ol' : 'ul');
       converted.className = list.className;
@@ -366,250 +441,156 @@
     restoreDomSel(view,saved);
   };
 
-  Editor.prototype.indentListItem = function (view, li, opts) {
-    if (!view || !li || !view.contains(li)) return { ok: false, reason: 'not-in-list' };
-    const list = li.parentElement;
-    if (!list || (list.tagName !== 'UL' && list.tagName !== 'OL')) return { ok: false, reason: 'not-in-list' };
-    const prevLi = li.previousElementSibling;
-    if (!prevLi || prevLi.tagName !== 'LI') return { ok: false, reason: 'no-parent' };
-    const saved = opts && opts.preserveSelection === false ? null : captureDomSel(view);
-    let sub = prevLi.lastElementChild;
-    if (!sub || sub.tagName !== list.tagName) {
-      sub = document.createElement(list.tagName.toLowerCase());
-      sub.className = list.classList.contains('mf-tight') ? 'mf-list mf-tight' : 'mf-list';
-      prevLi.appendChild(sub);
+  function makeTask(li) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'mf-task';
+    box.dataset.task = '1';
+    li.classList.add('mf-li-task');
+    li.prepend(box);
+  }
+
+  // Lift a child without losing the siblings on either side. Shared by
+  // nested quotes, unwrapped items and a new paragraph between two lists.
+  function liftChild(container,child,replacements) {
+    const rest = container.cloneNode(false);
+    while (child.nextSibling) rest.append(child.nextSibling);
+    child.remove();
+    if (container.tagName === 'OL') rest.start = container.start + container.children.length;
+    container.after(...replacements,rest);
+    for (const half of [container,rest]) {
+      if (half.matches('ul,ol') ? !half.firstElementChild : !half.firstChild) half.remove();
     }
-    if (sub.lastElementChild) inheritMarker(li,sub.lastElementChild);
-    sub.appendChild(li);
-    if (!opts || !opts.batch) {
-      this.normalizeRichView(view);
-      if (saved) restoreDomSel(view, saved);
-      this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
-      this.updateContext();
-      this.keepTypewriterScroll();
+  }
+
+  function unwrap(li) {
+    li.querySelector(':scope > .mf-task')?.remove();
+    MF.editContent.wrapInlineRunsInParagraphs(li,true);
+    const blocks = Array.from(li.children);
+    if (!blocks.length) blocks.push(emptyParagraph());
+    liftChild(li.parentElement,li,blocks);
+    return blocks[0];
+  }
+
+  function sublist(item,list) {
+    const sub = item.lastElementChild;
+    if (sub?.tagName === list.tagName) return sub;
+    const child = document.createElement(list.localName);
+    child.className = list.className;
+    item.append(child);
+    return child;
+  }
+
+  function finishList(editor,view,saved,focus) {
+    editor.normalizeRichView(view);
+    editor.prepareQuoteMarkers(view);
+    if (!restoreDomSel(view,saved) && focus) {
+      if (focus.tagName === 'P') editor.placeCaretInQuoteParagraph(focus,true);
+      else editor.placeCaret(focus,true);
     }
-    return { ok: true };
-  };
+    editor.markChanged(STRUCTURAL_HISTORY);
+    editor.updateContext();
+    editor.keepTypewriterScroll();
+  }
 
-  Editor.prototype.unwrapListItem = function (view, li, opts) {
-    if (!view || !li || !view.contains(li)) return { ok: false, reason: 'not-in-list' };
-    const list = li.parentElement;
-    if (!list || (list.tagName !== 'UL' && list.tagName !== 'OL')) return { ok: false, reason: 'not-in-list' };
-    const saved = opts && opts.preserveSelection === false ? null : captureDomSel(view);
-    const task = li.querySelector(':scope > .mf-task');
-    if (task) task.remove();
-    li.classList.remove('mf-li-task');
-
-    const rest = list.cloneNode(false);
-    while (li.nextSibling) rest.appendChild(li.nextSibling);
-    li.remove();
-
-    const contentNodes = [];
-    while (li.firstChild) {
-      const ch = li.firstChild;
-      contentNodes.push(ch);
-      ch.remove();
-    }
-
-    const blocks = [];
-    let inlineRun = [];
-    function flushInline() {
-      if (!inlineRun.length) return;
-      const hasUseful = inlineRun.some(n => n.nodeType === 1 || (n.nodeType === 3 && n.nodeValue.replace(/\u200b/g, '')));
-      if (hasUseful) {
-        const p = document.createElement('p');
-        p.className = 'mf-p';
-        inlineRun.forEach(n => p.appendChild(n));
-        blocks.push(p);
+  Editor.prototype.moveListItem = function (view,li,outdent,batch = false) {
+    const list = li?.parentElement;
+    if (!list?.matches('ol,ul') || !view.contains(list)) return {ok:false,reason:'not-in-list'};
+    const parent = list.parentElement, prev = li.previousElementSibling;
+    if (!outdent && !prev) return {ok:false,reason:'no-parent'};
+    const saved = !batch && captureDomSel(view);
+    let focus;
+    if (!outdent) {
+      const sub = sublist(prev,list);
+      if (sub.lastElementChild) inheritMarker(li,sub.lastElementChild);
+      sub.append(li);
+    } else if (parent.tagName === 'LI') {
+      if (li.nextElementSibling) {
+        const sub = sublist(li,list);
+        while (li.nextElementSibling) sub.append(li.nextElementSibling);
       }
-      inlineRun = [];
-    }
-    for (const node of contentNodes) {
-      if (node.nodeType === 1 && Editor._internal.RICH_BLOCK_TAG_RE.test(node.tagName)) {
-        flushInline();
-        blocks.push(node);
-      } else {
-        inlineRun.push(node);
-      }
-    }
-    flushInline();
-    if (!blocks.length) {
-      const emptyP = document.createElement('p');
-      emptyP.className = 'mf-p';
-      emptyP.appendChild(document.createElement('br'));
-      blocks.push(emptyP);
-    }
-
-    if (list.tagName === 'OL') {
-      const base = Number(list.getAttribute('start') ?? 1);
-      const nextStart = list.children.length ? base + list.children.length : base;
-      if (nextStart !== 1) rest.setAttribute('start', String(nextStart));
-      else rest.removeAttribute('start');
-    }
-
-    let anchor = list;
-    for (const blk of blocks) {
-      anchor.after(blk);
-      anchor = blk;
-    }
-    if (rest.firstElementChild) anchor.after(rest);
-    if (!list.firstElementChild) list.remove();
-
-    if (opts?.batch) return {ok:true};
-    this.normalizeRichView(view);
-    this.prepareQuoteMarkers(view);
-    if (!saved || !restoreDomSel(view, saved)) {
-      const firstP = blocks[0];
-      if (firstP && firstP.tagName === 'P') this.placeCaretInQuoteParagraph(firstP, true);
-      else if (firstP) this.placeCaret(firstP, true);
-    }
-    if (!opts || !opts.batch) {
-      this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
-      this.updateContext();
-      this.keepTypewriterScroll();
-    }
-    return { ok: true };
-  };
-
-  Editor.prototype.outdentListItem = function (view, li, opts) {
-    if (!view || !li || !view.contains(li)) return { ok: false, reason: 'not-in-list' };
-    const list = li.parentElement;
-    if (!list || (list.tagName !== 'UL' && list.tagName !== 'OL')) return { ok: false, reason: 'not-in-list' };
-    if (list.parentElement && list.parentElement.tagName === 'LI') {
-      const parentLi = list.parentElement;
-      const saved = opts && opts.preserveSelection === false ? null : captureDomSel(view);
-      const trailing = [];
-      for (let sib = li.nextElementSibling; sib; sib = sib.nextElementSibling) trailing.push(sib);
-      if (trailing.length) {
-        let sub = li.lastElementChild;
-        if (!sub || sub.tagName !== list.tagName) {
-          sub = list.cloneNode(false);
-          sub.removeAttribute('start');
-          li.appendChild(sub);
-        }
-        for (const t of trailing) sub.appendChild(t);
-      }
-      inheritMarker(li,parentLi);
-      parentLi.after(li);
+      inheritMarker(li,parent);
+      parent.after(li);
       if (!list.firstElementChild) list.remove();
-      if (!opts || !opts.batch) {
-        this.normalizeRichView(view);
-        if (saved) restoreDomSel(view, saved);
-        this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
-        this.updateContext();
-        this.keepTypewriterScroll();
-      }
-      return { ok: true };
-    }
-    if (blankItem(li) && (!opts || !opts.batch)) {
-      this.exitListItem(view, li);
-      return { ok: true };
-    }
-    return this.unwrapListItem(view, li, opts);
+    } else if (!batch && blankItem(li)) {
+      this.exitListItem(view,li);
+      return {ok:true};
+    } else focus = unwrap(li);
+    if (!batch) finishList(this,view,saved,focus);
+    return {ok:true};
   };
-
   Editor.prototype.indentListSelection = function (view, outdent) {
     const sel = global.getSelection();
     const items = selectedListItems(view, sel);
     if (!items.length) return { ok: false, reason: 'not-in-list' };
     if (!group(items)) return {ok:false,reason:'mixed-levels'};
     if (!outdent && !items[0].previousElementSibling) return {ok:false,reason:'no-parent'};
-    if (items.length === 1) {
-      return outdent ? this.outdentListItem(view, items[0]) : this.indentListItem(view, items[0]);
-    }
+    if (items.length === 1) return this.moveListItem(view,items[0],outdent);
     const saved = captureDomSel(view);
-    const ordered = outdent ? items.slice().reverse() : items;
-    let moved = false;
-    let lastReason = null;
-    for (const li of ordered) {
-      const res = outdent
-        ? this.outdentListItem(view, li, { batch: true, preserveSelection: false })
-        : this.indentListItem(view, li, { batch: true, preserveSelection: false });
-      if (res.ok) moved = true;
-      else lastReason = res.reason;
+    for (const li of outdent ? items.reverse() : items) this.moveListItem(view,li,outdent,true);
+    finishList(this,view,saved);
+    return {ok:true};
+  };
+
+  function emptyParagraph() {
+    const p = document.createElement('p');
+    p.className = 'mf-p';
+    p.append(document.createElement('br'));
+    return p;
+  }
+  Editor.prototype.removeTable = function (wrap) {
+    const view = this.activeView();
+    if (!view?.contains(wrap) || this.composing) return;
+    if (wrap.parentNode === view && view.children.length === 1 &&
+        this.doc.getBlock(this.editing)?.type === 'table') {
+      return this.transact({first:this.editing,raw:'',apply:true});
     }
-    if (!moved) return { ok: false, reason: lastReason || 'no-op' };
-    this.normalizeRichView(view);
+    // One quote, list or footnote can own a table and other paragraphs.
+    // Leave a real insertion point at the table's former nesting depth.
+    const p = emptyParagraph();
+    if (wrap.parentElement.tagName === 'BLOCKQUOTE') p.dataset.mfQuoteEmpty = '1';
+    this.hideFloatingTableTools();
+    this._activeCell = null;
+    wrap.replaceWith(p);
     this.prepareQuoteMarkers(view);
-    if (saved) restoreDomSel(view, saved);
-    this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
-    this.updateContext();
-    this.keepTypewriterScroll();
-    return { ok: true };
+    this.placeCaretInQuoteParagraph(p,true);
+    this.markChanged(STRUCTURAL_HISTORY);
   };
 
   Editor.prototype.exitListItem = function (view, li) {
     const list = li.parentElement;
     if (list.parentElement === view && view.children.length === 1 && (!li.nextElementSibling || !li.previousElementSibling)) {
-      this.syncMarkerState();
-      const draft = this.snapshotEdit();
+      const draft = this.structureDraft();
       if (!draft) return;
-      const idx = this.editing;
-      const nl = draft.text.match(/\r?\n/)?.[0] || '\n';
-      const hasPrev = idx > 0;
-      const hasNext = idx + 1 < this.doc.blockCount();
-      const prevBlank = hasPrev && this.doc.getBlock(idx - 1).type === 'blank';
-      const nextBlank = hasNext && this.doc.getBlock(idx + 1).type === 'blank';
-
-      if (!li.previousElementSibling && !li.nextElementSibling) {
-        let raw = '';
-        if (hasPrev && hasNext) raw = nl.repeat(Math.max(0, 2 - (prevBlank ? 1 : 0) - (nextBlank ? 1 : 0)));
-        else if (hasPrev && !prevBlank) raw = nl;
-        else if (hasNext && !nextBlank) raw = nl;
-        this.replaceStructure(idx, idx, raw);
-        return;
-      }
-
-      if (!li.nextElementSibling) {
-        const beforeMd = serializeListWithout(list, li, this.ui.getRenderOpts(), nl);
-        const raw = beforeMd
-          ? beforeMd + nl + nl + (hasNext && !nextBlank ? nl : '')
-          : '';
-        this.replaceStructure(idx, idx, raw);
-        return;
-      }
-
-      // First item of a multi-item top-level list: split into an editable empty
-      // paragraph block above the remaining list so Backspace deletes it cleanly
-      // and blur never silently swallows the line.
-      const afterMd = serializeListWithout(list, li, this.ui.getRenderOpts(), nl);
-      const tail = draft.text.match(/\r?\n$/)?.[0] || (hasNext ? nl : '');
-      const raw = (hasPrev && !prevBlank ? nl + nl : nl) + afterMd + tail;
-      this.replaceStructure(idx, idx, raw);
+      const {idx,text} = draft, nl = text.match(/\r?\n/)?.[0] || '\n';
+      const prev = this.doc.getBlock(idx-1), next = this.doc.getBlock(idx+1);
+      const before = prev && prev.type !== 'blank' ? nl : '';
+      const after = next && next.type !== 'blank' ? nl : '';
+      const rest = serializeListWithout(list,li,this.ui.getRenderOpts(),nl);
+      const raw = !li.previousElementSibling && !li.nextElementSibling ? before + after :
+        li.previousElementSibling ? (rest ? rest + nl + nl + after : '') :
+        before + nl + rest + (terminal(text) || (next ? nl : ''));
+      this.transact({first:idx,raw,focusEmpty:true,draft},
+        target => this.enterKeepingScroll(target,{atStart:true}));
       return;
     }
     if (list.parentElement.tagName === 'LI') {
-      this.outdentListItem(view, li);
+      this.moveListItem(view,li,true);
       return;
     }
-    // Split at the current item. Appending after the document block can
-    // escape an enclosing quote, or discard its non-list siblings.
-    const rest = list.cloneNode(false);
-    while (li.nextSibling) rest.append(li.nextSibling);
-    li.remove();
-    if (list.tagName === 'OL') {
-      const base = Number(list.getAttribute('start') ?? 1);
-      const nextStart = list.children.length ? base + list.children.length : base;
-      if (nextStart !== 1) rest.setAttribute('start', String(nextStart));
-      else rest.removeAttribute('start');
-    }
-    const p = document.createElement('p');
-    p.className = 'mf-p';
-    p.append(document.createElement('br'));
-    if (list.parentElement === view && list.children.length && rest.children.length) p.dataset.mfListGap = '2';
-    list.after(p);
-    if (rest.firstChild) p.after(rest);
-    if (!list.firstChild) list.remove();
+    const p = emptyParagraph();
+    if (list.parentElement === view && li.previousElementSibling && li.nextElementSibling) p.dataset.mfListGap = '2';
+    if (list.parentElement.tagName === 'BLOCKQUOTE') p.dataset.mfQuoteEmpty = '1';
+    liftChild(list,li,[p]);
     this.prepareQuoteMarkers(view);
     this.placeCaretInQuoteParagraph(p, true);
-    this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
+    this.markChanged(STRUCTURAL_HISTORY);
     this.keepTypewriterScroll();
   };
 
-  Editor.prototype.enterListItem = function (e, view, li, sel) {
+  Editor.prototype.enterListItem = function (view,li,sel) {
     const range = sel.getRangeAt(0);
-    if (!li.contains(range.startContainer) || !li.contains(range.endContainer)) return false;
-    e.preventDefault();
+    if (!li.contains(range.commonAncestorContainer)) return false;
     if (blankItem(li)) {
       this.exitListItem(view, li);
       return true;
@@ -617,23 +598,13 @@
     this.updateInlineMarkers(null, []);
     const r = sel.getRangeAt(0);
     r.deleteContents();
-    const tail = document.createRange();
-    tail.selectNodeContents(li);
-    tail.setStart(r.endContainer, r.endOffset);
-    const content = tail.extractContents();
+    const content = side(li,r,false).extractContents();
     const next = document.createElement('li');
     next.className = 'mf-li';
     inheritMarker(next,li);
     if (li.dataset.mfGap || li.nextElementSibling?.dataset.mfGap) next.dataset.mfGap = '1';
     if (li.dataset.mfBox) next.dataset.mfBox = li.dataset.mfBox;
-    if (li.querySelector(':scope > .mf-task')) {
-      const task = document.createElement('input');
-      task.type = 'checkbox';
-      task.className = 'mf-task';
-      task.dataset.task = '1';
-      next.classList.add('mf-li-task');
-      next.append(task);
-    }
+    if (li.querySelector(':scope > .mf-task')) makeTask(next);
     // The extracted range can already contain a paragraph (and a sublist
     // with its own checked tasks). Never wrap that subtree in a second P.
     let p = content.firstChild;
@@ -648,7 +619,7 @@
     next.append(content);
     li.after(next);
     this.placeCaretInQuoteParagraph(p, true);
-    this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
+    this.markChanged(STRUCTURAL_HISTORY);
     this.keepTypewriterScroll();
     return true;
   };
@@ -656,12 +627,10 @@
   Editor.prototype.listBoundary = function (view, li, backward) {
     if (!this.richBoundary(li, backward)) return false;
     const task = li.querySelector(':scope > .mf-task');
-    if (backward && !li.previousElementSibling && li.parentElement.parentElement.tagName === 'BLOCKQUOTE' &&
-        li.parentElement.previousElementSibling) return true;
     if (backward && task) {
       task.remove();
       li.classList.remove('mf-li-task');
-      this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
+      this.markChanged(STRUCTURAL_HISTORY);
       this.updateContext();
       return true;
     }
@@ -672,39 +641,61 @@
         const atStart = target === li.nextElementSibling;
         li.remove();
         this.placeCaret(target, atStart);
-        this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
+        this.markChanged(STRUCTURAL_HISTORY);
       }
       return true;
     }
     const adjacent = backward ? li.previousElementSibling : li.nextElementSibling;
     if (!adjacent) {
       if (!backward) return true;
-      if (li.parentElement.parentElement.tagName === 'LI') {
-        this.outdentListItem(view, li);
-      } else if (li.parentElement.parentElement === view || li.parentElement.parentElement.tagName === 'BLOCKQUOTE') {
-        this.unwrapListItem(view, li);
+      if (li.parentElement.parentElement === view || li.parentElement.parentElement.matches('li,blockquote,.mf-fn-body')) {
+        this.moveListItem(view,li,true);
       }
       return true;
     }
-    // Preserve independent checked states and nested objects.
+    // Join only the two paragraphs that meet. The left checkbox still
+    // belongs to the result. A second task must keep its own list item.
     const left = backward ? adjacent : li, right = backward ? li : adjacent;
-    if (![left,right].every(el => el.children.length === 1 && el.firstElementChild.tagName === 'P')) {
+    const a = left.lastElementChild, b = right.firstElementChild;
+    if (a?.tagName !== 'P' || b?.tagName !== 'P') {
       this.ui.toast('合并会改变任务状态或子项结构，已保留两个列表项。');
       return true;
     }
+    return this.joinParagraphNodes(a,b,right);
+  };
+
+  Editor.prototype.joinParagraphNodes = function (p,rightP,right = rightP) {
+    const opts = this.ui.getRenderOpts();
+    const a = MF.inlineMarkdown(p,opts), b = MF.inlineMarkdown(rightP,opts);
+    const merged = this.joinProse(a,b,false,opts);
+    if (merged === null) return true;
+    const fuse = merged !== a+b;
+    const left = fuse && Array.from(p.querySelectorAll(':scope > :not(.mf-delimiter,.mf-quote-marker)')).at(-1);
+    const next = fuse && rightP.querySelector(':scope > :not(.mf-delimiter,.mf-quote-marker)');
+    if (fuse && (!left || !next || left.tagName !== next.tagName)) return true;
     this.updateInlineMarkers(null, []);
-    const p = left.firstElementChild;
-    const rightP = right.firstElementChild;
-    if (isEmptyDirectParagraph(p) && p.lastElementChild && p.lastElementChild.tagName === 'BR') p.lastElementChild.remove();
+    const marker = rightP.querySelector(':scope > .mf-quote-marker');
+    if (marker) MF.removeQuoteMarker(marker);
+    if (isEmptyDirectParagraph(p) && p.lastElementChild?.tagName === 'BR') p.lastElementChild.remove();
     const caret = document.createTextNode('\u200b');
-    if (isEmptyDirectParagraph(rightP)) {
-      p.append(caret);
-    } else {
-      p.append(caret, ...rightP.childNodes);
+    if (fuse) {
+      // Matching inline styles meet at the seam. Keep the left node and
+      // insert at its end, just as the Markdown splice removes both markers.
+      left.append(caret,...next.childNodes);
+      next.remove();
+    } else p.append(caret);
+    if (!isEmptyDirectParagraph(rightP)) {
+      p.append(...rightP.childNodes);
+    }
+    if (right !== rightP) {
+      // Preserve any continuation paragraphs, sublists and opaque objects
+      // of the second item. Move them only after the syntax check succeeds.
+      rightP.remove();
+      p.parentElement.append(...right.childNodes);
     }
     right.remove();
     global.getSelection().collapse(caret, 1);
-    this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
+    this.markChanged(STRUCTURAL_HISTORY);
     return true;
   };
 
@@ -714,38 +705,18 @@
     if (!p || p.parentElement !== view || !isEmptyDirectParagraph(p)) return false;
     const prev = p.previousElementSibling;
     const next = p.nextElementSibling;
-    if (backward && prev) {
-      if (next && (prev.tagName === 'UL' || prev.tagName === 'OL') && prev.tagName === next.tagName) {
-        const lastPrevLi = prev.lastElementChild;
-        while (next.firstChild) prev.appendChild(next.firstChild);
-        p.remove();
-        next.remove();
-        this.placeCaret(lastPrevLi || prev, false);
-      } else {
-        p.remove();
-        this.placeCaret(prev, false);
-      }
-      this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
-      this.updateContext();
-      return true;
+    let target = backward ? prev : next;
+    if (!target) return false;
+    if (prev?.matches('ul,ol') && next?.tagName === prev.tagName) {
+      target = (backward ? prev.lastElementChild : next.firstElementChild) || prev;
+      while (next.firstChild) prev.appendChild(next.firstChild);
+      next.remove();
     }
-    if (!backward && next) {
-      if (prev && (prev.tagName === 'UL' || prev.tagName === 'OL') && prev.tagName === next.tagName) {
-        const firstNextLi = next.firstElementChild;
-        while (next.firstChild) prev.appendChild(next.firstChild);
-        p.remove();
-        next.remove();
-        this.placeCaret(firstNextLi || prev, true);
-      } else {
-        p.remove();
-        this.placeCaret(next, true);
-      }
-      this.markChanged(Editor._internal.STRUCTURAL_HISTORY);
-      this.updateContext();
-      return true;
-    }
-    return false;
+    p.remove();
+    this.placeCaret(target,!backward);
+    this.markChanged(STRUCTURAL_HISTORY);
+    this.updateContext();
+    return true;
   };
-
-  Editor._internal.isEmptyDirectParagraph = isEmptyDirectParagraph;
+  MF.structure = Object.freeze({splitParts,liftChild,isEmptyDirectParagraph});
 })(typeof window !== 'undefined' ? window : globalThis);

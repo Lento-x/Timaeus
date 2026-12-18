@@ -23,6 +23,8 @@ const REQUIRED_FILES = [
   'resources/app/electron/main.js', 'resources/app/electron/preload.js', 'resources/app/electron/print-preload.js',
   'resources/app/electron/handlers.js', 'resources/app/electron/document-ipc.js', 'resources/app/electron/managed-images.js', 'resources/app/electron/recovery.js', 'resources/app/electron/document-store.js',
   'resources/app/electron/text-codec.js', 'resources/app/electron/quit-coordinator.js', 'resources/app/electron/desktop-ipc.js',
+  'resources/app/electron/publication.js', 'resources/app/node_modules/koffi/index.cjs',
+  'resources/app/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node',
   'resources/app/assets/icon.ico', 'resources/app/assets/icon.png',
   ...['github.css', 'newsprint.css', 'night.css', 'pixyll.css', 'whitey.css',
     'codeblock.dark.css', 'mermaid.dark.css', 'sourcemode.dark.css']

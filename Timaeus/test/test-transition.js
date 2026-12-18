@@ -364,12 +364,15 @@ test('rejected widget drafts prevent whole-table deletion and trailing paragraph
   require('../js/editor.js');
   require('../js/editor-widgets.js');
   let attempts = 0;
+  const view = {contains:() => true,children:[{}]};
   const editor = Object.assign(Object.create(MF.Editor.prototype), {
-    editing: 0, syncRichHistoryCaret() {},
+    editing:0, syncRichHistoryCaret() {}, activeView:() => view,
+    editTarget:() => ({el:{}}), historyBeforeWrite() {},
+    ui:{toast() {}}, changed:true,
     commit() { attempts++; return false; },
     doc: {
-      blockCount: () => 1,
-      applyEdit: () => assert.fail('table deleted'),
+      blockCount: () => 1, getBlock:() => ({type:'table'}),
+      applyEdit() { attempts++; return false; },
       appendEmptyParagraphAfter: () => assert.fail('paragraph inserted')
     }
   });
@@ -377,7 +380,9 @@ test('rejected widget drafts prevent whole-table deletion and trailing paragraph
   const previous = globalThis.getSelection;
   try {
     globalThis.getSelection = () => null;
-    editor.handleTableAction('colDel', { querySelector: () => table, closest: () => null });
+    editor.handleTableAction('colDel', { parentNode:view, querySelector: () => table, closest: () => view });
+    assert.equal(editor.changed,true);
+    assert.equal(editor.editing,0);
   } finally {
     if (previous === undefined) delete globalThis.getSelection;
     else globalThis.getSelection = previous;

@@ -66,51 +66,94 @@
     return opts.baseUrl.replace(/\/$/, '') + '/' + s.replace(/^\.\//, '');
   }
 
-  function commentAriaLabel(body) {
-    var s = String(body || '');
-    if (s.trim() === '') return '空 HTML 注释，点击展开';
-    var lines = s.split('\n').length;
-    return lines > 1 ? ('HTML 注释（' + lines + ' 行），点击展开') : 'HTML 注释，点击展开';
+  // Live rendering, formatting commands, the toolbar and the serializer
+  // share the same default markers. Preserve explicit source spellings.
+  const formats = Object.create(null), byTag = Object.create(null);
+  function pair(kind,tags,open,pattern,close = open) {
+    const spec = Object.freeze({kind,tag:tags[0].toLowerCase(),open,close,pattern});
+    formats[kind] = spec;
+    for (const tag of tags) byTag[tag] = spec;
+  }
+  pair('bold',['STRONG','B'],'**',/^(?:\*\*|__)$/);
+  pair('italic',['EM','I'],'*',/^[*_]$/);
+  pair('underline',['U'],'<u>',null,'</u>');
+  pair('strike',['DEL','S','STRIKE'],'~~',/^~{1,2}$/);
+  pair('mark',['MARK'],'==');
+  pair('code',['CODE'],'\x60',/^\x60+$/);
+  Object.freeze(formats);
+  Object.freeze(byTag);
+
+  function renderFootnoteRef(label) {
+    var id = escapeHtml(label);
+    return '<sup class="mf-fnref" id="fnref-' + id + '" data-fn-id="' + id + '"><a href="#fn-' + id + '" draggable="false" title="单击编辑脚注引用 · Ctrl+点击跳转到脚注">' + id + '</a></sup>';
   }
 
-  function commentPreviewSnippet(body) {
-    var s = String(body || '');
-    if (s.trim() === '') return '';
-    var multiLine = s.indexOf('\n') >= 0;
-    var firstLine = '';
-    var parts = s.split('\n');
-    for (var i = 0; i < parts.length; i++) {
-      if (parts[i].trim() !== '') { firstLine = parts[i].replace(/\s+/g, ' ').trim(); break; }
-    }
-    var units = 0, cut = 0;
-    for (var j = 0; j < firstLine.length; j++) {
-      units += firstLine.charCodeAt(j) > 0x2e7f ? 2 : 1;
+  function isWrapper(tag) {
+    return !!byTag[tag] || /^(A|KBD|SUP|SUB)$/.test(tag);
+  }
+
+  // Chromium may use a styled SPAN or FONT instead of a semantic element.
+  function styleKinds(el) {
+    const style = el.style || {}, kinds = [];
+    if (/bold|[6-9]00/i.test(style.fontWeight)) kinds.push('bold');
+    if (/italic/i.test(style.fontStyle)) kinds.push('italic');
+    if (/line-through/i.test(style.textDecoration || style.textDecorationLine)) kinds.push('strike');
+    if (style.backgroundColor && el.hasAttribute('data-mf-mark')) kinds.push('mark');
+    return kinds;
+  }
+
+  function codeMarkers(body,width = 1) {
+    for (const run of body.match(/\x60+/g) || []) width = Math.max(width,run.length+1);
+    const fence = '\x60'.repeat(width);
+    const pad = /\S/.test(body) && /^(?:\s|\x60)|(?:\s|\x60)$/.test(body) ? ' ' : '';
+    return {open:fence+pad,close:pad+fence};
+  }
+
+  function styled(kind,body,marker,opts,preserve = isLiveRich(opts)) {
+    const {tag,open} = formats[kind];
+    const attrs = marker !== open && preserve ?
+      ' data-mf-open="'+marker+'" data-mf-close="'+marker+'"' : '';
+    return '<'+tag+attrs+'>'+body+'</'+tag+'>';
+  }
+
+  const graphemes = new Intl.Segmenter(undefined,{granularity:'grapheme'});
+  // A single editing step is a grapheme, including a combining mark or a
+  // joined emoji sequence. Offsets on a DOM Range are UTF-16 code units.
+  function graphemeStep(text,pos,back) {
+    const span = graphemes.segment(text).containing(back ? pos-1 : pos);
+    return !span ? pos : back ? span.index : span.index+span.segment.length;
+  }
+
+  function cutEdge(value,back) {
+    return back ? value.slice(0,graphemeStep(value,value.length,true)) : value.slice(graphemeStep(value,0,false));
+  }
+
+
+  function commentMeta(body) {
+    const empty = !body.trim(), lines = empty ? 1 : body.split('\n').length;
+    const label = empty ? '空 HTML 注释，点击展开' :
+      lines > 1 ? 'HTML 注释（'+lines+' 行），点击展开' : 'HTML 注释，点击展开';
+    const first = empty ? '' : body.trimStart().split('\n',1)[0].replace(/\s+/g,' ').trimEnd();
+    let units = 0, head = '';
+    for (const {segment} of graphemes.segment(first)) {
+      units += segment.codePointAt(0) > 0x2e7f ? 2 : 1;
       if (units > 12) break;
-      cut = j + 1;
+      head += segment;
     }
-    var truncated = cut < firstLine.length || multiLine;
-    var head = firstLine.slice(0, cut).replace(/\s+$/, '');
-    return head + (truncated ? '…' : '');
+    const preview = head.trimEnd() + (head.length < first.length || lines > 1 ? '…' : '');
+    return {'data-mf-comment-empty':empty ? '1' : '', 'data-mf-comment-lines':lines > 1 ? String(lines) : '',
+      'data-mf-preview':preview, 'aria-label':label};
   }
 
   function renderCommentSpan(raw) {
-    raw = String(raw == null ? '' : raw);
-    if (raw.length < 7 && raw.slice(0, 4) === '<!--' && raw.slice(-3) === '-->') {
-      return '<span class="mf-comment" contenteditable="false" data-mf-comment-empty="1" aria-label="' +
-        escapeHtml(commentAriaLabel('')) + '"><span class="mf-comment-delim mf-comment-open">' +
-        escapeHtml(raw.slice(0, raw.length - 3)) + '</span><span class="mf-comment-body"></span>' +
-        '<span class="mf-comment-delim mf-comment-close">--&gt;</span></span>';
+    raw = String(raw ?? '');
+    const open = raw.slice(0,Math.min(4,raw.length-3)), body = raw.slice(4,-3);
+    let attrs = '';
+    for (const [name,value] of Object.entries(commentMeta(body))) {
+      if (value) attrs += ' '+name+'="'+escapeHtml(value)+'"';
     }
-    var body = raw.slice(4, -3);
-    var isEmpty = body.trim() === '';
-    var lines = isEmpty ? 1 : body.split('\n').length;
-    var preview = isEmpty ? '' : commentPreviewSnippet(body);
-    var metaAttrs = (isEmpty ? ' data-mf-comment-empty="1"' : '') +
-      (lines > 1 ? ' data-mf-comment-lines="' + lines + '"' : '') +
-      (preview ? ' data-mf-preview="' + escapeHtml(preview) + '"' : '') +
-      ' aria-label="' + escapeHtml(commentAriaLabel(body)) + '"';
-    return '<span class="mf-comment" contenteditable="false"' + metaAttrs + '><span class="mf-comment-delim mf-comment-open">&lt;!--</span>' +
-      '<span class="mf-comment-body">' + escapeHtml(body) + '</span>' +
+    return '<span class="mf-comment" contenteditable="false"'+attrs+'><span class="mf-comment-delim mf-comment-open">'+
+      escapeHtml(open)+'</span><span class="mf-comment-body">'+escapeHtml(body)+'</span>'+
       '<span class="mf-comment-delim mf-comment-close">--&gt;</span></span>';
   }
 
@@ -206,6 +249,15 @@
       }
     }
     return body + ' data-mf-raw-html="' + escapeHtml(rawTag) + '">';
+  }
+
+  function renderMath(tex,opts) {
+    if (opts?.katex && global.katex) {
+      try { return global.katex.renderToString(tex,{throwOnError:false,displayMode:false}); }
+      catch (_) { /* Keep the source visible if the renderer fails. */ }
+    }
+    const escaped = escapeHtml(tex);
+    return '<span class="mf-math mf-math-inline" title="'+escaped+'">'+escaped+'</span>';
   }
 
   function image(alt, url, title, opts, refAttrs) {
@@ -385,11 +437,7 @@
 
     { n: 'math', re: /\$(?!\s)((?:\\.|[^$\\\n])*?\S)\$(?!\d)/y,
       fn: function (m, src, at, opts) {
-        if (opts && opts.katex && global.katex) {
-          try { return global.katex.renderToString(m[1], { throwOnError: false, displayMode: false }); }
-          catch (e) { /* fall through to literal */ }
-        }
-        return '<span class="mf-math mf-math-inline" title="' + escapeHtml(m[1]) + '">' + escapeHtml(m[1]) + '</span>';
+        return renderMath(m[1],opts);
       } },
 
     { n: 'img', re: /!\[([^\]]*)\]\(\s*<?([^\s>)]*)>?(?:\s+["']([^"']*)["'])?\s*\)/y,
@@ -402,8 +450,7 @@
     { n: 'fnref', re: /\[\^([^\]\s]+)\](?!:)/y,
       fn: function (m, src, at, opts) {
         if (opts?.onFootnoteRef) opts.onFootnoteRef(m[1]);
-        var id = escapeHtml(m[1]);
-        return '<sup class="mf-fnref" id="fnref-' + id + '" data-fn-id="' + id + '"><a href="#fn-' + id + '" draggable="false" title="单击编辑脚注引用 · Ctrl+点击跳转到脚注">' + id + '</a></sup>';
+        return renderFootnoteRef(m[1]);
       } },
 
     { n: 'link', re: /\[([^\]]*)\]\(\s*<?([^\s>)]*)>?(?:\s+["']([^"']*)["'])?\s*\)/y,
@@ -421,34 +468,26 @@
 
     { n: 'strongEm', re: /(\*\*\*|___)(?=\S)([\s\S]*?\S)\1/y,
       fn: function (m, src, at, opts) {
-        if (m[1] === '___' && isLiveRich(opts)) {
-          return '<strong data-mf-open="__" data-mf-close="__"><em data-mf-open="_" data-mf-close="_">' + render(m[2], opts) + '</em></strong>';
-        }
-        return '<strong><em>' + render(m[2], opts) + '</em></strong>';
+        const inner = styled('italic',render(m[2],opts),m[1][0],opts);
+        return styled('bold',inner,m[1].slice(1),opts);
       } },
 
     { n: 'strong', re: /(\*\*)(?=\S)([\s\S]*?\S)\1/y,
-      fn: function (m, src, at, opts) { return '<strong>' + render(m[2], opts) + '</strong>'; } },
+      fn: (m,src,at,opts) => styled('bold',render(m[2],opts),m[1],opts) },
 
     { n: 'strongU', re: /(__)(?=\S)([\s\S]*?\S)\1/y,
       guard: function (src, at) { return !/\w/.test(src.charAt(at - 1)); },
-      fn: function (m, src, at, opts) {
-        var attrs = isLiveRich(opts) ? ' data-mf-open="__" data-mf-close="__"' : '';
-        return '<strong' + attrs + '>' + render(m[2], opts) + '</strong>';
-      } },
+      fn: (m,src,at,opts) => styled('bold',render(m[2],opts),m[1],opts) },
 
     { n: 'em', re: /(\*)(?=\S)([\s\S]*?\S)\1/y,
-      fn: function (m, src, at, opts) { return '<em>' + render(m[2], opts) + '</em>'; } },
+      fn: (m,src,at,opts) => styled('italic',render(m[2],opts),m[1],opts) },
 
     { n: 'emU', re: /(_)(?=\S)([\s\S]*?\S)\1/y,
       guard: function (src, at, m) { return !/\w/.test(src.charAt(at - 1)) && !/\w/.test(src.charAt(at + m[0].length)); },
-      fn: function (m, src, at, opts) {
-        var attrs = isLiveRich(opts) ? ' data-mf-open="_" data-mf-close="_"' : '';
-        return '<em' + attrs + '>' + render(m[2], opts) + '</em>';
-      } },
+      fn: (m,src,at,opts) => styled('italic',render(m[2],opts),m[1],opts) },
 
     { n: 'mark', re: /(==)(?=\S)([\s\S]*?\S)\1/y,
-      fn: function (m, src, at, opts) { return '<mark>' + render(m[2], opts) + '</mark>'; } },
+      fn: (m,src,at,opts) => styled('mark',render(m[2],opts),m[1],opts) },
 
     { n: 'br', re: /\n/y, trim: true,
       fn: function (m, src, at, opts) {
@@ -615,10 +654,8 @@
         var strike = strikes.get(pos);
         if (strike) {
           var delim = '~'.repeat(strike.size);
-          var attrs = strike.size === 1 && !(opts && (opts.forClipboard || opts.forExport)) ?
-            ' data-mf-open="~" data-mf-close="~"' : '';
-          hit = { name: 'strike', html: '<del' + attrs + '>' + render(src.slice(pos + strike.size, strike.end - strike.size), opts, null, htmlStack) +
-            '</del>', end: strike.end };
+          const body = render(src.slice(pos+strike.size,strike.end-strike.size),opts,null,htmlStack);
+          hit = {name:'strike',html:styled('strike',body,delim,opts,!opts?.forClipboard && !opts?.forExport),end:strike.end};
         }
       }
       if (!hit && allowLinks && (m[0].length > 1 || src.charAt(pos + 1) === '@')) hit = bareLink(src, pos, opts);
@@ -663,6 +700,7 @@
   }
 
   MF.inline = {
+    formats, byTag, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl: resolveUrl,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,

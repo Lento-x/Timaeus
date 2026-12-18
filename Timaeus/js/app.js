@@ -54,8 +54,7 @@
     this.finder = null;
     this._nativePrompt = global.prompt;
     this.outline = [];
-    this._outlineBtnById = null;
-    this._activeOutlineBtn = null;
+    this._outlineView = null;
     this.outlineQuery = '';
     this.filesQuery = '';
     this.helpCat = 'all';
@@ -153,9 +152,9 @@
         indexOfId: function (id) { return self.doc.indexOfId(id); },
         applyEdit: function (idx, newRaw, history) { return self.applyEdit(idx, newRaw, history); },
         splitBlockIntoTwo: function (idx, leftMd, rightMd, splitOpts) { return self.splitBlockIntoTwo(idx, leftMd, rightMd, splitOpts); },
-        appendEmptyParagraphAfter: function (idx, ephemeral) { return self.appendEmptyParagraphAfter(idx, ephemeral); },
+        appendEmptyParagraphAfter: (idx,ephemeral,history) => self.appendEmptyParagraphAfter(idx,ephemeral,history),
         insertEmptyParagraphBefore: function (idx, headingRaw, history) { return self.insertEmptyParagraphBefore(idx, headingRaw, history); },
-        convertBlockToEmptyParagraph: function (idx) { return self.convertBlockToEmptyParagraph(idx); },
+        convertBlockToEmptyParagraph: (idx,history) => self.convertBlockToEmptyParagraph(idx,history),
         removeEmptyBlockAt: function (idx) { return self.removeEmptyBlockAt(idx); },
         mergeBlocks: function (firstIdx, lastIdx, mergedRaw, joinTypes, options) { return self.mergeBlocks(firstIdx, lastIdx, mergedRaw, joinTypes, options); },
         canUndo: function () { return self.doc.canUndo(); },
@@ -699,6 +698,7 @@
     require('./document-session.js');
     require('./app-document.js');
     require('./app-recovery.js');
+    require('./outline.js');
     require('./app-chrome.js');
   }
 })(typeof window !== 'undefined' ? window : globalThis);

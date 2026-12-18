@@ -7,7 +7,7 @@ const { app } = require('electron');
 
 const WARMUPS = 1;
 const SAMPLES = 9;
-const METRICS = ['modelMs', 'viewportMs', 'frameMs'];
+const METRICS = ['modelMs', 'viewportMs', 'frameMs', 'serializeMs'];
 // Keep the historical zoom by default. Use TIMAEUS_BENCH_ZOOM=100 for the normal viewport.
 const ZOOM_FACTOR = process.env.TIMAEUS_BENCH_ZOOM === '100' ? 1 : 0.625;
 
@@ -127,13 +127,17 @@ async function benchmarkRenderer({ warmups, samples }) {
 
     function verify(phase, blocks, expected) {
       check(a.blocks.length === blocks, label + ': unexpected block count after ' + phase);
-      check(a.serialize() === expected, label + ': Markdown mismatch after ' + phase);
+      const start = performance.now();
+      const actual = a.serialize();
+      const elapsed = performance.now() - start;
+      check(actual === expected, label + ': Markdown mismatch after ' + phase);
+      return elapsed;
     }
     async function edit(phase, operation, expectedResult, blocks, expectedText, iteration) {
       const sample = instrument ? await measure(operation) : { result: operation() };
       check(sample.result === expectedResult, label + ': unexpected result from ' + phase);
-      verify(phase, blocks, expectedText);
-      if (instrument && iteration >= warmups) timings[phase].push(sample.timing);
+      const serializeMs = verify(phase, blocks, expectedText);
+      if (instrument && iteration >= warmups) timings[phase].push({...sample.timing,serializeMs});
     }
 
     for (let iteration = 0; iteration < iterations; iteration++) {
@@ -173,7 +177,8 @@ async function benchmarkRenderer({ warmups, samples }) {
       const timings = await exercise(text, position, warmups + samples, true);
       positions.push({ ...position, label, timings });
     }
-    documents.push({ targetMiB, bytes: new TextEncoder().encode(text).byteLength, blockCount, positions });
+    documents.push({ targetMiB, bytes: new TextEncoder().encode(text).byteLength, blockCount,
+      headings:a.outline.length, mountedHeadings:a.dom.outlineList.querySelectorAll('.ol-item').length, positions });
   }
   return {
     mode: a.mode,
@@ -197,7 +202,7 @@ function summarize(samples) {
 function formatReport(report) {
   const lines = [
     `Timaeus edit benchmark (${report.warmups} warmup + ${report.samples} samples per operation; milliseconds)`,
-    '         Bytes  Position     Block  Operation           Model P50/P95   Viewport P50/P95      Frame P50/P95'
+    '         Bytes  Position     Block  Operation           Model P50/P95   Viewport P50/P95      Frame P50/P95  Serialize P50/P95'
   ];
   const pair = ({ p50, p95 }) => (p50.toFixed(2) + ' / ' + p95.toFixed(2)).padStart(18);
   for (const doc of report.documents) {

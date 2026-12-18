@@ -17,7 +17,6 @@
 
   var MF = global.MF || (global.MF = {});
 
-  var HeightMap = MF.HeightMap;
 
   /* ====================================================================== *
    * Virtualizer
@@ -36,7 +35,7 @@
     this.create = o.create;
     this.overscanTop = o.overscanTop || 10;
     this.overscanBottom = o.overscanBottom || 14;
-    this.heights = new HeightMap(0);
+    this.heights = new MF.PagedMetrics();
     this.nodes = new Map();     // block index -> element
     this.pool = [];
     this.first = 0;
@@ -139,13 +138,7 @@
       }
       this.heights.splice(idx, removedCount, inserted, this.estimate);
     } else {
-      for (var j = 0; j < inserted.length; j++) {
-        var prevId = this.heights.ids ? this.heights.ids[idx + j] : -1;
-        if (this.heights.ids) this.heights.ids[idx + j] = inserted[j].id;
-        if (prevId !== inserted[j].id) {
-          this.heights.set(idx + j, this.estimate(inserted[j], idx + j));
-        }
-      }
+      inserted.forEach((b,j) => this.heights.refresh(idx+j,b,this.estimate));
     }
     if (wasPaged !== (this.heights.total > MAX_PHYSICAL_HEIGHT)) {
       this.applyTotal();

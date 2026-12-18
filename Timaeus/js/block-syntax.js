@@ -1,0 +1,388 @@
+/* Source-only operations shared by rich editing, source mode and serialization. */
+(function (global) {
+  'use strict';
+  const MF = global.MF || (global.MF = {});
+  function sanitizeFootnoteId(text) {
+    return String(text || '').replace(/[\u200b\u00a0\s\]]+/g, '');
+  }
+
+  function rawBody(raw) {
+    return raw.replace(/(?:\r\n|\r|\n)$/, '').replace(/\r\n?/g, '\n');
+  }
+
+  function restoreRawSeparators(raw, value) {
+    var originalBody = rawBody(raw);
+    if (value === originalBody) return raw;
+    var terminal = (raw.match(/(?:\r\n|\r|\n)$/) || [''])[0];
+    var separators = raw.slice(0, raw.length - terminal.length).match(/\r\n|\r|\n/g) || [];
+    var fallback = separators[0] || terminal || '\n';
+    if (separators.every(function (s) { return s === fallback; })) {
+      return value.replace(/\n/g, fallback) + terminal;
+    }
+
+    // Keep separators with matching lines even when a draft inserts or removes lines.
+    var before = originalBody.split('\n'), after = value.split('\n');
+    var endings = new Array(after.length - 1).fill(fallback);
+    var first = 0, oldEnd = before.length, newEnd = after.length;
+    function keepEnding(oldLine, newLine) {
+      if (newLine < endings.length && oldLine < separators.length) endings[newLine] = separators[oldLine];
+    }
+    while (first < oldEnd && first < newEnd && before[first] === after[first]) {
+      keepEnding(first, first);
+      first++;
+    }
+    while (oldEnd > first && newEnd > first && before[oldEnd - 1] === after[newEnd - 1]) {
+      keepEnding(--oldEnd, --newEnd);
+    }
+    var positions = new Map();
+    for (var i = oldEnd - 1; i >= first; i--) {
+      var lines = positions.get(before[i]);
+      if (!lines) positions.set(before[i], lines = []);
+      lines.push(i);
+    }
+    var oldStart = first, newStart = first;
+    function keepChangedEndings(nextOld, nextNew) {
+      // Align changed runs at their end so a split keeps the old line's following separator.
+      while (nextOld > oldStart && nextNew > newStart) keepEnding(--nextOld, --nextNew);
+    }
+    for (var j = first; j < newEnd; j++) {
+      var matches = positions.get(after[j]);
+      if (!matches) continue;
+      while (matches.length && matches[matches.length - 1] < oldStart) matches.pop();
+      if (!matches.length) continue;
+      var oldLine = matches.pop();
+      keepChangedEndings(oldLine, j);
+      keepEnding(oldLine, j);
+      oldStart = oldLine + 1;
+      newStart = j + 1;
+    }
+    keepChangedEndings(oldEnd, newEnd);
+    return after.map(function (line, idx) { return line + (endings[idx] || ''); }).join('') + terminal;
+  }
+
+  function sourceSliceOffset(raw, offset) {
+    if (offset === Infinity) return raw.length;
+    // DOM text uses LF even for a block read from a CRLF document.
+    for (var i = raw.indexOf('\r\n'); i >= 0 && i < offset; i = raw.indexOf('\r\n', i + 2)) offset++;
+    return Math.min(offset, raw.length);
+  }
+
+  function mathSource(raw) {
+    return raw.replace(/^\s*\$\$\n?/, '').replace(/\n?\$\$\s*$/, '');
+  }
+
+  function parseCodeRaw(raw) {
+    var cleanRaw = rawBody(raw);
+    var lines = cleanRaw.split('\n');
+    var first = lines[0] || '';
+    var m = /^( {0,3})(`{3,}|~{3,})[ \t]*(.*)$/.exec(first);
+    if (!m) {
+      return { fenced: false, indent: '', fence: '```', info: '', body: lines.map(function (l) { return MF.dedent(l, 4); }).join('\n') };
+    }
+    var fence = m[2];
+    var closeRe = new RegExp('^ {0,3}' + (fence.charAt(0) === '~' ? '~' : '`') + '{' + fence.length + ',}[ \\t]*$');
+    var end = lines.length;
+    if (end > 1 && closeRe.test(lines[end - 1])) end--;
+    return {
+      fenced: true,
+      indent: m[1],
+      fence: fence,
+      info: m[3].trim(),
+      infoSource: first.slice(m[1].length + fence.length),
+      closing: lines[end],
+      body: lines.slice(1, end).join('\n')
+    };
+  }
+
+  function buildCodeRaw(parsed, body, info, newline) {
+    var lang = (info || '').trim();
+    var content = String(body || '');
+    var original = parsed && parsed.fence || '```';
+    var marker = original.charAt(0) === '~' ? '~' : '`';
+    var runs = content.match(marker === '~' ? /~+/g : /`+/g) || [];
+    var length = Math.max(3, original.length);
+    for (var run of runs) length = Math.max(length, run.length + 1);
+    var fence = marker.repeat(length);
+    var nl = newline || '\n';
+    var indent = parsed && parsed.indent || '';
+    var infoText = parsed && parsed.fenced && lang === parsed.info ? parsed.infoSource : lang;
+    var closing = parsed && parsed.closing && parsed.closing.trim().length >= length ?
+      parsed.closing : indent + fence;
+    return indent + fence + infoText + nl + content + nl + closing;
+  }
+
+  var CONTAINED_RAW_TYPES = { html: 1, frontmatter: 1, refdef: 1 };
+  var RAW_HTML_TYPE1_START = /^ {0,3}<(?:pre|script|style|textarea)(?:[\s>]|$)/i;
+  var RAW_HTML_TYPE1_CLOSE = /<\/(?:pre|script|style|textarea)>/i;
+  var RAW_FM_OPEN = /^ {0,3}---[ \t]*$/;
+  var RAW_FM_CLOSE = /^ {0,3}(?:---|\.\.\.)[ \t]*$/;
+
+  function isContainedRawType(type) {
+    return !!(type && CONTAINED_RAW_TYPES[type]);
+  }
+
+  function currentLineSlice(value, pos) {
+    var ls = value.lastIndexOf('\n', pos - 1) + 1;
+    var le = value.indexOf('\n', pos);
+    if (le < 0) le = value.length;
+    return { start: ls, end: le, text: value.slice(ls, le) };
+  }
+
+  function analyzeRawBlockBoundary(blockType, value, hadTrailingSameLine) {
+    var text = String(value || '').replace(/\r\n?/g, '\n');
+    if (blockType === 'html') {
+      var mComment = /^ {0,3}<!--/.exec(text);
+      if (mComment) {
+        var cAt = text.indexOf('-->', Math.max(0, mComment[0].length - 2));
+        if (cAt >= 0) {
+          var cEnd = cAt + 3;
+          var cNl = text.indexOf('\n', cEnd);
+          var cLineEnd = cNl >= 0 ? cNl : text.length;
+          var cTail = text.slice(cEnd, cLineEnd).trim();
+          var allowSameLine = !!hadTrailingSameLine && cTail.length > 0;
+          return {
+            kind: 'html-comment',
+            closed: true,
+            openEnd: mComment[0].length,
+            closeStart: cAt,
+            closeEnd: cEnd,
+            closeLineEnd: cLineEnd,
+            trailingOnCloseLine: cTail,
+            hardTextBoundary: allowSameLine ? cLineEnd : cEnd,
+            enterExitFrom: allowSameLine ? cLineEnd : cEnd,
+            allowBeforeEnter: true,
+            closeRe: /-->/
+          };
+        }
+        return {
+          kind: 'html-open',
+          closed: false,
+          openEnd: mComment[0].length,
+          closeStart: -1,
+          closeEnd: -1,
+          closeLineEnd: text.length,
+          trailingOnCloseLine: '',
+          hardTextBoundary: text.length,
+          enterExitFrom: -1,
+          allowBeforeEnter: true,
+          closeRe: /-->/
+        };
+      }
+      var spec = null;
+      var m15 = RAW_HTML_TYPE1_START.exec(text);
+      if (m15) spec = { m: m15, closeRe: RAW_HTML_TYPE1_CLOSE };
+      else if ((m15 = /^ {0,3}<\?/.exec(text))) spec = { m: m15, closeRe: /\?>/ };
+      else if ((m15 = /^ {0,3}<!\[CDATA\[/.exec(text))) spec = { m: m15, closeRe: /\]\]>/ };
+      else if ((m15 = /^ {0,3}<![A-Za-z]/.exec(text))) spec = { m: m15, closeRe: />/ };
+      if (spec) {
+        var rest = text.slice(spec.m[0].length);
+        var cm = spec.closeRe.exec(rest);
+        if (cm) {
+          var tStart = spec.m[0].length + cm.index;
+          var tEnd = tStart + cm[0].length;
+          var tNl = text.indexOf('\n', tEnd);
+          var tLineEnd = tNl >= 0 ? tNl : text.length;
+          var tTail = text.slice(tEnd, tLineEnd).trim();
+          var tSameLine = !!hadTrailingSameLine && tTail.length > 0;
+          return {
+            kind: 'html-type15',
+            closed: true,
+            openEnd: spec.m[0].length,
+            closeStart: tStart,
+            closeEnd: tEnd,
+            closeLineEnd: tLineEnd,
+            trailingOnCloseLine: tTail,
+            hardTextBoundary: tSameLine ? tLineEnd : tEnd,
+            enterExitFrom: tSameLine ? tLineEnd : tEnd,
+            allowBeforeEnter: true,
+            closeRe: spec.closeRe
+          };
+        }
+      }
+      return {
+        kind: 'html-open',
+        closed: false,
+        openEnd: 0,
+        closeStart: -1,
+        closeEnd: -1,
+        closeLineEnd: text.length,
+        trailingOnCloseLine: '',
+        hardTextBoundary: text.length,
+        enterExitFrom: -1,
+        allowBeforeEnter: true,
+        closeRe: null
+      };
+    }
+    if (blockType === 'frontmatter') {
+      var nl0 = text.indexOf('\n');
+      if (nl0 >= 0 && RAW_FM_OPEN.test(text.slice(0, nl0))) {
+        var pos = nl0 + 1;
+        while (pos <= text.length) {
+          var nextNl = text.indexOf('\n', pos);
+          var lineEnd = nextNl >= 0 ? nextNl : text.length;
+          var line = text.slice(pos, lineEnd);
+          if (RAW_FM_CLOSE.test(line)) {
+            var trimEnd = pos + line.replace(/[ \t]+$/, '').length;
+            return {
+              kind: 'frontmatter',
+              closed: true,
+              openEnd: nl0 + 1,
+              closeStart: pos,
+              closeEnd: trimEnd,
+              closeLineEnd: lineEnd,
+              trailingOnCloseLine: '',
+              hardTextBoundary: trimEnd,
+              enterExitFrom: trimEnd,
+              allowBeforeEnter: false,
+              closeRe: null
+            };
+          }
+          if (nextNl < 0) break;
+          pos = nextNl + 1;
+        }
+      }
+      return {
+        kind: 'frontmatter',
+        closed: false,
+        openEnd: 0,
+        closeStart: -1,
+        closeEnd: -1,
+        closeLineEnd: text.length,
+        trailingOnCloseLine: '',
+        hardTextBoundary: text.length,
+        enterExitFrom: -1,
+        allowBeforeEnter: false,
+        closeRe: null
+      };
+    }
+    return {
+      kind: blockType === 'refdef' ? 'refdef' : 'other',
+      closed: false,
+      openEnd: 0,
+      closeStart: -1,
+      closeEnd: -1,
+      closeLineEnd: text.length,
+      trailingOnCloseLine: '',
+      hardTextBoundary: text.length,
+      enterExitFrom: -1,
+      allowBeforeEnter: blockType === 'refdef',
+      closeRe: null
+    };
+  }
+
+  function sanitizeRawSrcInsertion(blockType, value, start, end, insertText, hadTrailingSameLine) {
+    var text = String(value || '').replace(/\r\n?/g, '\n');
+    var ins = String(insertText || '').replace(/\r\n?/g, '\n');
+    var info = analyzeRawBlockBoundary(blockType, text, hadTrailingSameLine);
+    if (info.closed) {
+      if (start >= info.hardTextBoundary) return null;
+      if (end <= info.closeStart) {
+        if (info.kind === 'html-comment') {
+          ins = ins.replace(/-->/g, '-- >');
+        } else if (info.kind === 'frontmatter') {
+          ins = ins.replace(/^ {0,3}(?:---|\.\.\.)[ \t]*$/gm, function (m) { return '    ' + m.trim(); });
+        } else if (info.kind === 'html-type15' && info.closeRe) {
+          var closeGlobal = new RegExp(info.closeRe.source, 'gi');
+          ins = ins.replace(closeGlobal, '');
+        }
+        return ins;
+      }
+      // Selection overlaps or replaces the closing delimiter itself.
+      var candidate = text.slice(0, start) + ins + text.slice(end);
+      var afterInfo = analyzeRawBlockBoundary(blockType, candidate, hadTrailingSameLine);
+      if (afterInfo.closed && candidate.length > afterInfo.hardTextBoundary) {
+        if (afterInfo.hardTextBoundary <= start + ins.length) {
+          return ins.slice(0, Math.max(0, afterInfo.hardTextBoundary - start));
+        }
+        var keep = Math.max(0, afterInfo.hardTextBoundary - start - (text.length - end));
+        return ins.slice(0, keep);
+      }
+      if (!afterInfo.closed) {
+        ins = ins.replace(/\n(?:[ \t]*\n)+/g, '\n');
+      }
+      return ins;
+    }
+    if (blockType === 'refdef') {
+      return ins.replace(/[ \t]*\n[ \t\n]*/g, ' ');
+    }
+    // Open HTML block or unclosed frontmatter: never allow blank-line splits.
+    ins = ins.replace(/\n(?:[ \t]*\n)+/g, '\n');
+    if (start > 0 && text.charAt(start - 1) === '\n') ins = ins.replace(/^\n+/, '');
+    if (end < text.length && text.charAt(end) === '\n') ins = ins.replace(/\n+$/, '');
+    return ins;
+  }
+
+  const terminal = raw => raw.match(/\r?\n$/)?.[0] || '';
+  const body = raw => raw.replace(/\r?\n$/, '');
+
+  // A heading's suffix belongs after the text being joined. A Setext
+  // underline owns its preceding newline, including a possible CR.
+  function headingParts(raw) {
+    const setext = /\r?\n {0,3}[=-]+[ \t]*$/.exec(raw);
+    if (setext) return { prefix: '', text: raw.slice(0, setext.index), suffix: setext[0] };
+    const marker = /^ {0,3}#{1,6}(?:[ \t]+|$)/.exec(raw);
+    if (!marker) return null;
+    const prefix = marker[0];
+    const rest = raw.slice(prefix.length);
+    const suffix = rest.match(/[ \t]+#+[ \t]*$/)?.[0] || '';
+    return { prefix, text: rest.slice(0, rest.length - suffix.length), suffix };
+  }
+
+  function writeHeading(parts, text) {
+    const gap = parts.prefix && text && !/[ \t]$/.test(parts.prefix) ? ' ' : '';
+    return parts.prefix + gap + text + parts.suffix;
+  }
+
+  function retainHeadingStyle(block, raw, draft) {
+    const original = headingParts(body(raw));
+    const generated = MF.RE.atx.exec(body(draft));
+    if (!original || !generated || generated[2].length !== block.level || !generated[3]) return draft;
+    const candidate = writeHeading(original, generated[3]) + terminal(draft);
+    // A Setext body can become a list or a fence when edited. Keep the
+    // serializer's ATX form in that case.
+    if (block.setext && MF.scan(new MF.LineIndex(candidate), 0, 1, [], 1)[0]?.type !== 'heading') return draft;
+    return candidate;
+  }
+
+  function joinText(left, right, isHeading, opts) {
+    if (!left || !right) return left || right;
+    const a = body(left), b = body(right);
+    const parts = isHeading && headingParts(a);
+    const x = parts ? parts.text : a;
+    let combined = x + b;
+    // Closing and opening delimiter runs can turn into literal text or
+    // change the code span. Only coalesce pairs with equivalent rendering.
+    // An unmatched opener can also bind to the other side, for example
+    // joining "[label]" and "(url)" must not silently create a link.
+    if (/[!*_\x60~=<\[\\$&]/.test(x) ||
+        (opts?.autolink !== false && /https?:\/\/|www\.|@/i.test(combined))) {
+      const lhs = MF.renderInline(x, opts), rhs = MF.renderInline(b, opts);
+      const close = /<\/(strong|em|del|mark|code)>$/.exec(lhs);
+      // Live rendering annotates non-default Markdown markers. Accept only
+      // those paired attributes, never arbitrary HTML styling or metadata.
+      const open = /^<(strong|em|del|mark|code)(?: class="mf-code")?(?: data-mf-open="(_{1,2}|~|\x60+)" data-mf-close="\2")?>/.exec(rhs);
+      const same = close && close[1] === open?.[1];
+      const expected = same && lhs.slice(0, close.index) + rhs.slice(open[0].length);
+      const tokens = open?.[2] ? [open[2]] : ['**','__','~~','==','*','_','\x60'];
+      const token = same && tokens.find(t =>
+        x.endsWith(t) && b.startsWith(t) && MF.renderInline(x.slice(0,-t.length) + b.slice(t.length), opts) === expected);
+      if (!token && MF.renderInline(combined, opts) !== lhs + rhs) return null;
+      if (token) combined = x.slice(0,-token.length) + b.slice(token.length);
+    }
+    return (parts ? writeHeading(parts, combined) : combined) + terminal(right);
+  }
+
+  // Before changing a container, check whether its inner grammar would
+  // reinterpret a joined line as a fence, heading, list or inline object.
+  function joinProse (left,right,heading,opts) {
+    const text = joinText(left,right,heading,opts);
+    const parsed = text && MF.relex(text,1,true,opts);
+    if (text !== null && (!parsed || (parsed.length === 1 &&
+        parsed[0].type === (heading ? 'heading' : 'paragraph')))) return text;
+    return null;
+  }
+
+  MF.blockSyntax = Object.freeze({terminal,body,headingParts,writeHeading,retainHeadingStyle,joinText,joinProse,
+    rawBody,restoreRawSeparators,sanitizeFootnoteId,sourceSliceOffset,
+    parseCodeRaw,buildCodeRaw,mathSource,isContainedRawType,currentLineSlice,analyzeRawBlockBoundary,sanitizeRawSrcInsertion});
+})(typeof window !== 'undefined' ? window : globalThis);

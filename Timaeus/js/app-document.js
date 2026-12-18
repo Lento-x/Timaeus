@@ -543,7 +543,7 @@
         saveAs = convertedCopy = true;
       }
       r = saveAs ? await pickCopy() : await PF.save(snapshot.path, snapshot.text, snapshot.mtime, false, options);
-      while (isCurrent() && r && r.code === 'external-modified') {
+      while (isCurrent() && r?.code === 'external-modified' && !r.recoveryPath) {
         var target = r.path || snapshot.path;
         var versioned = Object.prototype.hasOwnProperty.call(r, 'observedVersion');
         var deleted = versioned && r.observedVersion === null;
@@ -585,6 +585,13 @@
       return false;
     }
     if (!isCurrent()) return false;
+    if (r?.recoveryPath) {
+      self._setSavePause('请核对磁盘副本，自动保存已暂停');
+      await self.showDialog({title:'保存时文件发生变化',tone:'danger',icon:'i-alert',
+        message:r.error+' 当前编辑内容仍保留在窗口中，自动保存已暂停。',
+        detail:r.recoveryPath,buttons:[{id:'ok',label:'知道了',primary:true,default:true}]});
+      return false;
+    }
     if (r && r.error) {
       if (r.code === 'lossy-encoding' && !saveAs) self._setSavePause('编码无法无损保存，请另存副本');
       self.toast('保存失败：' + r.error, 'error');
@@ -636,8 +643,8 @@
         cm.scrollTo(scroll.left,scroll.top);
       }
       this._refreshEditedRange(receipt, opts);
+      if (receipt.caret && !this.sourcePane?.active) this.editor.restoreStructuralCaret(receipt.caret);
     } catch (error) {
-      this._outlineClean = false;
       try {
         this.virt.setDocument(this.li, this.doc.blocks, true);
         if (opts.scrollTop != null) this.virt.setScrollTop(opts.scrollTop);
@@ -647,7 +654,7 @@
     }
     if (!opts.stage) {
       try {
-        this.reportEdit(receipt.idx);
+        this.reportEdit(receipt);
         if (opts.history) this.updateChrome();
       } catch (error) {
         // A notification failure must not turn a committed edit into a rejected draft.
@@ -659,23 +666,7 @@
   };
 
   App.prototype._refreshEditedRange = function (receipt, opts) {
-    var idx = receipt.idx, count = receipt.removedCount, delta = receipt.delta;
-    if (receipt.fullRefresh) {
-      // Keep surviving headings positioned until the scheduled outline rebuild.
-      for (var oi = 0; oi < this.outline.length; oi++) {
-        var headingIndex = this.doc.indexOfId(this.outline[oi].id);
-        if (headingIndex >= 0) this.outline[oi].idx = headingIndex;
-      }
-      this._outlineClean = false;
-    } else {
-      if (!receipt.anyHeading && delta) {
-        for (var i = 0; i < this.outline.length; i++) {
-          if (this.outline[i].idx >= idx + count) this.outline[i].idx += delta;
-        }
-      }
-      this._outlineClean = !receipt.anyHeading;
-    }
-
+    const {idx,removedCount:count} = receipt;
     if (!opts.silent) {
       if (receipt.fullRefresh || receipt.touchesRefs || !this.virt.replaceRange) this.virt.setDocument(this.li, this.doc.blocks);
       else this.virt.replaceRange(this.doc.blocks, idx, count, receipt.inserted);
@@ -708,8 +699,8 @@
     return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
   };
 
-  App.prototype.appendEmptyParagraphAfter = function (idx, ephemeral) {
-    var receipt = this.doc.appendEmptyParagraphAfter(idx, ephemeral);
+  App.prototype.appendEmptyParagraphAfter = function (idx,ephemeral,history) {
+    var receipt = this.doc.appendEmptyParagraphAfter(idx,ephemeral,{history});
     return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
   };
 
@@ -718,8 +709,8 @@
     return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
   };
 
-  App.prototype.convertBlockToEmptyParagraph = function (idx) {
-    return this._applyModelReceipt(this.doc.convertBlockToEmptyParagraph(idx));
+  App.prototype.convertBlockToEmptyParagraph = function (idx,history) {
+    return this._applyModelReceipt(this.doc.convertBlockToEmptyParagraph(idx,{history}));
   };
 
   App.prototype.removeEmptyBlockAt = function (idx) {
@@ -731,12 +722,11 @@
     return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
   };
 
-  App.prototype.reportEdit = function () {
+  App.prototype.reportEdit = function (receipt) {
     this.updateTitle();
     if (this._countsReady) this.updateStatus(false);
     else this.scheduleCounts();
-    if (!this._outlineClean) this.scheduleOutline();
-    this._outlineClean = false;
+    if (receipt.fullRefresh || receipt.anyHeading) this.scheduleOutline();
     if (this.finder) this.finder.onDocumentEdit();
     this.scheduleAutoSave();
   };

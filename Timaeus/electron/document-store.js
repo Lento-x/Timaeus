@@ -4,14 +4,19 @@ const { promises: diskFs } = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
-const { decodeText, encodeText, describeEol } = require('./text-codec');
+const { decodeText, encodeText, describeEol, inspectText } = require('./text-codec');
+const publication = require('./publication');
 
 const renameRetryCodes = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
-function sameStat(a, b) {
-  return a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
-    a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+// Preserve the full filesystem identity internally. IPC versions still
+// contain only size, milliseconds and the content digest.
+const precise = {bigint:true};
+const milliseconds = st => Number(st.mtimeMs) + Number(st.mtimeNs % 1000000n) / 1e6;
+const sameFile = (a,b) => a.dev === b.dev && a.ino === b.ino;
+function sameStat(a,b) {
+  return sameFile(a,b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 }
 
 function sameVersion(a, b) {
@@ -29,21 +34,35 @@ function conflict(snapshot) {
   };
 }
 
-function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.platform } = {}) {
+function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.platform, publisher = publication } = {}) {
   const destinationWrites = new Map();
   const renameRetryDelays = platform === 'win32' ? [15, 30, 60, 120] : [];
 
   const pathKey = p => platform === 'win32' ? path.toNamespacedPath(path.resolve(p)).toLowerCase() : path.resolve(p);
 
-  async function readSnapshot(p) {
+  async function readSnapshot(p, keepBytes = false) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const file = await fsp.open(p, 'r');
       try {
-        const before = await file.stat();
-        const bytes = await file.readFile();
-        const after = await file.stat();
-        if (bytes.length === before.size && sameStat(before, after) && sameStat(after, await fsp.stat(p))) {
-          return { bytes, stat: after, version: { size: bytes.length, mtimeMs: after.mtimeMs, digest: digest(bytes) } };
+        const before = await file.stat(precise);
+        // Only decoding and format detection need the entire file in memory.
+        // Bound the extra reads for the target and the displaced version.
+        const hash = createHash('sha256');
+        let bytes, size = 0;
+        if (keepBytes || before.size <= 512 * 1024) {
+          bytes = await file.readFile();
+          size = bytes.length;
+          hash.update(bytes);
+        } else {
+          const chunks = file.createReadStream({autoClose:false, highWaterMark:512 * 1024, end:Number(before.size)-1});
+          for await (const chunk of chunks) {
+            hash.update(chunk);
+            size += chunk.length;
+          }
+        }
+        const after = await file.stat(precise);
+        if (size === Number(before.size) && sameStat(before, after) && sameStat(after, await fsp.stat(p,precise))) {
+          return { bytes:keepBytes ? bytes : undefined, stat: after, version: { size, mtimeMs: milliseconds(after), digest: hash.digest('hex') } };
         }
       } finally {
         await file.close();
@@ -52,8 +71,8 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
     throw new Error('文件在读取期间持续变化，请重试。');
   }
 
-  async function observe(p) {
-    try { return await readSnapshot(p); }
+  async function observe(p, keepBytes) {
+    try { return await readSnapshot(p, keepBytes); }
     catch (err) {
       if (err.code === 'ENOENT') return null;
       throw err;
@@ -61,13 +80,47 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
   }
 
   async function readDoc(p) {
-    const { bytes, version } = await readSnapshot(p);
+    const { bytes, version } = await readSnapshot(p,true);
     return { path: p, name: path.basename(p), ...decodeText(bytes), bytes: bytes.length, mtime: version.mtimeMs, version };
+  }
+
+  function recovery(backup) {
+    return {code:'save-race', recoveryPath:backup,
+      error:'替换时磁盘文件发生变化或无法核对。请检查原路径与保留的磁盘副本。'};
+  }
+
+  // Keep the old file until BOTH the displaced version and the published
+  // bytes have been verified. Recheck the backup name before deleting it.
+  async function confirm(destination,expectedDigest,published,backup,observed) {
+    let release;
+    try {
+      release = publisher.holdPublished?.(destination);
+      const previous = backup && await readSnapshot(backup);
+      if (previous && (!sameFile(previous.stat,observed.stat) || !sameVersion(previous.version,observed.version))) return recovery(backup);
+      const result = await observe(destination);
+      if (result?.version.digest !== expectedDigest || !sameFile(result.stat,published)) {
+        const error = conflict(result);
+        if (backup) error.recoveryPath = backup;
+        return error;
+      }
+      if (backup) {
+        if (!sameStat(previous.stat,await fsp.lstat(backup,precise))) return recovery(backup);
+        await fsp.unlink(backup);
+      }
+      const version = result.version;
+      return {bytes:version.size,mtime:version.mtimeMs,version};
+    } catch (err) {
+      if (!backup) throw err;
+      return recovery(backup);
+    } finally {
+      release?.();
+    }
   }
 
   async function atomicWrite(destination, data, observed, canPublish, metrics) {
     const previousMtime = observed?.version.mtimeMs;
     const tmp = path.join(path.dirname(destination), '.timaeus-tmp-' + randomUUID());
+    const backup = observed && path.join(path.dirname(destination),'.timaeus-previous-'+randomUUID()+'.bak');
     if (metrics) metrics.stage = 'temporary-write';
     const file = await fsp.open(tmp, 'wx');
     let renamed = false;
@@ -88,25 +141,39 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
       } finally {
         await file.close();
       }
-      const st = await fsp.stat(tmp);
-      if (previousMtime != null && st.mtimeMs <= previousMtime + 1) {
+      const st = await fsp.lstat(tmp,precise);
+      if (previousMtime != null && milliseconds(st) <= previousMtime + 1) {
         throw new Error('无法更新时间戳。');
       }
-      const version = { size: st.size, mtimeMs: st.mtimeMs, digest: digest(data) };
+      const expectedDigest = digest(data);
       for (let attempt = 0; ; attempt++) {
         if (metrics) { metrics.stage = 'verify'; metrics.retries = attempt; }
-        const current = await observe(destination);
-        if (!sameVersion(observed?.version ?? null, current?.version ?? null)) return conflict(current);
+        let release;
         try {
+          if (observed) release = publisher.hold?.(destination);
+          const current = await observe(destination);
+          if (!sameVersion(observed?.version ?? null, current?.version ?? null) ||
+              (observed && !sameFile(observed.stat,current.stat))) return conflict(current);
           if (canPublish && !canPublish()) return { code: 'window-expired', error: '窗口已失效，写入已取消。' };
           if (metrics) metrics.stage = 'publish';
-          await fsp.rename(tmp, destination);
+          await publisher.publish(tmp,destination,backup);
           renamed = true;
-          return { bytes: st.size, mtime: st.mtimeMs, version };
+          if (metrics) metrics.stage = 'confirm';
+          return await confirm(destination,expectedDigest,st,publisher.hasBackup && backup,observed);
         } catch (err) {
+          if (renamed) throw err;
+          // A partial Windows replacement can move the original to the
+          // backup name before reporting failure. Do not retry over it.
+          if (backup && publisher.hasBackup &&
+              await fsp.lstat(backup).then(() => true,e => e.code !== 'ENOENT')) return recovery(backup);
+          if (err.code === 'EEXIST' || (observed && err.code === 'ENOENT')) {
+            return conflict(await observe(destination));
+          }
           if (attempt === renameRetryDelays.length || !renameRetryCodes.has(err.code)) throw err;
-          await wait(renameRetryDelays[attempt]);
+        } finally {
+          release?.();
         }
+        await wait(renameRetryDelays[attempt]);
       }
     } finally {
       if (!renamed) await fsp.unlink(tmp).catch(() => {});
@@ -119,7 +186,7 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
     const previous = destinationWrites.get(key);
     const pending = (previous ? previous.catch(() => {}) : Promise.resolve()).then(async () => {
       if (document?.metrics) document.metrics.stage = 'observe';
-      const observed = await observe(destination);
+      const observed = await observe(destination,!!document);
       if (document && Object.hasOwn(document, 'expectedVersion')) {
         if (!sameVersion(document.expectedVersion, observed?.version ?? null)) return conflict(observed);
       } else if (expectedMtime != null &&
@@ -130,15 +197,15 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
       }
       if (!document) return atomicWrite(destination, Buffer.isBuffer(data) ? data : Buffer.from(data), observed);
 
-      const targetFormat = observed && decodeText(observed.bytes).format;
+      const targetFormat = observed && inspectText(observed.bytes);
       const { format, convertedCopy, sourcePath } = document;
       if (convertedCopy && sourcePath) {
-        const source = await fsp.stat(sourcePath).catch(err => {
+        const source = await fsp.stat(sourcePath,precise).catch(err => {
           if (err.code === 'ENOENT') return null;
           throw err;
         });
         if (pathKey(sourcePath) === key || (observed && source?.ino &&
-            source.ino === observed.stat.ino && source.dev === observed.stat.dev)) {
+            sameFile(source,observed.stat))) {
           return { code: 'lossy-encoding', error: '请选择与原文件不同的位置保存转换副本。' };
         }
       }

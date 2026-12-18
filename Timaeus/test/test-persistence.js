@@ -4,6 +4,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const fsp = fs.promises;
 const Module = require('node:module');
+const publication = require('../electron/publication');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -408,10 +409,10 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
       handle.close = async () => { await close(); closed = true; };
       return handle;
     });
-    const rename = fsp.rename;
-    t.mock.method(fsp, 'rename', async (tmp, destination) => {
+    const rename = publication.publish;
+    t.mock.method(publication, 'publish', async (tmp, destination, backup) => {
       assert.ok(synced && closed);
-      await rename(tmp, destination);
+      await rename(tmp, destination, backup);
     });
 
     const winnerText = '保存成功\r\n';
@@ -432,15 +433,15 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     const file = path.join(dir, 'destination.md');
     await fsp.writeFile(file, 'original');
     t.mock.method(dialog, 'showSaveDialog', async () => ({ filePath: file, canceled: false }));
-    const rename = fsp.rename;
+    const rename = publication.publish;
     for (const [channel, contents] of [['doc:saveAs', 'save as contents'], ['doc:export', '<p>export</p>']]) {
       const previous = (await invoke('doc:stat', file)).mtime;
       const atRename = deferred();
       const release = deferred();
-      const renameMock = t.mock.method(fsp, 'rename', async (tmp, destination) => {
+      const renameMock = t.mock.method(publication, 'publish', async (tmp, destination, backup) => {
         atRename.resolve();
         await release.promise;
-        await rename(tmp, destination);
+        await rename(tmp, destination, backup);
       });
       const writing = invoke(channel, { text: contents });
       await Promise.race([atRename.promise, writing.then(result => assert.fail(JSON.stringify(result)))]);
@@ -458,9 +459,9 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     const file = path.join(dir, 'locked.md');
     await fsp.writeFile(file, 'original');
     const expected = (await invoke('doc:read', file)).mtime;
-    const rename = fsp.rename;
+    const rename = publication.publish;
     let locked = true;
-    const renameMock = t.mock.method(fsp, 'rename', async (...args) => {
+    const renameMock = t.mock.method(publication, 'publish', async (...args) => {
       if (locked) throw Object.assign(new Error('rename blocked'), { code: 'EBUSY' });
       return rename(...args);
     });
@@ -486,10 +487,10 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
   await t.test('Windows saves recover from transient rename errors', { skip: process.platform !== 'win32' }, async t => {
     const file = path.join(dir, 'transient.md');
     await fsp.writeFile(file, 'original');
-    const rename = fsp.rename;
+    const rename = publication.publish;
     await invoke('doc:read', file);
     const errors = ['EPERM', 'EACCES', 'EBUSY'];
-    const renameMock = t.mock.method(fsp, 'rename', async (...args) => {
+    const renameMock = t.mock.method(publication, 'publish', async (...args) => {
       if (errors.length) throw Object.assign(new Error('temporarily blocked'), { code: errors.shift() });
       return rename(...args);
     });

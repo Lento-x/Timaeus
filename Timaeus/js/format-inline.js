@@ -5,7 +5,7 @@
   const MF = global.MF;
   const styles = { strong: 'bold', strongU: 'bold', em: 'italic', emU: 'italic',
     strongEm: 'both', strike: 'strike', mark: 'mark' };
-  const delimiters = { bold: '**', italic: '*', strike: '~~', mark: '==', underline: '<u>' };
+
 
   function parse(src, opts, offset = 0, depth = 0) {
     if (depth > 24) return [{ type: 'atom', raw: src, value: src, start: offset, end: offset + src.length }];
@@ -104,13 +104,8 @@
   function surround(s, kind, alternate) {
     if (!s.trim()) return s;
     const body = s.trim(), at = s.indexOf(body);
-    let open = delimiters[kind];
-    if (kind === 'code') {
-      const width = (body.match(/\x60+/g) || []).reduce((n, r) => Math.max(n, r.length + 1), 1);
-      open = '\x60'.repeat(width);
-      if (/^\x60|\x60$/.test(body)) open += ' ';
-    } else if (alternate && (kind === 'bold' || kind === 'italic')) open = '_'.repeat(open.length);
-    const close = kind === 'underline' ? '</u>' : kind === 'code' ? open.trimEnd().padStart(open.length) : open;
+    let {open,close} = kind === 'code' ? MF.inline.codeMarkers(body) : MF.inline.formats[kind];
+    if (alternate && (kind === 'bold' || kind === 'italic')) open = close = '_'.repeat(open.length);
     return s.slice(0, at) + open + body + close + s.slice(at + body.length);
   }
 

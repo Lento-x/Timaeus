@@ -1583,12 +1583,16 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
   });
   await sendKey('Backspace');
+  const quoteLifted = await run('window.__app.serialize().trim()');
+  await run('window.__app.editor.enter(2,{atStart:true})');
+  await sendKey('Backspace');
   const quoteMergeRes = await call(() => {
     const a = window.__app;
     a.editor.commit(false);
     return { md: a.serialize().trim() };
   });
   rec('Audit #11: blockquote paragraph Backspace merge never conflates <strong class="a"> with Markdown **bold**',
+    quoteLifted === '> <strong class="a">甲</strong>\n\n**乙**' &&
     quoteMergeRes.md === '> <strong class="a">甲</strong>**乙**',
     quoteMergeRes);
 

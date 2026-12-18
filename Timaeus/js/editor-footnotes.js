@@ -1,0 +1,352 @@
+/* Editable footnote references use the same marker and character edges as other inline objects. */
+(function (global) {
+  'use strict';
+  const MF = global.MF, Editor = MF.Editor;
+  const {sanitizeFootnoteId} = MF.blockSyntax;
+  const {graphemeStep,cutEdge} = MF.inline;
+  const {visibleTextLength,markerOwner} = MF.editContent;
+  const {restoreViewFocus,buildUnwrappedFootnoteNodes,cleanDelimiterVal,placeCaretAtLinearOffset,
+    mergeAdjacentRawDelims,caretOffsetInElement} = MF.markers;
+
+  Editor.prototype.ensureFootnoteAnchor = function (fnref) {
+    if (!fnref) return null;
+    var anchor = fnref.querySelector('a');
+    if (!anchor) {
+      var txt = (fnref.textContent || '').replace(/^\[|\]$/g, '');
+      anchor = document.createElement('a');
+      anchor.textContent = txt;
+      fnref.innerHTML = '';
+      fnref.appendChild(anchor);
+    } else {
+      var legacyId = anchor.querySelector('.mf-fnref-id');
+      if (legacyId) anchor.textContent = legacyId.textContent;
+    }
+    anchor.setAttribute('draggable', 'false');
+    if (!anchor.getAttribute('title')) anchor.setAttribute('title', '单击编辑脚注引用 · Ctrl+点击跳转到脚注');
+    return anchor;
+  };
+
+  Editor.prototype.getFootnoteId = function (fnref) {
+    if (!fnref) return '';
+    var raw = sanitizeFootnoteId((fnref.textContent || '').replace(/^\[|\]$/g, ''));
+    if (raw) return raw;
+    return sanitizeFootnoteId(fnref.getAttribute('data-fn-id') || (fnref.id && fnref.id.indexOf('fnref-') === 0 ? fnref.id.slice(6) : ''));
+  };
+
+  Editor.prototype.syncFootnoteRef = function (fnref, stripZwsp) {
+    if (!fnref) return '';
+    var anchor = this.ensureFootnoteAnchor(fnref);
+    if (anchor) {
+      var hasExtra = false;
+      for (var c = fnref.firstChild; c; c = c.nextSibling) {
+        if (c !== anchor) { hasExtra = true; break; }
+      }
+      var rawAll = fnref.textContent || '';
+      var hasZwsp = stripZwsp && rawAll.indexOf('\u200b') >= 0 && rawAll.replace(/\u200b/g, '').length > 0;
+      if (hasExtra || hasZwsp) {
+        var sel = global.getSelection();
+        var keepOff = null;
+        if (sel && sel.rangeCount && sel.isCollapsed && fnref.contains(sel.anchorNode)) {
+          try {
+            var rKeep = document.createRange();
+            rKeep.selectNodeContents(fnref);
+            rKeep.setEnd(sel.anchorNode, sel.anchorOffset);
+            keepOff = rKeep.toString().replace(/\u200b/g, '').length;
+          } catch (_) {}
+        }
+        var cleanAll = rawAll.replace(/\u200b/g, '');
+        while (fnref.firstChild) fnref.firstChild.remove();
+        anchor.textContent = cleanAll || '\u200b';
+        fnref.appendChild(anchor);
+        if (keepOff !== null && anchor.firstChild && anchor.firstChild.nodeType === 3) {
+          var rRest = document.createRange();
+          rRest.setStart(anchor.firstChild, Math.min(keepOff, anchor.firstChild.nodeValue.length));
+          rRest.collapse(true);
+          sel.removeAllRanges(); sel.addRange(rRest);
+        }
+      }
+    }
+    var id = sanitizeFootnoteId(anchor ? anchor.textContent : fnref.textContent);
+    fnref.setAttribute('data-fn-id', id);
+    if (id) fnref.id = 'fnref-' + id;
+    else fnref.removeAttribute('id');
+    if (anchor) anchor.setAttribute('href', id ? ('#fn-' + id) : '#');
+    return id;
+  };
+
+  Editor.prototype.prepareFootnoteRefs = function (view) {
+    if (!view) return;
+    var refs = view.querySelectorAll('.mf-fnref');
+    for (var i = 0; i < refs.length; i++) {
+      refs[i].removeAttribute('contenteditable');
+      this.ensureFootnoteAnchor(refs[i]);
+    }
+  };
+
+  Editor.prototype.createFootnoteRefEl = function (initialId) {
+    var cleanId = sanitizeFootnoteId(initialId);
+    var sup = document.createElement('sup');
+    sup.className = 'mf-fnref';
+    sup.setAttribute('data-fn-id', cleanId);
+    if (cleanId) sup.id = 'fnref-' + cleanId;
+    var a = document.createElement('a');
+    a.setAttribute('href', cleanId ? ('#fn-' + cleanId) : '#');
+    a.setAttribute('draggable', 'false');
+    a.setAttribute('title', '单击编辑脚注引用 · Ctrl+点击跳转到脚注');
+    a.textContent = cleanId || '\u200b';
+    sup.appendChild(a);
+    return sup;
+  };
+
+  Editor.prototype.fnrefMarkerSpans = function (fnref) {
+    if (!fnref) return { open: null, close: null };
+    var view = fnref.closest('.mf-view');
+    var mid = fnref.getAttribute('data-mf-inline-id');
+    if (!view || !mid) return { open: null, close: null };
+    return {
+      open: view.querySelector('.mf-delimiter-open[data-mf-for="' + mid + '"]'),
+      close: view.querySelector('.mf-delimiter-close[data-mf-for="' + mid + '"]')
+    };
+  };
+
+  Editor.prototype.focusFootnoteRef = function (fnref, opts) {
+    if (!fnref) return false;
+    opts = opts || {};
+    var view = fnref.closest('.mf-view');
+    var anchor = this.ensureFootnoteAnchor(fnref);
+    if (!anchor) return false;
+    if (view) {
+      try { view.focus({ preventScroll: true }); } catch (_) { view.focus(); }
+    }
+    var rawText = (anchor.textContent || '').replace(/\u200b/g, '');
+    if (!anchor.firstChild || anchor.firstChild.nodeType !== 3) {
+      anchor.textContent = rawText || '\u200b';
+    }
+    var txtNode = anchor.firstChild;
+    var range = document.createRange();
+    if (opts.selectAll && rawText) {
+      range.selectNodeContents(anchor);
+    } else if (!rawText) {
+      range.setStart(txtNode, txtNode.nodeValue.length);
+      range.collapse(true);
+    } else if (opts.x != null && opts.y != null) {
+      var aRect = anchor.getBoundingClientRect();
+      if (opts.x <= aRect.left + 2) {
+        range.setStart(txtNode, 0);
+        range.collapse(true);
+      } else if (opts.x >= aRect.right - 2) {
+        range.setStart(txtNode, txtNode.nodeValue.length);
+        range.collapse(true);
+      } else {
+        var hit = this.caretRangeAtPoint(opts.x, opts.y);
+        if (hit && anchor.contains(hit.startContainer)) range = hit;
+        else { range.setStart(txtNode, txtNode.nodeValue.length); range.collapse(true); }
+      }
+    } else if (opts.atStart) {
+      range.setStart(txtNode, 0);
+      range.collapse(true);
+    } else {
+      range.setStart(txtNode, txtNode.nodeValue.length);
+      range.collapse(true);
+    }
+    var sel = global.getSelection();
+    if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+    this.updateContext();
+    return true;
+  };
+
+  Editor.prototype.exitFootnoteRef = function (ref,after,stepPast) {
+    if (!ref?.parentNode) return false;
+    const view = ref.closest('.mf-view'), back = after === false;
+    const edge = this.fnrefMarkerSpans(ref)[back ? 'open' : 'close'] || ref;
+    const sibling = back ? 'previousSibling' : 'nextSibling';
+    this.syncRichHistoryCaret(view);
+    let text = edge[sibling];
+    while (text?.nodeType === 3 && !text.length) {
+      text.remove();
+      text = edge[sibling];
+    }
+    let pos;
+    if (text?.nodeType === 3 && (back || stepPast || text.data.startsWith('\u200b'))) {
+      pos = back ? text.length : Number(text.data.startsWith('\u200b'));
+      if (stepPast) pos = graphemeStep(text.data,pos,back);
+    } else {
+      text = document.createTextNode('\u200b');
+      edge.parentNode.insertBefore(text,back ? edge : edge.nextSibling);
+      pos = back ? 0 : 1;
+    }
+    restoreViewFocus(view);
+    global.getSelection()?.collapse(text,pos);
+    this.updateContext();
+    this.markChanged();
+    return true;
+  };
+
+  Editor.prototype.placeCaretInSpan = function (span,offset) {
+    if (!span) return false;
+    const node = span.firstChild?.nodeType === 3 ? span.firstChild : span;
+    global.getSelection()?.collapse(node,node === span ? 0 : Math.max(0,Math.min(offset,node.length)));
+    this.updateContext();
+    return true;
+  };
+
+  Editor.prototype.unwrapFootnoteRef = function (ref,offset) {
+    if (!ref?.parentNode) return false;
+    const parent = ref.parentNode, {open,close} = this.fnrefMarkerSpans(ref);
+    const nodes = buildUnwrappedFootnoteNodes(open?.textContent ?? ref.dataset.mfOpen ?? '',
+      cleanDelimiterVal(ref.textContent),close?.textContent ?? ref.dataset.mfClose ?? '');
+    if (!nodes.length) return this.deleteInlineCharacter(ref);
+    this.removeMarkersWithin(ref);
+    ref.replaceWith(...nodes);
+    const length = nodes.reduce((len,n) => len + n.textContent.length,0);
+    placeCaretAtLinearOffset(nodes,Math.max(0,Math.min(offset ?? length,length)));
+    mergeAdjacentRawDelims(parent);
+    this.markChanged();
+    this.updateContext();
+    return true;
+  };
+
+  // Deleting towards the label from either bracket and deleting through
+  // an already absent bracket use the same grapheme and focus rules.
+  function deleteLabelEdge(editor,ref,spans,back,fromOutside) {
+    const label = editor.ensureFootnoteAnchor(ref), text = cleanDelimiterVal(label.textContent);
+    if (text) {
+      label.textContent = cutEdge(text,back) || '\u200b';
+      editor.syncFootnoteRef(ref);
+      editor.focusFootnoteRef(ref,{atStart:!back});
+    } else {
+      const opposite = back ? spans.open : spans.close;
+      if (!opposite?.textContent || (fromOutside && !back)) {
+        return back || fromOutside ? editor.unwrapFootnoteRef(ref,0) : true;
+      }
+      opposite.textContent = cutEdge(opposite.textContent,back);
+      editor.syncMarkerState();
+      if (back) {
+        if (fromOutside && !opposite.textContent) return editor.unwrapFootnoteRef(ref,0);
+        editor.placeCaretInSpan(opposite,opposite.textContent.length);
+      }
+    }
+    editor.markChanged();
+    return true;
+  }
+
+  Editor.prototype.adjacentFootnoteKey = function (e,view,{backward:back,arrow,near}) {
+    const role = back ? 'close' : 'open';
+    const ref = near?.matches?.('.mf-delimiter-'+role) ? markerOwner(view,near) : near;
+    if (!ref?.matches?.('.mf-fnref')) return false;
+    e.preventDefault();
+    const focus = () => this.focusFootnoteRef(ref,{atStart:!back});
+    let spans = this.fnrefMarkerSpans(ref);
+    const hidden = !spans[role];
+    if (hidden) { focus(); spans = this.fnrefMarkerSpans(ref); }
+    const span = spans[role], text = span?.textContent || '';
+    if (arrow) {
+      const start = back ? text.length : 0;
+      const pos = hidden ? start : graphemeStep(text,start,back);
+      if (text && pos !== (back ? 0 : text.length)) this.placeCaretInSpan(span,pos);
+      else if (!hidden) focus();
+    } else if (text) {
+      span.textContent = cutEdge(text,back);
+      if (span.textContent !== (back ? ']' : '[^')) {
+        this.unwrapFootnoteRef(ref,back ? (spans.open?.textContent.length || 0)+visibleTextLength(ref.textContent) : 0);
+      } else {
+        this.syncMarkerState();
+        this.markChanged();
+        this.placeCaretInSpan(span,back ? span.textContent.length : 0);
+      }
+    } else return deleteLabelEdge(this,ref,spans,back,true);
+    return true;
+  };
+
+  // A reference has three editable regions. Interior text stays native.
+  // At a boundary we move, edit the next region or unwrap the reference.
+  Editor.prototype.handleFootnoteKey = function (e,ref,delimiter) {
+    const sel = global.getSelection(), key = e.key;
+    if (!sel?.rangeCount) return false;
+    const finish = after => {
+      e.preventDefault();
+      this.syncMarkerState();
+      this.syncFootnoteRef(ref,true);
+      return this.exitFootnoteRef(ref,after);
+    };
+    if (key === 'Tab' || (key === 'Enter' && !e.ctrlKey && !e.metaKey)) return finish(key !== 'Tab' || !e.shiftKey);
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const arrow = key === 'ArrowLeft' || key === 'ArrowRight';
+    const back = key === 'ArrowLeft' || key === 'Backspace';
+    if (!arrow && key !== 'Backspace' && key !== 'Delete' && key !== ']') return false;
+    if ((arrow || delimiter) && (e.shiftKey || !sel.isCollapsed)) return false;
+    const anchor = this.ensureFootnoteAnchor(ref), spans = this.fnrefMarkerSpans(ref);
+    const body = cleanDelimiterVal(anchor.textContent);
+    const pos = caretOffsetInElement(delimiter || ref,sel);
+    if (pos < 0) return false;
+    if (key === ']') {
+      if (delimiter || !sel.isCollapsed || pos !== body.length || (spans.close?.textContent && spans.close.textContent !== ']')) return false;
+      if (spans.close) spans.close.textContent = ']';
+      return finish(true);
+    }
+    const left = spans.open?.textContent.length || 0;
+    const before = (spans.open || ref).previousSibling;
+    const removeBefore = () => {
+      if (before?.nodeType !== 3) return false;
+      const text = cleanDelimiterVal(before.data);
+      if (!text) return false;
+      before.data = cutEdge(text,true);
+      return true;
+    };
+    if (delimiter) {
+      const open = delimiter === spans.open, length = cleanDelimiterVal(delimiter.textContent).length;
+      if (arrow) {
+        if (open !== back) {
+          if (back ? pos > 1 : pos+1 < length) return false;
+          e.preventDefault();
+          return this.focusFootnoteRef(ref,{atStart:open});
+        }
+        if (back ? pos > 0 && !(pos === 1 && before?.nodeType === 3) : pos < length) return false;
+        e.preventDefault();
+        return this.exitFootnoteRef(ref,!back,!back || !pos);
+      }
+      if (back && !pos && open) {
+        e.preventDefault();
+        if (!removeBefore()) return this.exitFootnoteRef(ref,false);
+        sel.collapse(before,before.length);
+        this.markChanged();
+        this.updateContext();
+        return true;
+      }
+      if (back ? !pos && !open : pos >= length && open) {
+        e.preventDefault();
+        return deleteLabelEdge(this,ref,spans,back,false);
+      }
+      if (length > 1 || (!back && (open || pos))) return false;
+      e.preventDefault();
+      delimiter.textContent = '';
+      return this.unwrapFootnoteRef(ref,open ? 0 : left+body.length);
+    }
+    if (sel.isCollapsed && pos === (back ? 0 : body.length)) {
+      const span = back ? spans.open : spans.close, value = span?.textContent || '';
+      if (!arrow && !back && !value) return false;
+      e.preventDefault();
+      if (arrow) {
+        if (!value) {
+          if (!back) { this.syncMarkerState(); this.syncFootnoteRef(ref,true); }
+          return this.exitFootnoteRef(ref,!back,true);
+        }
+        if (back && left === 1 && before?.nodeType === 3) return this.exitFootnoteRef(ref,false);
+        return this.placeCaretInSpan(span,back ? left-1 : value.length);
+      }
+      if (value) span.textContent = cutEdge(value,back);
+      else removeBefore();
+      return this.unwrapFootnoteRef(ref,back ? span?.textContent.length || 0 : left+body.length);
+    }
+    // Keep the editable <sup><a> when deleting its last visible character.
+    if (arrow || !body) return false;
+    const clearsLabel = sel.isCollapsed ? !cutEdge(body,back) : cleanDelimiterVal(sel.toString()).length >= body.length;
+    if (!clearsLabel) return false;
+    e.preventDefault();
+    anchor.textContent = '\u200b';
+    sel.collapse(anchor.firstChild,1);
+    this.syncFootnoteRef(ref);
+    this.markChanged();
+    return true;
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
