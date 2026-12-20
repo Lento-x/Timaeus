@@ -28,6 +28,12 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
 
 {
   const opts = {live:true};
+  for (const [src,html] of [
+    ['**甲\\***','<strong>甲*</strong>'], ['**甲\\\\**','<strong>甲\\</strong>'],
+    ['__甲\\___','<strong>甲_</strong>'], ['*甲\\**','<em>甲*</em>'],
+    ['_甲\\__','<em>甲_</em>'], ['==甲\\===','<mark>甲=</mark>'],
+    ['***甲\\****','<strong><em>甲*</em></strong>']
+  ]) eq('escaped punctuation before a closing delimiter '+src,MF.renderInline(src,{}),html);
   for (const src of ['甲**乙**[^注]丙','**甲[乙](a.md)丙**','[**甲**](a.md "题")',
     '甲\\*乙&amp;丙','甲![图](a.png)乙','甲  \n乙','***甲*** ~乙~','甲e\u0301👩‍💻乙',
     '甲'+BT+'乙丙'+BT+'丁','<u>甲**乙**</u>丙']) {

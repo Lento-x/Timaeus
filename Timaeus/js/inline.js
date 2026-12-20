@@ -403,6 +403,12 @@
     return { html: autolink(label, href, 'bare', opts), end: at + label.length };
   }
 
+  // Consume a backslash and its following character together. A literal
+  // star just before the closing pair must not become part of that pair.
+  function paired(delimiters) {
+    return new RegExp(String.raw`(${delimiters.source})(?=\S)((?:[^\\]|\\[\s\S])+?)(?<!\s)\1`,'y');
+  }
+
   var RULES = [
     { n: 'escape', re: /\\([!-/:-@[-\x60{-~])/y,
       fn: function (m, src, at, opts) {
@@ -466,27 +472,27 @@
         return autolink(m[1], m[1].includes(':') ? m[1] : 'mailto:' + m[1], 'angle', opts);
       } },
 
-    { n: 'strongEm', re: /(\*\*\*|___)(?=\S)([\s\S]*?\S)\1/y,
+    { n: 'strongEm', re: paired(/\*\*\*|___/),
       fn: function (m, src, at, opts) {
         const inner = styled('italic',render(m[2],opts),m[1][0],opts);
         return styled('bold',inner,m[1].slice(1),opts);
       } },
 
-    { n: 'strong', re: /(\*\*)(?=\S)([\s\S]*?\S)\1/y,
+    { n: 'strong', re: paired(/\*\*/),
       fn: (m,src,at,opts) => styled('bold',render(m[2],opts),m[1],opts) },
 
-    { n: 'strongU', re: /(__)(?=\S)([\s\S]*?\S)\1/y,
+    { n: 'strongU', re: paired(/__/),
       guard: function (src, at) { return !/\w/.test(src.charAt(at - 1)); },
       fn: (m,src,at,opts) => styled('bold',render(m[2],opts),m[1],opts) },
 
-    { n: 'em', re: /(\*)(?=\S)([\s\S]*?\S)\1/y,
+    { n: 'em', re: paired(/\*/),
       fn: (m,src,at,opts) => styled('italic',render(m[2],opts),m[1],opts) },
 
-    { n: 'emU', re: /(_)(?=\S)([\s\S]*?\S)\1/y,
+    { n: 'emU', re: paired(/_/),
       guard: function (src, at, m) { return !/\w/.test(src.charAt(at - 1)) && !/\w/.test(src.charAt(at + m[0].length)); },
       fn: (m,src,at,opts) => styled('italic',render(m[2],opts),m[1],opts) },
 
-    { n: 'mark', re: /(==)(?=\S)([\s\S]*?\S)\1/y,
+    { n: 'mark', re: paired(/==/),
       fn: (m,src,at,opts) => styled('mark',render(m[2],opts),m[1],opts) },
 
     { n: 'br', re: /\n/y, trim: true,

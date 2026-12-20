@@ -14,8 +14,8 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
     a.virt.render(true);
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   },where);
-  const start = async (raw,offscreen=false,reverse=true) => {
-    await call(async (raw,reverse) => {
+  const start = async (raw,offscreen=false,reverse=true,offset=5) => {
+    await call(async (raw,reverse,offset) => {
       const a = window.__app, e = a.editor;
       a.setMode('live');
       await a.openText(raw,'跨章节.md',null);
@@ -23,10 +23,10 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
       const idx = a.blocks.findLastIndex(b=>b.type==='paragraph');
       const root = e.docBlockRoot(0,a.renderOpts());
       const start = e.docPointFromDom(root.querySelector('strong').firstChild,1);
-      const end = {blockIdx:idx,blockId:a.blocks[idx].id,charOffset:5};
+      const end = {blockIdx:idx,blockId:a.blocks[idx].id,charOffset:offset};
       a.dom.scroller.focus({preventScroll:true});
       e.showSelection(start,end,reverse);
-    },raw,reverse);
+    },raw,reverse,offset);
     if (offscreen) await scroll('middle');
   };
   const state = () => call(() => {
@@ -221,4 +221,36 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
       same(prev.visible,[false,false]) && next.raw===protectedRaw && same(next.bounds,prev.bounds) &&
       !next.undo && !await run('window.__app.dirty'),brief(prev,next));
   }
+
+  // Keep the unselected bytes on either side, including non-default source
+  // spelling. The vertical bar is the expected insertion point after replay.
+  const variant=async (label,source,action,expected,offset=5) => {
+    await start(source,true,true,offset);
+    const old=await state();
+    await action();
+    const result=await state();
+    await undo();
+    const back=await state();
+    await redo();
+    await sendChars('中');
+    const next=await state();
+    rec('cross '+label+' then undo, redo and 中',
+      result.raw===expected.replace('¦','') && result.focus && back.raw===source && same(old.bounds,back.bounds) &&
+      next.raw===expected.replace('¦','中') && next.focus,brief(result,back,next));
+  };
+  const mixed=raw.replace('> - 第一项有**粗体**和脚注[^一]\n','> + [序](./a%20b.md "题")__粗体__和脚注[^一]\r\n')
+    .replace('> - 第二项','> + 第二项').replace('正文。'+note,'正文。  \r\n\n[^一]: 脚注内容');
+  const left='> + [序](./a%20b.md "题")__粗';
+  const right='节的正文。  \r\n\n[^一]: 脚注内容';
+  await variant('mixed endings and alternate markers',mixed,()=>sendKey('Enter'),left+'__\r\n> + ¦'+right);
+  await variant('plain paste',raw,()=>paste('新*文字*','plain'),'> - 第一项有**粗新\\*文字\\*¦**节的正文。'+note);
+  await variant('HTML paste',raw,()=>paste('<b>新</b>文','html'),'> - 第一项有**粗新**文¦节的正文。'+note);
+  await variant('paste menu paragraphs',raw,()=>run('window.__app.editor.pasteMarkdownText("首段\\n\\n次段")'),
+    '> - 第一项有**粗**首段\n>\n>   次段¦节的正文。'+note);
+  const plain=raw.replace(quote,'开头**粗体**');
+  await variant('ordinary paragraphs',plain,()=>sendKey('Enter'),'开头**粗**\n\n¦节的正文。'+note);
+  await variant('heading keeps its closing hashes',raw.replace(quote,'## 开头**粗体** ##'),
+    ()=>sendKey('Delete'),'## 开头**粗¦**节的正文。 ##'+note);
+  await variant('untouched right paragraph at offset zero',mixed,()=>sendKey('Delete'),
+    left+'¦__\r\n\r\n这里是下一'+right,0);
 };

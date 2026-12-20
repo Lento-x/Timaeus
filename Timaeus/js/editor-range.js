@@ -60,7 +60,11 @@
     const md = action.markdown;
     const insert = md ?? MF.escapeMarkdownText(action.text || '',{...opts,notLineStart:!!left});
     const start = a.run.toRaw(x.raw), end = b.run.toRaw(y.raw);
-    const head = map.lines.text.slice(0,start), tail = b.map.lines.text.slice(end);
+    const head = map.lines.text.slice(0,start);
+    // The closing hashes or Setext underline belong to the heading, not
+    // its last visible character. A join retains the left block's syntax.
+    const closing = map.type === 'heading' ? map.lines.text.slice(a.run.end) : '';
+    const tail = b.map.lines.text.slice(end,b.map.type === 'heading' ? b.run.end : undefined);
     if (action.enter || /[\r\n]/.test(insert)) {
       const context = continuation(map,a.run);
       if (!context) return null;
@@ -68,7 +72,7 @@
       const [first,...rows] = insert.split(/\r\n?|\n/);
       const inner = action.enter ? sibling : first + rows.map((line,i) =>
         eol + (!line && i < rows.length-1 ? indent.trimEnd() : indent) + line).join('');
-      const before = head + x.close + inner;
+      const before = head + x.close + closing + inner;
       const expected = action.enter ? [left+x.close,right] :
         (left+x.close + insert.replace(/\r\n?/g,'\n') + right).split(/\n\n/);
       return {text:before + y.open + tail,caret:before.length,expected};
@@ -83,25 +87,27 @@
     if (!joined.startsWith(left) || !joined.endsWith(suffix) || joined.length < left.length+suffix.length) return null;
     const middle = joined.slice(left.length,joined.length-suffix.length);
     const caret = start + (md == null ? insert.length : Math.min(middle.length,prefix.length-left.length));
-    const text = head + middle + tail;
+    const text = head + middle + tail + closing;
     return {text,caret,expected:[joined]};
   }
 
   // Top-level Enter and multi-paragraph paste produce separate blocks.
   // Keep candidate offsets in the coordinate system of the whole splice.
-  function parseResult(text,map,opts) {
-    if (map.type !== 'paragraph') return MF.containers.reparseText(text,map.type,map.base,opts);
+  function parseResult(text,map,opts,expected) {
+    if (!(expected?.length > 1 && /^(paragraph|heading)$/.test(map.type))) {
+      return MF.containers.reparseText(text,map.type,map.base,opts);
+    }
     const lines = new MF.LineIndex(text), runs = [];
     for (const block of MF.relex(text,map.base,true,opts)) {
       if (block.type === 'blank') continue;
-      if (block.type !== 'paragraph') return null;
+      if (block.type !== (runs.length ? 'paragraph' : map.type)) return null;
       const at = lines.lineStart(block.start-map.base);
       const body = text.slice(at,lines.lineEnd(block.end-map.base-1));
       const [run] = MF.containers.textMap(block,body,opts).runs;
       if (!run) return null;
       runs.push({src:run.src,toInline:pos => run.toInline(pos-at)});
     }
-    return {lines,runs};
+    return {lines,runs,multiple:true};
   }
 
   // Re-read the candidate before releasing the draft. Every surviving
@@ -112,7 +118,7 @@
     const result = action.format ? {text:formatRange(input,action.format)} : replaceRange(input,action);
     if (result?.text == null) return null;
     const {text,caret,expected} = result;
-    const next = parseResult(text,map,opts);
+    const next = parseResult(text,map,opts,expected);
     if (!next) return null;
     const runs = next.runs;
     if (expected) {
@@ -140,7 +146,7 @@
     const from = caret ?? position(a), to = caret ?? position(b);
     if (from == null || to == null) return null;
     const start = next.lines.position(from,map.base), end = next.lines.position(to,map.base);
-    const joinTypes = map.type === 'paragraph' && runs.length > 1 ? undefined : [map.type];
+    const joinTypes = next.multiple ? undefined : [map.type];
     return {text,joinTypes,source:[reverse ? {anchor:end,head:start} : {anchor:start,head:end}]};
   }
 
@@ -184,9 +190,9 @@
           return reject(independent);
         }
       }
-      const left = a.run.element, right = b.run.element;
-      if (!MF.inline.formats[action.format] && (!left.matches('p') || !right.matches('p') ||
-          (map === endMap && paragraphParent(left) !== paragraphParent(right)))) {
+      const prose = point => point.map.type === 'heading' || point.run.element.matches('p');
+      if (!MF.inline.formats[action.format] && (!prose(a) || !prose(b) ||
+          (map === endMap && paragraphParent(a.run.element) !== paragraphParent(b.run.element)))) {
         return reject('选区跨越不同层级，请在同一层内编辑。');
       }
       plan = planRange({map,a,b,opts,reverse},action);
