@@ -165,8 +165,11 @@
   };
 
   Editor.prototype.clearDocSelection = function (keepAnchor) {
-    if (this._docSel) global.getSelection?.()?.removeAllRanges();
-    this._docSel = null;
+    if (this._docSel) {
+      this._docSel = null;
+      this.syncSelectionInput();
+      global.getSelection?.()?.removeAllRanges();
+    }
     if (!keepAnchor) this._selAnchor = null;
   };
 
@@ -236,6 +239,7 @@
   Editor.prototype.syncDocSelectionVisual = function () {
     if (!this._docSel || this._syncingDocSel) return;
     var bounds = this.getDocSelectionBounds();
+    this.syncSelectionInput(bounds);
     var first = null, last = null, firstIdx = Infinity, lastIdx = -1;
     if (bounds) {
       this.viewport.forEachMounted(function (el, idx) {
@@ -694,6 +698,7 @@
   Editor.prototype.finishMouseSelection = function (fromBlur) {
     var wasDragged = this.dragged;
     this.mouseSelecting = false;
+    if (this._docSel && !fromBlur) this.syncSelectionInput(this.getDocSelectionBounds());
     this._shiftSelecting = false;
     if (this._shiftClicked) {
       var self = this;

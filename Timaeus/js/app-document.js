@@ -398,6 +398,8 @@
 
   App.prototype.commitActiveEdit = function () {
     if (this.sourcePane?.active) return this.sourcePane.commit();
+    // A virtual selection can own an IME composition without an active block.
+    if (this.editor?.composing) return false;
     return !this.editor || !this.editor.isEditing() || this.editor.commit(false);
   };
 

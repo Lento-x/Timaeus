@@ -212,6 +212,7 @@
       if (caret.bottom > top && caret.top < top + clientHeight) {
         return {...bookmark(cm),y:caret.top-top,reading:this.reading};
       }
+      if (cm.somethingSelected()) return bookmark(cm);
       const {line,ch} = cm.coordsChar({left:18,top:top+32},'local');
       const head = {line,ch};
       return {source:[{anchor:head,head}],primary:0,reading:true,y:cm.cursorCoords(head,'local').top-top};

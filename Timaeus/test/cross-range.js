@@ -121,7 +121,10 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
       await scroll('start');
       await sendMouseClick(...await point(false),['shift']);
       await scroll('middle');
-    } else await sendMouseDrag(...await point(true),...await point(false),true);
+    } else {
+      await scroll('start');
+      await sendMouseDrag(...await point(true),...await point(false),true);
+    }
     const before=await state();
     await sendKey('Enter'); await sendChars('中');
     const typed=await state();
@@ -130,5 +133,92 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
     rec('cross real '+(far?'Shift-click across recycled blocks':'reverse drag')+' then Enter and 中',
       same(before.bounds,[0,5,far?486:6,5,true]) && typed.raw===split.replace('节','中节')+note &&
       back.raw===raw && same(before.bounds,back.bounds),brief(before,typed,back));
+  }
+
+  const ime = win.webContents.debugger;
+  ime.attach('1.3');
+  try {
+    const compose = text => ime.sendCommand('Input.imeSetComposition',
+      {text,selectionStart:text.length,selectionEnd:text.length});
+    const raw = sample(gap);
+    await start(raw,true);
+    const before=await state();
+    await compose('zh');
+    await compose('zhong');
+    const pending=await state();
+    const locked=await call(() => {
+      const a=window.__app;
+      a.setMode('source');
+      return a.mode==='live' && a.editor.composing && !a.undo();
+    });
+    await compose('');
+    const cancelled=await state();
+    await compose('zhong');
+    await ime.sendCommand('Input.insertText',{text:'中'});
+    const committed=await state();
+    await sendChars('中');
+    const typed=await state();
+    await undo(); await undo();
+    const back=await state();
+    const original=s=>s.raw===raw && same(s.bounds,before.bounds) && s.undo===0;
+    rec('cross IME preedit, cancellation, confirmation and undo',locked && original(pending) &&
+      original(cancelled) && committed.raw===replaced+note && typed.raw===replaced.replace('粗','粗中')+note &&
+      original(back),{locked,states:brief(pending,cancelled,committed,typed,back)});
+  } finally { ime.detach(); }
+
+  await start(sample(gap),true);
+  const mapped=await call(async () => {
+    const a=window.__app;
+    a.setMode('source');
+    const cm=a.sourcePane.cm;
+    const {anchor,head}=cm.listSelections()[0];
+    cm.scrollTo(null,cm.heightAtLine(200,'local'));
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    a.setMode('live');
+    return {anchor,head};
+  });
+  const restored=await state();
+  await sendChars('中');
+  const continued=await state();
+  rec('cross clipped selection survives scrolling in both modes, then 中 replaces it once',
+    mapped.anchor.line===487 && mapped.anchor.ch===5 && mapped.head.line===0 && mapped.head.ch===11 &&
+    same(restored.bounds,[0,5,486,5,true]) && restored.raw===sample(gap) && continued.raw===replaced+note,
+    {mapped,states:brief(restored,continued)});
+
+  const raw=sample(gap);
+  await start(raw,true);
+  const before=await state();
+  const rejected=await call(() => {
+    const e=window.__app.editor, merge=e.doc.mergeBlocks, root=e.docBlockRoot;
+    const reads=[], writes=[];
+    e.docBlockRoot=function(i,...args) { reads.push(i); return root.call(this,i,...args); };
+    e.doc.mergeBlocks=(first,last,raw) => {
+      writes.push({first,last,raw});
+      e.clearDocSelection(false);
+      return -1;
+    };
+    try { e.pasteMarkdownText('新**内容**'); }
+    finally { e.doc.mergeBlocks=merge; e.docBlockRoot=root; }
+    return {reads,writes};
+  });
+  const failed=await state();
+  await sendChars('中');
+  const retry=await state();
+  rec('cross paste reads only endpoints, attempts one write, restores selection on rejection and retries',
+    same(rejected.reads,[0,486]) && same(rejected.writes,[{first:0,last:486,raw:pasted+'\n'}]) &&
+    failed.raw===raw && !failed.undo && same(before.bounds,failed.bounds) && retry.raw===replaced+note,
+    {rejected,states:brief(failed,retry)});
+
+  for (const [label,middle] of [
+    ['task','> - [x] 任务'],['table','>\n> | 表 |\n> | --- |\n> | 格 |'],['code','>\n> ~~~\n> x\n> ~~~']
+  ]) {
+    const protectedRaw=raw.replace('> - 第二项有[链接](a.md)',middle);
+    await start(protectedRaw,true);
+    const prev=await state();
+    await sendKey('Delete'); await paste('新'); await sendKey('Enter'); await sendChars('中');
+    const next=await state();
+    rec('cross protects '+label+' inside a partially selected offscreen quote',
+      same(prev.visible,[false,false]) && next.raw===protectedRaw && same(next.bounds,prev.bounds) &&
+      !next.undo && !await run('window.__app.dirty'),brief(prev,next));
   }
 };

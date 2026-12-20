@@ -14,6 +14,49 @@
     return e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
   }
 
+  // A virtual selection has no editable DOM host. Give the IME an empty
+  // buffer, never the clipped browser selection or the whole selected book.
+  Editor.prototype.syncSelectionInput = function (bounds) {
+    if (!global.EditContext) return;
+    const host = this.viewport.getScroller();
+    if (!bounds || this.editing >= 0 || this.ui.getMode() !== 'live') {
+      if (host.editContext) {
+        this.composing = false;
+        host.editContext = null;
+      }
+      return;
+    }
+    if (host.editContext || this.mouseSelecting) return;
+    const context = new global.EditContext();
+    let pending;
+    const commit = () => {
+      if (host.editContext !== context || !context.text) return;
+      const text = context.text, target = pending || this.activeDocSelectionBounds();
+      context.updateText(0,text.length,'');
+      context.updateSelection(0,0);
+      if (target && this.sameDocSelection(target)) this.editDocumentRange(target,{text});
+    };
+    context.addEventListener('compositionstart',() => {
+      pending = this.activeDocSelectionBounds();
+      this.composing = true;
+      const selection = global.getSelection();
+      if (selection.rangeCount) {
+        const caret = selection.getRangeAt(0).cloneRange();
+        caret.collapse(!!pending?.reversed);
+        context.updateSelectionBounds(caret.getBoundingClientRect());
+      }
+    });
+    context.addEventListener('textupdate',() => { if (!this.composing) commit(); });
+    context.addEventListener('compositionend',() => {
+      if (host.editContext !== context) return;
+      this.composing = false;
+      commit();
+      pending = null;
+    });
+    host.editContext = context;
+    if (document.activeElement === document.body) host.focus({preventScroll:true});
+  };
+
   Editor.prototype.bind = function () {
     var self = this;
     var c = this.viewport.getContent();
@@ -298,7 +341,7 @@
     });
     // Electron can deliver committed text without a printable keydown.
     document.addEventListener('keypress', function (e) {
-      if (self.editing >= 0 || e.defaultPrevented || e.isComposing || self.composing ||
+      if (self.editing >= 0 || scroller.editContext || e.defaultPrevented || e.isComposing || self.composing ||
           e.ctrlKey || e.metaKey || e.altKey || e.charCode < 32 || self.ui.getMode() === 'source') return;
       const bounds = self.activeDocSelectionBounds();
       if (!bounds) return;
