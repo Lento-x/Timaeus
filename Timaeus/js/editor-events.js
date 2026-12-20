@@ -283,20 +283,27 @@
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.key === 'Backspace' || e.key === 'Delete') {
           if ((self.ui.getMode() !== 'source' || self.hasDocSelection()) && self.deleteContentSelection()) e.preventDefault();
-        } else if (self.ui.getMode() !== 'source' && e.key && e.key.length === 1) {
+        } else if (self.ui.getMode() !== 'source' && (e.key === 'Enter' || e.key?.length === 1)) {
           if (self.isPairKey(e.key) && (self.hasDocSelection() || self.selectionIndex() === -2)) {
             e.preventDefault();
             self.ui.toast('请在同一段内选择需要包裹的内容。');
             return;
           }
-          if (self.deleteContentSelection()) {
-            e.preventDefault();
-            self.exec('insertText', e.key);
-            var activeView = self.activeView();
-            if (activeView && self.rich) self.finishRichInput(activeView, { kind: 'insert' }, e.key);
-          }
+          const bounds = self.selectionBounds();
+          if (!bounds) return;
+          e.preventDefault();
+          self.editDocumentRange(bounds,e.key === 'Enter' ? {enter:true} : {text:e.key});
         }
       }
+    });
+    // Electron can deliver committed text without a printable keydown.
+    document.addEventListener('keypress', function (e) {
+      if (self.editing >= 0 || e.defaultPrevented || e.isComposing || self.composing ||
+          e.ctrlKey || e.metaKey || e.altKey || e.charCode < 32 || self.ui.getMode() === 'source') return;
+      const bounds = self.activeDocSelectionBounds();
+      if (!bounds) return;
+      e.preventDefault();
+      self.editDocumentRange(bounds,{text:String.fromCodePoint(e.charCode)});
     });
     document.addEventListener('copy', function (e) {
       self.onCopy(e);

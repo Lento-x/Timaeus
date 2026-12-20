@@ -1,9 +1,10 @@
-/* A range inside one editable container has two ordered endpoints.
- * Direction belongs to the selection, never to the choice of paragraph. */
+/* A draft and a virtual selection both reduce to two ordered text points.
+ * Only the ends survive replacement. The middle needs no rendered view. */
 (function (global) {
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
-  const {terminal,joinText} = MF.blockSyntax;
+  const {joinText} = MF.blockSyntax;
+  const objects = 'table,pre,.mf-math-block,.mf-html,.mf-li-task,hr';
 
   // A list item and a neighbouring paragraph may both belong to one
   // quote. A sublist belongs to its parent item, one level further in.
@@ -14,21 +15,21 @@
   }
 
   function endpoint(editor,map,line,node,offset,opts) {
-    const index = map.runs.findIndex(run => run.element === line);
-    if (index < 0) return null;
-    const run = map.runs[index], inline = MF.inlinePositions(run.src,opts);
+    const run = map.runs.find(r => r.element === line);
+    if (!run) return null;
     const pos = editor.charOffsetAtPoint(line,node,offset);
-    if (inline.length !== run.span.end-run.span.start || !inline.boundary(pos)) return null;
-    return {index,run,inline,pos};
+    const point = MF.textPoint(map,{charOffset:run.span.start+pos,atStart:!pos},opts);
+    return point?.run === run ? point : null;
   }
 
   // Enter creates a sibling. Pasted paragraphs continue the same item.
   // Both inherit the outer prefix and the line ending at the cut.
-  function continuation(lines,run) {
+  function continuation({lines,terminal},run) {
     const row = lines.position(run.at).line;
-    const eol = lines.text.slice(lines.lineEnd(row),lines.lineStart(row+1));
+    const eol = lines.text.slice(lines.lineEnd(row),lines.lineStart(row+1)) || terminal || '\n';
     const prefix = lines.text.slice(lines.lineStart(row),run.at);
     const {type,marker} = run.owner || {};
+    if (!type) return {eol,sibling:eol+eol,indent:''};
     if (marker) {
       const m = MF.listMarker(marker);
       if (!m) return null;
@@ -49,10 +50,7 @@
       return MF.formatTextRuns(kind,map,a.run.span.start+a.pos,b.run.span.start+b.pos,opts);
     }
     const first = lines.position(a.run.at).line, last = lines.position(b.run.end).line;
-    const rows = lines.text.split(/\r?\n/);
-    const next = MF.sourceFormat.transform(rows,first,last,kind,opts,base);
-    if (!next) return null;
-    return next.map((line,i) => line + lines.text.slice(lines.lineEnd(i),lines.lineStart(i+1))).join('');
+    return MF.sourceFormat.transformText(lines,first,last,kind,opts,base);
   }
 
   function replaceRange({map,a,b,opts},action) {
@@ -62,9 +60,9 @@
     const md = action.markdown;
     const insert = md ?? MF.escapeMarkdownText(action.text || '',{...opts,notLineStart:!!left});
     const start = a.run.toRaw(x.raw), end = b.run.toRaw(y.raw);
-    const raw = map.lines.text, head = raw.slice(0,start), tail = raw.slice(end);
+    const head = map.lines.text.slice(0,start), tail = b.map.lines.text.slice(end);
     if (action.enter || /[\r\n]/.test(insert)) {
-      const context = continuation(map.lines,a.run);
+      const context = continuation(map,a.run);
       if (!context) return null;
       const {eol,sibling,indent} = context;
       const [first,...rows] = insert.split(/\r\n?|\n/);
@@ -89,19 +87,37 @@
     return {text,caret,expected:[joined]};
   }
 
+  // Top-level Enter and multi-paragraph paste produce separate blocks.
+  // Keep candidate offsets in the coordinate system of the whole splice.
+  function parseResult(text,map,opts) {
+    if (map.type !== 'paragraph') return MF.containers.reparseText(text,map.type,map.base,opts);
+    const lines = new MF.LineIndex(text), runs = [];
+    for (const block of MF.relex(text,map.base,true,opts)) {
+      if (block.type === 'blank') continue;
+      if (block.type !== 'paragraph') return null;
+      const at = lines.lineStart(block.start-map.base);
+      const body = text.slice(at,lines.lineEnd(block.end-map.base-1));
+      const [run] = MF.containers.textMap(block,body,opts).runs;
+      if (!run) return null;
+      runs.push({src:run.src,toInline:pos => run.toInline(pos-at)});
+    }
+    return {lines,runs};
+  }
+
   // Re-read the candidate before releasing the draft. Every surviving
   // paragraph and both ends of the new selection must be addressable.
   function planRange(input,action) {
-    const {map,a,b,type,opts,reverse} = input;
+    const {map,a,b,opts,reverse} = input;
+    if (!a.inline.boundary(a.pos) || !b.inline.boundary(b.pos)) return null;
     const result = action.format ? {text:formatRange(input,action.format)} : replaceRange(input,action);
     if (result?.text == null) return null;
     const {text,caret,expected} = result;
-    const next = MF.containers.reparseText(text,type,map.base,opts);
+    const next = parseResult(text,map,opts);
     if (!next) return null;
     const runs = next.runs;
     if (expected) {
-      const sources = map.runs.map(r => r.src);
-      sources.splice(a.index,b.index-a.index+1,...expected);
+      const sources = [...map.runs.slice(0,a.index).map(r => r.src), ...expected,
+        ...b.map.runs.slice(b.index+1).map(r => r.src)];
       if (sources.length !== runs.length || sources.some((src,i) => src !== runs[i]?.src)) return null;
       const target = runs[a.index+expected.length-1];
       const inner = target.toInline(caret);
@@ -124,55 +140,97 @@
     const from = caret ?? position(a), to = caret ?? position(b);
     if (from == null || to == null) return null;
     const start = next.lines.position(from,map.base), end = next.lines.position(to,map.base);
-    return {text,source:[reverse ? {anchor:end,head:start} : {anchor:start,head:end}]};
+    const joinTypes = map.type === 'paragraph' && runs.length > 1 ? undefined : [map.type];
+    return {text,joinTypes,source:[reverse ? {anchor:end,head:start} : {anchor:start,head:end}]};
   }
+
+  const unsafe = '无法在保留段落和行内格式的同时完成本次编辑，请缩小选区或使用源码。';
+  const independent = '选区跨过任务、表格或独立对象，请分开编辑。';
+  function intersectsObject(editor,root,range,start,end) {
+    const elements = root.querySelectorAll(objects);
+    if (!elements.length) return false;
+    range ||= editor.docBlockRange(root,start,end);
+    return Array.from(elements).some(el => range.intersectsNode(el));
+  }
+
+  // Resolve both endpoints against one immutable draft, or against the
+  // two original blocks. Never apply the deletion before planning insertion.
+  function applyRange(editor,action,{view,info,range,bounds,reverse}) {
+    const first = bounds ? bounds.start.blockIdx : editor.editing;
+    const last = bounds ? bounds.end.blockIdx : first;
+    const opts = {...editor.ui.getRenderOpts(),katex:false};
+    const reject = message => { editor.ui.toast(message); return false; };
+    if (MF.inline.formats[action.format] && opts[action.format === 'underline' ? 'html' : action.format] === false) {
+      return reject('请先在 Markdown 设置中启用对应语法。');
+    }
+    let draft, map, endMap, plan;
+    try {
+      if (view && editor.changed) {
+        draft = editor.structureDraft();
+        if (!draft) return reject(unsafe);
+      }
+      map = editor.textMap(first,opts,draft?.text);
+      endMap = first === last ? map : editor.textMap(last,opts);
+      if (!map || !endMap) return reject(unsafe);
+      const a = bounds ? MF.textPoint(map,bounds.start,opts) :
+        endpoint(editor,map,info.startLine,range.startContainer,range.startOffset,opts);
+      const b = bounds ? MF.textPoint(endMap,bounds.end,opts) :
+        endpoint(editor,map,info.endLine,range.endContainer,range.endOffset,opts);
+      if (!a || !b || (map === endMap && a.index > b.index)) return reject(unsafe);
+      if (!action.format) {
+        const start = bounds?.start.charOffset, end = bounds?.end.charOffset;
+        if (intersectsObject(editor,map.root,range,start,map === endMap ? end : Infinity) ||
+            (map !== endMap && intersectsObject(editor,endMap.root,null,0,end))) {
+          return reject(independent);
+        }
+      }
+      const left = a.run.element, right = b.run.element;
+      if (!MF.inline.formats[action.format] && (!left.matches('p') || !right.matches('p') ||
+          (map === endMap && paragraphParent(left) !== paragraphParent(right)))) {
+        return reject('选区跨越不同层级，请在同一层内编辑。');
+      }
+      plan = planRange({map,a,b,opts,reverse},action);
+    } catch (error) {
+      console.error('Cannot resolve selection',error);
+    }
+    if (!plan) return reject(unsafe);
+    if (map === endMap && plan.text === map.lines.text && action.format) return true;
+    if (view) editor.syncRichHistoryCaret(view);
+    const raw = plan.text + endMap.terminal;
+    return editor.transact({first,last,raw,joinTypes:plan.joinTypes,bounds,draft},
+      () => editor.restoreSourcePosition(plan));
+  }
+
+  Editor.prototype.editDocumentRange = function (bounds,action) {
+    const {start,end,reversed} = bounds;
+    const type = this.doc.getBlock(start.blockIdx)?.type;
+    // A whole block, an untouched right boundary and a standalone pasted
+    // block have no pair of inline cuts. Keep the surrounding blocks apart.
+    if (this.ui.getMode() === 'source' || end.charOffset === Infinity || !end.charOffset ||
+        (!start.charOffset && start.blockIdx !== end.blockIdx) ||
+        (action.blocks && type === 'paragraph')) {
+      return this.replaceBlockSelection(bounds,action);
+    }
+    return applyRange(this,action,{bounds,reverse:reversed});
+  };
 
   Editor.prototype.editSelectedRange = function (view,action,info) {
     const sel = global.getSelection();
     if (!view || !sel?.rangeCount || sel.isCollapsed || this.composing) return false;
     const range = sel.getRangeAt(0);
     if (!view.contains(range.commonAncestorContainer)) return false;
-    const idx = this.editing, block = this.doc.getBlock(idx);
-    if (!/^(quote|list|footnote)$/.test(block?.type)) return false;
+    if (!/^(quote|list|footnote)$/.test(this.doc.getBlock(this.editing)?.type)) return false;
     info ||= this.inspectRange(range);
     const {startLine,endLine,sameLine,crossCell,partial} = info;
-    const reject = message => { this.ui.toast(message); return true; };
-    if (!action.format && (partial || crossCell)) return reject('请在同一单元格或完整的行内对象内编辑。');
+    if (!action.format && (partial || crossCell)) {
+      this.ui.toast('请在同一单元格或完整的行内对象内编辑。');
+      return true;
+    }
     if (sameLine || !startLine || !endLine || crossCell || partial) return false;
-    const style = MF.inline.formats[action.format];
     const list = startLine.closest('ul,ol');
-    if (action.format && !style && list && list === endLine.closest('ul,ol')) return false;
-    const objects = 'table,pre,.mf-math-block,.mf-html,.mf-li-task,hr';
-    if (!action.format && Array.from(view.querySelectorAll(objects)).some(el => range.intersectsNode(el))) {
-      return reject('选区跨过任务、表格或独立对象，请分开编辑。');
-    }
-    // Styles operate on independent runs, even across nested containers.
-    // Joining two paragraphs instead needs a single surviving owner.
-    if (!style && (!startLine.matches('p') || !endLine.matches('p') ||
-        paragraphParent(startLine) !== paragraphParent(endLine))) {
-      return reject('选区跨越不同层级，请在同一层内编辑。');
-    }
-    const opts = {...this.ui.getRenderOpts(),katex:false};
-    if (style && opts[action.format === 'underline' ? 'html' : action.format] === false) {
-      return reject('请先在 Markdown 设置中启用对应语法。');
-    }
+    if (action.format && !MF.inline.formats[action.format] && list && list === endLine.closest('ul,ol')) return false;
     const reverse = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
-    let draft, map, plan;
-    try {
-      draft = this.changed ? this.structureDraft() : null;
-      map = (!this.changed || draft) && this.textMap(idx,opts,draft?.text);
-      const a = map && endpoint(this,map,startLine,range.startContainer,range.startOffset,opts);
-      const b = map && endpoint(this,map,endLine,range.endContainer,range.endOffset,opts);
-      if (a && b && a.index < b.index) plan = planRange({map,a,b,opts,reverse,type:block.type},action);
-    } catch (error) {
-      // Prevent the browser from deleting a range the parser could not read.
-      console.error('Cannot resolve selection',error);
-    }
-    if (!plan) return reject('无法在保留段落和行内格式的同时完成本次编辑，请缩小选区或使用源码。');
-    if (plan.text === map.lines.text) return true;
-    this.syncRichHistoryCaret(view);
-    const raw = plan.text + terminal(draft?.text ?? this.doc.getBlockText(block));
-    this.transact({first:idx,raw,joinTypes:[block.type],draft},() => this.restoreSourcePosition(plan));
+    applyRange(this,action,{view,info,range,reverse});
     return true;
   };
 })(typeof window !== 'undefined' ? window : globalThis);

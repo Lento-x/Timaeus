@@ -146,5 +146,11 @@
       from + value.length - result[last].length + mapped(last, end);
     return { from, to, value, start: from + mapped(first, start), end: newEnd };
   }
-  MF.sourceFormat = { kinds, plan, transform };
+  function transformText(lines,first,last,kind,opts,base) {
+    const rows = lines.text.split(/\r?\n/);
+    const next = transform(rows,first,last,kind,opts,base);
+    return next?.map((line,i) => line + lines.text.slice(lines.lineEnd(i),lines.lineStart(i+1))).join('');
+  }
+
+  MF.sourceFormat = { kinds, plan, transform, transformText };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -198,6 +198,11 @@
         b.type === 'list' ? unwrapList(b, body, opts) : stripHeading(b, body);
       return { active: false, on: off };
     }
+    if (b.type === 'quote' && /^(list|olist|tasklist)$/.test(kind)) {
+      const lines = new MF.LineIndex(body);
+      const on = MF.sourceFormat.transformText(lines,0,lines.count-1,kind,opts,b.start);
+      return on == null ? null : {active:false,on};
+    }
     if (b.type === 'list' && /^(list|olist|tasklist)$/.test(kind)) {
       const lines = body.split(/\r?\n/), eol = body.includes('\r\n') ? '\r\n' : '\n';
       let active = true;
@@ -341,7 +346,7 @@
         const { block, body: selected, prefix = '', suffix = '' } = scope;
         const edit = blockEdit(kind, block, selected, number, opts);
         if (edit) {
-          number += block.type === 'list' ? block.items.length : 1;
+          if (block.type !== 'quote') number += block.type === 'list' ? block.items.length : 1;
           parts.push({ at: 0, length: body.length, active: edit.active,
             on: prefix + edit.on + suffix, off: prefix + edit.off + suffix });
         }

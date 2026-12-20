@@ -9,7 +9,8 @@
   // paragraphs or assign a missing cell the text of its neighbour.
   Editor.prototype.textMap = function (idx,opts,draft) {
     const block = this.doc.getBlock(idx);
-    const body = MF.blockSyntax.body(draft ?? this.doc.getBlockText(block));
+    const raw = draft ?? this.doc.getBlockText(block);
+    const body = MF.blockSyntax.body(raw);
     const base = this.doc.sourceLineOf(idx)-1;
     const map = draft == null ? MF.containers.textMap(block,body,opts) :
       MF.containers.reparseText(body,block.type,base,opts);
@@ -28,7 +29,26 @@
       run.span = spans[i];
       if (!run.src && run.span) run.span.end = run.span.start; // placeholder BR
     }
-    return {lines,runs:runs.filter(run => run?.span),base};
+    return {lines,runs:runs.filter(run => run?.span),base,root,type:block.type,terminal:raw.slice(body.length)};
+  };
+
+  // Reading, source navigation and replacement use the same affinity at
+  // a seam. A visible offset alone cannot distinguish adjacent paragraphs.
+  function inline(run,opts) {
+    if (!run) return null;
+    const map = run.map ??= MF.inlinePositions(run.src,opts);
+    return map.length === run.span.end-run.span.start ? map : null;
+  }
+
+  MF.textPoint = function (map,{charOffset,bias,atStart},opts) {
+    if (!map) return null;
+    const {runs} = map;
+    const right = charOffset !== Infinity && (atStart || bias > 0);
+    if (charOffset === Infinity) charOffset = runs.at(-1)?.span.end;
+    const index = runs.findIndex(({span}) => charOffset >= span.start &&
+      (charOffset < span.end || (charOffset === span.end && (!right || span.start === span.end))));
+    const run = runs[index], body = inline(run,opts);
+    return body && {map,index,run,inline:body,pos:charOffset-run.span.start};
   };
 
   function positions(editor) {
@@ -41,27 +61,14 @@
       }
       return cached;
     }
-    function inline(run) {
-      if (!run) return null;
-      const map = run.map ??= MF.inlinePositions(run.src,opts);
-      return map.length === run.span.end-run.span.start ? map : null;
-    }
-    function toSource({blockId,charOffset,bias,depth,atStart}) {
-      const idx = doc.indexOfId(blockId);
+    function toSource(point) {
+      const idx = doc.indexOfId(point.blockId);
       const map = idx >= 0 && block(idx);
-      if (!map) return null;
-      const {runs,lines,base} = map;
-      if (charOffset === Infinity) {
-        charOffset = runs.at(-1)?.span.end;
-        depth = 0;
-      }
-      const right = atStart || bias > 0;
-      const run = runs.find(({span}) => charOffset >= span.start &&
-        (charOffset < span.end || (charOffset === span.end && (!right || span.start === span.end))));
-      const body = inline(run);
-      if (!body) return null;
-      const pos = run.toRaw(body.toSource(charOffset-run.span.start,{bias,depth}));
-      return pos == null ? null : lines.position(pos,base);
+      const p = MF.textPoint(map,point,opts);
+      if (!p) return null;
+      const depth = point.charOffset === Infinity ? 0 : point.depth;
+      const pos = p.run.toRaw(p.inline.toSource(p.pos,{bias:point.bias,depth}));
+      return pos == null ? null : map.lines.position(pos,map.base);
     }
     function toLive({line,ch},reading) {
       const idx = doc.indexAtLine(line+1);
@@ -73,7 +80,7 @@
       const run = runs.find(r => limit >= r.at && pos <= r.end);
       const inner = run?.toInline(pos,limit);
       if (inner == null) return null;
-      const point = inline(run)?.toVisible(inner);
+      const point = inline(run,opts)?.toVisible(inner);
       if (!point) return null;
       const {offset,bias,depth,edge} = point;
       const logical = {blockIdx:idx,blockId:doc.getBlock(idx).id,charOffset:run.span.start+offset,
@@ -110,6 +117,7 @@
       const y = topOf(sel.focusNode,sel.focusOffset) - box.top;
       if (y >= 0 && y < box.height) return {selection:bounds,y};
     }
+    if (bounds && this.hasDocSelection()) return {selection:bounds};
     const pt = this.resolveSelectionPoint(box.left + box.width/2,box.top+32);
     if (!pt) return null;
     const start = this.docPointFromDom(pt.node,pt.offset);

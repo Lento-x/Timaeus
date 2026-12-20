@@ -546,7 +546,7 @@
 
   Editor.prototype.deleteContentSelection = function () {
     var bounds = this.getDocSelectionBounds();
-    if (bounds) return this.deleteDocSelection(bounds);
+    if (bounds) return this.editDocumentRange(bounds,{});
     var sel = global.getSelection();
     if (!sel || !sel.rangeCount || sel.isCollapsed) return false;
     var range = sel.getRangeAt(0);
@@ -586,7 +586,7 @@
     };
     const start = point(hits[0],true), end = point(hits.at(-1),false);
     const reversed = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset;
-    return !!(start && end && this.deleteDocSelection({start,end,reversed}));
+    return !!(start && end && this.editDocumentRange({start,end,reversed},{}));
   };
 
   Editor.prototype.planDocSelectionReplacement = function ({start,end}) {
@@ -618,9 +618,19 @@
     return {prefix,suffix,seamOffset,source:false,nl,tail};
   };
 
-  Editor.prototype.deleteDocSelection = function (bounds) {
+  Editor.prototype.replaceBlockSelection = function (bounds,action) {
     const start = bounds.start.blockIdx, end = bounds.end.blockIdx;
     const {source,prefix,suffix,seamOffset,nl,tail} = this.planDocSelectionReplacement(bounds);
+    if (action.text || action.markdown || action.enter) {
+      const gap = nl+nl;
+      const value = action.markdown ?? MF.escapeMarkdownText(action.text || '',this.ui.getRenderOpts());
+      const insert = (action.blocks ? value.replace(/^[\r\n]+|[\r\n]+$/g,'') : value).replace(/\r\n?|\n/g,nl);
+      const before = prefix + (action.blocks && prefix ? gap : '') + insert + (action.enter ? gap : '');
+      const raw = before + (action.blocks && suffix ? gap : '') + suffix + tail;
+      const pos = new MF.LineIndex(before).position(before.length,this.doc.sourceLineOf(start)-1);
+      return this.transact({first:start,last:end,raw,bounds},
+        () => this.restoreSourcePosition({source:[{anchor:pos,head:pos}]}));
+    }
     let raw = prefix + suffix;
     if (!source && raw) {
       const first = this.doc.getBlock(start), last = this.doc.getBlock(end);

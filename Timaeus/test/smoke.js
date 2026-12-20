@@ -454,6 +454,7 @@ async function runSmoke() {
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
   }
   async function editingCases() {
+    await crossCases();
     await require('./selection-flow.js')({run,rec,sendKey,sendChars,sendMouseDrag,win,wait});
     await require('./paragraph-keys.js')({run,sendKey,rec});
     await require('./editing-phases.js')({run, sendKey, rec});
@@ -470,6 +471,13 @@ async function runSmoke() {
   }
   if (process.env.TIMAEUS_SMOKE_RANGE === '1') {
     await require('./selection-flow.js')({run,rec,sendKey,sendChars,sendMouseDrag,win,wait});
+    return finishSmoke();
+  }
+  async function crossCases() {
+    await require('./cross-range.js')({run,rec,sendKey,sendChars,sendMouseDrag,sendMouseClick,win,wait});
+  }
+  if (process.env.TIMAEUS_SMOKE_CROSS === '1') {
+    await crossCases();
     return finishSmoke();
   }
   if (process.env.TIMAEUS_SMOKE_SOURCE === '1') {
