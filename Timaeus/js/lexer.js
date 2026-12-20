@@ -35,6 +35,16 @@
 
   LineIndex.prototype.lineStart = function (i) { return this.starts[i]; };
 
+  LineIndex.prototype.position = function (offset, base = 0) {
+    let lo = 0, hi = this.count;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.starts[mid] <= offset) lo = mid;
+      else hi = mid;
+    }
+    return {line:base + lo,ch:offset - this.starts[lo]};
+  };
+
   /** Offset just past the last content character of line i (excludes CR/LF). */
   LineIndex.prototype.lineEnd = function (i) {
     var e = (i + 1 < this.count) ? this.starts[i + 1] - 1 : this.text.length;

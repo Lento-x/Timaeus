@@ -68,15 +68,17 @@
       } else if (name === 'code') {
         const ticks = raw.match(/^\x60+/)[0];
         let value = raw.slice(ticks.length, -ticks.length).replace(/\n/g, ' ');
-        if (/^ .* $/.test(value) && /\S/.test(value)) value = value.slice(1, -1);
-        add('code', raw, value);
+        const padded = /^ .* $/.test(value) && /\S/.test(value);
+        if (padded) value = value.slice(1, -1);
+        add('code', raw, value, padded ? ticks+' ' : ticks, padded ? ' '+ticks : ticks);
+      } else if (name === 'fnref') {
+        add('atom', raw, raw.slice(2,-1), '[^', ']');
       } else if (name === 'escape') add('escape', raw, raw.slice(1));
       else if (name === 'br' || name === 'hardbr') add('break', raw, '\n');
       else {
         // Preserve opaque atoms, including image destinations and math.
         let value = raw;
         if (name === 'img' || name === 'refImg') value = raw.slice(2, raw.indexOf(']')) || '\ufffc';
-        else if (name === 'fnref') value = raw.slice(2, -1);
         else if (name === 'math') value = raw.slice(1, -1);
         else if (name === 'autolink') value = raw.slice(1, -1);
         else if (name === 'entity') {
@@ -211,6 +213,7 @@
         for (let i = 1; i < cuts.length; i++) {
           const a = cuts[i - 1], z = cuts[i];
           if (a === z) continue;
+          if (!kind && (a < start || z > end)) continue;
           const target = a >= start && z <= end && n.type !== 'atom' && n.type !== 'break' &&
             (kind === 'code' || n.type !== 'code');
           const raw = n.value.slice(a - n.start, z - n.start);
@@ -232,19 +235,68 @@
     return JSON.stringify(runs);
   }
 
-  // An exact source cut may be between tokens or inside literal prose.
-  // Splitting a link or paired delimiter would change the unselected side.
-  MF.inlineSourcePoint = function (src, offset, opts, expectedLength) {
-    let at = 0;
-    const nodes = parse(src, opts);
-    if (nodes.at(-1)?.end !== expectedLength) return -1;
-    for (const n of nodes) {
-      if (offset === n.start) return at;
-      if (offset < n.end) return n.type === 'text' ? at + offset - n.start : -1;
-      at += n.raw.length;
-      if (offset === n.end) return at;
+  // One ordered set of addressable intervals, shared in both directions.
+  // A literal maps 1:1. A wrapper has two stops outside its delimiters
+  // and editable children inside. URLs and marker interiors have no stop.
+  MF.inlinePositions = function (src, opts) {
+    const nodes = parse(src,opts), spans = [];
+    function visit(items,raw,depth) {
+      for (const n of items) {
+        const end = raw + n.raw.length;
+        if (n.type === 'text') {
+          spans.push({raw,start:n.start,end:n.end,depth});
+        } else {
+          spans.push({raw,start:n.start,end:n.start,depth,edge:1});
+          const inner = raw + n.open.length;
+          if (n.children) visit(n.children,inner,depth + (n.type === 'both' ? 2 : 1));
+          else if (n.open) spans.push({raw:inner,start:n.start,end:n.end,depth:depth+1});
+          spans.push({raw:end,start:n.end,end:n.end,depth,edge:-1});
+        }
+        raw = end;
+      }
     }
-    return -1;
+    visit(nodes,0,0);
+    if (!src) spans.push({raw:0,start:0,end:0,depth:0});
+    // At a token boundary retain the complete token. Only reopen wrappers
+    // cut strictly inside their text. Never bisect a URL, atom or raw tag.
+    function cut(pos,items = nodes,raw = 0,open = '',close = '') {
+      for (const n of items) {
+        if (pos === n.start) return {raw,open,close};
+        if (pos < n.end) {
+          if (n.type === 'text') return {raw:raw+pos-n.start,open,close};
+          if (!n.children || n.type === 'link' || n.type === 'rawHtml') return null;
+          return cut(pos,n.children,raw+n.open.length,open+n.open,n.close+close);
+        }
+        raw += n.raw.length;
+      }
+      return pos === (items.at(-1)?.end ?? 0) ? {raw,open,close} : null;
+    }
+    const length = nodes.at(-1)?.end ?? 0;
+    return {
+      length,
+      cut,
+      boundary(pos) {
+        return pos === 0 || pos === length || MF.inline.graphemes.segment(plainText(nodes)).containing(pos)?.index === pos;
+      },
+      fragment(from,to) {
+        return JSON.stringify([plainText(nodes).slice(from,to),signature(nodes,null,from,to)]);
+      },
+      toSource(pos,{bias,depth} = {}) {
+        // At "A**B**" the end of A (-1) and start of B (+1) share
+        // the same visible offset. Neutral points belong to their parent.
+        const span = spans.find(s => s.start <= pos && pos <= s.end &&
+          (depth == null || s.depth === depth) &&
+          !(bias > 0 && pos === s.end) && !(bias < 0 && pos === s.start));
+        return span ? span.raw + pos - span.start : null;
+      },
+      toVisible(pos) {
+        const s = spans.find(s => s.raw <= pos && pos <= s.raw + s.end - s.start);
+        if (!s) return null;
+        const offset = s.start + pos - s.raw;
+        return s.start === s.end ? {offset,depth:s.depth,edge:s.edge} :
+          {offset,bias:offset === s.start ? 1 : offset === s.end ? -1 : 0};
+      }
+    };
   };
 
   MF.inlineStylePlan = function (src, kind, opts, start = 0, end = Infinity) {

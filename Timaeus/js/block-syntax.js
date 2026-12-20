@@ -11,13 +11,19 @@
   }
 
   function restoreRawSeparators(raw, value) {
-    var originalBody = rawBody(raw);
-    if (value === originalBody) return raw;
     var terminal = (raw.match(/(?:\r\n|\r|\n)$/) || [''])[0];
-    var separators = raw.slice(0, raw.length - terminal.length).match(/\r\n|\r|\n/g) || [];
-    var fallback = separators[0] || terminal || '\n';
+    const content = raw.slice(0,raw.length - terminal.length);
+    return restoreLineEndings(content,value,content.match(/\r\n?|\n/)?.[0] || terminal || '\n') + terminal;
+  }
+
+  // A source selection can own its last newline. A block control instead
+  // leaves its terminal newline outside the editable body.
+  function restoreLineEndings(raw, value, fallback) {
+    var originalBody = raw.replace(/\r\n?/g,'\n');
+    if (value === originalBody) return raw;
+    var separators = raw.match(/\r\n?|\n/g) || [];
     if (separators.every(function (s) { return s === fallback; })) {
-      return value.replace(/\n/g, fallback) + terminal;
+      return value.replace(/\n/g, fallback);
     }
 
     // Keep separators with matching lines even when a draft inserts or removes lines.
@@ -57,7 +63,14 @@
       newStart = j + 1;
     }
     keepChangedEndings(oldEnd, newEnd);
-    return after.map(function (line, idx) { return line + (endings[idx] || ''); }).join('') + terminal;
+    return after.map(function (line, idx) {
+      return line + separateEnding(endings[idx-1],line,endings[idx] || '');
+    }).join('');
+  }
+
+  // Removing all text between a lone CR and LF must still leave two breaks.
+  function separateEnding(previous,line,ending) {
+    return previous === '\r' && !line && ending === '\n' ? '\r\n' : ending;
   }
 
   function sourceSliceOffset(raw, offset) {
@@ -383,6 +396,6 @@
   }
 
   MF.blockSyntax = Object.freeze({terminal,body,headingParts,writeHeading,retainHeadingStyle,joinText,joinProse,
-    rawBody,restoreRawSeparators,sanitizeFootnoteId,sourceSliceOffset,
+    rawBody,restoreRawSeparators,restoreLineEndings,separateEnding,sanitizeFootnoteId,sourceSliceOffset,
     parseCodeRaw,buildCodeRaw,mathSource,isContainedRawType,currentLineSlice,analyzeRawBlockBoundary,sanitizeRawSrcInsertion});
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -170,6 +170,7 @@
         } catch (e) {}
       }
       this.dom.welcome.classList.add('hidden');
+      if (text) this.focusReader();
       this.buildOutline();
       this.updateStatus(true);
       this.updateTitle();
@@ -636,14 +637,10 @@
     if (!opts.stage) this.syncDirty();
     try {
       if (this.editor && this.editor.hasDocSelection()) this.editor.clearDocSelection(false);
-      if (this.sourcePane?.active && !opts.fromSource) {
-        const cm = this.sourcePane.cm, pos = cm.getCursor(), scroll = cm.getScrollInfo();
-        this.sourcePane.load(pos.line);
-        cm.setCursor(pos);
-        cm.scrollTo(scroll.left,scroll.top);
-      }
       this._refreshEditedRange(receipt, opts);
-      if (receipt.caret && !this.sourcePane?.active) this.editor.restoreStructuralCaret(receipt.caret);
+      if (this.sourcePane?.active) {
+        if (!opts.fromSource) this.sourcePane.refresh(receipt);
+      } else if (receipt.caret) this.editor.restoreStructuralCaret(receipt.caret);
     } catch (error) {
       try {
         this.virt.setDocument(this.li, this.doc.blocks, true);
@@ -776,7 +773,11 @@
 
   App.prototype._replayHistory = function (undo) {
     if (this.editor?.composing || this.sourcePane?.composing) return false;
-    if (this.sourcePane?.active && (this.sourcePane.history(undo) || this.sourcePane.pending)) return true;
+    if (this.sourcePane?.active && this.sourcePane.pending) {
+      const revision = this.doc.revision;
+      if (!undo || !this.sourcePane.commit()) return false;
+      if (this.doc.revision === revision) return true;
+    }
     if (this.editor && this.editor.isEditing()) return this.editor.nativeHistory(undo ? 'undo' : 'redo');
     var receipt = undo ? this.doc.undo() : this.doc.redo();
     return this._applyModelReceipt(receipt, { history: true });
@@ -908,8 +909,10 @@
         this.toast('文档顶部已存在前置元数据');
         return true;
       }
-      cm.replaceRange(template + '\n', { line: 0, ch: 0 }, { line: 0, ch: 0 }, 'insert');
-      cm.setCursor(1, 7);
+      cm.operation(() => {
+        cm.replaceRange(template + '\n', { line: 0, ch: 0 }, { line: 0, ch: 0 }, 'insert');
+        cm.setCursor(1, 7);
+      });
       cm.focus();
       return true;
     }

@@ -79,6 +79,13 @@
   }
 
   function restoreSelectionPoints(sel, aNode, aOff, fNode, fOff) {
+    // Chromium types outside an anchor at its last DOM position. A
+    // non-serialized caret pad keeps a restored insertion inside the label.
+    if (aNode === fNode && aOff === fOff && aNode.nodeType === 3 && aOff === aNode.length &&
+        !aNode.nextSibling && aNode.parentElement?.closest('a.mf-link')?.isContentEditable) {
+      if (aNode.data === '\u200b') aOff = fOff = 0;
+      else aNode.after(document.createTextNode('\u200b'));
+    }
     if (sel.setBaseAndExtent) {
       sel.setBaseAndExtent(aNode, aOff, fNode, fOff);
       return;
@@ -270,7 +277,31 @@
     return length;
   }
 
-  function pointAtCharOffset(view, targetOffset) {
+  function textAffinity(node, offset) {
+    if (node.nodeType === 3 && contentText.test(node.data)) {
+      return {bias:offset === 0 ? 1 : offset === node.length ? -1 : 0};
+    }
+    let host = node.nodeType === 3 ? node.parentElement : node, depth = 0;
+    while (host && !RICH_BLOCK_TAG_RE.test(host.tagName) && !host.matches('td,th')) {
+      host = host.parentElement;
+      depth++;
+    }
+    return {depth,atStart:!!host && !hasSide(host,node,offset,true)};
+  }
+
+  // A browser caret between two inline elements can silently inherit
+  // either neighbour's formatting. Give it its own text node if needed.
+  function besidePoint(edge,back,skipPad = true) {
+    let node = back ? edge.previousSibling : edge.nextSibling;
+    if (node?.nodeType === 3) {
+      return {node,offset:back ? node.length : Number(skipPad && node.data.startsWith('\u200b'))};
+    }
+    node = document.createTextNode('\u200b');
+    edge.parentNode.insertBefore(node,back ? edge : edge.nextSibling);
+    return {node,offset:back ? 0 : 1};
+  }
+
+  function pointAtCharOffset(view, targetOffset, bias = 0) {
     if (!view) return null;
     if (targetOffset === Infinity) return { node: view, offset: view.childNodes.length };
     var remaining = Math.max(0, targetOffset);
@@ -291,7 +322,7 @@
         }
         point = { node: leaf, offset: offset };
       }
-      if (remaining <= length) return true;
+      if (remaining < length || (remaining === length && bias <= 0)) return true;
       remaining -= length;
       return false;
     });
@@ -321,7 +352,7 @@
     return out;
   }
 
-  MF.editContent = Object.freeze({charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,
+  MF.editContent = Object.freeze({charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,textAffinity,besidePoint,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,restoreSelectionPoints,wrapInlineRunsInParagraphs,
     visibleTextLength,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});

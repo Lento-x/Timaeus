@@ -1,8 +1,18 @@
-/* Surface events and pointer actions. All rich key dispatch stays in Editor. */
+/* Surface events, composition and pointer actions. See editor-keys for commands. */
 (function (global) {
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
-  const {STRUCTURAL_HISTORY,richInputHistory,isShiftSelection} = MF.editSession;
+  const {STRUCTURAL_HISTORY} = MF.editSession;
+
+  function richInputHistory(type) {
+    if (type === 'insertText') return { kind: 'insert' };
+    if (type === 'deleteContentBackward' || type === 'deleteContentForward') return { kind: 'delete' };
+    return STRUCTURAL_HISTORY;
+  }
+
+  function isShiftSelection(e) {
+    return e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+  }
 
   Editor.prototype.bind = function () {
     var self = this;

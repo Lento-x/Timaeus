@@ -60,18 +60,21 @@
     if (!view || !range) return { prev: '', next: '', beforeText: '', afterText: '', hasInlineText: false, inCode: false };
     var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     var inCode = !!(startEl && startEl.closest && startEl.closest('code,pre,a[data-mf-autolink]'));
-    var host = (startEl && startEl.closest && startEl.closest('p,h1,h2,h3,h4,h5,h6,li,td,th')) || view;
-    if (!view.contains(host)) host = view;
+    const host = node => {
+      const el = node.nodeType === 1 ? node : node.parentElement;
+      const line = el?.closest('p,h1,h2,h3,h4,h5,h6,li,td,th');
+      return line && view.contains(line) ? line : view;
+    };
     var beforeText = '', afterText = '';
     try {
       var rBefore = document.createRange();
-      rBefore.selectNodeContents(host);
+      rBefore.selectNodeContents(host(range.startContainer));
       rBefore.setEnd(range.startContainer, range.startOffset);
       beforeText = fragmentVisibleText(rBefore.cloneContents());
     } catch (_) {}
     try {
       var rAfter = document.createRange();
-      rAfter.selectNodeContents(host);
+      rAfter.selectNodeContents(host(range.endContainer));
       rAfter.setStart(range.endContainer, range.endOffset);
       afterText = fragmentVisibleText(rAfter.cloneContents());
     } catch (_) {}
@@ -322,6 +325,7 @@
     editor.ensureViewSelection(view);
     const range = editor.currentRange();
     if (!range || !view.contains(range.commonAncestorContainer)) return false;
+    if (pasteRange(editor,view,range,text,markdown ? text : '')) return true;
     const guarded = editor.tryPasteInGuardedSpan(view,range,text,markdown ? text : '');
     if (guarded.handled) return true;
     const node = guarded.range.startContainer, el = node.nodeType === 1 ? node : node.parentElement;
@@ -333,6 +337,21 @@
 
   Editor.prototype.pastePlainText = function (text) { return pasteText(this,text,false); };
   Editor.prototype.pasteMarkdownText = function (text) { return pasteText(this,text,true); };
+
+  function pasteRange(editor,view,range,plain,markdown,html) {
+    if (range.collapsed) return false;
+    const info = editor.inspectRange(range);
+    if (info.sameLine) return false;
+    if (!markdown && html) {
+      const fragment = document.createElement('div');
+      fragment.innerHTML = editor.cleanPastedHtml(html,plain,false,false);
+      markdown = MF.viewToMarkdown(fragment,{...editor.ui.getRenderOpts(),hadNewline:false});
+      if (!markdown && !plain) return true;
+    }
+    if (markdown) return editor.editSelectedRange(view,{markdown},info);
+    const pad = pasteSpaces(editor,editor.adjacentChars(view,range),plain,plain.includes('\n'));
+    return editor.editSelectedRange(view,{text:pad.before + plain + pad.after},info);
+  }
 
   Editor.prototype.onPaste = function (e) {
     var cd = e.clipboardData;
@@ -387,6 +406,11 @@
     var sel = global.getSelection();
     if (!sel || !sel.rangeCount) return;
     var range = sel.getRangeAt(0);
+
+    if (pasteRange(this,view,range,plain,mfMd || mfInlineMd,html)) {
+      e.preventDefault();
+      return;
+    }
 
     // 1b-1d. Guarded spans (.mf-comment, .mf-inline-html-raw, .mf-delimiter, .mf-raw-delim)
     var guarded = this.tryPasteInGuardedSpan(view, range, plain, mfMd || mfInlineMd);

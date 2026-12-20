@@ -455,18 +455,13 @@
 
   /* ------------------------------- headings ----------------------------- */
 
-  function headingText(li, b) {
-    if (b.setext) {
-      var lines = MF.blockLinesT(li, b);
-      lines.pop();                                    // drop the === / --- underline
-      return lines.map(function (l) { return l.replace(/^ +/, ''); }).join('\n');
-    }
-    var l = MF.blockLinesT(li, b)[0] || '';
-    return l.replace(/^ {0,3}#{1,6}[ \t]*/, '').replace(/[ \t]+#+[ \t]*$/, '');
-  }
-
-  function paragraphText(li, b) {
-    return MF.blockLinesT(li, b).map(function (l) { return l.replace(/^ +/, ''); }).join('\n');
+  function proseText(li, b) {
+    const lines = MF.blockLinesT(li,b);
+    if (b.setext) lines.pop();
+    return lines.map(line => {
+      const {start,end} = MF.containers.proseLine(b,line);
+      return line.slice(start,end);
+    }).join('\n');
   }
 
   function renderFootnote(li, b, opts, depth, offsets) {
@@ -494,7 +489,7 @@
     switch (b.type) {
       case 'heading': {
         var lvl = Math.min(6, Math.max(1, b.level || 1));
-        var hText = headingText(li, b);
+        var hText = proseText(li, b);
         var hLiveEmpty = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText && !hText.trim());
         var hAttrs = hLiveEmpty ? ' data-mf-empty-hashes="' + new Array(lvl + 1).join('#') + ' "' : '';
         return '<h' + lvl + ' class="mf-h mf-h' + lvl + (hLiveEmpty ? ' mf-h-empty' : '') + '" id="h-' + b.id + '"' + hAttrs + '>' +
@@ -502,7 +497,7 @@
       }
       case 'paragraph': {
         if (b.empty) return '<p class="mf-p"><br></p>';
-        return '<p class="mf-p">' + inline.render(paragraphText(li, b), opts) + '</p>';
+        return '<p class="mf-p">' + inline.render(proseText(li, b), opts) + '</p>';
       }
       case 'code':        return renderCode(li, b, opts, depth);
       case 'refdef':      return renderRefDef(li, b, opts);
@@ -561,10 +556,10 @@
       case 'code': return codeBody(li, b);
       case 'math': return mathBody(li, b);
       case 'frontmatter': return frontmatterBody(li, b);
-      case 'heading': return inlineText(headingText(li, b), opts);
+      case 'heading': return inlineText(proseText(li, b), opts);
       case 'paragraph': {
         if (b.empty) return '';
-        return inlineText(paragraphText(li, b), opts);
+        return inlineText(proseText(li, b), opts);
       }
       case 'footnote':
       case 'quote':

@@ -151,6 +151,7 @@
         },
         indexOfId: function (id) { return self.doc.indexOfId(id); },
         applyEdit: function (idx, newRaw, history) { return self.applyEdit(idx, newRaw, history); },
+        retainDraftRedo: (idx,id,initial,steps) => self.doc.retainDraftRedo(idx,id,initial,steps),
         splitBlockIntoTwo: function (idx, leftMd, rightMd, splitOpts) { return self.splitBlockIntoTwo(idx, leftMd, rightMd, splitOpts); },
         appendEmptyParagraphAfter: (idx,ephemeral,history) => self.appendEmptyParagraphAfter(idx,ephemeral,history),
         insertEmptyParagraphBefore: function (idx, headingRaw, history) { return self.insertEmptyParagraphBefore(idx, headingRaw, history); },

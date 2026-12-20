@@ -765,12 +765,8 @@
     return true;
   }
   function beside(editor,edge,back,skipPad = true) {
-    let node = back ? edge.previousSibling : edge.nextSibling;
-    if (node?.nodeType !== 3) {
-      node = document.createTextNode('\u200b');
-      edge.parentNode.insertBefore(node,back ? edge : edge.nextSibling);
-      setCollapsedCaret(node,back ? 0 : 1);
-    } else setCollapsedCaret(node,back ? node.length : Number(skipPad && node.data.startsWith('\u200b')));
+    const {node,offset} = MF.editContent.besidePoint(edge,back,skipPad);
+    setCollapsedCaret(node,offset);
     editor.updateContext();
     return true;
   }

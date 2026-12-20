@@ -11,7 +11,7 @@
     const selected = i => first <= i && i <= last;
     function walk(inner, offset, depth, inList) {
       const result = inner.slice();
-      if (depth > 16) return result;
+      if (depth > MF.containers.MAX_DEPTH) return result;
       const li = new MF.LineIndex(inner.join('\n'));
       const syntax = inList ? { ...opts, inListItem: true } : opts;
       const blocks = MF.scan(li, 0, li.count, [], depth || base, syntax);
@@ -35,7 +35,6 @@
           continue;
         }
         if (b.type === 'list') {
-          let ordinal = 1;
           for (const item of b.items) {
             const at = item.start, i = offset + at, end = offset + item.end - 1;
             if (end < first || i > last) continue;
@@ -48,10 +47,10 @@
                 width = 0;
               } else if (kind === 'list' || kind === 'olist') {
                 if (b.ordered !== (kind === 'olist')) {
-                  const prefix = /^ */.exec(line)[0] + (kind === 'list' ? '- ' : ordinal++ + '. ');
+                  const prefix = /^ */.exec(line)[0] + (kind === 'list' ? '- ' : number++ + '. ');
                   result[at] = prefix + body;
                   width = prefix.length;
-                }
+                } else if (b.ordered) number = MF.listMarker(line).number + 1;
               } else if (kind === 'quote') {
                 result[at] = '> ' + line;
               } else if (!MF.RE.fence.test(body) && !MF.RE.mathFence.test(body) && !MF.RE.indent4.test(body)) {
@@ -89,7 +88,8 @@
         for (let i = Math.max(first, from); i <= Math.min(last, to); i++) {
           const at = i - offset, line = inner[at];
           if (kind === 'paragraph') {
-            if (b.type === 'heading') result[at] = b.setext ? (i === to ? '' : line) : stripHeading(line);
+            if (b.type === 'heading') result[at] = b.setext ? (i === to ? '' : line) :
+              MF.blockSyntax.headingParts(line)?.text ?? line;
           } else if (kind === 'quote') {
             result[at] = '> ' + line;
           } else if (b.setext && i === to) {
@@ -108,19 +108,16 @@
     return unsafe ? null : result;
   }
 
-  function stripHeading(line) {
-    return MF.RE.atx.test(line) ? line.replace(/^ {0,3}#{1,6}[ \t]*/, '').replace(/[ \t]+#+[ \t]*$/, '') : line;
-  }
   function heading(line, kind) {
     const marker = '#'.repeat(Number(kind[1]));
     return MF.RE.atx.test(line) ? line.replace(/^( {0,3})#{1,6}/, '$1' + marker) : marker + ' ' + line;
   }
 
-  function plan(text, start, end, kind, opts = {}, base = 0) {
-    const index = new MF.LineIndex(text);
-    const first = text.slice(0, start).split('\n').length - 1;
-    const last = first + text.slice(start, end).split('\n').length - 1 -
-      Number(end > start && text[end - 1] === '\n');
+  function plan(input, start, end, kind, opts = {}, base = 0) {
+    const index = typeof input === 'string' ? new MF.LineIndex(input) : input;
+    const {text} = index;
+    const first = index.position(start).line;
+    const last = index.position(end > start ? end-1 : end).line;
     const lines = text.split('\n');
     let result;
     if (kind === 'indent' || kind === 'outdent') {
@@ -139,8 +136,8 @@
       if (col === 0 && start !== end) return 0;
       // Removing ATX syntax can shorten both ends of a line. Match the
       // retained body before translating a selection inside the heading.
-      const before = kind === 'paragraph' && MF.RE.atx.test(original) && after === stripHeading(original)
-        ? original.replace(/[ \t]+#+[ \t]*$/, '') : original;
+      const heading = kind === 'paragraph' && MF.blockSyntax.headingParts(original);
+      const before = heading && after === heading.text ? heading.prefix + heading.text : original;
       let common = 0;
       while (common < before.length && common < after.length && before.at(-common-1) === after.at(-common-1)) common++;
       return Math.min(after.length, Math.max(0, col + after.length - before.length, after.length - common));
@@ -149,5 +146,5 @@
       from + value.length - result[last].length + mapped(last, end);
     return { from, to, value, start: from + mapped(first, start), end: newEnd };
   }
-  MF.sourceFormat = { kinds, plan };
+  MF.sourceFormat = { kinds, plan, transform };
 })(typeof window !== 'undefined' ? window : globalThis);

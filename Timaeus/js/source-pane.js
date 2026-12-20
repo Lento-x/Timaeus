@@ -1,8 +1,62 @@
-/* One virtualized text document. Convert changes back to model block ranges
- * only at a checkpoint, never as the cursor crosses a Markdown boundary. */
+/* CodeMirror groups input. The document owns undo, including after save. */
 (function (global) {
   'use strict';
   const MF = global.MF;
+  const REPLAY = 'timaeus-history';
+
+  function bookmark(cm) {
+    const primary = cm.getCursor('head');
+    const source = cm.listSelections().map(({anchor,head}) => ({anchor,head}));
+    return {source, primary:source.findIndex(r => !CodeMirror.cmpPos(r.head,primary))};
+  }
+
+  // Typing and IME updates often replace only the text just inserted.
+  // Fold these into the same replacement instead of rebuilding a long line
+  // for every keystroke at the next checkpoint.
+  function appendChange(changes, change) {
+    const last = changes.at(-1), {from,to,text,removed} = change;
+    if (last?.text.length === 1 && text.length === 1 && from.line === last.from.line && to.line === from.line) {
+      const a = from.ch - last.from.ch, z = to.ch - last.from.ch, value = last.text[0];
+      if (a >= 0 && z <= value.length && value.slice(a,z) === removed[0]) {
+        changes[changes.length-1] = {...last,text:[value.slice(0,a) + text[0] + value.slice(z)]};
+        return;
+      }
+    }
+    changes.push(change);
+  }
+
+  // Changes use the coordinates just before each replacement. Keep the
+  // delimiters themselves between the lines, including on duplicate lines.
+  function replaceLines(raw, start, changes, eol) {
+    // Even positions hold line bodies, odd positions their exact endings.
+    let parts = raw.split(/(\r\n?|\n)/);
+    for (const {from,to,text,removed} of changes) {
+      const a = 2 * (from.line - start), z = 2 * (to.line - start);
+      if (a < 0 || z >= parts.length || from.ch > parts[a].length || to.ch > parts[z].length) {
+        throw Error('Source range outside the document');
+      }
+      const left = parts[a].slice(0,from.ch), right = parts[z].slice(to.ch);
+      const old = a === z ? parts[a].slice(from.ch,to.ch) :
+        parts[a].slice(from.ch) + parts.slice(a+1,z).join('') + parts[z].slice(0,to.ch);
+      if (old.replace(/\r\n?/g,'\n') !== removed.join('\n')) {
+        throw Error('Source range no longer matches the document');
+      }
+      if (a === z && text.length === 1) {
+        parts[a] = left + text[0] + right;
+      } else {
+        const insert = MF.blockSyntax.restoreLineEndings(old,text.join('\n'),eol);
+        const lines = (left + insert + right).split(/(\r\n?|\n)/);
+        parts = parts.slice(0,a).concat(lines,parts.slice(z+1));
+      }
+    }
+    if (parts.includes('\r')) {
+      for (let i=3; i<parts.length; i+=2) {
+        parts[i] = MF.blockSyntax.separateEnding(parts[i-2],parts[i-1],parts[i]);
+      }
+    }
+    return parts.join('');
+  }
+
   class SourcePane {
     constructor(app) {
       this.app = app;
@@ -23,21 +77,28 @@
       });
       const cm = this.cm;
       cm.on('beforeChange', (_, change) => {
-        // Track unaffected lines from both ends. Offsets after the change
-        // may shift, but the number of untouched lines at the end does not.
-        this.prefix = Math.min(this.prefix, change.from.line);
-        this.suffix = Math.min(this.suffix, cm.lineCount() - change.to.line - 1);
+        if (!this.active || this.loading || change.origin === REPLAY) return;
+        if (!change.text[0] && change.text.length === 1 && !CodeMirror.cmpPos(change.from,change.to)) return;
+        this.before ??= bookmark(cm);
       });
-      cm.on('changes', () => {
+      cm.on('changes', (_, changes) => {
         if (!this.active || this.loading) return;
+        changes = changes.filter(change => change.origin !== REPLAY);
+        if (!changes.length) return;
+        this.reading = false;
         this.clearHits();
-        this.pending = !cm.isClean(this.generation);
+        this.record(changes,cm.historySize().undo,this.before,bookmark(cm));
+        this.before = null;
         app.syncDirty();
         app.updateTitle();
         app.scheduleAutoSave();
         this.schedule();
       });
-      cm.on('cursorActivity', () => { if (this.active && !this.loading) this.updatePosition(); });
+      cm.on('cursorActivity', () => {
+        if (!this.active || this.loading) return;
+        this.reading = false;
+        this.updatePosition();
+      });
       cm.on('viewportChange', () => {
         if (this.active && !this.loading && app.finder?.isOpen()) app.finder.paintHighlights();
       });
@@ -53,8 +114,15 @@
         this.pasteImage(image);
       });
       const input = cm.getInputField();
-      input.addEventListener('compositionstart', () => { this.composing = true; });
-      input.addEventListener('compositionend', () => { this.composing = false; this.schedule(); });
+      input.addEventListener('compositionstart', () => {
+        cm.changeGeneration(true);
+        this.composing = true;
+      });
+      input.addEventListener('compositionend', () => {
+        this.composing = false;
+        cm.changeGeneration(true);
+        this.schedule();
+      });
       new ResizeObserver(() => { if (this.active) cm.refresh(); }).observe(root);
     }
 
@@ -70,31 +138,49 @@
       });
     }
     get active() { return this.app.mode === 'source'; }
+    get pending() { return !!this.steps?.length; }
+    record(changes,depth,before,after) {
+      // Use CodeMirror's grouping except for inserted line breaks. Enter
+      // stands alone, typing over a multiline selection still forms a word.
+      const boundary = !this.composing && changes.some(c => c.text.length > 1);
+      let step = this.steps.at(-1);
+      if (!step || step.depth !== depth || boundary) {
+        step = {depth,changes:[],carets:{before}};
+        this.steps.push(step);
+      }
+      for (const change of changes) appendChange(step.changes,change);
+      step.carets.after = after;
+      if (boundary) this.cm.changeGeneration(true);
+    }
     schedule() {
       clearTimeout(this.timer);
       if (this.pending) this.timer = setTimeout(() => this.commit(), 900);
     }
     reset() {
       clearTimeout(this.timer);
-      this.prefix = this.suffix = Infinity;
-      this.pending = false;
+      this.steps = [];
+      this.before = null;
       this.cm.clearHistory();
-      this.generation = this.cm.changeGeneration(true);
     }
-    load(line = 0, focus = false) {
+    load(line = 0, focus = false, position) {
       const cm = this.cm;
       this.loading = true;
       this.clearHits();
       this.root.classList.remove('hidden');
       const raw = this.app.doc.serialize();
-      this.eol = raw.match(/\r?\n/)?.[0] || '\n';
+      this.eol = raw.match(/\r\n?|\n/)?.[0] || '\n';
+      this.bareCR = /\r(?!\n)/.test(raw);
       // A base64 data URI can be hundreds of thousands of characters long.
       cm.setOption('lineWrapping', !raw.split('\n').some(line => line.length > 16000));
       cm.swapDoc(new CodeMirror.Doc(raw, 'markdown'));
       this.reset();
       this.loading = false;
       cm.refresh();
-      this.goto(line, focus);
+      if (position && !this.bareCR) {
+        this.restorePosition(position);
+        if (focus) cm.focus();
+      } else this.goto(line,focus);
+      this.reading = !position || this.bareCR || !!position.reading;
     }
     hide() {
       clearTimeout(this.timer);
@@ -113,11 +199,22 @@
       const pos = this.cm.getCursor();
       this.app.dom.stBlocks.textContent = '行 ' + (pos.line+1) + '，列 ' + (pos.ch+1);
     }
-    returnLine() {
+    restorePosition({source,primary,y}) {
+      const cm = this.cm;
+      this.reading = false;
+      cm.setSelections(source,primary,{scroll:false});
+      cm.scrollIntoView(cm.getCursor(),60);
+      if (y != null) cm.scrollTo(null,cm.cursorCoords(null,'local').top - y);
+    }
+    livePosition() {
       const cm = this.cm, {top,clientHeight} = cm.getScrollInfo();
       const caret = cm.cursorCoords(null,'local');
-      return caret.bottom > top && caret.top < top + clientHeight ?
-        cm.getCursor().line : cm.lineAtHeight(top,'local');
+      if (caret.bottom > top && caret.top < top + clientHeight) {
+        return {...bookmark(cm),y:caret.top-top,reading:this.reading};
+      }
+      const {line,ch} = cm.coordsChar({left:18,top:top+32},'local');
+      const head = {line,ch};
+      return {source:[{anchor:head,head}],primary:0,reading:true,y:cm.cursorCoords(head,'local').top-top};
     }
     firstBlock() {
       if (!this.active) return null;
@@ -127,24 +224,25 @@
       const s = this.cm.getScrollInfo();
       return s.top / Math.max(1,s.height - s.clientHeight);
     }
-    patch() {
-      const {doc} = this.app, cm = this.cm;
-      const first = doc.sourceLines.indexAt(this.prefix);
-      const endLine = doc.totalSourceLines() - this.suffix - 1;
-      let last = doc.sourceLines.indexAt(endLine);
-      // A leading editable empty paragraph occupies no source bytes. Its
-      // following separator owns line zero and must be in this replacement.
+    patch(changes = this.steps.flatMap(step => step.changes)) {
+      const {doc} = this.app;
+      let prefix = Infinity, endLine = 0, delta = 0;
+      for (const {from,to,text} of changes) {
+        prefix = Math.min(prefix,from.line);
+        endLine = Math.max(endLine,to.line - delta);
+        delta += text.length - 1 - (to.line - from.line);
+      }
+      // The model indexes LF. Only legacy files with lone CR need the
+      // entire range to use the same line coordinates as CodeMirror.
+      let first = this.bareCR ? 0 : doc.sourceLines.indexAt(prefix);
+      let last = this.bareCR ? doc.blockCount()-1 : doc.sourceLines.indexAt(endLine);
+      // Empty paragraphs have no bytes. The preceding separator can own
+      // trailing spaces at EOF, and the following one can own line zero.
+      if (first && doc.getBlock(first).empty && doc.getBlock(first-1).type === 'blank') first--;
       while (last + 1 < doc.blockCount() && doc.sourceLines.prefix(last + 1) <= endLine) last++;
       const start = doc.sourceLineOf(first) - 1;
-      const end = last + 1 === doc.blockCount() ? cm.lineCount() :
-        doc.sourceLineOf(last + 1) - 1 + cm.lineCount() - doc.totalSourceLines();
-      const text = cm.getRange({line:start,ch:0},{line:end,ch:0});
       const old = doc.serialize(first,last-first+1);
-      // Keep CRLF and mixed separators on unchanged lines. A virtual final
-      // character makes adding/removing the terminal newline an ordinary edit.
-      const raw = old.includes('\n') ?
-        MF.blockSyntax.restoreRawSeparators(old + '#',text + '#').slice(0,-1) :
-        text.replace(/\n/g,this.eol);
+      const raw = replaceLines(old,start,changes,this.eol);
       return {first,last,raw,old};
     }
     snapshot() {
@@ -158,12 +256,18 @@
       if (!this.pending) return true;
       const app = this.app;
       try {
-        const p = this.patch();
-        const receipt = p.raw !== p.old && app.doc.mergeBlocks(p.first,p.last,p.raw);
-        if (p.raw !== p.old && !receipt?.ok) throw Error('Source edit rejected');
+        while (this.pending) {
+          const {changes,carets} = this.steps[0];
+          const p = this.patch(changes);
+          const receipt = p.raw !== p.old && app.doc.mergeBlocks(p.first,p.last,p.raw,{history:{carets}});
+          if (p.raw !== p.old && !receipt?.ok) throw Error('Source edit rejected');
+          // Each accepted operation advances the base of the next. If a
+          // later write fails, retry only the uncommitted remainder.
+          this.steps.shift();
+          if (receipt) app._applyModelReceipt(receipt,{fromSource:true});
+        }
         this.reset();
-        if (receipt) app._applyModelReceipt(receipt,{fromSource:true});
-        else app.syncDirty();
+        app.syncDirty();
         app.updateTitle();
         return true;
       } catch (error) {
@@ -172,14 +276,33 @@
         return false;
       }
     }
-    history(undo) {
-      if (this.composing) return false;
-      const key = undo ? 'undo' : 'redo';
-      if (this.cm.historySize()[key]) {
-        this.cm[key]();
-        return true;
+    applyHistoryPatch(patch) {
+      if (!patch || this.bareCR) return false;
+      const cm = this.cm, from = {line:patch.line,ch:0};
+      const old = patch.old.replace(/\r\n/g,'\n'), rows = old.split('\n');
+      const to = {line:patch.line+rows.length-1,ch:rows.at(-1).length};
+      if (cm.getRange(from,to) !== old) return false;
+      this.clearHits();
+      cm.replaceRange(patch.raw,from,to,REPLAY);
+      this.reset();
+      return true;
+    }
+    refresh({caret,sourcePatch}) {
+      const cm = this.cm, pos = cm.getCursor(), scroll = cm.getScrollInfo();
+      let applied;
+      try {
+        applied = this.applyHistoryPatch(sourcePatch);
+      } catch (error) {
+        // The model already moved to the new revision. Rebuild from there.
+        console.error('Source view patch failed',error);
       }
-      return false;
+      if (!applied) this.load(pos.line);
+      const position = caret?.source ? caret : !this.bareCR && this.app.editor.sourcePosition(caret);
+      if (position) this.restorePosition(position);
+      else {
+        cm.setCursor(pos);
+        cm.scrollTo(scroll.left,scroll.top);
+      }
     }
     format(kind) {
       const cm = this.cm;
@@ -189,9 +312,17 @@
         cm.focus();
         return true;
       }
+      const a = cm.getCursor('from'), z = cm.getCursor('to');
+      const reversed = CodeMirror.cmpPos(cm.getCursor('anchor'), cm.getCursor('head')) > 0;
+      const replace = (to,value,start,end) => cm.operation(() => {
+        cm.replaceRange(value,{line:a.line,ch:0},to,'format');
+        const index = new MF.LineIndex(value);
+        const left = index.position(start,a.line);
+        const right = end > value.length ? z : index.position(end,a.line);
+        cm.setSelection(reversed ? right : left,reversed ? left : right);
+      });
       if (MF.sourceFormat.kinds.test(kind)) {
-        const doc = this.app.doc, a = cm.getCursor('from'), z = cm.getCursor('to');
-        const reversed = CodeMirror.cmpPos(cm.getCursor('anchor'), cm.getCursor('head')) > 0;
+        const doc = this.app.doc;
         // Include enclosing fences and list ancestors. Pending changes can
         // open a fence anywhere above the selection, invalidating model offsets.
         const first = this.pending ? 0 : doc.sourceLines.indexAt(a.line);
@@ -201,38 +332,19 @@
         const text = cm.getRange({line:base,ch:0}, {line:Math.max(limit,z.line),ch:null});
         const index = new MF.LineIndex(text);
         const offset = p => index.lineStart(p.line - base) + p.ch;
-        const change = MF.sourceFormat.plan(text, offset(a), offset(z), kind, this.app.renderOpts(), base);
-        if (change) cm.operation(() => {
-          const start = {line:a.line, ch:0};
-          const end = {line:z.line - Number(!z.ch && z.line > a.line), ch:null};
-          cm.replaceRange(change.value, start, end, 'format');
-          const pos = n => {
-            if (n > change.from + change.value.length) return z;
-            const rows = change.value.slice(0,n-change.from).split('\n');
-            return {line:a.line+rows.length-1, ch:rows.at(-1).length};
-          };
-          const left = pos(change.start), right = pos(change.end);
-          cm.setSelection(reversed ? right : left, reversed ? left : right);
-        });
-        cm.focus();
-        return true;
+        const change = MF.sourceFormat.plan(index,offset(a),offset(z),kind,this.app.renderOpts(),base);
+        if (change) {
+          const to = {line:z.line - Number(!z.ch && z.line > a.line),ch:null};
+          replace(to,change.value,change.start-change.from,change.end-change.from);
+        }
+      } else {
+        // Reuse the Markdown toolbar transforms on just the selected lines.
+        const input = document.createElement('textarea'), to = {line:z.line,ch:null};
+        input.value = cm.getRange({line:a.line,ch:0},to);
+        input.setSelectionRange(a.ch,a.ch+cm.getSelection().length);
+        if (!this.app.editor.applyRawFormat(kind,input)) return false;
+        replace(to,input.value,input.selectionStart,input.selectionEnd);
       }
-      const from = {line:cm.getCursor('from').line,ch:0};
-      const to = {line:cm.getCursor('to').line,ch:null};
-      // Reuse the Markdown toolbar transforms on just the selected lines.
-      const input = document.createElement('textarea');
-      input.value = cm.getRange(from,to);
-      const start = cm.getCursor('from').ch;
-      input.setSelectionRange(start,start + cm.getSelection().length);
-      if (!this.app.editor.applyRawFormat(kind,input)) return false;
-      const pos = n => {
-        const lines = input.value.slice(0,n).split('\n');
-        return {line:from.line + lines.length - 1,ch:lines.at(-1).length};
-      };
-      cm.operation(() => {
-        cm.replaceRange(input.value,from,to,'format');
-        cm.setSelection(pos(input.selectionStart),pos(input.selectionEnd));
-      });
       cm.focus();
       return true;
     }
@@ -245,13 +357,14 @@
       try {
         const cm = this.cm, doc = this.app.doc;
         const active = finder.matches[finder.matchPos];
+        let block, index, base;
         const bounds = m => {
-          const raw = doc.serialize(m.idx,1);
-          const point = i => {
-            const lines = raw.slice(0,i).split('\n');
-            return {line:doc.sourceLineOf(m.idx) + lines.length - 2,ch:lines.at(-1).length};
-          };
-          return [point(m.offset),point(m.offset + m.length)];
+          if (block !== m.idx) {
+            block = m.idx;
+            index = new MF.LineIndex(doc.serialize(block,1));
+            base = doc.sourceLineOf(block)-1;
+          }
+          return [index.position(m.offset,base),index.position(m.offset+m.length,base)];
         };
         cm.operation(() => {
           this.clearHits();

@@ -1,0 +1,170 @@
+/* Translate only the two endpoints of a bookmark. DOM nodes and parsed runs
+ * live for one conversion, never in the document or in history. */
+(function (global) {
+  'use strict';
+  const MF = global.MF, Editor = MF.Editor;
+  const {pointAtCharOffset,restoreSelectionPoints,selectionSpans} = MF.editContent;
+
+  // Pair in document order. A mismatch must never shift subsequent
+  // paragraphs or assign a missing cell the text of its neighbour.
+  Editor.prototype.textMap = function (idx,opts,draft) {
+    const block = this.doc.getBlock(idx);
+    const body = MF.blockSyntax.body(draft ?? this.doc.getBlockText(block));
+    const base = this.doc.sourceLineOf(idx)-1;
+    const map = draft == null ? MF.containers.textMap(block,body,opts) :
+      MF.containers.reparseText(body,block.type,base,opts);
+    if (!map) return null;
+    const {lines,runs} = map;
+    if (!runs.length) return null;
+    const root = this.docBlockRoot(idx,opts);
+    const elements = [...root.querySelectorAll('p.mf-p,.mf-h,.mf-table th,.mf-table td')].filter(el =>
+      el.matches('th,td,[data-mf-quote-empty]') || (!el.closest('table,.mf-html') && !el.matches('p:has(> br:only-child)')));
+    if (elements.length !== runs.length) return null;
+    const spans = selectionSpans(root,elements);
+    for (const [i,run] of runs.entries()) {
+      if (!run) continue;
+      if (run.src && !spans[i]) return null;
+      run.element = elements[i];
+      run.span = spans[i];
+      if (!run.src && run.span) run.span.end = run.span.start; // placeholder BR
+    }
+    return {lines,runs:runs.filter(run => run?.span),base};
+  };
+
+  function positions(editor) {
+    const {doc} = editor, opts = {...editor.ui.getRenderOpts(),katex:false};
+    let cachedIdx, cached;
+    function block(idx) {
+      if (idx !== cachedIdx) {
+        cachedIdx = idx;
+        cached = editor.textMap(idx,opts);
+      }
+      return cached;
+    }
+    function inline(run) {
+      if (!run) return null;
+      const map = run.map ??= MF.inlinePositions(run.src,opts);
+      return map.length === run.span.end-run.span.start ? map : null;
+    }
+    function toSource({blockId,charOffset,bias,depth,atStart}) {
+      const idx = doc.indexOfId(blockId);
+      const map = idx >= 0 && block(idx);
+      if (!map) return null;
+      const {runs,lines,base} = map;
+      if (charOffset === Infinity) {
+        charOffset = runs.at(-1)?.span.end;
+        depth = 0;
+      }
+      const right = atStart || bias > 0;
+      const run = runs.find(({span}) => charOffset >= span.start &&
+        (charOffset < span.end || (charOffset === span.end && (!right || span.start === span.end))));
+      const body = inline(run);
+      if (!body) return null;
+      const pos = run.toRaw(body.toSource(charOffset-run.span.start,{bias,depth}));
+      return pos == null ? null : lines.position(pos,base);
+    }
+    function toLive({line,ch},reading) {
+      const idx = doc.indexAtLine(line+1);
+      const map = block(idx);
+      if (!map) return null;
+      const {runs,lines,base} = map;
+      const pos = lines.lineStart(line-base) + ch;
+      const limit = reading ? lines.lineEnd(line-base) : pos;
+      const run = runs.find(r => limit >= r.at && pos <= r.end);
+      const inner = run?.toInline(pos,limit);
+      if (inner == null) return null;
+      const point = inline(run)?.toVisible(inner);
+      if (!point) return null;
+      const {offset,bias,depth,edge} = point;
+      const logical = {blockIdx:idx,blockId:doc.getBlock(idx).id,charOffset:run.span.start+offset,
+        bias,depth,atStart:!offset};
+      return {logical,dom:caret => {
+        const p = pointAtCharOffset(run.element,offset,edge || bias);
+        if (!edge) return p;
+        const path = [];
+        for (let n = p.node; n && n !== run.element; n = n.parentNode) path.push(n);
+        const owner = path.at(-1-depth);
+        if (!owner || owner.nodeType !== 1) return p;
+        if (caret) return MF.editContent.besidePoint(owner,edge > 0);
+        const index = Array.prototype.indexOf.call(owner.parentNode.childNodes,owner);
+        return {node:owner.parentNode,offset:index + Number(edge < 0)};
+      }};
+    }
+    return {toSource,toLive};
+  }
+
+  function topOf(node,offset) {
+    const r = document.createRange();
+    r.setStart(node,offset);
+    r.collapse(true);
+    const rect = r.getBoundingClientRect();
+    return rect.height ? rect.top : (node.nodeType === 1 ? node : node.parentElement).getBoundingClientRect().top;
+  }
+
+  // Capture before commit detaches the edited DOM. A scrolled-away cursor
+  // must not pull a reader back to an earlier chapter.
+  Editor.prototype.livePosition = function () {
+    const box = this.viewport.getScroller().getBoundingClientRect();
+    const bounds = this.selectionBounds(this.isEditing()), sel = global.getSelection();
+    if (bounds && sel.rangeCount) {
+      const y = topOf(sel.focusNode,sel.focusOffset) - box.top;
+      if (y >= 0 && y < box.height) return {selection:bounds,y};
+    }
+    const pt = this.resolveSelectionPoint(box.left + box.width/2,box.top+32);
+    if (!pt) return null;
+    const start = this.docPointFromDom(pt.node,pt.offset);
+    if (start) return {selection:{start,end:start},y:topOf(pt.node,pt.offset)-box.top,reading:true};
+  };
+
+  Editor.prototype.sourcePosition = function (point) {
+    if (!point || point.source) return point;
+    let {selection,caret,id,y,reading} = point;
+    if (caret?.anchor && caret.focus) {
+      selection = {start:{...caret.anchor,blockId:id},end:{...caret.focus,blockId:id}};
+    }
+    if (!selection) return null;
+    const {start,end,reversed} = selection;
+    const map = positions(this);
+    const a = map.toSource(start), b = start === end ? a : map.toSource(end);
+    if (!a || !b) return null;
+    return {source:[reversed ? {anchor:b,head:a} : {anchor:a,head:b}],primary:0,y,reading};
+  };
+
+  Editor.prototype.restoreSourcePosition = function ({source,primary,y,reading}) {
+    const {anchor,head} = source[primary] || source[0];
+    const idx = this.doc.indexAtLine(head.line+1);
+    if (!this.viewport.getMountedElement(idx)) this.viewport.scrollToIndex(idx,'start');
+    const map = positions(this);
+    const collapsed = anchor.line === head.line && anchor.ch === head.ch;
+    const f = map.toLive(head,reading), a = collapsed ? f : map.toLive(anchor);
+    if (!f || !a || source.length !== 1 || (!collapsed && a.logical.blockIdx === idx &&
+        a.logical.charOffset === f.logical.charOffset)) {
+      this.viewport.scrollToIndex(idx,'start');
+      if (!reading) this.ui.toast('此源码位置无法在正文中完整表示，已定位到所在区块。');
+      return;
+    }
+    if (!reading) {
+      if (a.logical.blockIdx !== idx) {
+        const reverse = a.logical.blockIdx > idx;
+        this.showSelection(reverse ? f.logical : a.logical,reverse ? a.logical : f.logical,reverse);
+      } else {
+        this.enter(idx,{placeCaret() {
+          const start = a.dom(collapsed), end = collapsed ? start : f.dom();
+          restoreSelectionPoints(global.getSelection(),start.node,start.offset,end.node,end.offset);
+        }});
+      }
+    }
+    const sel = global.getSelection();
+    const {node,offset} = this.editing === idx ? {node:sel.focusNode,offset:sel.focusOffset} : f.dom();
+    const box = this.viewport.getScroller().getBoundingClientRect();
+    const top = topOf(node,offset)-box.top;
+    if (y == null && top >= 0 && top < box.height-32) return;
+    const target = y ?? box.height*0.4;
+    // A distant jump can mount earlier paragraphs whose measured heights
+    // differ from estimates. Settle them before the final pixel adjustment.
+    if (this.viewport.scrollBy(top-target)) {
+      this.viewport.render(false);
+      if (node.isConnected) this.viewport.scrollBy(topOf(node,offset)-box.top-target);
+    }
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

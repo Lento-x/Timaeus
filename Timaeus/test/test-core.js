@@ -27,6 +27,49 @@ function ok(name, cond, extra) { if (cond) pass++; else fails.push(name + (extra
 function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want ' + JSON.stringify(b)); }
 
 {
+  const opts = {live:true};
+  for (const src of ['甲**乙**[^注]丙','**甲[乙](a.md)丙**','[**甲**](a.md "题")',
+    '甲\\*乙&amp;丙','甲![图](a.png)乙','甲  \n乙','***甲*** ~乙~','甲e\u0301👩‍💻乙',
+    '甲'+BT+'乙丙'+BT+'丁','<u>甲**乙**</u>丙']) {
+    const map = MF.inlinePositions(src,opts);
+    const bad = [];
+    for (let i = 0; i <= src.length; i++) {
+      const p = map.toVisible(i);
+      if (p && map.toSource(p.offset,p) !== i) bad.push(i);
+    }
+    eq('addressable inline positions round trip '+src,bad.join(), '');
+  }
+  const map = MF.inlinePositions('甲**乙丙**[丁](a.md)',opts);
+  eq('end of plain text outside bold',map.toSource(1,{bias:-1}),1);
+  eq('start of bold after opening marker',map.toSource(1,{bias:1}),3);
+  eq('visible cut inside paired markers is unsafe',map.toSource(2,{depth:0}),null);
+  eq('complete token cut is safe',map.toSource(3,{depth:0}),7);
+  eq('partial marker has no visible offset',map.toVisible(2),null);
+  eq('link destination has no visible offset',map.toVisible(12),null);
+  eq('cut inside bold keeps both delimiters',JSON.stringify(map.cut(2)),'{"raw":4,"open":"**","close":"**"}');
+  eq('cut at the end keeps the entire pair outside',map.cut(3).raw,7);
+  eq('cut through a link label cannot drop the URL',MF.inlinePositions('[甲乙](a.md)',opts).cut(1),null);
+  eq('cut inside a note identifier is refused',MF.inlinePositions('[^甲乙]',{...opts,footnotes:true}).cut(1),null);
+  eq('nested wrappers close inside out',MF.inlinePositions('**甲_乙丙_丁**',opts).cut(2).close,'_**');
+  const graphemes = MF.inlinePositions('e\u0301👩‍💻',opts);
+  eq('combining accent is not an editing boundary',graphemes.boundary(1),false);
+  eq('adjacent graphemes can be separated',graphemes.boundary(2),true);
+  eq('emoji sequence is one character',graphemes.boundary(4),false);
+  eq('retained text cannot silently lose bold',
+    map.fragment(1,2) === MF.inlinePositions('乙',opts).fragment(0,1),false);
+  const sample = '> - [X] 甲**乙**\r\n>   重复\n> - 重复';
+  const block = MF.lex(sample,opts).blocks[0];
+  const {runs} = MF.containers.textMap(block,sample,opts);
+  eq('nested task body excludes repeated continuation prefix',runs[0].src,'甲**乙**\n重复');
+  eq('only the first repeated word is in this run',runs[0].toRaw(7),sample.indexOf('重复'));
+  eq('next repeated word has its own interval',runs[1].toRaw(0),sample.lastIndexOf('重复'));
+  eq('no inline position for the container prefix',runs[0].toInline(sample.indexOf('>   ')),null);
+  eq('rewrite reuses separators and exact indent',runs[0].replace('甲乙\n重复'),'甲乙\r\n>   重复');
+  eq('mixed-ending source columns use UTF-16 offsets',
+    JSON.stringify(new MF.LineIndex(sample).position(runs[1].toRaw(1),500)),'{"line":502,"ch":5}');
+}
+
+{
   function source(kind, text, start = 0, end = text.length, opts = {}) {
     const edit = MF.sourceFormat.plan(text, start, end, kind, opts);
     return edit ? text.slice(0, edit.from) + edit.value + text.slice(edit.to) : text;
@@ -44,6 +87,8 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
   eq('source list conversion adjusts nested indent and retains checkbox',
     source('olist','> - 甲\n>   - [x] 乙'),'> 1. 甲\n>    1. [x] 乙');
   eq('source list parent only cannot flatten unselected children',source('olist','- 甲\n  - 乙',0,3),'- 甲\n  - 乙');
+  eq('source numbers a list and prose in one quote consecutively',
+    source('olist','> - 甲\n> - 乙\n>\n> 丙'),'> 1. 甲\n> 2. 乙\n>\n> 3. 丙');
   eq('source format skips fenced code','~~~\n- 甲\n~~~\n乙',source('paragraph','~~~\n- 甲\n~~~\n- 乙'));
   eq('source inclusive first, exclusive next line',source('list','甲\n乙',0,2),'- 甲\n乙');
   eq('source indent single selection',source('indent','甲乙丙',1,2),'  甲乙丙');

@@ -87,7 +87,20 @@
     if (!el || !b) return null;
     var root = this.blockSelectionRoot(el);
     if (!root.contains(node)) return null;
-    return { blockIdx: idx, blockId: b.id, charOffset: this.charOffsetAtPoint(root, node, offset) };
+    return {blockIdx:idx,blockId:b.id,charOffset:this.charOffsetAtPoint(root,node,offset),
+      ...MF.editContent.textAffinity(node,offset)};
+  };
+
+  Editor.prototype.selectionBounds = function (includeCaret = false) {
+    const logical = this.getDocSelectionBounds();
+    if (logical) return logical;
+    const sel = global.getSelection();
+    if (!sel.rangeCount || (sel.isCollapsed && !includeCaret)) return null;
+    const r = sel.getRangeAt(0);
+    const start = this.docPointFromDom(r.startContainer, r.startOffset);
+    const end = r.collapsed ? start : this.docPointFromDom(r.endContainer, r.endOffset);
+    if (!start || !end) return null;
+    return {start,end,reversed:!r.collapsed && sel.anchorNode === r.endContainer && sel.anchorOffset === r.endOffset};
   };
 
   Editor.prototype.resolveDocPoint = function (x, y) {
@@ -120,7 +133,7 @@
   // index that could refer to a different paragraph after replay.
   Editor.prototype.selectionBookmark = function (bounds) {
     if (!bounds) return;
-    const point = ({blockId,charOffset}) => ({blockId,charOffset});
+    const point = ({blockId,charOffset,bias,depth,atStart}) => ({blockId,charOffset,bias,depth,atStart});
     return {selection:{start:point(bounds.start),end:point(bounds.end),
       reversed:!!bounds.reversed,source:this.ui.getMode() === 'source'}};
   };
@@ -255,6 +268,7 @@
 
   Editor.prototype.exitRichInPlace = function (el, view) {
     if (!el || !view) return;
+    this.retainDraftRedo();
     var idx = this.editing;
     var hadTableTools = !!view.querySelector('.mf-table-tools');
     this.updateInlineMarkers(null, []);
@@ -492,6 +506,7 @@
       this.clearRichView(view, range);
       return true;
     }
+    if (this.editSelectedRange(view,{})) return true;
     var sel = global.getSelection();
     this.syncRichHistoryCaret(view);
     if (sel) { sel.removeAllRanges(); sel.addRange(range); }

@@ -218,11 +218,11 @@
             }
             textOffset += visibleTextLength(part.node.nodeValue);
           }
-          return { path: path, child: i, offset: textOffset, charOffset: charOffset };
+          return {path,child:i,offset:textOffset,charOffset,...MF.editContent.textAffinity(node,offset)};
         }
         if (child.start >= liveOffset) break;
       }
-      return { path: path, offset: i, charOffset: charOffset,
+      return {path,offset:i,charOffset,...MF.editContent.textAffinity(node,offset),
         placeholder: isText && !visibleTextLength(node.nodeValue) && node.nodeValue.length > 0 };
     }
     var anchor = point(sel.anchorNode, sel.anchorOffset);
@@ -499,6 +499,7 @@
   };
 
   Editor.prototype.restoreStructuralCaret = function (point) {
+    if (point.source) return this.restoreSourcePosition(point);
     if (point.selection) return this.restoreSelectionBookmark(point.selection);
     const idx = this.doc.indexOfId(point.id);
     if (!(idx >= 0)) return;
@@ -516,26 +517,38 @@
     this._editEol = point.eol;
   };
 
-  // Translate structural boundaries only when leaving a rich session.
-  // Ordinary typing keeps its normal coalescing. Recreate only the
-  // relevant structural steps in an inert template.
-  Editor.prototype.historyBeforeWrite = function (includeCurrent, draft) {
-    const hist = this._richHistory, idx = this.editing, b = this.doc.getBlock(idx);
-    if (!this.changed || !this.rich || !hist?.pos || hist.idx !== idx || !b || b.empty) return;
+  // Translate snapshots only when crossing a session boundary. Both
+  // directions use the same serializer and keep DOM nodes out of history.
+  function draftSteps(editor,hist,b,redo) {
     const steps = [];
     let budget = 1024 * 1024;
-    for (let i = hist.pos - 1; i > 0; i--) {
+    for (let i = redo ? 1 : hist.pos-1; i > 0 && i < hist.entries.length; i += redo ? 1 : -1) {
       const entry = hist.entries[i];
-      if (!entry.structural && !hist.entries[i+1].structural) continue;
+      if (!redo && !entry.structural && !hist.entries[i+1].structural) continue;
       budget -= entry.size ?? (entry.plain ? textOf(hist,entry).length : entry.html.length);
       if (budget < 0) break;
       const template = document.createElement('template');
       if (entry.html != null) template.innerHTML = entry.html;
       else restoreEntry(template.content,hist,entry);
-      const edit = this.readEdit(idx,b,template.content,null,false,true);
-      if (edit?.newRaw) steps.push({text:edit.newRaw,caret:this.structuralCaret(i)});
+      const {newRaw} = editor.readRichDraft(hist.idx,b,template.content);
+      if (newRaw) steps.push({text:newRaw,caret:editor.structuralCaret(i)});
+      else if (redo) break;
     }
-    steps.reverse();
+    return redo ? steps : steps.reverse();
+  }
+
+  Editor.prototype.retainDraftRedo = function () {
+    const hist = this._richHistory;
+    if (this.changed || !hist || hist.pos || hist.entries.length < 2 || hist.idx !== this.editing) return;
+    const b = this.doc.getBlock(hist.idx);
+    if (!b || b.empty) return;
+    this.doc.retainDraftRedo(hist.idx,b.id,this.structuralCaret(0),draftSteps(this,hist,b,true));
+  };
+
+  Editor.prototype.historyBeforeWrite = function (includeCurrent, draft) {
+    const hist = this._richHistory, idx = this.editing, b = this.doc.getBlock(idx);
+    if (!this.changed || !this.rich || !hist?.pos || hist.idx !== idx || !b || b.empty) return;
+    const steps = draftSteps(this,hist,b,false);
     if (includeCurrent) {
       const text = (draft || this.snapshotEdit())?.text;
       if (text) steps.push({text,caret:this.structuralCaret()});

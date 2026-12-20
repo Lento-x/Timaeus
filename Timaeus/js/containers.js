@@ -4,6 +4,7 @@
 (function (global) {
   'use strict';
   const MF = global.MF;
+  if (typeof module !== 'undefined' && module.exports) require('./block-syntax.js');
   const MAX_DEPTH = 16;
 
   function dedent(line, n) {
@@ -150,42 +151,112 @@
     return fragment.lines.map((line,i) => starts[first+i]+source[first+i].length-line.length);
   }
 
-  // Map editable lines to source offsets using exactly the container parsing
-  // used by renderQuote/renderList. Never treat nested code or tables as prose.
-  function visitTextParagraphs(block, raw, opts, visit, visitTable) {
-    var index = new MF.LineIndex(raw);
-    function walk(b, lines, base, depth) {
+  // Body slices are shared by rendering, source positions and formatting.
+  function proseLine(b, line) {
+    if (b.type !== 'heading' || b.setext) return {start:line.match(/^ */)[0].length,end:line.length};
+    const parts = MF.blockSyntax.headingParts(line);
+    return {start:parts?.prefix.length || 0,end:line.length - (parts?.suffix.length || 0)};
+  }
+
+  // Each gap in a run contributes exactly one character to the inline
+  // parser: a newline (including CRLF and continuation prefixes) or a pipe.
+  function textRun(raw, ranges, cell = false) {
+    const at = ranges[0].start, end = ranges.at(-1).end;
+    let offset = 0;
+    const src = ranges.map(r => {
+      r.offset = offset;
+      offset += r.end - r.start + 1;
+      return raw.slice(r.start,r.end);
+    }).join(cell ? '|' : '\n');
+    return {
+      at, end, src, cell,
+      toRaw(pos) {
+        if (pos == null) return null;
+        const r = ranges.findLast(r => r.offset <= pos);
+        return r && pos <= r.offset + r.end - r.start ? r.start + pos - r.offset : null;
+      },
+      toInline(pos,lineEnd = pos) {
+        // A reading anchor in the margin may advance past a container
+        // prefix on this same line. Editing always requires an exact hit.
+        const r = ranges.find(r => r.start <= lineEnd && pos <= r.end);
+        return r ? r.offset + Math.max(0,pos-r.start) : null;
+      },
+      replace(value) {
+        if (cell) {
+          if (value.endsWith('\\') && raw[end] === '|') return null;
+          return value.replace(/\|/g, '\\|');
+        }
+        const lines = value.split('\n');
+        if (lines.length !== ranges.length) return null;
+        return lines.map((line,i) => (i ? raw.slice(ranges[i-1].end,ranges[i].start) : '') + line).join('');
+      }
+    };
+  }
+
+  // One run per rendered paragraph or table cell, in document order.
+  // Missing cells have no source interval. Never descend into code fences.
+  function textMap(block, raw, opts) {
+    const index = new MF.LineIndex(raw), runs = [];
+    function walk(b, lines, base, depth, owner) {
       if (depth > MAX_DEPTH) return;
+      const lineStart = row => index.lineEnd(base+row) - lines[row].length;
       if (b.type === 'quote' || b.type === 'list' || b.type === 'footnote') {
         for (const item of b.type === 'list' ? b.items : [null]) {
           const fragment = parse(b,lines,opts,item);
           const offset = base + (item ? item.start-b.start : 0);
           for (const child of fragment.blocks) {
+            if (child.explicit) {
+              const start = index.lineEnd(offset + child.start);
+              runs.push(textRun(raw,[{start,end:start}]));
+            }
             if (child.type === 'blank' || child.empty) continue;
             const body = fragment.lines.slice(child.start,child.end);
             if (fragment.task?.line === child.start) body[0] = body[0].slice(fragment.task.marker.length);
-            walk(child,body,offset+child.start,depth+1);
+            const context = {type:b.type};
+            if (item && child.start === 0) {
+              context.marker = lines[item.start-b.start].slice(0,item.prefix);
+            }
+            walk(child,body,offset+child.start,depth+1,context);
           }
         }
-      } else if (b.type === 'table' && visitTable) {
-        visitTable(lines, row => index.lineEnd(base + row) - lines[row].length);
+      } else if (b.type === 'table') {
+        const width = MF.splitTableRow(lines[0]).cells.length;
+        for (let row = 0; row < lines.length; row++) {
+          if (row === 1) continue;
+          const cells = MF.tableCellSpans(lines[row]);
+          for (let col = 0; col < width; col++) {
+            if (!cells[col]) { runs.push(null); continue; }
+            const [from,to] = cells[col], padded = lines[row].slice(from,to);
+            const value = padded.trim(), ranges = [];
+            let start = lineStart(row) + from + padded.indexOf(value);
+            for (const part of value.split('\\|')) {
+              ranges.push({start,end:start + part.length});
+              start += part.length + 2;
+            }
+            runs.push(textRun(raw,ranges,true));
+          }
+        }
       } else if (b.type === 'paragraph' || b.type === 'heading') {
         if (b.setext) lines.pop();
-        var ranges = lines.map(function (line, n) {
-          var end = index.lineEnd(base + n);
-          var text = b.type === 'heading' && !b.setext ? line.replace(/^ {0,3}#{1,6}[ \t]*/, '') : line;
-          var start = end - text.length;
-          if (b.type === 'heading' && !b.setext) text = text.replace(/[ \t]+#+[ \t]*$/, '');
-          return { start: start, end: start + text.length };
-        });
-        visit(ranges, base, b);
+        if (!lines.length) return;
+        const run = textRun(raw,lines.map((line,n) => {
+          const {start,end} = proseLine(b,line), at = lineStart(n);
+          return {start:at + start,end:at + end};
+        }));
+        run.owner = owner;
+        runs.push(run);
       }
     }
     walk(block, raw.split(/\r?\n/), 0, 0);
+    return {lines:index,runs};
   }
 
-  MF.containers = {parse,parseLines,offsets,MAX_DEPTH};
-  MF.visitTextParagraphs = visitTextParagraphs;
+  function reparseText(body,type,base,opts) {
+    const blocks = MF.relex(body,base,true,opts);
+    return blocks.length === 1 && blocks[0].type === type ? textMap(blocks[0],body,opts) : null;
+  }
+
+  MF.containers = {parse,parseLines,offsets,MAX_DEPTH,proseLine,textMap,reparseText};
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;
 })(typeof window !== 'undefined' ? window : globalThis);

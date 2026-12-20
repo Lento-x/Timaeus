@@ -333,38 +333,7 @@
     var afterStats = this.countsReady ? this._measureDeltaStats(nb) : null;
     var delta = nb.length - count, oldLines = this.totalSourceLines();
     var patchAt = idx > 0 && this.blocks[idx - 1].type === 'blank' ? idx - 1 : idx;
-    var patchLine = this.sourceLines.prefix(patchAt);
-    var patchLead = patchAt !== idx ? this.blocks[patchAt] : null;
-    var patchTail = this.blocks[idx + count];
-
-    if (!exact) {
-      var li = this.li, emptyStates = this._emptyStates;
-      var change = {
-        id: nb[0].id, beforeCount: count, afterCount: nb.length,
-        prevId: idx ? this.blocks[idx - 1].id : null,
-        nextId: patchTail ? patchTail.id : null,
-        beforeBlocks: removed.map(function (b) { return copyBlock(emptyStates.get(b) || b); }),
-        afterBlocks: nb.map(copyBlock),
-        get before() { return this.beforeBlocks.map(function (b) { return MF.blockText(li, b); }).join(''); },
-        get after() { return this.afterBlocks.map(function (b) { return MF.blockText(li, b); }).join(''); }
-      };
-      // Saved block offsets refer to this specific line index, even if the
-      // grammar switches away and back before the history entry is replayed.
-      Object.defineProperty(change, 'sourceIndex', { value: li });
-      change.patchLine = patchLine;
-      Object.defineProperty(change, 'patchText', { value: function (undo) {
-        var parts = undo ? this.afterBlocks : this.beforeBlocks;
-        var raw = [];
-        if (patchLead) raw.push(patchLead);
-        raw = raw.concat(parts);
-        return raw.map(function (block, at) {
-          var next = raw[at + 1] || patchTail;
-          if (block.empty && !block.raw || block.type === 'blank' && next && next.ephemeral && next.empty && !next.raw) return '';
-          return MF.blockText(li, block);
-        }).join('');
-      } });
-      Object.defineProperty(nb, 'change', { value: change });
-    }
+    if (!exact) Object.defineProperty(nb,'change',{value:this._historyChange(idx,removed,nb,patchAt)});
     // Internal batch calls omit the finalizer and can discard the whole draft.
     var live = finish !== undefined;
     var lines = this.sourceLines, restoreLines, history, spliced = false;
@@ -493,6 +462,68 @@
           !joinTypes.includes(content[0].type)) return null;
     }
     return this._replaceBlocks(plan.idx, plan.count, plan.blocks, false, beforeCommit, finish);
+  };
+
+  // Build the same contextual patch for a live edit and an undone draft.
+  // Creating a redo entry never mounts the draft or writes to the document.
+  DocumentModel.prototype._historyChange = function (idx,removed,nb,patchAt) {
+    const patchLine = this.sourceLines.prefix(patchAt);
+    const patchLead = patchAt !== idx ? this.blocks[patchAt] : null;
+    const patchTail = this.blocks[idx + removed.length];
+    var li = this.li, emptyStates = this._emptyStates;
+    var change = {
+      id: nb[0].id, beforeCount: removed.length, afterCount: nb.length,
+      prevId: idx ? this.blocks[idx - 1].id : null,
+      nextId: patchTail ? patchTail.id : null,
+      beforeBlocks: removed.map(function (b) { return copyBlock(emptyStates.get(b) || b); }),
+      afterBlocks: nb.map(copyBlock),
+      get before() { return this.beforeBlocks.map(function (b) { return MF.blockText(li, b); }).join(''); },
+      get after() { return this.afterBlocks.map(function (b) { return MF.blockText(li, b); }).join(''); }
+    };
+    // Saved block offsets refer to this specific line index, even if the
+    // grammar switches away and back before the history entry is replayed.
+    Object.defineProperty(change, 'sourceIndex', { value: li });
+    change.patchLine = patchLine;
+    Object.defineProperty(change, 'patchText', { value: function (undo) {
+      var parts = undo ? this.afterBlocks : this.beforeBlocks;
+      var raw = [];
+      if (patchLead) raw.push(patchLead);
+      raw = raw.concat(parts);
+      return raw.map(function (block, at) {
+        var next = raw[at + 1] || patchTail;
+        if (block.empty && !block.raw || block.type === 'blank' && next && next.ephemeral && next.empty && !next.raw) return '';
+        return MF.blockText(li, block);
+      }).join('');
+    } });
+    return change;
+  };
+
+  DocumentModel.prototype.retainDraftRedo = function (idx,id,initial,steps) {
+    let previous = this.blocks[idx];
+    if (!previous || previous.id !== id || previous.empty || !steps.length) return false;
+    const pending = [];
+    const patchAt = idx > 0 && this.blocks[idx-1].type === 'blank' ? idx-1 : idx;
+    let before = initial;
+    for (const {text,caret} of steps) {
+      if (!text || text === MF.blockText(this.li,previous)) continue;
+      const plan = this._parseReplacement(idx,1,text);
+      if (plan.idx !== idx || plan.count !== 1 || plan.blocks.length !== 1 ||
+          plan.blocks[0].type !== previous.type || plan.blocks[0].raw !== text) break;
+      const next = {...plan.blocks[0],id};
+      const op = this._historyChange(idx,[previous],[next],patchAt);
+      op.carets = {before,after:caret};
+      pending.push(op);
+      previous = next;
+      before = caret;
+    }
+    if (!pending.length) return false;
+    let revision = this.revision;
+    for (const op of pending) {
+      op.beforeRevision = revision;
+      op.afterRevision = revision = ++this.changeSeq;
+    }
+    this.redoStack = pending.reverse();
+    return true;
   };
 
   DocumentModel.prototype._record = function (op, receipt) {
@@ -896,7 +927,11 @@
       stack.pop();
       (undo ? this.redoStack : this.undoStack).push(op);
       receipt.revision = this.revision = undo ? op.beforeRevision : op.afterRevision;
-      if (plan && op.carets) receipt.caret = undo ? op.carets.before : op.carets.after;
+      const caret = undo ? op.carets?.before : op.carets?.after;
+      if (plan || caret?.source) receipt.caret = caret;
+      if (plan && caret?.source) {
+        receipt.sourcePatch = {line:op.patchLine,old:op.patchText(undo),raw:op.patchText(!undo)};
+      }
       if (op.batch) receipt.totalReplaced = op.totalReplaced;
       return receipt;
     };

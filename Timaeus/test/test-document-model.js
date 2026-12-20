@@ -175,6 +175,30 @@ test('draft checkpoints replay on both sides of a split, including after syntax 
   }
 });
 
+test('redo across a rich session keeps the current text, revision, logical points and branch', () => {
+  const doc = load('前\r\n\r\n> - 甲乙\r\n\r\n后');
+  const states = ['> - 甲乙','> - 甲\r\n> - 乙','> - 甲\r\n> - 中乙','> - 甲\r\n> - 中文乙'];
+  doc.applyEdit(2,states[1]+'\r\n');
+  const id = doc.getBlock(2).id, revision = doc.revision;
+  const caret = pos => ({id,caret:{pos}});
+  const steps = [2,3].map(i=>({text:states[i]+'\r\n',caret:caret(i)}));
+  assert.equal(doc.retainDraftRedo(2,id+1,caret(1),steps),false);
+  assert.equal(doc.retainDraftRedo(2,id,caret(1),[{text:'意外的段落\r\n'}]),false);
+  assert.equal(doc.canRedo(),false);
+  assert.ok(doc.retainDraftRedo(2,id,caret(1),steps));
+  assert.equal(doc.revision,revision);
+  assert.equal(doc.serialize(),'前\r\n\r\n'+states[1]+'\r\n\r\n后');
+  for (const i of [0,1,2,3,2,1]) {
+    const receipt = i < doc.undoStack.length ? doc.undo() : doc.redo();
+    assert.ok(receipt);
+    assert.equal(doc.serialize(),'前\r\n\r\n'+states[i]+'\r\n\r\n后');
+    if (receipt.caret || i >= 2) assert.deepEqual(receipt.caret,caret(i));
+    checkIndexes(doc);
+  }
+  doc.applyEdit(2,'> - 新分支\r\n');
+  assert.equal(doc.canRedo(),false);
+});
+
 test('history publication failure rolls back the entire pending structure edit', () => {
   const doc = load('前\n\n- [x] 任务\n\n后');
   const history = {id:doc.getBlock(2).id,steps:['- [x] \n','- \n']};
@@ -1129,9 +1153,18 @@ test('failed grammar repartition leaves the current syntax and line index intact
   assert.equal(doc.partitionEpoch, epoch);
 });
 
+require('../js/block-syntax.js');
+require('../js/source-pane.js');
+
+function sourceDraft(doc, eol, steps) {
+  const noop = () => {};
+  return Object.assign(Object.create(MF.SourcePane.prototype), {
+    app:{doc,syncDirty:noop,updateTitle:noop,toast:noop,_applyModelReceipt:noop},
+    cm:{clearHistory:noop},eol,steps
+  });
+}
+
 test('source line patches round-trip multiline edits at arbitrary block boundaries', () => {
-  require('../js/editor.js');
-  require('../js/source-pane.js');
   let seed = 129;
   const pick = n => (seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) % n;
   for (const nl of ['\n','\r\n']) {
@@ -1139,17 +1172,14 @@ test('source line patches round-trip multiline edits at arbitrary block boundari
     const doc = load(text.replaceAll('\n',nl));
     for (let i=0; i<350; i++) {
       const a = pick(text.length+1), b = a + pick(Math.min(6,text.length-a+1));
-      const next = text.slice(0,a) + ['\n','\n\n','测试','\n> a\n','## x\n','','- a\n'][pick(7)] + text.slice(b);
-      const lines = next.split('\n');
-      const cm = {
-        lineCount: () => lines.length,
-        getRange: (from,to) => lines.slice(from.line,to.line).join('\n') + (to.line < lines.length ? '\n' : '')
+      const insert = ['\n','\n\n','测试','\n> a\n','## x\n','','- a\n'][pick(7)];
+      const next = text.slice(0,a) + insert + text.slice(b);
+      const pos = n => {
+        const lines = text.slice(0,n).split('\n');
+        return {line:lines.length-1,ch:lines.at(-1).length};
       };
-      const pane = Object.assign(Object.create(MF.SourcePane.prototype),{
-        app:{doc}, cm, eol:nl, pending:true,
-        prefix:text.slice(0,a).split('\n').length-1,
-        suffix:text.slice(b).split('\n').length-1
-      });
+      const change = {from:pos(a),to:pos(b),text:insert.split('\n'),removed:text.slice(a,b).split('\n')};
+      const pane = sourceDraft(doc,nl,[{changes:[change]}]);
       const expected = next.replaceAll('\n',nl);
       assert.equal(pane.snapshot(),expected);
       const p = pane.patch();
@@ -1158,4 +1188,108 @@ test('source line patches round-trip multiline edits at arbitrary block boundari
       text = next;
     }
   }
+});
+
+test('source patches use the real span of identical lines, including legacy CR and the final newline', () => {
+  const pos = (line,ch=0) => ({line,ch});
+  for (const [raw,from,to,removed,text,expected] of [
+    ['甲\r\n同\n同\r\n尾',pos(1),pos(2),'同\n','','甲\r\n同\r\n尾'],
+    ['甲\r\n同\n同\r\n尾',pos(1),pos(1),'','同\n','甲\r\n同\r\n同\n同\r\n尾'],
+    ['甲\r\n同\n同\r\n尾',pos(1,1),pos(2),'\n','','甲\r\n同同\r\n尾'],
+    ['甲\r\n同\n同\r\n',pos(2,1),pos(3),'\n','','甲\r\n同\n同'],
+    ['甲\r\n\r\n \t',pos(2,1),pos(2,1),'','中','甲\r\n\r\n 中\t'],
+    ['甲\n\n  ',pos(2),pos(2,2),'  ','中','甲\n\n中'],
+    ['甲\r乙\n\n丙',pos(1,1),pos(1,1),'','中','甲\r乙中\n\n丙'],
+    ['甲\r乙\n丙',pos(1),pos(1,1),'乙','','甲\r\r\n丙'],
+    ['甲\r乙\r丙',pos(1),pos(2),'乙\n','中\n','甲\r中\r丙'],
+    ['~~~js\r\nbefore\nafter\r\n~~~\n',pos(1),pos(2),'before\n','extra\nbefore\n',
+      '~~~js\r\nextra\r\nbefore\nafter\r\n~~~\n']
+  ]) {
+    const doc = load(raw);
+    const change = {from,to,removed:removed.split('\n'),text:text.split('\n')};
+    const pane = sourceDraft(doc,raw.match(/\r\n?|\n/)[0],[{changes:[change]}]);
+    pane.bareCR = /\r(?!\n)/.test(raw);
+    assert.equal(pane.snapshot(),expected);
+    assert.ok(pane.commit());
+    assert.equal(doc.serialize(),expected);
+    assert.ok(doc.undo());
+    assert.equal(doc.serialize(),raw);
+    assert.ok(doc.redo());
+    assert.equal(doc.serialize(),expected);
+  }
+});
+
+test('source retry after a rejected operation never duplicates an accepted one', t => {
+  const doc = load('甲\r\n\r\n> 乙\n\n尾');
+  const point = (line,ch) => ({line,ch});
+  const insert = (at,str) => ({from:at,to:at,removed:[''],text:str.split('\n')});
+  const first = {changes:[insert(point(0,1),'一\n二')]};
+  const second = {changes:[insert(point(3,3),'三'),insert(point(1,1),'四')]};
+  const pane = sourceDraft(doc,'\r\n',[first,second]);
+  const expected = '甲一\r\n二四\r\n\r\n> 乙三\n\n尾';
+  const merge = doc.mergeBlocks;
+  t.mock.method(console,'error',() => {});
+  t.mock.method(doc,'mergeBlocks',function (...args) {
+    return this.canUndo() ? null : merge.apply(this,args);
+  });
+  assert.equal(pane.snapshot(),expected);
+  assert.equal(pane.commit(),false);
+  assert.equal(doc.serialize(),'甲一\r\n二\r\n\r\n> 乙\n\n尾');
+  assert.equal(pane.pending,true);
+  assert.equal(pane.snapshot(),expected);
+  doc.mergeBlocks.mock.restore();
+  assert.ok(pane.commit());
+  assert.equal(pane.pending,false);
+  assert.equal(doc.serialize(),expected);
+  assert.equal(doc.undoStack.length,2);
+  doc.undo();
+  doc.undo();
+  assert.equal(doc.serialize(),'甲\r\n\r\n> 乙\n\n尾');
+});
+
+test('a stale source range cannot silently overwrite a different selection', () => {
+  const doc = load('原稿');
+  const change = {from:{line:0,ch:0},to:{line:0,ch:1},removed:['旧'],text:['新']};
+  const pane = sourceDraft(doc,'\n',[{changes:[change]}]);
+  assert.throws(() => pane.snapshot(),/no longer matches/);
+  assert.equal(doc.serialize(),'原稿');
+  assert.equal(doc.canUndo(),false);
+});
+
+test('continuous source typing and candidate updates need one replacement on a long line', () => {
+  const side = '甲'.repeat(130000), doc = load(side+side), pane = sourceDraft(doc,'\n',[]);
+  const type = (offset,removed,text) => {
+    const from = {line:0,ch:side.length+offset}, to = {line:0,ch:from.ch+removed.length};
+    pane.record([{from,to,removed:[removed],text:[text]}],1);
+  };
+  for (let i=0;i<500;i++) type(i,'','中');
+  type(500,'','zh');
+  type(502,'','ong');
+  type(500,'zhong','终');
+  assert.equal(pane.steps.length,1);
+  assert.equal(pane.steps[0].changes.length,1);
+  const expected = side+'中'.repeat(500)+'终'+side;
+  assert.equal(pane.snapshot() === expected,true);
+  assert.ok(pane.commit());
+  assert.equal(doc.serialize() === expected,true);
+  doc.undo();
+  assert.equal(doc.serialize() === side+side,true);
+});
+
+test('source history retains its selection after grammar changes invalidate block identities', () => {
+  const original = '序言\n\n[^n]: 说明\n\n末尾';
+  const doc = load(original);
+  const point = ch => ({line:2,ch});
+  const before = {source:[{anchor:point(8),head:point(6)}],primary:0};
+  const after = {source:[{anchor:point(7),head:point(7)}],primary:0};
+  const change = {from:point(6),to:point(8),removed:['说明'],text:['注']};
+  const pane = sourceDraft(doc,'\n',[{changes:[change],carets:{before,after}}]);
+  assert.ok(pane.commit());
+  doc.setSyntax({footnotes:false});
+  const undo = doc.undo();
+  assert.equal(doc.serialize(),original);
+  assert.deepEqual(undo.caret,before);
+  assert.equal(undo.sourcePatch,undefined);
+  assert.deepEqual(doc.redo().caret,after);
+  assert.equal(doc.serialize(),original.replace('说明','注'));
 });

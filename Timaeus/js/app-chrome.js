@@ -180,28 +180,40 @@
     return true;
   };
 
+  // PageUp/PageDown need a scroll target. Leave any focused control alone.
+  App.prototype.focusReader = function () {
+    const scroller = this.dom.scroller, page = scroller?.ownerDocument;
+    if (this.mode !== 'live' || !page) return;
+    if (page.activeElement === page.body || page.activeElement?.closest('#source-pane')) {
+      scroller.focus({preventScroll:true});
+    }
+  };
+
   App.prototype.setMode = function (m) {
     if (this.mode === m) return;
     if (m === 'source' && !this.blocks.length) {
       return this.newFile().then(ok => { if (ok && this.blocks.length) this.setMode(m); });
     }
+    const source = m === 'source';
+    const position = source ? this.editor.livePosition() : this.sourcePane.livePosition();
     const anchor = this.editor.isEditing() ? this.editor.editing : this.virt.visibleRange().first;
     if (!this.commitActiveEdit()) return;
     this.editor.clearDocSelection(false);
     this.hideFloatingBar();
-    const source = m === 'source';
-    const line = source ? this.doc.sourceLineOf(Math.max(0,anchor)) - 1 : this.sourcePane.returnLine();
     this.mode = m;
     document.body.classList.toggle('source-mode', source);
     this.dom.stMode.textContent = source ? '源码' : '实时';
     if (source) {
       this.sourcePane ||= new MF.SourcePane(this);
-      this.sourcePane.load(line,true);
+      this.sourcePane.load(this.doc.sourceLineOf(Math.max(0,anchor))-1,true,this.editor.sourcePosition(position));
       this.updateFormatButtons({});
     } else {
       this.sourcePane.hide();
-      this.virt.setDocument(this.li,this.doc.blocks,true);
-      if (this.blocks.length) this.virt.scrollToIndex(this.doc.sourceLines.indexAt(line),'start');
+      // Source receipts have already updated the hidden live view. Keep
+      // measured heights and mounted blocks when returning to the page.
+      this.virt.render(true);
+      this.focusReader();
+      if (this.blocks.length) this.editor.restoreSourcePosition(position);
     }
     this.updateChrome();
     this.updateStatus();
@@ -742,10 +754,9 @@
     var editing = this.editor && this.editor.isEditing();
     d.btnUndo.disabled = editing ? !this.editor.canUndo() : !this.doc.canUndo();
     d.btnRedo.disabled = editing ? !this.editor.canRedo() : !this.doc.canRedo();
-    if (this.sourcePane?.active) {
-      const h = this.sourcePane.cm.historySize();
-      if (h.undo) d.btnUndo.disabled = false;
-      if (h.redo) d.btnRedo.disabled = false;
+    if (this.sourcePane?.active && this.sourcePane.pending) {
+      d.btnUndo.disabled = false;
+      d.btnRedo.disabled = true;
     }
     d.btnSave.disabled = !!this._savePromise;
     d.btnSave.title = this._savePromise ? '正在保存…' : (this.dirty ? '保存未保存的修改 (Ctrl+S)' : '保存 (Ctrl+S)');

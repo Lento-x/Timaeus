@@ -432,7 +432,12 @@ async function checkSaveRequests() {
 
 async function runSmoke() {
   fs.mkdirSync(SHOTS, { recursive: true });
-  win = new BrowserWindow({ width: 1200, height: 820, show: true, webPreferences: { preload: path.join(__dirname, '..', 'electron', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
+  // Tests await animation frames, including while temporary windows cover
+  // this one. Keep the smoke renderer ticking independently of visibility.
+  win = new BrowserWindow({ width: 1200, height: 820, show: true, webPreferences: {
+    preload: path.join(__dirname, '..', 'electron', 'preload.js'),
+    contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false
+  } });
   win.webContents.on('console-message', (e, level, message, line, sourceId) => console.log('  [renderer] ' + message + ' (' + sourceId + ':' + line + ')'));
   win.webContents.on('did-fail-load', (e, code, desc, url) => console.log('  [did-fail-load] ' + code + ' ' + desc + ' ' + url));
   win.webContents.on('render-process-gone', (e, d) => console.log('  [gone] ' + JSON.stringify(d)));
@@ -443,12 +448,18 @@ async function runSmoke() {
   rec('app booted', await run('!!(window.__app && window.__app.virt)'));
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
+  async function sourceCases() {
+    await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
+    await require('./source-history.js')({run,rec,sendKey,sendChars,win,wait});
+    await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
+  }
   async function editingCases() {
+    await require('./selection-flow.js')({run,rec,sendKey,sendChars,sendMouseDrag,win,wait});
     await require('./paragraph-keys.js')({run,sendKey,rec});
     await require('./editing-phases.js')({run, sendKey, rec});
     await require('./content-boundaries.js')({run, sendKey, rec});
     await require('./table-format.js')({run,rec,sendKey,sendMouseClick,sendMouseDrag,dialog,shots:SHOTS});
-    await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
+    await sourceCases();
     await require('./writing-flow.js')({run, sendKey, rec});
     await require('./mixed-editing.js')({run, sendKey, rec});
     await require('./edit-safety.js')({run, sendKey, rec});
@@ -456,6 +467,14 @@ async function runSmoke() {
     await require('./quote-boundaries.js')({run, sendKey, rec});
     await require('./format-boundaries.js')({run, sendKey, rec});
     await require('./two-level-editing.js')({run, rec, sendKey, sendChars, sendMouseClick, clipboard, win, wait});
+  }
+  if (process.env.TIMAEUS_SMOKE_RANGE === '1') {
+    await require('./selection-flow.js')({run,rec,sendKey,sendChars,sendMouseDrag,win,wait});
+    return finishSmoke();
+  }
+  if (process.env.TIMAEUS_SMOKE_SOURCE === '1') {
+    await sourceCases();
+    return finishSmoke();
   }
   if (process.env.TIMAEUS_SMOKE_PARAGRAPHS === '1') {
     await require('./content-boundaries.js')({run,sendKey,rec});
@@ -2144,6 +2163,9 @@ async function runSmoke() {
       });
       await wait(8);
     }
+    // Chromium coalesces moves until the next frame. Allow the renderer
+    // to consume the final point before releasing the button, even under load.
+    await run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
     win.webContents.sendInputEvent({ type: 'mouseUp', x: x2, y: y2, button: 'left', clickCount: 1 });
     await wait(35);
     return run('(function(){ var s=window.getSelection(); return { text: s ? s.toString() : "", collapsed: s ? s.isCollapsed : true, editing: window.__app.editor.editing }; })()');
@@ -3969,6 +3991,8 @@ async function finishSmoke() {
 
 module.exports = {
   run: function () {
+    // Closing a test window before finishSmoke writes results is not a pass.
+    process.exitCode = 2;
     runSmoke().catch(e => {
       console.error('SMOKE ERROR', e);
       try { fs.writeFileSync(path.join(SHOTS, 'error.txt'), String(e && e.stack || e)); } catch (_) {}

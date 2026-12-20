@@ -4,93 +4,48 @@
   if (typeof module !== 'undefined' && module.exports) require('./format-inline.js');
   const MF = global.MF, Editor = MF.Editor;
   const inline = MF.inline.formats;
-  const {STRUCTURAL_HISTORY,tableSelection} = MF.editSession;
+  const {STRUCTURAL_HISTORY} = MF.editSession;
   const {RICH_BLOCK_TAG_RE,restoreSelectionPoints,wrapInlineRunsInParagraphs} = MF.editContent;
   const blockKinds = /^(quote|paragraph|h[1-6]|list|olist|tasklist)$/;
-  const heading = /^ {0,3}#{1,6}(?:[ \t]+|$)/;
 
-  function selection(editor) {
-    const logical = editor.getDocSelectionBounds();
-    if (logical) return logical;
-    const sel = global.getSelection();
-    if (!sel.rangeCount || sel.isCollapsed) return null;
-    const r = sel.getRangeAt(0);
-    const start = editor.docPointFromDom(r.startContainer, r.startOffset);
-    const end = editor.docPointFromDom(r.endContainer, r.endOffset);
-    if (!start || !end) return null;
-    return { start, end, reversed: sel.anchorNode === r.endContainer && sel.anchorOffset === r.endOffset };
+  function inlineParts(parts, kind, block, body, start, end, opts, editor, idx) {
+    const partial = (start || end !== Infinity) && /^(list|quote|footnote|table)$/.test(block.type);
+    const map = partial ? editor.textMap(idx,opts) : MF.containers.textMap(block,body,opts);
+    return !!map && styleRuns(parts,kind,map,start,end,opts);
   }
 
-  // The inline parser sees unescaped pipes, while the document retains
-  // their backslashes. Replace only cell contents, never a delimiter or padding.
-  function tableParts(parts, kind, opts, lines, lineStart, nextSpan, start, end) {
-    const width = MF.splitTableRow(lines[0]).cells.length;
-    for (let row = 0; row < lines.length; row++) {
-      if (row === 1) continue; // column alignment
-      const line = lines[row], cells = MF.tableCellSpans(line);
-      for (let col = 0; col < width; col++) {
-        const span = nextSpan?.();
-        if (nextSpan && (!span || start >= span.end || end <= span.start)) continue;
-        if (!cells[col]) continue; // missing trailing columns render empty
-        const [from, to] = cells[col], padded = line.slice(from, to);
-        const raw = padded.trim();
-        if (!raw) continue;
-        const src = raw.replace(/\\\|/g, '|');
-        const left = span ? Math.max(0, start - span.start) : 0;
-        const right = span ? end - span.start : Infinity;
-        const plan = MF.inlineStylePlan(src, kind, opts, left, right);
-        if (span && plan.length !== span.end - span.start) return false;
-        if (plan.skip) continue;
-        const value = plan.build(plan.active);
-        if (value === null) return false;
-        const changed = value.replace(/\|/g, '\\|');
-        const at = from + padded.indexOf(raw);
-        // Removing a closing style must not turn the next pipe into an escape.
-        if (changed.endsWith('\\') && line[at + raw.length] === '|') return false;
-        parts.push({ at: lineStart(row) + at, length: raw.length, active: plan.active, on: changed, off: changed });
-      }
+  function styleRuns(parts,kind,map,start,end,opts) {
+    for (const run of map.runs) {
+      if (!run?.src) continue;
+      const {at,src,span} = run;
+      if (span && (start >= span.end || end <= span.start)) continue;
+      const offset = span?.start || 0;
+      const plan = MF.inlineStylePlan(src,kind,opts,Math.max(0,start-offset),end-offset);
+      if (span && (run.cell || start > offset || end < span.end) && plan.length !== span.end-offset) return false;
+      if (plan.skip) continue;
+      const value = plan.build(plan.active);
+      const changed = value == null ? null : run.replace(value);
+      if (changed == null) return false;
+      parts.push({at,length:run.end-at,active:plan.active,on:changed,off:changed});
     }
     return true;
   }
 
-  function inlineParts(parts, kind, block, body, start, end, opts, editor, idx) {
-    let spans = null, k = 0;
-    if ((start || end !== Infinity) && /^(list|quote|footnote|table)$/.test(block.type)) {
-      const root = editor.docBlockRoot(idx, opts);
-      const elements = [...root.querySelectorAll('p.mf-p,.mf-h,.mf-table th,.mf-table td')].filter(el =>
-        el.matches('th,td') || (!el.closest('table,.mf-html') && !el.matches('p:has(> br:only-child)')));
-      spans = editor.selectionSpans(root, elements);
+  function applyParts(raw,parts,remove) {
+    let out = '', pos = 0;
+    for (const edit of parts) {
+      out += raw.slice(pos, edit.at);
+      out += remove ? edit.off : edit.active ? raw.slice(edit.at, edit.at + edit.length) : edit.on;
+      pos = edit.at + edit.length;
     }
-    const nextSpan = spans && (() => spans[k++]);
-    let offset = 0, safe = true;
-    MF.visitTextParagraphs(block, body, opts, ranges => {
-      if (!ranges.length) return;
-      const src = ranges.map(r => body.slice(r.start, r.end)).join('\n');
-      if (spans) {
-        const span = nextSpan();
-        if (!span) { safe = false; return; }
-        if (start >= span.end || end <= span.start) return;
-        offset = span.start;
-      }
-      const plan = MF.inlineStylePlan(src, kind, opts, Math.max(0, start - offset), end - offset);
-      if (spans && (start > offset || end < spans[k - 1].end) && plan.length !== spans[k - 1].end - offset) {
-        safe = false;
-        return;
-      }
-      offset += plan.length;
-      if (plan.skip) return;
-      const at = ranges[0].start, length = ranges[ranges.length - 1].end - at;
-      const value = plan.build(plan.active);
-      if (value === null) { safe = false; return; }
-      const lines = value.split('\n');
-      if (lines.length !== ranges.length) { safe = false; return; }
-      const changed = lines.map((line, i) => (i ? body.slice(ranges[i - 1].end, ranges[i].start) : '') + line).join('');
-      parts.push({at, length, active: plan.active, on: changed, off: changed});
-    }, (lines, lineStart) => {
-      if (!tableParts(parts, kind, opts, lines, lineStart, nextSpan, start, end)) safe = false;
-    });
-    return safe && (!spans || k === spans.length);
+    return out + raw.slice(pos);
   }
+
+  MF.formatTextRuns = function (kind,map,start,end,opts) {
+    const parts = [];
+    if (!styleRuns(parts,kind,map,start,end,opts) || !parts.length) return null;
+    return applyParts(map.lines.text,parts,parts.every(edit => edit.active));
+  };
 
   // Strip actual list prefixes only. Dedent continuation lines by the
   // container width, leaving code, quoted text and nested markers intact.
@@ -278,9 +233,7 @@
   }
 
   function stripHeading(b, body) {
-    if (b.type !== 'heading') return body;
-    return heading.test(body) ? body.replace(heading, '').replace(/[ \t]+#+[ \t]*$/, '') :
-      body.replace(/\r?\n {0,3}[=-]+[ \t]*$/, '');
+    return b.type === 'heading' ? MF.blockSyntax.headingParts(body)?.text ?? body : body;
   }
 
   function codeSelection(editor, bounds, first, last, opts, message) {
@@ -300,17 +253,12 @@
     if (!right || (right !== Infinity && right >= length(last))) right = Infinity;
     function cut(i, pos) {
       if (doc.getBlock(i).type !== 'paragraph') return -1;
-      const raw = rawAt(i), normalized = raw.replace(/\r\n/g, '\n').replace(/\n$/, '');
-      const lines = normalized.split('\n');
-      const prose = lines.map(line => line.replace(/^ +/, ''));
-      const point = MF.inlineSourcePoint(prose.join('\n'), pos, opts, length(i));
-      if (point < 0) return -1;
-      let rawOffset = point, before = 0;
-      for (let n = 0; n < lines.length && before <= point; n++) {
-        rawOffset += lines[n].length - prose[n].length;
-        before += prose[n].length + 1;
-      }
-      return MF.blockSyntax.sourceSliceOffset(raw, rawOffset);
+      const run = editor.textMap(i,opts)?.runs[0];
+      if (!run) return -1;
+      const map = MF.inlinePositions(run.src,opts);
+      if (map.length !== run.span.end - run.span.start) return -1;
+      // Only literal prose and complete tokens allow a structural cut.
+      return run.toRaw(map.toSource(pos,{depth:0})) ?? -1;
     }
     const endText = rawAt(last);
     const tail = endText.match(/\r?\n$/)?.[0] || '';
@@ -357,7 +305,7 @@
         (kind === 'underline' && !opts.html) || (kind === 'tasklist' && !opts.tasks)) {
       return message('请先在 Markdown 设置中启用对应语法。');
     }
-    const bounds = selection(this);
+    const bounds = this.selectionBounds();
     if (!bounds) return message('无法定位选区，请重新选择。');
     if (this.composing || (this.editing >= 0 && !this.closeSelectionEditor())) return true;
     const { start, end } = bounds;
@@ -406,13 +354,7 @@
     let unsafe = false;
     if (kind === 'quote' && !remove) joinQuotedParagraphs(records);
     const result = records.map(({ raw, parts, type }) => {
-      let out = '', pos = 0;
-      for (const edit of parts) {
-        out += raw.slice(pos, edit.at);
-        out += remove ? edit.off : edit.active ? raw.slice(edit.at, edit.at + edit.length) : edit.on;
-        pos = edit.at + edit.length;
-      }
-      out += raw.slice(pos);
+      const out = applyParts(raw,parts,remove);
       if (out !== raw) {
         changed = true;
         if (inline[kind]) {
@@ -752,13 +694,16 @@
     const selectedRange = selectionIdx >= 0 && this.currentRange();
     const info = selectedRange && this.inspectRange(selectedRange,true);
     const state = {inTable: selectionIdx >= 0 && !!(info?.cell || info?.crossCell ||
-        tableSelection(this,global.getSelection(),selectionIdx)), crossCell: info?.crossCell,
+        this.tableSelection(global.getSelection(),selectionIdx)), crossCell: info?.crossCell,
       sourceLocked: info?.sourceLocked, inPre: info?.inPre,
       rawWidget: this.editing >= 0 && !this.rich && selectionIdx === -1 &&
         /^(code|math)$/.test(this.doc.getBlock(this.editing)?.type)};
     const reason = this.formatReason(kind,state,this.ui.getRenderOpts());
     if (reason) { this.ui.toast(reason); return false; }
     if (selectionIdx === -2) return this.formatSelection(kind);
+    if (selectionIdx === this.editing && selectedRange && !selectedRange.collapsed &&
+        (inline[kind] || /^(list|olist|tasklist)$/.test(kind)) &&
+        this.editSelectedRange(this.activeView(),{format:kind},info)) return true;
     if (info?.objects && inline[kind]) return this.formatSelection(kind);
     if (info?.objects && /^(comment|link|image|mathinline|footnote)$/.test(kind)) {
       this.ui.toast('请先选择不包含其他对象的正文。');

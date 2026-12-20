@@ -1,7 +1,7 @@
 /* Resolve the innermost owner before an outer list/quote can split it. */
 (function (global) {
   'use strict';
-  const Editor = global.MF.Editor;
+  const MF = global.MF, Editor = MF.Editor;
   const pairs = {'(':')','[':']','{':'}','"':'"','（':'）','【':'】','《':'》','「':'」','『':'』','“':'”','‘':'’'};
   const source = '.mf-comment,.mf-inline-html-raw,.mf-raw-delim,.mf-delimiter,.mf-quote-marker';
   const atoms = '.mf-math-inline,.mf-math,.mf-fnref,.mf-entity,.mf-escape';
@@ -20,8 +20,9 @@
       (leftAtom && global.MF.editContent.hasSide(leftAtom,range.startContainer,range.startOffset,true)) ||
       (rightAtom && global.MF.editContent.hasSide(rightAtom,range.endContainer,range.endOffset,false))));
     const protectedSource = a.closest(source);
-    const line = a.closest('p,h1,h2,h3,h4,h5,h6,td,th');
-    const sameLine = line && line.contains(b) ? line : null;
+    const prose = 'p,h1,h2,h3,h4,h5,h6,td,th';
+    const startLine = a.closest(prose), endLine = b.closest(prose);
+    const sameLine = startLine === endLine ? startLine : null;
     const code = a.closest('pre,code');
     const literal = code && code.contains(b);
     let objects = !range.collapsed && !!(leftAtom || rightAtom);
@@ -33,7 +34,7 @@
     }
     const sourceLocked = partial || !!protectedSource?.matches(
       '.mf-comment,.mf-inline-html-raw,.mf-raw-delim,.mf-delimiter:not(.mf-delimiter-heading)');
-    return {partial, protectedSource, sourceLocked, inPre:!!a.closest('pre'), cell, crossCell, sameLine, literal, objects, leftAtom, rightAtom,
+    return {partial, protectedSource, sourceLocked, inPre:!!a.closest('pre'), cell, crossCell, startLine, endLine, sameLine, literal, objects, leftAtom, rightAtom,
       crossOwner: crosses('li,blockquote,.mf-fn-body,td,th,pre')};
   };
 
@@ -101,31 +102,143 @@
     this.updateContext();
     return true;
   };
-  Editor.prototype.routeBeforeInput = function (e,view) {
-    const sel = global.getSelection();
-    if (!sel?.rangeCount || !view.contains(sel.getRangeAt(0).commonAncestorContainer)) return false;
-    if (!sel.isCollapsed && /^(insert(Text|ReplacementText|Paragraph|LineBreak)|deleteContent(Backward|Forward))$/.test(e.inputType)) {
-      const info = this.inspectRange(sel.getRangeAt(0));
-      if (info.crossCell || info.partial) { e.preventDefault(); return true; }
-      if (e.inputType === 'insertText' && this.isPairKey(e.data) && this.wrapPunctuation(view,sel,e.data)) {
-        e.preventDefault();
-        return true;
+
+  Editor.prototype.scheduleContext = function () {
+    if (this._contextScheduled) return;
+    this._contextScheduled = true;
+    var self = this;
+    requestAnimationFrame(function () { self._contextScheduled = false; self.updateContext(); });
+  };
+
+  Editor.prototype.tableSelection = function (sel, idx) {
+    if (idx < 0 || !sel?.rangeCount) return false;
+    if (this.doc.getBlock(idx)?.type === 'table') return true;
+    // A quote or list may itself contain a table.
+    const node = sel.getRangeAt(0).commonAncestorContainer;
+    return !!(node.nodeType === 1 ? node : node.parentElement)?.closest('table.mf-table');
+  };
+
+  Editor.prototype.updateContext = function () {
+    var formats = {};
+    var previousIdx = this._marked && this._marked.length ? this.blockIndexFrom(this._marked[0]) : -1;
+    if (this._marked) {
+      for (var m = 0; m < this._marked.length; m++) this._marked[m].classList.remove('mf-inline-context');
+    }
+    if (previousIdx >= 0) this.viewport.invalidate(previousIdx);
+    this._marked = [];
+    if (this.editing >= 0 && !this.rich) {
+      var rawBlock = this.doc.getBlock(this.editing);
+      if (rawBlock && rawBlock.type === 'code') formats.codeblock = true;
+      if (rawBlock && rawBlock.type === 'math') formats.mathblock = true;
+      formats.rawWidget = !!(formats.codeblock || formats.mathblock);
+      formats.canIndent = true;
+      formats.canOutdent = true;
+      this.updateInlineMarkers(null, []);
+      this.ui.updateFormatButtons(formats);
+      return;
+    }
+    var sel = global.getSelection();
+    if (!sel || !sel.rangeCount) { this.updateInlineMarkers(null, []); this.ui.updateFormatButtons(formats); return; }
+    var node = sel.anchorNode;
+    var el = node && (node.nodeType === 1 ? node : node.parentElement);
+    var view = el && el.closest ? el.closest('.mf-view') : null;
+    if (!view || !this.viewport.getContent().contains(view)) { this.updateInlineMarkers(null, []); this.ui.updateFormatButtons(formats); return; }
+
+    var marked = this._marked;
+    function walk(start) {
+      var current = start;
+      while (current && current !== view) {
+        var tag = current.tagName;
+        if (!tag) break;
+        var inline = false;
+        if (current.classList.contains('mf-escape')) { inline = true; }
+        else if (current.classList.contains('mf-entity') && !current.classList.contains('mf-entity-zw')) { inline = true; }
+        else if (current.classList.contains('mf-fnref')) { formats.footnote = true; inline = true; }
+        else if (MF.inline.byTag[tag] && !(tag === 'CODE' && current.parentElement?.tagName === 'PRE')) {
+          formats[MF.inline.byTag[tag].kind] = true;
+          inline = true;
+        }
+        else if (tag === 'A' && !current.closest('.mf-fnref')) {
+          formats.link = true;
+          inline = current.getAttribute('data-mf-autolink') !== 'bare';
+        }
+        else if (current.classList.contains('katex') || current.classList.contains('mf-math') || current.classList.contains('mf-math-inline')) { formats.mathblock = true; formats.mathinline = true; inline = true; }
+        else if (current.hasAttribute && current.hasAttribute('data-mf-raw-open') && !current.closest('.mf-html, .mf-refdef')) { inline = true; }
+        if (/^H[1-6]$/.test(tag)) {
+          formats[tag.toLowerCase()] = true;
+          inline = true;
+          if (current.classList.contains('mf-h-empty')) {
+            if (MF.editContent.hasContent(current)) current.classList.remove('mf-h-empty');
+          }
+        }
+        else if (tag === 'P') formats.paragraph = true;
+        else if (tag === 'LI' && current.classList.contains('mf-li-task')) formats.tasklist = true;
+        else if (tag === 'UL') formats.list = true;
+        else if (tag === 'OL') formats.olist = true;
+        else if (tag === 'BLOCKQUOTE') formats.quote = true;
+        else if (tag === 'PRE') formats.codeblock = true;
+        else if (tag === 'TABLE') formats.table = true;
+        else if (tag === 'IMG' && (current.classList.contains('mf-img') || current.hasAttribute('data-mf-raw-html')) && !current.closest('.mf-refdef, .mf-html')) { formats.image = true; inline = true; }
+        if (inline && marked.indexOf(current) < 0) marked.push(current);
+        current = current.parentElement;
       }
     }
-    const key = {insertParagraph:'Enter',insertLineBreak:'Enter',deleteContentBackward:'Backspace',
-      deleteContentForward:'Delete'}[e.inputType];
-    if (!key) return false;
-    if (this._inputKey?.key === key) {
-      if (this._inputKey.defaultPrevented) e.preventDefault();
-      this._inputKey = null;
-      return e.defaultPrevented;
+    walk(el);
+    var delimiter = el && el.closest ? el.closest('.mf-delimiter') : null;
+    if (delimiter) {
+      const owner = MF.editContent.markerOwner(view,delimiter);
+      if (owner) walk(owner);
     }
-    const event = new KeyboardEvent('keydown',{key,cancelable:true,shiftKey:e.inputType==='insertLineBreak'});
-    const ctx = this.editContext(view,sel);
-    if (ctx.pre) this.nestedCodeKey(event,view,ctx.pre,sel);
-    else this.onRichKey(event,view,ctx);
-    if (event.defaultPrevented) e.preventDefault();
-    return event.defaultPrevented;
+    function walkBoundarySibling(sibling) {
+      if (!sibling || sibling.nodeType !== 1) return;
+      if (sibling.classList.contains('mf-delimiter')) {
+        const owner2 = MF.editContent.markerOwner(view,sibling);
+        if (owner2) walk(owner2);
+      } else if (sibling.hasAttribute('data-mf-raw-open') || sibling.hasAttribute('data-mf-raw-html') ||
+          MF.inline.byTag[sibling.tagName] || /^(A|SPAN|IMG|SUP)$/.test(sibling.tagName)) walk(sibling);
+    }
+    if (node && node.nodeType === 1 && (el === view || /^(P|DIV|H[1-6]|LI|TD|TH|BLOCKQUOTE)$/.test(el.tagName))) {
+      var children = el.childNodes;
+      walkBoundarySibling(children[sel.anchorOffset - 1]);
+      walkBoundarySibling(children[sel.anchorOffset]);
+    }
+    if (node && node.nodeType === 3) {
+      if (node.nodeValue.slice(0, sel.anchorOffset).replace(/\u200b/g, '') === '') walkBoundarySibling(node.previousSibling);
+      if (node.nodeValue.slice(sel.anchorOffset).replace(/\u200b/g, '') === '') walkBoundarySibling(node.nextSibling);
+    }
+    var innerLi = el && el.closest ? el.closest('li') : null;
+    if (innerLi && view.contains(innerLi)) {
+      var listDepth = 0;
+      var walkLi = innerLi;
+      while (walkLi && walkLi !== view) {
+        if (walkLi.tagName === 'UL' || walkLi.tagName === 'OL') listDepth++;
+        walkLi = walkLi.parentElement;
+      }
+      formats.listDepth = listDepth;
+      var innerList = innerLi.parentElement;
+      if (innerLi.classList.contains('mf-li-task')) formats.innerListKind = 'tasklist';
+      else if (innerList && innerList.tagName === 'OL') formats.innerListKind = 'olist';
+      else if (innerList && innerList.tagName === 'UL') formats.innerListKind = 'list';
+      Object.assign(formats,this.listCommandState(view,sel));
+    }
+    if (this.mouseSelecting && !sel.isCollapsed) this.suppressMarkers = true;
+    this.updateInlineMarkers(this.suppressMarkers ? null : view, marked);
+    for (var i = 0; i < marked.length; i++) {
+      if (!/^H[1-6]$/.test(marked[i].tagName)) marked[i].classList.add('mf-inline-context');
+    }
+    if (this.syncExpandedComments) this.syncExpandedComments(view, sel);
+    var contextIdx = this.blockIndexFrom(view);
+    if (contextIdx >= 0) this.viewport.invalidate(contextIdx);
+    formats.inTable = this.tableSelection(sel, contextIdx) && !this.hasMultiBlockDocSelection() &&
+      view.contains(sel.focusNode);
+    if (sel.rangeCount && view.contains(sel.focusNode)) {
+      const info = this.inspectRange(sel.getRangeAt(0));
+      formats.crossCell = info.crossCell;
+      formats.inPre = info.inPre;
+      formats.sourceLocked = info.sourceLocked;
+    }
+    this.ui.updateFormatButtons(formats);
+    this.ui.updateFloatingBar(sel, view, formats);
   };
 
   Editor.prototype.editContext = function (view, sel) {
