@@ -35,6 +35,7 @@ npm start          # 启动桌面应用（已自动兼容 IDE 终端的 ELECTRON
 - **实时行内语法转换与 Typora 式脚注编辑**：输入 `**粗体**`、`*斜体*`、`` `代码` ``、`~~删除线~~`、`==高亮==`、`$公式$`、`[文本](链接)`、`![描述](图片)` 以及 `[^6]` 闭合定界符的瞬间自动渲染为对应样式；输入 `[` 和 `]` 保持源码原样输出、不自动添加 `\` 转义；光标触及或单击已渲染脚注 `[6]` 时浮现可编辑的 `[^` 与 `]` 源码界定符，可直接修改序号或增删界定符（输入什么即保留什么、删除什么即移除什么）；快捷编辑栏、选区浮动条与右键菜单亦支持一键插入 `[^]`（`Ctrl+Shift+F`）；按住 `Ctrl+点击` 跳转至对应脚注定义。
 - **分段与跨段编辑**　回车拆分标题或段落，空列表项回车退出当前层级。可以从段落、链接或脚注开始跨段拖选，使用 `Ctrl+Z` 撤销、`Ctrl+Shift+Z` 重做。
 - **引用里的跨段选区**　从列表项的粗体内部选到后面的普通引文，正选和反选的操作结果相同。删除后可在保留的粗体内续写，回车后可在新列表项开头续写。粘贴带格式的 Markdown 后，光标停在粘贴内容之后。转换列表或添加斜体会保留选区和方向，随后输入会替换选中的文字。若合并会意外生成链接、丢掉任务状态或破坏独立对象，编辑器会提示并保留原文。
+- **跨章节选区**　从下一节的正文反向选到引用列表里，即使滚到选区中间，两端都离开屏幕，删除、回车、输入和粘贴仍以完整选区为准。回车会把剩下的正文接到新列表项中。确认输入法候选后才替换，取消候选会保留选区。一次撤销可以恢复原文和原来的选择方向。若替换后又打了一个字，先撤销这个字，再撤销替换。
 - **引用段落**　在 `> 甲|乙` 中按 `Enter`，得到三行 `> 甲`、`>`、`> 乙`，光标在乙之前。即使在空段中回车也会保持引用层级。新空段的末尾保留一个空格，段内换行用 `Shift+Enter`。段首按 `Backspace` 每次退出一层，回到正文后再按可与上一段合并。段末按 `Delete` 将下段文字接入当前引用。嵌套的列表、表格和代码块保留各自的按键行为。
 
   紧跟在引用文字后的空行（如第二行只有 `> `）按普通行距显示。如果中间还有一行单独的 `>`，则保留段间距。在空行按 `Delete` 接入下段时，光标留在接入文字之前。
@@ -81,9 +82,9 @@ Windows 桌面版先把编辑内容写入同目录的临时文件。新建文件
 | 行内样式 | `js/inline.js` 的 `formats` 和 `byTag` 定义默认定界符和标签。`format-inline.js`、`editor-markers.js` 和 `serializer.js` 负责格式命令、可见标记和源码回写。已有的非默认写法应当保留。 |
 | 结构修改 | 拆分、拼接、选区替换和格式命令通过 `editor-structure.js` 的 `transact` 提交。`writeEditPlan` 也用于草稿提交和任务勾选。先核对目标，成功后才结束会话、重新定位。 |
 | 按键和输入法 | `editor-events.js` 跟踪输入法组字和鼠标事件，`editor-keys.js` 将按键和可取消的 `beforeinput` 送到同一命令。`editor-context.js` 判断选区和容器，更新工具栏状态。`editor-quote.js` 负责引用前缀及行间分隔。 |
-| 同一区块内的跨段修改 | `editor-range.js` 按原稿顺序取两个端点，保留方向供恢复。行内格式共用 `format-inline.js` 的解析结果，列表转换共用 `source-format.js` 的前缀规则。候选原稿通过段落、行内语义和位置检查后，才交给 `transact`。 |
+| 同一区块和跨区块的选区替换 | `editor-range.js` 将活动草稿或文档选区转换为两个有序的原稿位置。只为端点建立视图映射，方向单独保存。候选原稿通过段落、行内语义和位置检查后交给 `transact`。跨块格式命令还需处理选中的完整区块，与区块内命令共享 `format-inline.js` 的行内语义和 `source-format.js` 的列表前缀规则。 |
 | 定界符和源码输入 | `js/editor-delimiters.js` 处理标记内导航和改写，`editor-input.js` 处理正文输入和局部解析，`editor-html.js` 处理 HTML 和注释。 |
-| 选区和光标 | `edit-content.js` 双向换算 DOM 位置与可见字符位置。图片和公式只能从两侧进入。光标移动由 `editor-caret.js` 负责，`editor-selection.js` 管理跨区块端点和替换。 |
+| 选区和光标 | `edit-content.js` 双向换算 DOM 位置与可见字符位置。图片和公式只能从两侧进入。光标移动由 `editor-caret.js` 负责，`editor-selection.js` 保存跨块选区，在已挂载的范围内显示选区，处理整块边界和图片替换。`editor-events.js` 用 Chromium 的 `EditContext` 暂存跨块选区上的输入法候选。 |
 | 视图切换与跨模式撤销 | `editor-positions.js` 把实时选区的两个端点与源码行列互换。用 `containers.textMap` 跟踪正文和单元格的原稿范围，用 `inlinePositions` 区分格式内外。只在转换时为端点所在的区块建立映射。保存到历史里的位置不持有 DOM 节点。 |
 | 复制与粘贴 | `editor-clipboard.js` 为复制和剪切生成纯文本、HTML 与 Markdown。`editor-paste.js` 负责净化、容器内粘贴与图片保存。只对选区端点做局部序列化，完整区块直接使用原稿。 |
 | 结构和特殊对象 | `block-syntax.js` 负责标题、围栏、原文换行和拼接检查。`editor-source.js` 处理原始块和链接定义，`editor-footnotes.js` 处理脚注标记，`editor-widgets.js` 负责表格、代码和公式控件。 |
@@ -97,6 +98,8 @@ Windows 桌面版先把编辑内容写入同目录的临时文件。新建文件
 修改键盘行为后，在 `test/paragraph-keys.js` 中同时验证源码、撤销、重做和后续输入的位置。开发版和打包版共用这组用例。
 
 跨段拖选、替换和撤销回归见 `test/selection-flow.js`。在 PowerShell 中设置 `$env:TIMAEUS_SMOKE_RANGE='1'` 后运行 `npm.cmd run smoke` 可单独复测。测试逐步比较原稿、焦点、选区方向以及紧接着输入的“中”，还会检查临时文件保存和重开。完整回归前清除 `TIMAEUS_SMOKE_RANGE`。
+
+跨章节回归见 `test/cross-range.js`。单独运行时设置 `$env:TIMAEUS_SMOKE_CROSS='1'`，然后运行 `npm.cmd run smoke`，结束后用 `Remove-Item Env:TIMAEUS_SMOKE_CROSS` 清除开关。覆盖鼠标拖选、跨屏 Shift 点击、两端离屏、候选取消、源码往返、拒绝写入和继续输入。提供 `TIMAEUS_SMOKE_BOOK` 后，还会在临时副本上跨过长文中间三分之一，逐字节检查保存并重新打开。
 
 连续源码的按键回归见 `test/source-history.js` 和 `test/mode-positions.js`。在 PowerShell 中设置 `$env:TIMAEUS_SMOKE_SOURCE='1'` 后运行 `npm.cmd run smoke`，可单独复测源码和大纲。可选的 `TIMAEUS_SMOKE_BOOK` 接受本地 UTF-8 长文路径，测试在临时副本中间插入一段引用，检查组字、保存、反向选区、继续输入、重开和翻页。用 `TIMAEUS_SMOKE_SHOTS` 指向独立目录可以保留已有截图。完整回归前清除 `TIMAEUS_SMOKE_SOURCE`。
 
