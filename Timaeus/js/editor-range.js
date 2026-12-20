@@ -45,12 +45,10 @@
   }
 
   function formatRange({map,a,b,opts},kind) {
-    const {lines,base} = map;
     if (MF.inline.formats[kind]) {
       return MF.formatTextRuns(kind,map,a.run.span.start+a.pos,b.run.span.start+b.pos,opts);
     }
-    const first = lines.position(a.run.at).line, last = lines.position(b.run.end).line;
-    return MF.sourceFormat.transformText(lines,first,last,kind,opts,base);
+    return MF.sourceFormat.transformRuns(map,a.run,b.run,kind,opts);
   }
 
   function replaceRange({map,a,b,opts},action) {

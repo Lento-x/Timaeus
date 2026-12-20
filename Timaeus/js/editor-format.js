@@ -198,11 +198,6 @@
         b.type === 'list' ? unwrapList(b, body, opts) : stripHeading(b, body);
       return { active: false, on: off };
     }
-    if (b.type === 'quote' && /^(list|olist|tasklist)$/.test(kind)) {
-      const lines = new MF.LineIndex(body);
-      const on = MF.sourceFormat.transformText(lines,0,lines.count-1,kind,opts,b.start);
-      return on == null ? null : {active:false,on};
-    }
     if (b.type === 'list' && /^(list|olist|tasklist)$/.test(kind)) {
       const lines = body.split(/\r?\n/), eol = body.includes('\r\n') ? '\r\n' : '\n';
       let active = true;
@@ -339,6 +334,18 @@
         if (!ok) {
           return message('该选区包含无法安全转换的语法，已保留原文。');
         }
+      } else if (b.type === 'quote' && /^(list|olist|tasklist)$/.test(kind)) {
+        // A list can be a single direct child of the quote. Transform only
+        // touched paragraphs, keeping earlier items and separators verbatim.
+        const partial = left || right !== Infinity;
+        const map = partial ? this.textMap(i,opts) : MF.containers.textMap(b,body,opts);
+        if (!map) return message('无法可靠定位所选段落，已保留原文。');
+        const rows = map.runs.filter(r => r && !r.cell &&
+          (!partial || (left < r.span.end && right > r.span.start)));
+        if (!rows.length) continue;
+        const on = MF.sourceFormat.transformRuns(map,rows[0],rows.at(-1),kind,opts,b.start);
+        if (on == null) return message('无法保留未选中的列表内容，已保留原文。');
+        parts.push({at:0,length:body.length,active:false,on});
       } else {
         const scope = selectedContainer(this, i, b, body, left, right, opts);
         if (!scope) return message('无法可靠定位所选段落，已保留原文。');
@@ -346,7 +353,7 @@
         const { block, body: selected, prefix = '', suffix = '' } = scope;
         const edit = blockEdit(kind, block, selected, number, opts);
         if (edit) {
-          if (block.type !== 'quote') number += block.type === 'list' ? block.items.length : 1;
+          number += block.type === 'list' ? block.items.length : 1;
           parts.push({ at: 0, length: body.length, active: edit.active,
             on: prefix + edit.on + suffix, off: prefix + edit.off + suffix });
         }

@@ -146,11 +146,13 @@
       from + value.length - result[last].length + mapped(last, end);
     return { from, to, value, start: from + mapped(first, start), end: newEnd };
   }
-  function transformText(lines,first,last,kind,opts,base) {
+  function transformRuns(map,firstRun,lastRun,kind,opts,base=map.base) {
+    const {lines} = map;
+    const first = lines.position(firstRun.at).line, last = lines.position(lastRun.end).line;
     const rows = lines.text.split(/\r?\n/);
     const next = transform(rows,first,last,kind,opts,base);
     return next?.map((line,i) => line + lines.text.slice(lines.lineEnd(i),lines.lineStart(i+1))).join('');
   }
 
-  MF.sourceFormat = { kinds, plan, transform, transformText };
+  MF.sourceFormat = { kinds, plan, transform, transformRuns };
 })(typeof window !== 'undefined' ? window : globalThis);

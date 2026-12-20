@@ -313,7 +313,7 @@
     const text = String(value || '').replace(/\r\n?/g,'\n');
     if (!text) return false;
     const bounds = editor.editing < 0 && editor.activeDocSelectionBounds();
-    if (bounds) return pasteRange(editor,null,null,text,markdown ? text : '',null,bounds);
+    if (bounds) return pasteRange(editor,{bounds},text,markdown ? text : '');
     if (editor.editing < 0) {
       if (editor.lastIndex >= 0) editor.enter(editor.lastIndex);
       else if (markdown && editor.doc.blockCount()) editor.enter(0,{atStart:true});
@@ -326,7 +326,7 @@
     editor.ensureViewSelection(view);
     const range = editor.currentRange();
     if (!range || !view.contains(range.commonAncestorContainer)) return false;
-    if (pasteRange(editor,view,range,text,markdown ? text : '')) return true;
+    if (pasteRange(editor,{view,range},text,markdown ? text : '')) return true;
     const guarded = editor.tryPasteInGuardedSpan(view,range,text,markdown ? text : '');
     if (guarded.handled) return true;
     const node = guarded.range.startContainer, el = node.nodeType === 1 ? node : node.parentElement;
@@ -339,7 +339,7 @@
   Editor.prototype.pastePlainText = function (text) { return pasteText(this,text,false); };
   Editor.prototype.pasteMarkdownText = function (text) { return pasteText(this,text,true); };
 
-  function pasteRange(editor,view,range,plain,markdown,html,bounds) {
+  function pasteRange(editor,{view,range,bounds},plain,markdown,html) {
     if (range?.collapsed) return false;
     const info = range && editor.inspectRange(range);
     if (info?.sameLine) return false;
@@ -349,13 +349,12 @@
       markdown = MF.viewToMarkdown(fragment,{...editor.ui.getRenderOpts(),hadNewline:false});
       if (!markdown && !plain) return true;
     }
-    if (bounds) {
-      const action = markdown ? {markdown,blocks:isBlockLevelMarkdown(markdown)} : {text:plain,blocks:/\n\n/.test(plain)};
-      return editor.editDocumentRange(bounds,action);
+    if (!markdown && view) {
+      const pad = pasteSpaces(editor,editor.adjacentChars(view,range),plain,plain.includes('\n'));
+      plain = pad.before + plain + pad.after;
     }
-    if (markdown) return editor.editSelectedRange(view,{markdown},info);
-    const pad = pasteSpaces(editor,editor.adjacentChars(view,range),plain,plain.includes('\n'));
-    return editor.editSelectedRange(view,{text:pad.before + plain + pad.after},info);
+    const action = markdown ? {markdown,blocks:isBlockLevelMarkdown(markdown)} : {text:plain,blocks:/\n\n/.test(plain)};
+    return bounds ? editor.editDocumentRange(bounds,action) : editor.editSelectedRange(view,action,info);
   }
 
   Editor.prototype.onPaste = function (e) {
@@ -385,7 +384,7 @@
     if (!mfMd && !mfInlineMd && !plain && !html) { e.preventDefault(); return; }
     if (replacingDocSelection) {
       e.preventDefault();
-      return pasteRange(this,null,null,plain,mfMd || mfInlineMd,html,replacingDocSelection);
+      return pasteRange(this,{bounds:replacingDocSelection},plain,mfMd || mfInlineMd,html);
     }
     if (this.editing < 0) return;
     const view = this.rich && this.activeView();
@@ -410,7 +409,7 @@
     if (!sel || !sel.rangeCount) return;
     var range = sel.getRangeAt(0);
 
-    if (pasteRange(this,view,range,plain,mfMd || mfInlineMd,html)) {
+    if (pasteRange(this,{view,range},plain,mfMd || mfInlineMd,html)) {
       e.preventDefault();
       return;
     }

@@ -253,4 +253,66 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
     ()=>sendKey('Delete'),'## 开头**粗¦**节的正文。 ##'+note);
   await variant('untouched right paragraph at offset zero',mixed,()=>sendKey('Delete'),
     left+'¦__\r\n\r\n这里是下一'+right,0);
+
+  const untouched='> - 保留[原址](./a%20b.md "题")  \r\n';
+  const later=untouched+sample();
+  await start(later);
+  const selected=await state();
+  await run('window.__app.fmt("olist")');
+  const converted=await state();
+  await sendChars('中');
+  const written=await state();
+  await undo(); await undo();
+  const original=await state();
+  rec('cross ordered list conversion leaves earlier quoted items and mixed line endings intact',
+    converted.raw.startsWith(untouched+'> 1. 第一项有**粗体**') && converted.bounds?.[4] &&
+    written.raw===untouched+replaced.replace('-','1.')+note && original.raw===later &&
+    same(selected.bounds,original.bounds),brief(converted,written,original));
+
+  if (process.env.TIMAEUS_SMOKE_BOOK) {
+    // Span the middle third of a real book. Only the temporary copy is writable.
+    const fs=require('node:fs'), path=require('node:path');
+    const dir=fs.mkdtempSync(path.join(require('electron').app.getPath('userData'),'cross-'));
+    const file=path.join(dir,'书中跨章节.md');
+    const book=fs.readFileSync(process.env.TIMAEUS_SMOKE_BOOK,'utf8').replace(/^\uFEFF/,'');
+    const cut=n=>book.indexOf('\n',Math.floor(book.length*n/3))+1;
+    const crlf=s=>s.replaceAll('\n','\r\n');
+    const lead=book.slice(0,cut(1))+'\r\n', tail='\r\n\r\n'+book.slice(cut(2));
+    const middle=book.slice(cut(1),cut(2));
+    const prefix=lead+crlf(quote+'\n\n')+middle+crlf('\n\n## 下一节\n\n');
+    const initial=prefix+crlf(last+note)+tail;
+    const expected=lead+crlf(split.replace('节','中节')+note)+tail;
+    fs.writeFileSync(file,'\uFEFF'+initial);
+    await call(async (file,firstLine,lastLine) => {
+      const a=window.__app, e=a.editor;
+      await a.openDoc(await PF.read(file));
+      const point=line=>{
+        const idx=a.doc.sourceLines.indexAt(line);
+        return {blockIdx:idx,blockId:a.blocks[idx].id,charOffset:5};
+      };
+      const start=point(firstLine),end=point(lastLine);
+      a.virt.scrollToIndex(Math.floor((start.blockIdx+end.blockIdx)/2),'center');
+      a.virt.render(true);
+      a.dom.scroller.focus({preventScroll:true});
+      e.showSelection(start,end,true);
+    },file,lead.split('\n').length-1,prefix.split('\n').length-1);
+    const at=await state();
+    await sendKey('Enter'); await sendChars('中');
+    const typed=await state();
+    await undo(); await undo();
+    const restored=await state();
+    await redo(); await redo();
+    const saved=await run('window.__app.save()');
+    const equal=fs.readFileSync(file).equals(Buffer.from('\uFEFF'+expected));
+    const reopened=await call(async file=>{
+      const a=window.__app;
+      await a.openDoc(await PF.read(file));
+      return !a.dirty && a.serialize();
+    },file);
+    rec('cross real book, reverse selection over recycled chapters, undo, redo and BOM save/reopen',
+      at.raw===initial && same(at.visible,[false,false]) && at.nodes<80 && at.bounds[4] &&
+      typed.raw===expected && typed.focus && typed.items===2 && restored.raw===initial &&
+      same(at.bounds,restored.bounds) && restored.visible[0] && saved && equal && reopened===expected,
+      {bytes:Buffer.byteLength(initial),saved,equal,states:brief(at,typed,restored)});
+  }
 };
