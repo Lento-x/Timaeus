@@ -222,9 +222,11 @@
       const raw = this.app.doc.serialize();
       this.eol = raw.match(/\r\n?|\n/)?.[0] || '\n';
       this.bareCR = /\r(?!\n)/.test(raw);
-      // A base64 data URI can be hundreds of thousands of characters long.
-      cm.setOption('lineWrapping', !raw.split('\n').some(line => line.length > 16000));
-      cm.swapDoc(new CodeMirror.Doc(raw, 'markdown'));
+      // Check for very long lines (e.g. data URIs) on the same lines that
+      // CodeMirror will display. Don't split a whole book twice.
+      const lines = CodeMirror.splitLines(raw);
+      cm.setOption('lineWrapping', !lines.some(line => line.length > 16000));
+      cm.swapDoc(new CodeMirror.Doc(lines, 'markdown'));
       this.reset();
       this.loading = false;
       this.layout(true);

@@ -199,5 +199,18 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
   rec('a single source operation restores both selections and their primary cursor in a quote and footnote',
     multi.edited && multi.restored && multi.redone && multi.primary === 0 &&
     JSON.stringify(multi.ranges) === '[[0,6,0,5],[2,6,2,7]]',multi);
+  const wrapping = await call(async () => {
+    const a = window.__app, cm = a.sourcePane.cm;
+    const results = [];
+    for (const raw of ['甲\r\n'+'x'.repeat(16001)+'\n','乙'.repeat(8100)+'\r'+'丙'.repeat(8100)+'\r\n\n']) {
+      await a.openText(raw,'mixed.md',null);
+      results.push({wrap:cm.getOption('lineWrapping'),lines:cm.lineCount(),
+        same:cm.getValue() === raw.replace(/\r\n?/g,'\n') && a.serialize() === raw});
+    }
+    return results;
+  });
+  rec('source wrapping follows the displayed lines and retains mixed endings and trailing empty lines',
+    wrapping.every(r => r.same) && !wrapping[0].wrap && wrapping[1].wrap &&
+    wrapping[0].lines === 3 && wrapping[1].lines === 4,wrapping);
   await run('window.__app.setMode("live")');
 };

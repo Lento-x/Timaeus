@@ -701,7 +701,7 @@
     this.updateTitle();
     if (this._countsReady) this.updateStatus(false);
     else this.scheduleCounts();
-    if ((receipt.fullRefresh && !receipt.sameBlockOrder) || receipt.anyHeading) this.scheduleOutline();
+    if ((receipt.fullRefresh && !receipt.sameBlockOrder) || receipt.anyHeading) this.scheduleOutline(receipt);
     if (this.finder) this.finder.onDocumentEdit();
     this.scheduleAutoSave();
   };

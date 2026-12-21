@@ -17,12 +17,26 @@
     }
   }
 
+  function headingText(doc,block) {
+    return block.text || MF.stripInline(MF.blockText(doc.li,block));
+  }
+
+  function at(out,index) {
+    let lo = 0, hi = out.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (out[mid].idx <= index) lo = mid + 1;
+      else hi = mid;
+    }
+    return out[lo-1] || null;
+  }
+
   function headings(doc) {
     const out = [], stack = [], lookup = id => doc.indexOfId(id);
     for (let i = 0; i < doc.blockCount(); i++) {
       const b = doc.getBlock(i);
       if (b.type !== 'heading') continue;
-      const item = new Heading(lookup,b,i,b.text || MF.stripInline(MF.blockText(doc.li,b)));
+      const item = new Heading(lookup,b,i,headingText(doc,b));
       while (stack.length && stack.at(-1).level >= item.level) stack.pop();
       item.parent = stack.at(-1);
       if (item.parent) item.parent.branch = true;
@@ -69,6 +83,22 @@
       this.el.replaceChildren(holder);
       this.paint();
     }
+    rename(out,doc,change) {
+      if (this.query || change.fullRefresh || change.removedCount !== 1 || change.insertedCount !== 1) return false;
+      const block = change.inserted[0], item = at(out,change.idx);
+      if (block.type !== 'heading' || item?.id !== block.id || item.level !== block.level) return false;
+      item.text = headingText(doc,block);
+      const button = this.buttons.get(item.id);
+      if (button) this.label(button,item);
+      return true;
+    }
+    label(button,item) {
+      const title = item.text || '(空)', turn = button.previousElementSibling;
+      button.title = button.textContent = title;
+      if (turn.hasAttribute('aria-expanded')) {
+        turn.setAttribute('aria-label',(this.folded.has(item.id) ? '展开 ' : '收起 ')+title);
+      }
+    }
     paint() {
       if (!this.rows?.length) return;
       const {el,holder,rows,buttons} = this;
@@ -94,7 +124,7 @@
         row.className = 'ol-row';
         row.dataset.row = i;
         row.style.cssText = 'position:absolute;left:0;right:0;top:'+i*ROW+'px;--indent:'+o.depth*13+'px';
-        const title = o.text || '(空)', expandable = o.branch && !this.query;
+        const expandable = o.branch && !this.query;
         const turn = document.createElement(expandable ? 'button' : 'span');
         turn.className = 'ol-turn';
         if (expandable) {
@@ -103,7 +133,6 @@
           turn.tabIndex = -1;
           turn.dataset.id = o.id;
           turn.setAttribute('aria-expanded',open);
-          turn.setAttribute('aria-label',(open ? '收起 ' : '展开 ')+title);
         }
         const button = document.createElement('button');
         button.type = 'button';
@@ -111,8 +140,8 @@
         button.className = 'ol-item ol-lvl-'+o.level;
         button.dataset.id = o.id;
         button.dataset.level = o.level;
-        button.title = button.textContent = title;
         row.append(turn,button);
+        this.label(button,o);
         holder.insertBefore(row,next);
         buttons.set(o.id,button);
         next = row;
@@ -183,5 +212,5 @@
       if (this.current) this.highlight(this.current);
     }
   }
-  MF.outline = Object.freeze({headings,OutlineList});
+  MF.outline = Object.freeze({headings,at,OutlineList});
 })(globalThis);

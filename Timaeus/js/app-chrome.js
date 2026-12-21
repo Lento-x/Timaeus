@@ -637,6 +637,7 @@
 
   App.prototype.buildOutline = function (out = MF.outline.headings(this.doc)) {
     clearTimeout(this._olT);
+    this._olT = null;
     this._folded = new Set(out.filter(o => o.branch && this._folded?.has(o.id)).map(o => o.id));
     this.outline = out;
     this.renderOutline();
@@ -659,14 +660,14 @@
   App.prototype.updateOutlineActive = function (first, keepScroll) {
     if (!this.outline.length || !this._outlineView) return;
     if (this.dom.outline && (this.dom.outline.classList.contains('hidden') || this.sidebarTab !== 'outline')) return;
-    var lo = 0, hi = this.outline.length - 1, current = null;
-    while (lo <= hi) {
-      var mid = (lo + hi) >> 1;
-      if (this.outline[mid].idx <= first) { current = this.outline[mid]; lo = mid + 1; } else hi = mid - 1;
-    }
-    this._outlineView.select(current,keepScroll);
+    this._outlineView.select(MF.outline.at(this.outline,first),keepScroll);
   };
-  App.prototype.scheduleOutline = function () { var self = this; clearTimeout(this._olT); this._olT = setTimeout(function () { self.buildOutline(); }, 400); };
+  App.prototype.scheduleOutline = function (change) {
+    // Coalesce structural changes without postponing the first refresh on
+    // every keystroke. While one is pending the old tree is not authoritative.
+    if (this._olT || this._outlineView?.rename(this.outline,this.doc,change)) return;
+    this._olT = setTimeout(() => this.buildOutline(),40);
+  };
 
 
   /* ---------------- counts / status / stats popover ---------------- */

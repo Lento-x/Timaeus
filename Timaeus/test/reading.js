@@ -109,4 +109,5 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
   await require('./reading-reflow')({run,rec,wait,win});
   await require('./reading-jumps')({run,rec,wait,win,sendKey});
   await require('./reading-keyboard')({run,rec,wait,win,sendKey,dir:process.env.TIMAEUS_SMOKE_SHOTS});
+  await require('./live-outline')({run,rec});
 };
