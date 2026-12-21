@@ -454,6 +454,7 @@ async function runSmoke() {
     await require('./templates.js')({run,rec,sendKey,sendChars});
     await require('./prose-lists.js')({run,rec,sendKey,sendChars});
     await require('./prose-objects.js')({run,rec,sendKey,sendChars});
+    await require('./source-objects.js')({run,rec,sendKey,sendChars});
     await require('./authoring.js')({run,rec,sendKey,sendChars,win,wait,dir:SHOTS});
   }
   if (process.env.TIMAEUS_SMOKE_ARTICLE === '1') {

@@ -592,12 +592,8 @@
       if (values.length === original.length && values.slice(spans.length).every(function (v) { return !v; })) {
         for (var c = Math.min(values.length, spans.length) - 1; c >= 0; c--) {
           if (values[c] === original[c]) continue;
-          var from = spans[c][0], to = spans[c][1], old = raw.slice(from, to);
-          // Empty cells have one undivided run of padding. Insert between
-          // its two halves so a generated "|  |" becomes "| 字 |".
-          const left = old.trim() ? old.match(/^\s*/)[0].length : Math.ceil(old.length/2);
-          const right = old.trim() ? old.trimEnd().length : left;
-          raw = raw.slice(0,from+left) + values[c] + raw.slice(from+right);
+          const [from,to] = MF.tableCellContent(raw,spans[c]);
+          raw = raw.slice(0,from) + values[c] + raw.slice(to);
         }
         return raw;
       }
@@ -760,6 +756,26 @@
     if (!opts || opts.hadNewline !== false) raw += '\n';
     return raw;
   }
+
+  // Record editable baselines from the inside out, before the first input.
+  // A cell in a list, quote or footnote owns its row just like a top-level
+  // cell. Only take table sources from the matching parse of this block.
+  MF.snapshotRichSource = function (view,b,li,ctx) {
+    MF.snapshotReferences(view,ctx);
+    const tables = view.querySelectorAll('table.mf-table');
+    if (tables.length) {
+      const sources = b.type === 'table' ? [MF.blockLinesT(li,b)] :
+        MF.containers.textMap(b,MF.blockSyntax.body(MF.blockText(li,b)),ctx)
+          .objects.filter(o => o.kind === 'table').map(o => o.lines);
+      if (sources.length === tables.length) {
+        tables.forEach((table,i) => MF.snapshotTable(table,sources[i],ctx));
+      }
+    }
+    if (b.type === 'quote' && view.firstElementChild) {
+      MF.snapshotQuoteParts(view.firstElementChild,MF.blockLinesT(li,b),ctx);
+    }
+    snapshotFootnotes(view,ctx);
+  };
 
   MF.snapshotReferences = function (view, ctx) {
     var opts = Object.assign({}, ctx, { referenceText: true });

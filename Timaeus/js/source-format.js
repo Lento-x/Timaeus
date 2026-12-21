@@ -172,5 +172,61 @@
     return next?.map((line,i) => line + lines.text.slice(lines.lineEnd(i),lines.lineStart(i+1))).join('');
   }
 
-  MF.sourceFormat = { kinds, listKinds, plan, transform, transformRuns };
+  // The renderer and the source pane both insert complete Markdown
+  // objects. Live text needs escaping; a raw selection already is Markdown.
+  const objectKinds = /^(codeblock|mathblock|table)$/;
+  function object(kind,content,opts,nl,raw = false) {
+    if (kind === 'codeblock') {
+      return {type:'code',value:MF.blockSyntax.buildCodeRaw(null,content,'',nl)};
+    }
+    if (kind === 'mathblock') return {type:'math',value:['$$',content,'$$'].join(nl)};
+    const lines = content.split(/\r?\n/).filter(s => s.trim());
+    const grid = lines.length > 1 && /[|\t,]/.test(content);
+    const rows = grid ? lines.map(line => line.split(/[|\t,]/)) :
+      [[content.replace(/\r?\n/g,' ').trim() || '列 1','列 2'],['','']];
+    const width = rows.reduce((n,row) => Math.max(n,row.length),1);
+    const context = {...opts,table:true,notLineStart:true};
+    const values = rows.map(row => Array.from({length:width},(_,i) => {
+      const text = (row[i] || '').trim();
+      return raw ? text.replace(/(?<!\\)\|/g,'\\|') : MF.escapeMarkdownText(text,context);
+    }));
+    values.splice(1,0,Array(width).fill('---'));
+    return {type:'table',value:values.map(cells => '| '+cells.join(' | ')+' |').join(nl)};
+  }
+
+  // A partial source edge must be ordinary prose at an outer boundary.
+  // A complete selection may include other objects, e.g. a fenced example.
+  function canCut(doc,i,pos,opts) {
+    const b = doc.getBlock(i);
+    if (b.type !== 'paragraph') return false;
+    const src = MF.blockSyntax.rawBody(MF.blockText(doc.li,b));
+    if (pos === 0 || pos === src.length) return true;
+    const map = MF.inlinePositions(src,opts), p = map.toVisible(pos);
+    return !!p && map.boundary(p.offset) && map.toSource(p.offset,{depth:0}) === pos;
+  }
+
+  function objectPlan(doc,a,z,kind,opts) {
+    const first = doc.sourceLines.indexAt(a.line), last = doc.sourceLines.indexAt(z.line);
+    const line = doc.sourceLineOf(first)-1;
+    const old = doc.serialize(first,last-first+1), index = new MF.LineIndex(old);
+    const offset = p => index.lineStart(p.line-line)+p.ch;
+    const body = MF.blockSyntax.body(old);
+    const from = Math.min(offset(a),body.length), to = Math.min(offset(z),body.length);
+    if (!(from >= 0 && to >= from)) return null;
+    const prefix = body.slice(0,from), suffix = body.slice(to);
+    const lf = s => s.replace(/\r\n/g,'\n').length;
+    if (prefix && !canCut(doc,first,lf(prefix),opts) ||
+        suffix && !canCut(doc,last,lf(body.slice(index.lineStart(doc.sourceLineOf(last)-1-line),to)),opts)) return null;
+    const nl = doc.preferredEol(first);
+    const {type,value} = object(kind,body.slice(from,to),opts,nl,true);
+    const parts = {type,value,prefix,suffix,nl,terminal:old.slice(body.length)};
+    const pos = new MF.LineIndex(value);
+    const start = line + (prefix ? new MF.LineIndex(prefix).count+1 : 0);
+    const row = type === 'table' && pos.get(2);
+    const caret = row ? {line:start+2,ch:MF.tableCellContent(row,MF.tableCellSpans(row)[0])[0]} :
+      pos.position(value.lastIndexOf(nl),start);
+    return {first,last,parts,line,old,caret};
+  }
+
+  MF.sourceFormat = { kinds, listKinds, plan, transform, transformRuns, objectKinds, object, objectPlan };
 })(typeof window !== 'undefined' ? window : globalThis);

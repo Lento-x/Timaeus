@@ -297,7 +297,7 @@
     let parts;
     if (kind === 'codeblock') {
       // The code command applies to the paragraph, even for a partial selection.
-      parts = {prefix:'',suffix:'',type:'code',value:MF.blockSyntax.buildCodeRaw(null,body,'',nl)};
+      parts = {prefix:'',suffix:'',...MF.sourceFormat.object(kind,body,opts,nl)};
     } else {
       const slice = editor.proseSlice(draft,range,opts);
       if (!slice) return reject();
@@ -307,8 +307,7 @@
         editor.ui.toast('请先选中要转为公式的文字，或按 Ctrl+/ 在源码中输入嵌套公式。');
         return false;
       }
-      const value = math ? ['$$',content,'$$'].join('\n') : tableSource(content,opts);
-      const type = math ? 'math' : 'table';
+      const {value,type} = MF.sourceFormat.object(kind,content,opts,'\n');
       if (slice.run?.owner) {
         return editor.placeNestedBlock(draft,slice,value,type,opts);
       }
@@ -451,29 +450,6 @@
     return el;
   };
 
-  function tableSource(text,opts) {
-    var lines = text.replace(/\r/g, '').split('\n').filter(function (l) { return l.trim(); });
-    var rows = [];
-    if (lines.length > 1 && /[|\t,]/.test(text)) {
-      for (var i = 0; i < lines.length; i++) rows.push(lines[i].split(/\||\t|,/).map(function (c) { return c.trim(); }));
-    } else {
-      rows = [[text.trim() || '列 1', '列 2'], ['', '']];
-    }
-    var cols = 1;
-    for (var r = 0; r < rows.length; r++) cols = Math.max(cols, rows[r].length);
-    var html = '<div class="mf-table-wrap"><table class="mf-table"><thead><tr>';
-    for (var c = 0; c < cols; c++) html += '<th>' + MF.escapeHtml(rows[0][c] || '') + '</th>';
-    html += '</tr></thead><tbody>';
-    if (rows.length === 1) rows.push(new Array(cols + 1).join(',').split(',').map(function () { return ''; }));
-    for (var r2 = 1; r2 < rows.length; r2++) {
-      html += '<tr>';
-      for (var c2 = 0; c2 < cols; c2++) html += '<td>' + MF.escapeHtml(rows[r2][c2] || '') + '</td>';
-      html += '</tr>';
-    }
-    const template = document.createElement('div');
-    template.innerHTML = html + '</tbody></table></div>';
-    return MF.viewToMarkdown(template,{...opts,hadNewline:false});
-  }
 
 
   Editor.prototype.normalizeRichView = function (view) {
@@ -1037,10 +1013,11 @@
       if (change) this.applySourceChange(ta, change);
       return true;
     }
-    if (kind === 'codeblock') this.replaceRawSelection(ta, '```\n' + selected + '\n```', s, e);
-    else if (kind === 'mathblock') this.replaceRawSelection(ta, '$$\n' + selected + '\n$$', s, e);
-    else if (kind === 'table') this.replaceRawSelection(ta, selected.indexOf('\n') >= 0 && selected.indexOf('|') >= 0 ? selected : '| ' + (selected || '列 1') + ' | 列 2 |\n|---|---|\n|  |  |', s, e);
-    else if (kind === 'image') this.replaceRawSelection(ta, '![' + (selected || '描述') + '](https://)', s, e);
+    if (MF.sourceFormat.objectKinds.test(kind)) {
+      this.ui.toast('请将光标移到正文段落后再插入区块。');
+      return false;
+    }
+    if (kind === 'image') this.replaceRawSelection(ta, '![' + (selected || '描述') + '](https://)', s, e);
     else if (kind === 'hr') this.replaceRawSelection(ta, '\n\n---\n\n', e, e);
     else return false;
     return true;

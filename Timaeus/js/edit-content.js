@@ -297,11 +297,12 @@
   const boundaries = {task:'input.mf-task',table:'.mf-table-wrap'};
   const cells = '.mf-table th,.mf-table td';
   function objectEdge(root,node,offset) {
-    if (node.nodeType !== 1) return;
     // Empty (including padded) cells must not resolve to the next paragraph.
-    if (node.matches('td,th') && !node.textContent && !node.querySelector('img,.mf-math')) {
-      return {kind:'cell',index:Array.prototype.indexOf.call(root.querySelectorAll(cells),node)};
+    const cell = node.nodeType === 3 ? node.parentElement : node;
+    if (cell?.matches?.('td,th') && !hasContent(cell)) {
+      return {kind:'cell',index:Array.prototype.indexOf.call(root.querySelectorAll(cells),cell)};
     }
+    if (node.nodeType !== 1) return;
     for (const after of [false,true]) {
       const el = node.childNodes[offset-Number(after)];
       if (el?.nodeType !== 1) continue;

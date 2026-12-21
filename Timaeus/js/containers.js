@@ -268,7 +268,7 @@
           if (task) task.last = runs.length;
         }
       } else if (b.type === 'table') {
-        const table = {kind:b.type,from:lineStart(0),to:index.lineEnd(base+lines.length-1),first:runs.length,owner};
+        const table = {kind:b.type,from:lineStart(0),to:index.lineEnd(base+lines.length-1),first:runs.length,owner,lines};
         objects.push(table);
         const width = MF.splitTableRow(lines[0]).cells.length;
         for (let row = 0; row < lines.length; row++) {
@@ -276,9 +276,9 @@
           const cells = MF.tableCellSpans(lines[row]);
           for (let col = 0; col < width; col++) {
             if (!cells[col]) { runs.push(null); continue; }
-            const [from,to] = cells[col], padded = lines[row].slice(from,to);
-            const value = padded.trim(), ranges = [];
-            let start = lineStart(row) + from + padded.indexOf(value);
+            const [from,to] = MF.tableCellContent(lines[row],cells[col]);
+            const value = lines[row].slice(from,to), ranges = [];
+            let start = lineStart(row) + from;
             for (const part of value.split('\\|')) {
               ranges.push({start,end:start + part.length});
               start += part.length + 2;

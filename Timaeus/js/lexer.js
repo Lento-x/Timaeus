@@ -459,6 +459,14 @@
     return spans;
   }
 
+  // The source caret, visible text and replacement all share one cell
+  // interval. In an empty cell, land between the two halves of its padding.
+  function tableCellContent(raw,[from,to]) {
+    const padded = raw.slice(from,to), value = padded.trim();
+    const start = from + (value ? padded.indexOf(value) : Math.ceil(padded.length/2));
+    return [start,start+value.length];
+  }
+
   // A pipe escaped at the table layer belongs to the cell even inside code spans.
   function splitTableRow(line) {
     var text = line.trim();
@@ -899,6 +907,7 @@
   MF.scan = scan;
   MF.splitTableRow = splitTableRow;
   MF.tableCellSpans = tableCellSpans;
+  MF.tableCellContent = tableCellContent;
   MF.footnoteDefinition = RE.footnoteDef;
   MF.closingFence = closingFence;
   MF.footnoteIndent = RE.indent4;

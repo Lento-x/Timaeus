@@ -93,6 +93,11 @@
     function toSource(point) {
       const idx = doc.indexOfId(point.blockId);
       const map = idx >= 0 && block(idx);
+      if (map && point.boundary?.kind === 'cell') {
+        const cell = MF.editContent.selectionPoint(map.root,point).node;
+        const run = map.runs.find(r => r?.element === cell);
+        return run?.cell && !run.src ? map.lines.position(run.at,map.base) : null;
+      }
       const p = MF.textPoint(map,point,opts);
       if (!p) return null;
       if (p.boundary) return map.lines.position(p.run.toRaw(0),map.base);
@@ -107,7 +112,14 @@
       const {runs,lines,base} = map;
       const pos = lines.lineStart(line-base) + ch;
       const limit = reading ? lines.lineEnd(line-base) : pos;
-      const run = runs.find(r => r?.span && limit >= r.at && pos <= r.end);
+      const run = runs.find(r => (r?.span || r?.cell && !r.src) && limit >= r.at && pos <= r.end);
+      if (run?.cell && !run.src) {
+        const node = run.element;
+        const boundary = MF.editContent.objectEdge(map.root,node,0);
+        if (!boundary) return null;
+        const charOffset = editor.charOffsetAtPoint(map.root,node,0);
+        return {logical:{blockIdx:idx,blockId:doc.getBlock(idx).id,charOffset,boundary},dom:() => ({node,offset:0})};
+      }
       if (!run && selected && !reading) {
         const obj = map.objects.find(o => o.first !== o.last &&
           (o.from === pos || (o.kind === 'table' && o.to === pos)));

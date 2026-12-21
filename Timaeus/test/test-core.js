@@ -198,6 +198,27 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
   eq('join ordinary whitespace and terminal newline',join('甲  \n','  乙\r\n',false),'甲    乙\r\n');
 }
 
+{
+  const at=(line,ch)=>({line,ch});
+  for (const [label,raw,a,z,kind,target] of [
+    ['middle','甲水位乙\r\n\n尾',at(0,1),at(0,3),'mathblock','甲\r\n\r\n$$\r\n水位\r\n$$\r\n\r\n乙\r\n\n尾'],
+    ['no final newline','水位',at(0,0),at(0,2),'table','| 水位 | 列 2 |\n| --- | --- |\n|  |  |'],
+    ['mixed code','首段\n\n甲\r\n乙\n\n尾',at(2,0),at(3,1),'codeblock','首段\n\n'+F+'\n甲\r\n乙\n'+F+'\n\n尾'],
+    ['complete markup','甲[题](a)乙',at(0,1),at(0,7),'codeblock','甲\n\n'+F+'\n[题](a)\n'+F+'\n\n乙'],
+    ['inside link','甲[题](a)乙',at(0,2),at(0,3),'mathblock',null],
+    ['partial task','- [x] 水位',at(0,6),at(0,8),'table',null],
+    ['combining character','甲e\u0301乙',at(0,2),at(0,3),'codeblock',null]
+  ]) {
+    const doc=new MF.DocumentModel();
+    doc.load(raw);
+    const p=MF.sourceFormat.objectPlan(doc,a,z,kind,{});
+    const placed=p && doc.replaceWithBlock(p.first,p.last,p.parts);
+    eq('source object plan '+label,placed ? doc.serialize() : null,target);
+    if (placed) doc.undo();
+    eq('source object plan original '+label,doc.serialize(),raw);
+  }
+}
+
 // Exercise the virtual-selection path without building a DOM for any block.
 function formatAll(raw, kind, settings = {}) {
   const model = new MF.DocumentModel(settings);

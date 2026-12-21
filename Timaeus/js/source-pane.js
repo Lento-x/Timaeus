@@ -361,9 +361,37 @@
         cm.scrollTo(scroll.left,scroll.top);
       }
     }
+    placeObject(kind) {
+      const {cm,app} = this;
+      const refuse = () => {
+        app.toast('无法在此处插入独立区块，请选择正文或完整的区块。');
+        return false;
+      };
+      if (this.bareCR || cm.listSelections().length !== 1) return refuse();
+      if (!this.commit()) return false;
+      const a = cm.getCursor('from'), end = cm.getCursor('to');
+      const z = !end.ch && end.line > a.line ? {line:end.line-1,ch:cm.getLine(end.line-1).length} : end;
+      const plan = MF.sourceFormat.objectPlan(app.doc,a,z,kind,app.renderOpts());
+      if (!plan) return refuse();
+      const {first,last,parts,caret,line,old} = plan;
+      const carets = {before:bookmark(cm),after:{source:[{anchor:caret,head:caret}]}};
+      let receipt;
+      try {
+        receipt = app.doc.replaceWithBlock(first,last,parts,{carets});
+      } catch (error) {
+        console.error('Cannot place object',error);
+      }
+      if (!receipt) return refuse();
+      receipt.caret = carets.after;
+      receipt.sourcePatch = {line,old,raw:app.doc.serialize(first,receipt.insertedCount)};
+      app._applyModelReceipt(receipt);
+      cm.focus();
+      return true;
+    }
     format(kind) {
       const cm = this.cm;
       if (this.composing) return false;
+      if (MF.sourceFormat.objectKinds.test(kind)) return this.placeObject(kind);
       if (kind === 'indent' || kind === 'outdent') {
         cm.indentSelection(kind === 'indent' ? 'add' : 'subtract');
         cm.focus();

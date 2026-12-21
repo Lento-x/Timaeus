@@ -133,12 +133,7 @@
       if (this.prepareComments) this.prepareComments(view);
       this.prepareQuoteMarkers(view);
       if (view.querySelector('table')) this.prepareTableTools(view);
-      MF.snapshotReferences(view, this.ui.getRenderOpts());
-      if (b.type === 'table') MF.snapshotTable(view.querySelector('table'), MF.blockLinesT(this.doc.getLi(), b), this.ui.getRenderOpts());
-      if (b.type === 'quote' && view.firstElementChild) {
-        MF.snapshotQuoteParts(view.firstElementChild, MF.blockLinesT(this.doc.getLi(), b), this.ui.getRenderOpts());
-      }
-      MF.snapshotFootnotes(view, this.ui.getRenderOpts());
+      MF.snapshotRichSource(view,b,this.doc.getLi(),this.ui.getRenderOpts());
       if (opts.focus !== false) {
         try { view.focus({ preventScroll: true }); } catch (e) { view.focus(); }
         if (opts.placeCaret) {
