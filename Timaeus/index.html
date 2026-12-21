@@ -194,7 +194,7 @@
 
     <div id="editor-wrap">
       <div id="source-pane" class="hidden"></div>
-      <div id="scroller" tabindex="-1"><div id="write"></div></div>
+      <div id="scroller" role="region" aria-label="文档正文" tabindex="-1"><div id="write"></div></div>
 
       <!-- Floating selection mini-bar (Typora quick formatting) -->
       <div id="float-bar" class="float-bar hidden" role="toolbar" aria-label="选区快捷格式">
@@ -292,6 +292,7 @@
         <div class="stats-row"><span>总行数</span><strong id="pop-lines">0</strong></div>
         <div class="stats-row"><span>Markdown 区块</span><strong id="pop-blocks">0</strong></div>
         <div class="stats-row stats-perf"><span>当前渲染节点</span><strong id="pop-dom">0</strong></div>
+        <div class="stats-row"><span>打开耗时</span><strong id="pop-open">0 ms</strong></div>
       </div>
     </div>
   </div>
@@ -304,7 +305,7 @@
     <button type="button" class="st-btn st-txt-btn" id="st-btn-tb" data-act="toggleToolbar" title="显示 / 隐藏顶部工具栏">工具栏</button>
     <button type="button" class="st-btn" id="st-btn-help" data-act="help" title="操作指南与快捷键 (F1 / Ctrl+?)" aria-label="操作指南与快捷键"><svg class="ic" viewBox="0 0 24 24"><use href="#i-help"/></svg></button>
     <span class="st-divider"></span>
-    <span id="st-file" class="st-left">未命名.md</span>
+    <span id="st-file" class="st-left" role="status">未命名.md</span>
     <span id="st-path" class="st-path muted"></span>
     <span class="tb-spacer"></span>
     <span id="st-mode" class="st-item">实时</span>

@@ -441,6 +441,16 @@
     return true;
   };
 
+  App.prototype.openDocumentSidebar = function (headings) {
+    const panel = this.dom.outline;
+    const filesOpen = this.sidebarTab === 'files' && !panel.classList.contains('hidden');
+    // A lone title at the start offers nowhere to navigate.
+    const sections = headings.length > 1 || headings[0]?.idx > 0;
+    const show = global.innerWidth > 900 && (filesOpen || sections);
+    if (show && !filesOpen && this.sidebarTab === 'files') this.showSidebarTab('outline');
+    panel.classList.toggle('hidden', !show);
+  };
+
   App.prototype.showSidebarTab = function (tab) {
     this.sidebarTab = tab === 'files' ? 'files' : 'outline';
     this.dom.outline.classList.remove('hidden');
@@ -507,9 +517,8 @@
     d.filesList.innerHTML = h.join('');
   };
 
-  App.prototype.buildOutline = function () {
+  App.prototype.buildOutline = function (out = MF.outline.headings(this.doc)) {
     clearTimeout(this._olT);
-    const out = MF.outline.headings(this.doc);
     this._folded = new Set(out.filter(o => o.branch && this._folded?.has(o.id)).map(o => o.id));
     this.outline = out;
     this.renderOutline();
@@ -603,7 +612,8 @@
   App.prototype.updateStatus = function (full) {
     var d = this.dom;
     var readMin = this._wordCount ? Math.max(1, Math.round(this._wordCount / 300)) : 0;
-    d.stFile.textContent = this.fileName + (this.dirty ? ' •' : '');
+    const label = this.fileName + (this.dirty ? ' •' : '');
+    if (d.stFile.textContent !== label) d.stFile.textContent = label;
     var visiblePath = PF.isElectron && this.filePath || '';
     d.stPath.textContent = visiblePath;
     d.stPath.title = visiblePath ? (visiblePath + '（点击在文件夹中显示）') : '';
@@ -625,6 +635,7 @@
     var lineCount = this.blocks.length ? this.doc.totalSourceLines() : 0;
     byId('pop-lines').textContent = lineCount.toLocaleString();
     byId('pop-blocks').textContent = this.blocks.length.toLocaleString();
+    byId('pop-open').textContent = Math.round(this._lastOpenMs) + ' ms';
     byId('pop-dom').textContent = (this.virt ? this.virt.domNodes() : 0) + ' 个区块节点';
   };
 
@@ -1175,8 +1186,11 @@
     else this.refreshSettingsView();
   };
   App.prototype.refreshSettingsView = function () {
-    if (this.blocks.length && !this.editor.isEditing()) this.virt.setDocument(this.li, this.doc.blocks, true);
-    else this.virt.invalidateAll();
+    if (!this.blocks.length || this.editor.isEditing()) return this.virt.invalidateAll();
+    // Refresh theme-dependent widgets. Keep the measured heights so render
+    // can anchor to the visible block before it measures the new layout.
+    this.virt.releaseAll();
+    this.virt.render(true);
   };
   App.prototype.applySettings = function () {
     var r = document.documentElement.style;

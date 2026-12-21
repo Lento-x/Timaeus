@@ -448,7 +448,12 @@ async function runSmoke() {
   rec('app booted', await run('!!(window.__app && window.__app.virt)'));
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
+  if (process.env.TIMAEUS_SMOKE_READING === '1') {
+    await require('./reading.js')({run,rec,sendKey,wait,win});
+    return finishSmoke();
+  }
   async function sourceCases() {
+    await require('./reading.js')({run,rec,sendKey,wait,win});
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./source-history.js')({run,rec,sendKey,sendChars,win,wait});
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});

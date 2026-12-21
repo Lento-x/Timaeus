@@ -150,13 +150,9 @@
       this._folded?.clear();
       this.outlineQuery = '';
       if (this.dom.outlineFilter) this.dom.outlineFilter.value = '';
-      if (this.dom.outline) {
-        const wide = global.innerWidth > 900 && !!(text || this.filePath);
-        if (wide && this.sidebarTab === 'files' && this.dom.outline.classList.contains('hidden')) {
-          this.showSidebarTab('outline');
-        }
-        this.dom.outline.classList.toggle('hidden', !wide);
-      }
+      // Choose the reading width before measuring the first screen.
+      const headings = MF.outline.headings(this.doc);
+      if (this.dom.outline) this.openDocumentSidebar(headings);
       this.virt.setScrollTop(0);
       this.virt.setDocument(this.li, this.doc.blocks, true);
       if (this.filePath) {
@@ -171,14 +167,13 @@
       }
       this.dom.welcome.classList.add('hidden');
       if (text) this.focusReader();
-      this.buildOutline();
+      this.buildOutline(headings);
       this.updateStatus(true);
       this.updateTitle();
       this.refreshRecent();
       this.renderFilesList();
       if (this.filePath) this.loadFolderForPath(this.filePath);
       if (!text) requestAnimationFrame(function () { if (self.mode !== 'source' && ticket === self._openToken && self.blocks[0]) self.editor.enter(0, { atStart: true }); });
-      if (text) this.toast('已打开 ' + this.fileName + ' · ' + this.blocks.length.toLocaleString() + ' 块 · ' + Math.round(this._lastOpenMs) + 'ms');
       return true;
     } catch (err) {
       if (ticket === this._openToken) this.toast((reading ? '无法打开：' : '无法解析文档：') + (err && err.message || err), 'error');

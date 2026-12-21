@@ -215,6 +215,7 @@ button.ol-turn[aria-expanded=true]:before{transform:rotate(90deg)}
 /* ---------- Typora clean paper canvas ---------- */
 #editor-wrap{position:relative;flex:1;min-width:0;background-color:var(--bg);background-image:var(--bg-image)}
 #scroller{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overflow-anchor:none;scroll-behavior:auto;cursor:text}
+#scroller:focus-visible{outline:2px solid transparent;outline-offset:-2px;box-shadow:inset 0 2px var(--accent)}
 #write{position:relative;margin:48px auto 0;max-width:calc(var(--line-width) + 96px);padding:0 0 62vh;box-sizing:content-box}
 .mf-block{position:absolute;top:0;left:0;right:0;padding:0 48px;will-change:transform}
 .mf-block-blank{height:0;padding:0;overflow:hidden}
