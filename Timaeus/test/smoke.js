@@ -539,6 +539,7 @@ async function runSmoke() {
     await editingCases();
     return finishSmoke();
   }
+  await require('./resource-paths.js')({run,rec,sendChars,dialog,dir:SHOTS});
   const am = Menu.getApplicationMenu();
   const fileItem = am && am.items.find(i => /文件/.test(i.label));
   const winMenu = am && am.items.find(i => /窗口/.test(i.label));

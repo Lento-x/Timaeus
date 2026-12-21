@@ -5,7 +5,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const managed = /!\[(?:\\.|[^\]\\\n])*\]\(\s*\.assets\/(timaeus-([a-f0-9]{64})\.[a-z0-9]+)(?=[\s)])/g;
+const managed = /!\[(?:\\.|[^\]\\\n])*\]\(\s*<?(?:\.\/)?\.assets\/(timaeus-([a-f0-9]{64})\.[a-z0-9]+)>?(?=[\s)])/g;
 
 async function ensureDirectory(dir) {
   await fs.mkdir(dir, { recursive: true });

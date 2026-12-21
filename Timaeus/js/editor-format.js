@@ -502,7 +502,7 @@
     anchor.removeAttribute('data-mf-ref');
     anchor.removeAttribute('data-mf-ref-style');
     anchor.removeAttribute('data-mf-ref-original');
-    anchor.href = url;
+    anchor.setAttribute('href',MF.inline.resolveUrl(url,this.ui.getRenderOpts()));
     anchor.setAttribute('data-mf-url', url);
     var id = anchor.getAttribute('data-mf-inline-id');
     if (id) {

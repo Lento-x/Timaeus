@@ -115,17 +115,15 @@
 
     var stripAttrs = ['data-mf-prefix','data-mf-box','data-mf-number','data-mf-gap','data-mf-list-gap','data-mf-before',
       'data-mf-quote-empty','data-mf-quote-tight','data-mf-quote-source','data-mf-quote-baseline',
-      'data-mf-quote-prefixes','data-mf-heading','data-mf-indent','data-mf-spacing',
+      'data-mf-quote-prefixes','data-mf-heading','data-mf-indent','data-mf-spacing','data-mf-relative','data-mf-tex',
       'data-mf-break', 'data-mf-inline-id', 'data-mf-open', 'data-mf-close', 'data-mf-sep', 'data-mf-ref', 'data-mf-ref-style', 'data-mf-ref-original', 'data-mf-link-source',
       'data-mf-row', 'data-mf-delimiter', 'data-mf-fn-source', 'data-mf-fn-part', 'data-mf-fn-initial', 'data-task-at', 'data-mf-autolink', 'data-mf-url-text', 'data-mf-url-abbreviated', 'data-mf-html-source', 'data-mf-html-fallback', 'data-mf-html-kind', 'data-mf-raw-open', 'data-mf-raw-close', 'data-mf-raw-html', 'data-mf-raw-br', 'data-mf-entity', 'data-mf-empty-link', 'data-mf-empty-hashes', 'contenteditable', 'spellcheck'];
     var els = div.querySelectorAll('*');
     for (var e = 0; e < els.length; e++) {
       var el = els[e];
       for (var a = 0; a < stripAttrs.length; a++) el.removeAttribute(stripAttrs[a]);
-      if (el.tagName === 'A' && el.hasAttribute('data-mf-url')) {
-        var customHref = el.getAttribute('data-mf-url');
-        if (customHref !== null) el.setAttribute('href', customHref);
-      }
+      // The live href/src already points to the actual resource. A relative
+      // spelling belongs in the Markdown payload only.
       el.removeAttribute('data-mf-url');
       if (el.classList) {
         el.classList.remove('mf-has-markers', 'mf-inline-context', 'mf-h-empty', 'mf-img-empty');

@@ -5,14 +5,8 @@
   const {markerOwner,visibleTextLength} = MF.editContent;
   const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE} = MF.inline;
 
-  Editor.prototype.linkUrl = function (anchor) {
-    var custom = anchor.getAttribute('data-mf-url');
-    if (custom !== null) return custom;
-    const original = MF.inline.originalLink(anchor);
-    if (original) return original.url;
-    var href = anchor.getAttribute('href') || '';
-    var base = this.ui.getBaseUrl() || '';
-    return base && href.indexOf(base) === 0 ? href.slice(base.length) : href;
+  Editor.prototype.linkUrl = Editor.prototype.imageUrl = function (el) {
+    return el ? MF.inline.sourceUrl(el,this.ui.getRenderOpts()) : '';
   };
 
   function cleanDelimiterVal(str) {
@@ -181,7 +175,7 @@
 
   function applySanitizedRawAttrs(el, rawTag, opts) {
     if (!el || !rawTag) return false;
-    var safe = (opts && opts.sanitize === false) ? rawTag : MF.sanitizeFragment(rawTag);
+    var safe = MF.sanitizeFragment(rawTag,opts);
     var probe = document.createElement('div');
     probe.innerHTML = safe;
     var parsed = probe.firstElementChild;
@@ -194,19 +188,10 @@
       if (nm === 'data-mf-inline-id' || nm === 'data-mf-raw-open' || nm === 'data-mf-raw-close' || nm === 'data-mf-raw-html') continue;
       el.removeAttribute(nm);
     }
-    for (var j = 0; j < parsed.attributes.length; j++) {
-      var attr = parsed.attributes[j];
-      if (el.tagName === 'IMG' && attr.name.toLowerCase() === 'src') {
-        var resolved = MF.inline.resolveUrl(attr.value, opts);
-        el.setAttribute('src', resolved);
-      } else {
-        el.setAttribute(attr.name, attr.value);
-      }
-    }
+    for (const attr of parsed.attributes) el.setAttribute(attr.name,attr.value);
     if (el.tagName === 'IMG') {
       var srcVal = parsed.getAttribute('src');
-      var resSrc = srcVal ? MF.inline.resolveUrl(srcVal, opts) : '';
-      el.classList.toggle('mf-img-empty', !srcVal || resSrc === '#');
+      el.classList.toggle('mf-img-empty', !srcVal || srcVal === '#');
     } else if (el.tagName === 'A' && el.hasAttribute('href')) {
       el.classList.add('mf-link');
     }
@@ -300,20 +285,6 @@
     return String(str == null ? '' : str).replace(/\u200b/g, '');
   }
 
-  Editor.prototype.imageUrl = function (img) {
-    if (!img) return '';
-    var custom = img.getAttribute('data-mf-url');
-    if (custom !== null) return custom;
-    var src = img.getAttribute('src') || '';
-    var opts = this.ui.getRenderOpts();
-    if (opts && opts.imageBases) {
-      for (var base of opts.imageBases) {
-        if (src.startsWith(base + '.assets/timaeus-')) return src.slice(base.length);
-      }
-    }
-    var baseUrl = this.ui.getBaseUrl() || '';
-    return baseUrl && src.indexOf(baseUrl) === 0 ? src.slice(baseUrl.length) : src;
-  };
 
   /* ====================================================================== *
    * Extended Muted Delimiter Creation, Sync & Removal

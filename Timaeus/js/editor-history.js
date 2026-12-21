@@ -232,6 +232,9 @@
       el.classList.remove('mf-has-markers', 'mf-inline-context', 'mf-comment-expanded');
       if (!el.classList.length) el.removeAttribute('class');
       clearMarkerDefaults(el);
+      // A directory change is not a text change. Recompute these addresses
+      // from their authored values when restoring a snapshot.
+      if (el.matches(MF.inline.resource)) el.removeAttribute(el.tagName === 'A' ? 'href' : 'src');
       if (el.matches('input.mf-task')) el.toggleAttribute('checked', el.checked);
       // Quote markers carry the serializer's per-paragraph depth, including
       // edited markers and empty lines. Only their editability is transient.
@@ -554,6 +557,7 @@
       this.removeTableTools(view);
       this._activeCell = null;
       restoreEntry(view,hist,entry);
+      MF.inline.refreshUrls(view,this.ui.getRenderOpts());
       view.querySelectorAll(RICH_FIXED_CONTENT).forEach(function (el) { el.contentEditable = 'false'; });
       this.normalizeRichView(view); // Rebuilds footnote anchors, comment collapse state, and table tools.
       if (this.prepareComments) this.prepareComments(view);

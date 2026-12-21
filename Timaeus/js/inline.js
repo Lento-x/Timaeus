@@ -30,11 +30,12 @@
     return isBlockedUrl(t) ? '#' : t;
   }
 
-  function sanitizeAttrs(s) {
+  function sanitizeAttrs(s,opts) {
     return s.replace(/[\s/]+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
       function (full, name, dq, sq, bare, offset) {
         if (offset < 2) return full;
-        if (/^on[a-z]/i.test(name)) return '';
+        const sanitize = opts?.sanitize !== false;
+        if (sanitize && /^on[a-z]/i.test(name)) return '';
         if (!/^(?:href|src|xlink:href|formaction|action|background|poster)$/i.test(name)) return full;
         var val = dq !== undefined ? dq : sq !== undefined ? sq : bare;
         if (val === undefined) return full;
@@ -42,28 +43,66 @@
                          .replace(/&#([0-9]+);?/g, function (_, d) { return String.fromCharCode(parseInt(d, 10)); })
                          .replace(/&colon;/g, ':').replace(/&(?:Tab|NewLine);/g, '')
                          .replace(/[\u0000-\u0020]/g, '');
-        if (isBlockedUrl(decoded)) return ' ' + name + '="#"';
+        if (isBlockedUrl(decoded)) return sanitize ? ' ' + name + '="#"' : full;
+        if (opts && /^(?:src|href)$/i.test(name) && /^<(?:img|a)(?=[\s/>])/i.test(s)) {
+          const url = decodeBasicEntities(val).trim().replace(/ /g,'%20');
+          if (isRelative(url)) return ' ' + urlAttribute(name,url,opts);
+        }
         return full;
       });
   }
 
-  function sanitizeFragment(html) {
+  function sanitizeFragment(html,opts) {
     return html.replace(/<!--[\s\S]*?-->|<\/?\s*([a-z][a-z0-9-]*)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*>/gi,
       function (tag, name) {
         if (!name) return tag;
-        return DANGEROUS.test(name) ? escapeHtml(tag) : sanitizeAttrs(tag);
+        if (DANGEROUS.test(name)) return opts?.sanitize === false ? tag : escapeHtml(tag);
+        return sanitizeAttrs(tag,opts);
       });
+  }
+
+  function isRelative(url) {
+    return !!url && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(url);
   }
 
   /** Resolve a relative reference against the document folder when known. */
   function resolveUrl(u, opts) {
     var s = safeUrl(u);
+    if (s !== '#' && typeof u === 'string' && u.includes(' ')) s = safeUrl(u.replace(/ /g,'%20'));
     if (opts && !opts.baseUrl && opts.imageBases && opts.imageBases.size && s.startsWith('.assets/timaeus-')) {
       return opts.imageBases.values().next().value + s;
     }
-    if (!opts || !opts.baseUrl) return s;
-    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\/|mailto:|tel:)/i.test(s)) return s;
+    if (!opts?.baseUrl || !isRelative(s)) return s;
     return opts.baseUrl.replace(/\/$/, '') + '/' + s.replace(/^\.\//, '');
+  }
+
+  // The browser needs a resolved address. Editing and Save As both need
+  // the spelling the author used, even if another folder is now current.
+  function urlAttribute(name,url,opts) {
+    const origin = isLiveRich(opts) && isRelative(url) ? ' data-mf-relative="'+escapeHtml(url)+'"' : '';
+    return name+'="'+escapeHtml(resolveUrl(url,opts))+'"'+origin;
+  }
+
+  function sourceUrl(el,opts) {
+    const label = el.getAttribute('data-mf-ref');
+    const ref = label && opts?.refs?.[MF.normalizeRefLabel(label)];
+    const written = el.getAttribute('data-mf-url') ?? ref?.url ?? el.getAttribute('data-mf-relative') ?? originalLink(el)?.url;
+    if (written != null) return written;
+    // Fallback for pasted nodes without Markdown metadata.
+    const url = el.getAttribute(el.tagName === 'IMG' ? 'src' : 'href') || '';
+    for (const base of opts?.imageBases || []) {
+      if (url.startsWith(base+'.assets/timaeus-')) return url.slice(base.length);
+    }
+    return opts?.baseUrl && url.startsWith(opts.baseUrl) ? url.slice(opts.baseUrl.length) : url;
+  }
+
+  const resource = ':is(a,img):is([data-mf-relative],[data-mf-url])';
+  function refreshUrls(root,opts) {
+    for (const el of root.querySelectorAll(resource)) {
+      const name = el.tagName === 'IMG' ? 'src' : 'href';
+      const resolved = resolveUrl(sourceUrl(el,opts),opts);
+      if (el.getAttribute(name) !== resolved) el.setAttribute(name,resolved);
+    }
   }
 
   // Live rendering, formatting commands, the toolbar and the serializer
@@ -225,21 +264,13 @@
   }
 
   function renderRawHtmlImg(rawTag, opts) {
-    var safe = (opts && opts.sanitize === false) ? rawTag : sanitizeFragment(rawTag);
+    var safe = sanitizeFragment(rawTag,opts);
     if (safe.charAt(safe.length - 1) !== '>') return '<span class="mf-inline-html-raw">' + escapeHtml(rawTag) + '</span>';
     var selfClose = /\/\s*>$/.test(safe);
     var body = selfClose ? safe.replace(/\/\s*>$/, '') : safe.slice(0, -1);
-    var hasSrc = false;
-    var emptySrc = true;
-    body = body.replace(/(\s+src\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i, function (full, pre, dq, sq, bare) {
-      hasSrc = true;
-      var origUrl = decodeBasicEntities(dq !== undefined ? dq : (sq !== undefined ? sq : (bare || '')));
-      var resolved = resolveUrl(origUrl, opts);
-      emptySrc = !origUrl || resolved === '#';
-      return pre + '"' + escapeHtml(resolved) + '"';
-    });
-    if (!hasSrc) emptySrc = true;
-    if (emptySrc) {
+    const src = /\s+src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i.exec(body);
+    const url = src && (src[1] ?? src[2] ?? src[3]);
+    if (!url || url === '#') {
       if (/\sclass\s*=\s*"([^"]*)"/i.test(body)) {
         body = body.replace(/(\sclass\s*=\s*")([^"]*)"/i, '$1$2 mf-img-empty"');
       } else if (/\sclass\s*=\s*'([^']*)'/i.test(body)) {
@@ -260,24 +291,40 @@
     return '<span class="mf-math mf-math-inline" title="'+escaped+'">'+escaped+'</span>';
   }
 
-  function image(alt, url, title, opts, refAttrs) {
+  function image(alt, url, title, opts, refAttrs, source) {
     if (opts && opts.forPlainText) return '<img alt="' + escapeHtml(alt) + '">';
     var resolved = resolveUrl(url, opts);
     var load = /^data:/i.test(resolved) ? '' : ' loading="lazy" decoding="async"';
     var emptyCls = isLiveRich(opts) && (!url || resolved === '#') ? ' mf-img-empty' : '';
     var urlAttr = isLiveRich(opts) && !refAttrs ? ' data-mf-url="' + escapeHtml(url) + '"' : '';
-    return '<img class="mf-img' + emptyCls + '"' + load + ' src="' + escapeHtml(resolved) + '" alt="' +
-           escapeHtml(alt) + '"' + titleAttr(title) + urlAttr + (refAttrs || '') + '>';
+    const src = refAttrs ? urlAttribute('src',url,opts) : 'src="' + escapeHtml(resolved) + '"';
+    return '<img class="mf-img' + emptyCls + '"' + load + ' ' + src + ' alt="' +
+           escapeHtml(alt) + '"' + titleAttr(title) + urlAttr + (refAttrs || source || '') + '>';
   }
 
   // The navigable href has already resolved "./". Keep spelling that
   // cannot be recovered from it, including brackets and title spacing.
-  const linkTarget = /(?<prefix>\(\s*<?)(?<url>[^\s>)]*)>?(?:\s+["'](?<title>[^"']*)["'])?\s*\)/;
+  const linkTarget = /(?<prefix>\(\s*)(?:<(?<angle>[^<>\r\n]*)>|(?<plain>[^\s<>)]*))(?:\s+(?:"(?<quoted>[^"]*)"|'(?<single>[^']*)'))?\s*\)/;
+  function linkParts({prefix,angle,plain,quoted,single}) {
+    return {prefix:prefix+(angle == null ? '' : '<'),url:angle ?? plain,title:quoted ?? single};
+  }
+  function directLink(m,src,at,opts) {
+    const img = m[0][0] === '!', {url,title} = linkParts(m.groups);
+    let source = '';
+    if (isLiveRich(opts)) {
+      const target = m[0].slice(m[1].length+(img ? 3 : 2));
+      if (target !== '('+url+')' || (!img && /^(?:\.\/|file:)/i.test(url))) {
+        source = ' data-mf-link-source="'+escapeHtml(target)+'"';
+      }
+    }
+    return img ? image(m[1],url,title,opts,null,source) : link(m[1],url,title,opts,source);
+  }
+
   function originalLink(el) {
     const raw = el.getAttribute('data-mf-link-source');
     const match = raw && linkTarget.exec(raw);
     if (!match || match[0] !== raw) return null;
-    const {prefix,url,title} = match.groups;
+    const {prefix,url,title} = linkParts(match.groups);
     return {url,title:title || '',target:edited => edited == null ? raw :
       prefix + edited + raw.slice(prefix.length + url.length)};
   }
@@ -290,8 +337,8 @@
       var label = emptySource || ('[](' + url + ')');
       emptyAttr = ' data-mf-empty-link="' + escapeHtml(label) + '"';
     }
-    return '<a class="mf-link" href="' + escapeHtml(resolveUrl(url, opts)) +
-           '" target="_blank" rel="noopener noreferrer"' + titleAttr(title) + emptyAttr + (attrs || '') + '>' +
+    return '<a class="mf-link" ' + urlAttribute('href',url,opts) +
+           ' target="_blank" rel="noopener noreferrer"' + titleAttr(title) + emptyAttr + (attrs || '') + '>' +
            content + '</a>';
   }
 
@@ -457,10 +504,7 @@
         return renderMath(m[1],opts);
       } },
 
-    { n: 'img', re: /!\[([^\]]*)\]\(\s*<?([^\s>)]*)>?(?:\s+["']([^"']*)["'])?\s*\)/y,
-      fn: function (m, src, at, opts) {
-        return image(m[1], m[2], m[3] || null, opts);
-      } },
+    { n: 'img', re: new RegExp(/!\[([^\]]*)\]/.source + linkTarget.source,'y'), fn: directLink },
 
     { n: 'refImg', re: /!\[((?:\\[\s\S]|[^\[\]\\])*)\](?:\[((?:\\[\s\S]|[^\[\]\\])*)\])?/y, fn: reference },
 
@@ -470,18 +514,7 @@
         return renderFootnoteRef(m[1]);
       } },
 
-    { n: 'link', re: new RegExp(/\[([^\]]*)\]/.source + linkTarget.source,'y'),
-      fn: function (m, src, at, opts) {
-        const {url,title} = m.groups;
-        let attrs = '';
-        if (isLiveRich(opts)) {
-          const target = m[0].slice(m[1].length+2);
-          if (target !== '('+url+')' || url.startsWith('./') || (opts.baseUrl && url.startsWith(opts.baseUrl))) {
-            attrs = ' data-mf-link-source="' + escapeHtml(target) + '"';
-          }
-        }
-        return link(m[1], url, title || null, opts, attrs);
-      } },
+    { n: 'link', re: new RegExp(/\[([^\]]*)\]/.source + linkTarget.source,'y'), fn: directLink },
 
     { n: 'refLink', re: /\[((?:\\[\s\S]|[^\[\]\\])*)\](?:\[((?:\\[\s\S]|[^\[\]\\])*)\])?/y, fn: reference },
 
@@ -567,7 +600,7 @@
               }
               if (htmlStack) htmlStack.push(tagLower);
               if (/^<u>$/i.test(m[0])) return m[0];
-              var safeOpen = opts.sanitize === false ? m[0] : sanitizeFragment(m[0]);
+              var safeOpen = sanitizeFragment(m[0],opts);
               if (safeOpen.charAt(safeOpen.length - 1) === '>') {
                 var closeAttr = matchClose.raw !== ('</' + tagLower + '>')
                   ? ' data-mf-raw-close="' + escapeHtml(matchClose.raw) + '"' : '';
@@ -588,7 +621,7 @@
             }
           }
         }
-        return opts && opts.sanitize === false ? m[0] : sanitizeFragment(m[0]);
+        return sanitizeFragment(m[0],opts);
       } }
   ];
 
@@ -740,7 +773,7 @@
 
   MF.inline = {
     formats, byTag, isLiveRich, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
-    render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl: resolveUrl, originalLink,
+    render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,
     PHRASING_HTML: PHRASING_HTML, DANGEROUS: DANGEROUS, VOID_HTML: VOID_HTML,

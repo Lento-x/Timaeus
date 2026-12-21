@@ -546,6 +546,13 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   }
   ok('reference links retain their own target rules',
     !I.render('[附录][a]',{...localLink,refs:{a:{url:'./附录.md'}}}).includes('data-mf-link-source'));
+  for (const mode of ['forExport','forClipboard']) {
+    const html=I.render('![图](<./图 册(一).png> "桥") [本地](<副册 A.md>) <img src="图 册.png">',
+      {...localLink,[mode]:true});
+    ok('all image and link spellings use the same folder in '+mode,
+      html.includes('src="file:///D:/books/图%20册(一).png"') && html.includes('src="file:///D:/books/图%20册.png"') &&
+      html.includes('href="file:///D:/books/副册%20A.md"') && !html.includes('data-mf-'),html);
+  }
   ok('image is lazy', I.render('![a](p.png)').includes('loading="lazy"'), I.render('![a](p.png)'));
   ok('bare url autolinked', I.render('see https://e.com/x now').includes('href="https://e.com/x"'));
   eq('two-space hard break trims dead spaces', I.render('a  \nb'), 'a<br>b');
@@ -1313,7 +1320,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       MF.inline.render('<span>甲</span></span>', { live: true }) ===
         '<span data-mf-raw-open="&lt;span&gt;">甲</span><span class="mf-inline-html-raw">&lt;/span&gt;</span>' &&
       MF.inline.render('<img src="a.png" width="200">', { live: true, baseUrl: 'file:///d:/doc/' }) ===
-        '<img src="file:///d:/doc/a.png" width="200" data-mf-raw-html="&lt;img src=&quot;a.png&quot; width=&quot;200&quot;&gt;">' &&
+        '<img src="file:///d:/doc/a.png" data-mf-relative="a.png" width="200" data-mf-raw-html="&lt;img src=&quot;a.png&quot; width=&quot;200&quot;&gt;">' &&
       MF.inline.render('<img alt="空">', { live: true }).includes('mf-img-empty'));
     // Serializer lossless round-trip for raw HTML <img>, <br data-mf-raw-br>, and [data-mf-raw-open] tags (including <b>, <i>, <code>, <a>)
     function mkEl(tag, attrs, children) {
@@ -1595,6 +1602,9 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       serializeInline(makeInlineEl('A','新',attrs)),'[新]'+target);
     eq('only the edited URL changes '+target,
       serializeInline(makeInlineEl('A','新',{...attrs,'data-mf-url':'./b.md'})),'[新]'+edited);
+    const image = {alt:'图',...attrs,'data-mf-url':'./b.md'};
+    eq('images preserve their own brackets and title spacing '+target,
+      serializeInline(makeInlineEl('IMG','',image)),'![图]'+edited);
   }
   eq('typing before a link leaves its unedited delimiters implicit',
     serializeInline(makeInlineEl('A','乙',{href:'./page','data-mf-open':'['})), '[乙](./page)');

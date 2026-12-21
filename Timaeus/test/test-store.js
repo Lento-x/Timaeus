@@ -347,6 +347,9 @@ test('pasted images survive first save and cross-directory copies without overwr
   const image = await images.paste(null, bytes, 'png');
   const md = '![图片](' + image.src + ')\n![手写](.assets/other.png)';
   await images.prepare(null, source, md);
+  const third = path.join(root,'加注释','手稿.md');
+  await images.prepare(source,third,"![岸](<./"+image.src+"> '标题')");
+  assert.deepEqual(await fs.readFile(path.join(path.dirname(third),image.src)),bytes);
   const second = path.join(root, 'new', 'copy.md');
   await images.prepare(source, second, md);
   await images.prepare(source, second, md);

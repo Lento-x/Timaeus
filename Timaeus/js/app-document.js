@@ -583,8 +583,14 @@
     }
     if (!r) return false;
     self.filePath = r.path || snapshot.path; self.fileName = r.name || snapshot.name;
+    const previousBase = self.baseUrl || '';
     self.baseUrl = self.computeBaseUrl(self.filePath);
     if (self.baseUrl) self._imageBases.add(self.baseUrl);
+    if (previousBase !== self.baseUrl && self.dom?.content) {
+      // A newer draft may already be active. Only change the resolved
+      // attributes on mounted elements, never replace its DOM or selection.
+      MF.inline.refreshUrls(self.dom.content,self.renderOpts());
+    }
     self.fileMtime = r.mtime == null ? (saveAs ? null : snapshot.mtime) : r.mtime;
     self.fileVersion = r.version || (saveAs ? null : snapshot.version);
     self.fileFormat = r.format || (saveAs ? null : snapshot.format);

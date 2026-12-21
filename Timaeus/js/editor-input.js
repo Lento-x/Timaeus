@@ -1010,7 +1010,7 @@
             if (/^<u>$/i.test(tok) && /^<\/u>$/i.test(matchClose.raw)) {
               hit = { name: 'underline', start: start, end: matchClose.end, html: '<u>' + innerHtml + '</u>' };
             } else {
-              var safeO = opts.sanitize === false ? tok : MF.sanitizeFragment(tok);
+              var safeO = MF.sanitizeFragment(tok,opts);
               var closeAttr = matchClose.raw !== ('</' + tagLow + '>')
                 ? ' data-mf-raw-close="' + MF.escapeHtml(matchClose.raw) + '"' : '';
               var openHtml = safeO.charAt(safeO.length - 1) === '>'

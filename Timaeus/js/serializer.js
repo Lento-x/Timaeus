@@ -69,16 +69,6 @@
     return ctx && ctx.table ? text.replace(/\|/g, '\\|') : text;
   }
 
-  function sourceUrl(value, ctx) {
-    var url = value || '';
-    if (ctx && ctx.imageBases) {
-      for (var base of ctx.imageBases) {
-        if (url.startsWith(base + '.assets/timaeus-')) return url.slice(base.length);
-      }
-    }
-    if (ctx && ctx.baseUrl && url.indexOf(ctx.baseUrl) === 0) return url.slice(ctx.baseUrl.length);
-    return url;
-  }
 
   function titleSuffix(node) {
     var title = node.getAttribute('title');
@@ -222,9 +212,11 @@
       var alt = clean(el.getAttribute('alt'));
       var imageRef = referenceMarkdown(el, alt.replace(/[\\[\]]/g, '\\$&'), '!');
       if (imageRef !== null) return imageRef;
-      var customImgUrl = el.getAttribute('data-mf-url');
-      var imgSrc = customImgUrl !== null ? customImgUrl : sourceUrl(el.getAttribute('src'), ctx);
-      return '![' + alt.replace(/\]/g, '\\]') + '](' + tablePipes(imgSrc, ctx) + titleSuffix(el) + ')';
+      const imgSrc = MF.inline.sourceUrl(el,ctx);
+      const target = MF.inline.originalLink(el);
+      const dest = target && target.title === (el.getAttribute('title') || '') ?
+        target.target(imgSrc) : '('+imgSrc+titleSuffix(el)+')';
+      return '![' + alt.replace(/\]/g, '\\]') + ']' + tablePipes(dest,ctx);
     }
     var rawOpen = el.getAttribute && el.getAttribute('data-mf-raw-open');
     if (rawOpen !== null) {
@@ -256,9 +248,8 @@
         }
         return referenceMarkdown(el, refContent, '');
       }
-      var href = sourceUrl(el.getAttribute('href'), ctx);
+      var href = MF.inline.sourceUrl(el,ctx);
       var customUrl = el.getAttribute('data-mf-url');
-      if (customUrl !== null) href = customUrl;
       var autolink = el.getAttribute('data-mf-autolink');
       var urlText = el.getAttribute('data-mf-url-text');
       if (autolink === 'angle') {

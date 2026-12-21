@@ -229,7 +229,7 @@
       }
       return opts && opts.sanitize === false ? raw : MF.sanitizeFragment(raw);
     }
-    var rendered = opts && opts.sanitize === false ? raw : MF.sanitizeFragment(raw);
+    var rendered = MF.sanitizeFragment(raw,opts);
     var liveRich = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText);
     var sanitizedOnly = (!opts || opts.sanitize !== false) &&
       /^ {0,3}<(?:script|style|textarea)(?:[\s>]|$)/i.test(raw) && !/<[a-zA-Z]/.test(rendered);
@@ -409,14 +409,14 @@
     if (opts && (opts.forExport || opts.forClipboard)) return '';
 
     var label = '<span class="mf-refdef-label"><span class="mf-refdef-bracket">[</span>' + esc(b.label) + '<span class="mf-refdef-bracket">]</span></span>';
-    var url = esc(inline.resolveUrl(b.url, opts));
     if (!b.isDataImg) {
       var title = b.title == null ? '' : '<span class="mf-refdef-title">' + esc(b.title) + '</span>';
       return '<div class="mf-refdef mf-refdef-link" contenteditable="false">' + label +
-             '<a class="mf-link mf-refdef-url" href="' + url + '" target="_blank" rel="noopener noreferrer">' +
+             '<a class="mf-link mf-refdef-url" ' + inline.urlAttribute('href',b.url,opts) + ' target="_blank" rel="noopener noreferrer">' +
              esc(b.url) + '</a>' + title + '</div>';
     }
 
+    var url = esc(inline.resolveUrl(b.url, opts));
     var codeLimit = 600;
     var sourceLength = MF.blockCharLen(li, b);
     var start = li.lineStart(b.start);

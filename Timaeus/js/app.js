@@ -191,7 +191,6 @@
         getMode: function () { return self.mode; },
         getRenderOpts: function () { return self.renderOpts(); },
         getSettings: function () { return self.settings; },
-        getBaseUrl: function () { return self.baseUrl; },
         isDocumentOpen: function () { return d.welcome.classList.contains('hidden'); },
         isModalOpen: function () { return !!self._modalResolve || self.isSettingsOpen() || !d.helpModal.classList.contains('hidden'); },
         isMenuOpen: function () { return !!self.openMenu; },
