@@ -364,11 +364,19 @@
     });
   };
 
-  App.prototype.commitActiveEdit = function () {
+  App.prototype.commitActiveEdit = function ({keepEditing = false} = {}) {
     if (this.sourcePane?.active) return this.sourcePane.commit();
     // A virtual selection can own an IME composition without an active block.
-    if (this.editor?.composing) return false;
-    return !this.editor || !this.editor.isEditing() || this.editor.commit(false);
+    const editor = this.editor;
+    if (editor?.composing) return false;
+    if (!editor?.isEditing()) return true;
+    // Saving and exporting need the latest text, but do not leave the page.
+    // Restore synchronously. The user can already be elsewhere when I/O ends.
+    if (keepEditing && !editor.hasUncommittedChanges()) return true;
+    const caret = keepEditing && this.dom.content?.contains(document.activeElement) && editor.navigationCaret();
+    if (!editor.commit(false)) return false;
+    if (caret) restorePosition(this,{caret});
+    return true;
   };
 
   App.prototype.serialize = function () {
@@ -381,6 +389,14 @@
   // Even if *both* live renders fail, CodeMirror must receive the new
   // revision before it can accept another keystroke.
   function restorePosition(app,receipt,fromSource) {
+    try { syncPosition(app,receipt,fromSource); }
+    catch (error) {
+      console.error('Position restoration failed',error);
+      app.toast('修改已保留，但无法恢复原来的输入位置。请重新选择位置。','error');
+    }
+  }
+
+  function syncPosition(app,receipt,fromSource) {
     if (fromSource) return;
     const pane = app.sourcePane?.active && app.sourcePane;
     if (pane) {
@@ -421,11 +437,7 @@
         this.toast('修改已保留，但视图刷新失败。请另存副本后重新打开。', 'error');
       }
     }
-    try { restorePosition(this,receipt,fromSource); }
-    catch (error) {
-      console.error('Position restoration failed',error);
-      this.toast('修改已保留，但无法恢复原来的输入位置。请重新选择位置。','error');
-    }
+    restorePosition(this,receipt,fromSource);
     try { this.reportEdit(receipt); }
     catch (error) {
       console.error('Edit notification failed', error);

@@ -100,7 +100,7 @@
 
   App.prototype._saveDocument = function (saveAs, silent) {
     if (silent && this._savePause) return Promise.resolve(false);
-    if (!this.commitActiveEdit()) return Promise.resolve(false);
+    if (!this.commitActiveEdit({keepEditing:true})) return Promise.resolve(false);
     var active = this._activeSave, queue = this._saveQueue;
     if (!saveAs) {
       // Merge only adjacent ordinary saves so Save As keeps its place in the queue.
@@ -150,7 +150,7 @@
   };
 
   App.prototype._writeSave = async function (request, queued) {
-    if (request.docId !== this._docId || (queued && !this.commitActiveEdit())) return false;
+    if (request.docId !== this._docId || (queued && !this.commitActiveEdit({keepEditing:true}))) return false;
     if (request.silent && this._savePause) return false;
     var self = this;
     if (!this.filePath) {

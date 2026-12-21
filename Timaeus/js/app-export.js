@@ -120,7 +120,7 @@ mark{background:var(--mark)}
   }
 
   App.prototype.buildExportHtml = function (options) {
-    if (!this.commitActiveEdit()) return null;
+    if (!this.commitActiveEdit({keepEditing:true})) return null;
     const body = MF.renderDocument(this.li,this.doc.blocks,{
       ...this.renderOpts(),live:false,forExport:true,anchorUrl:anchors(this),...options
     });

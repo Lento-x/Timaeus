@@ -479,6 +479,9 @@
   MF.snapshotQuoteParts = function (quote, lines, ctx) {
     MF.visitQuote(lines,ctx,quote,(b,node,depth,start,end,inner) => {
       if (!node) return;
+      // A text paragraph still owns a line if its last glyph is deleted.
+      // Only legacy bare markers may collapse into the separator next door.
+      if (b.type === 'paragraph') node.dataset.mfQuoteEmpty = '1';
       const normal = quotePrefixForDepth(depth);
       const prefixes = lines.slice(start,end).map((line,i) => line.slice(0,line.length-inner[b.start+i].length));
       if (prefixes.some(p => p && p !== normal)) node.dataset.mfQuotePrefixes = prefixes.join('\n');
