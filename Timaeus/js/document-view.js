@@ -4,7 +4,11 @@
 (function (global) {
   'use strict';
   const MF = global.MF;
-  const views = new WeakMap();
+  // A long scan can leave hundreds of thousands of live proxies. Growing
+  // one WeakMap then stalls the next unrelated keystroke. Spread stable
+  // block IDs over small tables without changing object identity or lifetime.
+  const blockViews = Array.from({length:64}, () => new WeakMap());
+  const nestedViews = new WeakMap();
 
   function deny() { throw new TypeError('Document view is read-only'); }
   const readOnly = {
@@ -22,6 +26,7 @@
 
   function view(value) {
     if (!value || typeof value !== 'object') return value;
+    const views = typeof value.id === 'number' ? blockViews[value.id & (blockViews.length-1)] : nestedViews;
     let result = views.get(value);
     if (!result) {
       result = new Proxy(value, readOnly);
