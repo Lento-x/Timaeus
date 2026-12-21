@@ -87,6 +87,34 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
       a.dom.content.querySelectorAll('blockquote li').length === 2 && !!a.dom.content.querySelector('.mf-footnote-def');
   },file,expected));
 
+  // Leave the live pane some scrollable bottom padding even on a short note.
+  // The whole source fits here, so its tighter line spacing must not move us.
+  const size = win.getContentSize();
+  win.setContentSize(1100,480);
+  await run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+  const short = await call(async raw => {
+    const a = window.__app, scroller = a.dom.scroller;
+    a.setMode('live');
+    await a.openText(raw,'短注.md',null);
+    a.editor.enter(0);
+    const walk = document.createTreeWalker(a.editor.activeView(),NodeFilter.SHOW_TEXT);
+    let text;
+    while ((text = walk.nextNode()) && !text.data.includes('引子甲')) {}
+    getSelection().setBaseAndExtent(text,2,text,1);
+    const y = () => getSelection().getRangeAt(0).getBoundingClientRect().top;
+    const before = y(), room = scroller.scrollHeight - scroller.clientHeight;
+    a.setMode('source');
+    const {height,clientHeight} = a.sourcePane.cm.getScrollInfo();
+    a.setMode('live');
+    const s = getSelection();
+    return {before,after:y(),room,fits:height <= clientHeight,reverse:s.anchorOffset > s.focusOffset,
+      text:s.toString(),clean:a.serialize() === raw && !a.dirty && !a.undoStack.length};
+  },raw);
+  rec('a short source pane cannot pull a visible reverse selection into the bottom padding',
+    short.room > 20 && short.fits && short.reverse && short.text === '子' && short.clean &&
+    Math.abs(short.after-short.before) < 2,short);
+  win.setContentSize(...size);
+
   // A caret touching a delimiter can mean inside or outside the style.
   for (const sample of [
     '> - [X] 甲**乙¦丙**[^注]丁', '> - 甲**¦乙丙**[^注]丁', '> - 甲**乙丙¦**[^注]丁',

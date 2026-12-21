@@ -207,10 +207,13 @@
       if (y != null) cm.scrollTo(null,cm.cursorCoords(null,'local').top - y);
     }
     livePosition() {
-      const cm = this.cm, {top,clientHeight} = cm.getScrollInfo();
+      const cm = this.cm, {top,height,clientHeight} = cm.getScrollInfo();
       const caret = cm.cursorCoords(null,'local');
       if (caret.bottom > top && caret.top < top + clientHeight) {
-        return {...bookmark(cm),y:caret.top-top,reading:this.reading};
+        // When the entire source fits, its line height dictates the caret's
+        // screen position. Keep the live view still if the target is visible.
+        const y = height > clientHeight ? caret.top-top : undefined;
+        return {...bookmark(cm),y,reading:this.reading};
       }
       if (cm.somethingSelected()) return bookmark(cm);
       const {line,ch} = cm.coordsChar({left:18,top:top+32},'local');
