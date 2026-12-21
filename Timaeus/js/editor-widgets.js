@@ -457,9 +457,9 @@
       if (!view.querySelector('.mf-mermaid')) view.innerHTML = '<div class="mf-mermaid" lang="mermaid"></div>';
       const box = view.querySelector('.mf-mermaid');
       try {
-        const result = await global.mermaid.render('mmd-live-' + this.viewport.nextMermaidId(),body);
+        const svg = await MF.renderDiagram('mmd-live-' + this.viewport.nextMermaidId(),body);
         if (!current() || !el.contains(box)) return;
-        box.innerHTML = result.svg;
+        box.innerHTML = svg;
         this.viewport.invalidate(idx);
       } catch (_) { /* An incomplete diagram can be edited further. */ }
     },220);

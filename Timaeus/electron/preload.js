@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('markflow', {
   read: (p, options) => ipcRenderer.invoke('doc:read', options?.preview ? { path: p, preview: true } : p),
   save: (p, text, expectedMtime, force, options) => ipcRenderer.invoke('doc:save', { ...options, path: p, text, expectedMtime, force }),
   saveAs: (defaultName, text, defaultPath, options) => ipcRenderer.invoke('doc:saveAs', { ...options, defaultName, text, defaultPath }),
-  export: (defaultName, text, filters) => ipcRenderer.invoke('doc:export', { defaultName, text, filters }),
+  export: (defaultName, text, filters, base) => ipcRenderer.invoke('doc:export', { defaultName, text, filters, base }),
   print: (html, title) => ipcRenderer.invoke('doc:print', { html, title }),
   pdf: (html, title, defaultName) => ipcRenderer.invoke('doc:pdf', { html, title, defaultName }),
   stat: (p) => ipcRenderer.invoke('doc:stat', p),

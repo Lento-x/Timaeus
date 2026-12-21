@@ -30,10 +30,10 @@
     for (var i = 0; i < bs.length; i++) {
       var b = bs[i];
       if (b.raw == null) b.raw = sub.sliceLines(b.start, b.end);
-      const tight = b.tight ? ' data-mf-quote-tight="1"' : '';
+      const tight = b.tight && inline.isLiveRich(opts) ? ' data-mf-quote-tight="1"' : '';
       if (b.type === 'blank') {
         if (preserveBlanks || (b.placeholder && opts?.live && !opts.forExport && !opts.forClipboard && !opts.forPlainText)) {
-          const attr = b.explicit && opts?.live ? ' data-mf-quote-empty="1"' : '';
+          const attr = b.explicit && inline.isLiveRich(opts) ? ' data-mf-quote-empty="1"' : '';
           out.push('<p class="mf-p"' + attr + tight + '><br></p>');
         }
         continue;
@@ -68,7 +68,8 @@
     if (lines.length < 2) return '<p class="mf-p">' + inline.render(lines[0] || '', opts) + '</p>';
     var aligns = alignments(lines[1]);
     var head = splitRow(lines[0]);
-    var h = ['<div class="mf-table-wrap"><table class="mf-table"><thead><tr>'];
+    const cols = opts?.forExport ? ' style="--columns:'+head.length+'"' : '';
+    var h = ['<div class="mf-table-wrap"><table class="mf-table"'+cols+'><thead><tr>'];
     for (var i = 0; i < head.length; i++) {
       var a = aligns[i] ? ' style="text-align:' + aligns[i] + '"' : '';
       h.push('<th' + a + '>' + inline.render(head[i], opts) + '</th>');
@@ -118,7 +119,7 @@
         var done = fragment.task.checked;
         var pos = mapped[fragment.task.line] + fragment.task.column;
         const title = lines[fragment.task.line].slice(fragment.task.marker.length);
-        const name = inlineText(title,{...opts,katex:false,onFootnoteRef:null}).trim() || '任务';
+        const name = inlineText(title,{...opts,katex:false,onFootnoteRef:null,forPlainText:true}).trim() || '任务';
         const label = ' aria-label="' + esc(name) + '"';
         task = opts && (opts.forClipboard || opts.forExport)
           ? '<input type="checkbox" disabled' + label + (done ? ' checked' : '') + '>'
@@ -168,11 +169,12 @@
     if (opts && opts.forClipboard) return '<pre><code>' + esc(body) + '</code></pre>';
     var lang = b.lang || '';
     if (lang === 'mermaid') {
-      return '<div class="mf-mermaid" lang="mermaid"><pre class="mf-pre cm-s-inner">' + esc(body) + '</pre></div>';
+      const source = '<pre class="mf-pre cm-s-inner">' + esc(body) + '</pre>';
+      return '<div class="mf-mermaid" lang="mermaid">' + (opts?.diagram ? opts.diagram(body,source) : source) + '</div>';
     }
-    var bar = '<div class="mf-code-bar"><span class="mf-code-lang">' + (lang ? esc(lang) : 'text') + '</span>' +
+    var bar = opts?.forExport ? '' : '<div class="mf-code-bar"><span class="mf-code-lang">' + (lang ? esc(lang) : 'text') + '</span>' +
               '<button type="button" class="mf-copy" data-copy="1">复制</button></div>';
-    var head = depth && !b.indented && MF.blockLinesT(li, b)[0];
+    var head = !opts?.forExport && depth && !b.indented && MF.blockLinesT(li, b)[0];
     var attr = head ? ' data-mf-fence="' + esc(head) + '"' : '';
     return '<div class="mf-code-wrap"' + attr + ' data-lang="' + esc(lang) + '">' + bar +
            '<pre class="mf-pre cm-s-inner md-fences"><code>' + MF.highlight(body, lang) + '</code></pre></div>';
@@ -185,13 +187,14 @@
   }
 
   function renderMathBody(raw,opts) {
+    const attr = opts?.forExport || opts?.forClipboard ? '' : ' data-mf-tex="'+esc(raw)+'"';
     if (opts && opts.katex && global.katex) {
       try {
-        return '<div class="mf-math-block" data-mf-tex="' + esc(raw) + '">' +
+        return '<div class="mf-math-block"' + attr + '>' +
                global.katex.renderToString(raw || '\\;', { throwOnError: false, displayMode: true }) + '</div>';
       } catch (e) { /* fall through to literal */ }
     }
-    return '<div class="mf-math-block mf-math-raw" data-mf-tex="' + esc(raw) + '" title="LaTeX source (KaTeX not loaded)">' + esc(raw) + '</div>';
+    return '<div class="mf-math-block mf-math-raw"' + attr + ' title="LaTeX source (KaTeX not loaded)">' + esc(raw) + '</div>';
   }
 
   /* --------------------------- raw html block --------------------------- */
@@ -484,9 +487,12 @@
     const mapped = childOffsets(sourceOffsets(li,b,offsets),source,fragment);
     var exportOnly = opts && (opts.forClipboard || opts.forExport);
     var body = renderLines(fragment.lines,opts,depth,false,mapped,!exportOnly,fragment);
-    var open = '<div class="mf-footnote-def" id="fn-' + id + '" data-fn-id="' + id + '"';
-    if (exportOnly) return open + '>' + body + '</div>';
-    return open + ' data-mf-fn-source="' + esc(JSON.stringify(raw)) + '">' +
+    var open = '<div class="mf-footnote-def" id="fn-' + id + '"';
+    if (exportOnly) {
+      const back = opts.noteLinks?.(b.footnoteId) || '';
+      return open + '><span>[' + id + ']</span><div>' + body + '</div>' + back + '</div>';
+    }
+    return open + ' data-fn-id="' + id + '" data-mf-fn-source="' + esc(JSON.stringify(raw)) + '">' +
       '<span class="mf-fn-label" contenteditable="false" title="[^' + id + ']:">[' + id + ']</span>' +
       '<div class="mf-fn-body">' + (body || '<p class="mf-p"><br></p>') + '</div>' +
       '<a class="mf-fn-back" href="#fnref-' + id + '" contenteditable="false" aria-label="返回脚注 ' + id + ' 的引用处" title="返回引用处">↩</a></div>';
@@ -638,6 +644,7 @@
   function renderDocument(li, blocks, opts) {
     opts = Object.assign({}, opts);
     if (opts.forExport === undefined) opts.forExport = true;
+    if (opts.forExport) opts.footnoteRefs ??= new Map();
     if (opts.refs === undefined) opts.refs = MF.collectRefDefs(li, blocks);
     var out = [];
     for (var i = 0; i < blocks.length; i++) {

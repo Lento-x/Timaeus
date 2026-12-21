@@ -183,11 +183,27 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
     }
   }
 
-  async function writeDestination(filePath, data, expectedMtime, document) {
-    const destination = path.resolve(filePath);
+  async function enqueue(destination,write) {
     const key = pathKey(destination);
     const previous = destinationWrites.get(key);
-    const pending = (previous ? previous.catch(() => {}) : Promise.resolve()).then(async () => {
+    const pending = (previous ? previous.catch(() => {}) : Promise.resolve()).then(write);
+    destinationWrites.set(key, pending);
+    try { return await pending; }
+    finally { if (destinationWrites.get(key) === pending) destinationWrites.delete(key); }
+  }
+
+  // The chosen file may change while the print page waits for its fonts
+  // or images. Publish against the version the user chose, even for PDF.
+  async function prepareExport(filePath,canPublish) {
+    const destination = path.resolve(filePath);
+    const observed = await observe(destination);
+    return data => enqueue(destination,() => atomicWrite(destination,
+      Buffer.isBuffer(data) ? data : Buffer.from(data),observed,canPublish));
+  }
+
+  async function writeDestination(filePath, data, expectedMtime, document) {
+    const destination = path.resolve(filePath);
+    return enqueue(destination,async () => {
       if (document?.metrics) document.metrics.stage = 'observe';
       const observed = await observe(destination,!!document);
       if (document && Object.hasOwn(document, 'expectedVersion')) {
@@ -208,7 +224,7 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
           if (err.code === 'ENOENT') return null;
           throw err;
         });
-        if (pathKey(sourcePath) === key || (observed && source?.ino &&
+        if (pathKey(sourcePath) === pathKey(destination) || (observed && source?.ino &&
             sameFile(source,observed.stat))) {
           return { code: 'lossy-encoding', error: '请选择与原文件不同的位置保存转换副本。' };
         }
@@ -235,12 +251,6 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
       if (saved.error) return saved;
       return { ...saved, format: { encoding, bom, ...describeEol(data), lossy: false } };
     });
-    destinationWrites.set(key, pending);
-    try {
-      return await pending;
-    } finally {
-      if (destinationWrites.get(key) === pending) destinationWrites.delete(key);
-    }
   }
 
   async function statDoc(p) {
@@ -252,7 +262,7 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
     }
   }
 
-  return { readDoc, writeDestination, statDoc, pathKey };
+  return { readDoc, writeDestination, prepareExport, statDoc, pathKey };
 }
 
 module.exports = { createDocumentStore };

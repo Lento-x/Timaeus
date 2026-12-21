@@ -1,5 +1,5 @@
 /*!
- * Timaeus - UI chrome, sidebar, settings, export, dialogs & menus
+ * Timaeus - UI chrome, sidebar, settings, dialogs & menus
  */
 (function (global) {
   'use strict';
@@ -14,7 +14,6 @@
   var THEME_NAMES = H.THEME_NAMES;
   var TYPORA_THEME_NAMES = { github: 'GitHub', newsprint: 'Newsprint', night: 'Night', pixyll: 'Pixyll', whitey: 'Whitey' };
 
-  var EXPORT_CSS = 'body{font-family:var(--prose-font);font-size:var(--font-size);line-height:var(--line-height);color:var(--fg);background-color:var(--bg);background-image:var(--bg-image);max-width:var(--line-width);margin:40px auto;padding:0 24px}body>*:first-child{margin-top:0}p{margin:0 0 1em}h1,h2,h3,h4,h5,h6{font-family:var(--heading-font);line-height:1.34;margin:1.7em 0 .6em}h1,h2{border-bottom:var(--heading-rule)}h1{font-size:var(--h1-size);padding-bottom:.28em;margin:calc(2.65 * var(--font-size)) 0 calc(1.1 * var(--font-size))}h2{font-size:var(--h2-size);padding-bottom:.22em;margin:calc(2.2 * var(--font-size)) 0 calc(1 * var(--font-size))}h3{font-size:var(--h3-size);margin:calc(1.85 * var(--font-size)) 0 calc(.8 * var(--font-size))}h4{font-size:var(--h4-size);margin:calc(1.65 * var(--font-size)) 0 calc(.72 * var(--font-size))}h5,h6{margin:calc(1.5 * var(--font-size)) 0 calc(.65 * var(--font-size))}h5{font-size:var(--h5-size)}h6{font-size:var(--h6-size);color:var(--muted)}h1+h2,h1+h3,h2+h3,h3+h4{margin-top:calc(1.15 * var(--font-size))}ul,ol{margin:1em 0 1.15em;padding-left:1.7em}li{margin:.36em 0}.mf-tight .mf-li{margin:.24em 0}.mf-tight .mf-li>.mf-p{margin:0}.mf-li>*:first-child{margin-top:0}.mf-li>*:last-child{margin-bottom:0}.mf-li-task{list-style:none;margin-left:-1.4em}.mf-li-task>p:first-of-type{display:inline;margin:0}code{font-family:var(--mono-font);background:var(--code-bg);border:1px solid var(--border);padding:.1em .38em;border-radius:5px;font-size:.88em}pre{background:var(--code-bg);border:1px solid var(--border);border-radius:var(--code-radius);padding:13px 15px;overflow:auto;margin:1.25em 0}pre code{background:none;border:none;padding:0}blockquote{border-left:var(--quote-border-w) solid color-mix(in srgb,var(--muted) 34%,transparent);margin:1.25em 0 1.25em .75em;padding:.22em 0 .22em 1.05em;color:inherit}blockquote>*:first-child{margin-top:0}blockquote>*:last-child{margin-bottom:0}blockquote>p{margin:.55em 0}table{border-collapse:collapse;width:100%;margin:1.25em 0}th,td{border:var(--table-border-w) solid var(--border);padding:7px 13px;min-width:3em;height:calc(1lh + 14px + var(--table-border-w))}thead tr{background:var(--table-head-bg,color-mix(in srgb,var(--fg) 7.5%,transparent))}th{background:transparent;font-weight:650}tbody tr:nth-child(odd){background:transparent}tbody tr:nth-child(even){background:var(--table-stripe,color-mix(in srgb,var(--fg) 5.5%,transparent))}img{max-width:100%}hr{border:none;border-top:2px solid var(--border);margin:1.85em 0}a{color:var(--accent);text-decoration:var(--link-underline)}mark{background:var(--mark)}.mf-code-bar,.mf-table-tools{display:none}.mf-hash{display:none}.mf-task{margin-right:.5em}.mf-fnref{font-size:.75em;line-height:0}.mf-fnref a{text-decoration:none}.mf-fnref a::before{content:"["}.mf-fnref a::after{content:"]"}.t-k{color:var(--tok-k);font-weight:600}.t-s{color:var(--tok-s)}.t-c{color:var(--tok-c);font-style:italic}.t-n{color:var(--tok-n)}.t-f{color:var(--tok-f)}.t-t{color:var(--tok-t)}.t-b{color:var(--tok-b)}.t-a{color:var(--tok-a)}.t-v{color:var(--tok-v)}.t-d{color:var(--tok-d)}.t-h{color:var(--tok-h);font-weight:600}.mf-frontmatter pre{white-space:pre-wrap}.mf-math-raw{font-family:var(--mono-font);text-align:left}@media print{body{margin:0;max-width:none}pre,blockquote,table{break-inside:avoid}}';
 
   var HELP_GROUPS = [
     {
@@ -1447,40 +1446,6 @@
     return this.refreshView();
   };
 
-  /* ---------------- export / print ---------------- */
-  App.prototype.buildExportHtml = function () {
-    if (!this.commitActiveEdit()) return null;
-    var body = MF.renderDocument(this.li, this.doc.blocks, Object.assign(this.renderOpts(), { forExport: true }));
-    var computed = getComputedStyle(document.documentElement);
-    var names = ['--prose-font', '--heading-font', '--mono-font', '--font-size', '--line-height', '--line-width', '--bg', '--bg-image', '--fg', '--muted', '--accent', '--border', '--code-bg', '--code-bar', '--quote', '--quote-border-w', '--heading-rule', '--h1-size', '--h2-size', '--h3-size', '--h4-size', '--h5-size', '--h6-size', '--mark', '--link-underline', '--table-border-w', '--code-radius', '--tok-k', '--tok-s', '--tok-c', '--tok-n', '--tok-f', '--tok-t', '--tok-b', '--tok-a', '--tok-v', '--tok-d', '--tok-h'];
-    var vars = names.map(function (name) { return name + ':' + computed.getPropertyValue(name).trim(); }).join(';');
-    var katex = body.indexOf('class="katex') < 0 ? '' : (PF.isElectron ? '<!-- MARKFLOW_KATEX -->' : '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">');
-    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + MF.escapeHtml(this.fileName) + '</title>' + katex +
-      '<style>:root{' + vars + '}</style><style>' + EXPORT_CSS + '</style></head><body class="markdown-body">' + body + '</body></html>';
-  };
-  App.prototype.exportHtml = async function () {
-    if (!this.blocks.length) { this.toast('没有可导出的内容'); return false; }
-    var name = this.fileName.replace(/\.[^.]+$/, '') + '.html', html = this.buildExportHtml(); if (html === null) return false;
-    var r = await PF.export(name, html, [{ name: 'HTML', extensions: ['html'] }]);
-    if (r && r.error) { this.toast('导出失败：' + r.error, 'error'); return false; }
-    if (r) { this.toast('已导出 ' + (r.name || name)); return true; }
-    return false;
-  };
-  App.prototype.exportPdf = async function () {
-    if (!this.blocks.length) { this.toast('没有可导出的内容'); return false; }
-    var name = this.fileName.replace(/\.[^.]+$/, '') + '.pdf', html = this.buildExportHtml(); if (html === null) return false;
-    var r = await PF.pdf(html, this.fileName, name);
-    if (r && r.error) { this.toast('导出失败：' + r.error, 'error'); return false; }
-    if (r) { this.toast('已导出 ' + (r.name || name)); return true; }
-    return false;
-  };
-  App.prototype.print = async function () {
-    if (!this.blocks.length) { this.toast('没有可打印的内容'); return false; }
-    var html = this.buildExportHtml(); if (html === null) return false;
-    var r = await PF.print(html, this.fileName);
-    if (r && r.error) { this.toast('打印失败：' + r.error, 'error'); return false; }
-    return !!(r && r.printed);
-  };
 
   /* ---------------- dialogs / chrome ---------------- */
   App.prototype.bindDialog = function () {

@@ -72,6 +72,7 @@
     if (opts && !opts.baseUrl && opts.imageBases && opts.imageBases.size && s.startsWith('.assets/timaeus-')) {
       return opts.imageBases.values().next().value + s;
     }
+    if (s.startsWith('#') && opts?.anchorUrl) return opts.anchorUrl(s);
     if (!opts?.baseUrl || !isRelative(s)) return s;
     return opts.baseUrl.replace(/\/$/, '') + '/' + s.replace(/^\.\//, '');
   }
@@ -122,8 +123,20 @@
   Object.freeze(formats);
   Object.freeze(byTag);
 
-  function renderFootnoteRef(label) {
+  function referenceId(label,n) {
+    return (n > 1 ? 'fnref:'+n+':' : 'fnref-') + label;
+  }
+
+  function renderFootnoteRef(label,opts) {
     var id = escapeHtml(label);
+    if (opts?.forPlainText) return id;
+    if (opts?.forExport || opts?.forClipboard) {
+      const refs = opts.footnoteRefs;
+      const n = (refs?.get(label) || 0) + 1;
+      refs?.set(label,n);
+      const target = refs ? ' id="'+referenceId(id,n)+'"' : '';
+      return '<sup class="mf-fnref"'+target+'><a href="#fn-'+encodeURIComponent(label)+'" aria-label="查看脚注 '+id+'">['+id+']</a></sup>';
+    }
     return '<sup class="mf-fnref" id="fnref-' + id + '" data-fn-id="' + id + '"><a href="#fn-' + id + '" draggable="false" aria-label="查看脚注 ' + id + '" title="单击编辑脚注引用 · Ctrl+点击跳转到脚注">' + id + '</a></sup>';
   }
 
@@ -337,8 +350,9 @@
       var label = emptySource || ('[](' + url + ')');
       emptyAttr = ' data-mf-empty-link="' + escapeHtml(label) + '"';
     }
+    const target = opts?.forExport && url.startsWith('#') ? '' : ' target="_blank" rel="noopener noreferrer"';
     return '<a class="mf-link" ' + urlAttribute('href',url,opts) +
-           ' target="_blank" rel="noopener noreferrer"' + titleAttr(title) + emptyAttr + (attrs || '') + '>' +
+           target + titleAttr(title) + emptyAttr + (attrs || '') + '>' +
            content + '</a>';
   }
 
@@ -351,7 +365,7 @@
     // Consume both bracket pairs together, even if the first label could
     // resolve on its own or the second pair resembles another inline token.
     if (!def) return style === 'shortcut' ? null : escapeHtml(m[0]);
-    var attrs = opts.forClipboard || opts.forPlainText ? '' :
+    var attrs = opts.forClipboard || opts.forPlainText || opts.forExport ? '' :
       ' data-mf-ref="' + escapeHtml(label) + '" data-mf-ref-style="' + style + '"';
     if (m[0].charAt(0) === '!') {
       return image(m[1].replace(/\\([\\[\]])/g, '$1'), def.url, def.title, opts, attrs);
@@ -511,7 +525,7 @@
     { n: 'fnref', re: /\[\^([^\]\s]+)\](?!:)/y,
       fn: function (m, src, at, opts) {
         if (opts?.onFootnoteRef) opts.onFootnoteRef(m[1]);
-        return renderFootnoteRef(m[1]);
+        return renderFootnoteRef(m[1],opts);
       } },
 
     { n: 'link', re: new RegExp(/\[([^\]]*)\]/.source + linkTarget.source,'y'), fn: directLink },
@@ -772,6 +786,7 @@
   }
 
   MF.inline = {
+    referenceId,
     formats, byTag, isLiveRich, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,

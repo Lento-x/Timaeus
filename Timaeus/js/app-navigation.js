@@ -121,6 +121,8 @@
     return true;
   };
 
+  MF.headingSlug = text => text.toLowerCase().replace(/\s+/g,'-');
+
   // Only a real definition/reference is a target. A matching string in a
   // code example or in a disabled extension must never steal a jump.
   function anchorIndex(app,anchor) {
@@ -140,10 +142,9 @@
         if (MF.renderBlock(app.li,b,opts,0).includes(renderedId)) return i;
       }
     }
-    const slug = s => s.toLowerCase().replace(/\s+/g,'-');
     let name;
-    try { name = slug(decodeURIComponent(anchor)); } catch (_) { return -1; }
-    return app.outline.find(h => slug(h.text || '') === name)?.idx ?? -1;
+    try { name = MF.headingSlug(decodeURIComponent(anchor)); } catch (_) { return -1; }
+    return app.outline.find(h => MF.headingSlug(h.text || '') === name)?.idx ?? -1;
   }
 
   App.prototype.scrollToAnchor = function (anchor) {

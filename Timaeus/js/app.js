@@ -343,6 +343,16 @@
     if (b.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el, b, i);
   };
 
+  // The diagram library leaves a temporary error drawing in the document
+  // on some parse failures. Give each render its own disposable host.
+  MF.renderDiagram = async function (id,body) {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;inset:0;overflow:hidden';
+    document.body.appendChild(host);
+    try { return (await global.mermaid.render(id,body,host)).svg; }
+    finally { host.remove(); }
+  };
+
   App.prototype.renderMermaid = function (el, b, i) {
     var self = this;
     var box = el.querySelector('.mf-mermaid'); if (!box || !global.mermaid) return;
@@ -353,9 +363,9 @@
     box._renderId = renderId;
     const current = () => box._renderId === renderId && el.contains(box) &&
       self.virt.getMountedElement(Number(el.dataset.idx)) === el && el.dataset.id === String(b.id);
-    Promise.resolve().then(function () { return global.mermaid.render(renderId, body); }).then(function (r) {
+    MF.renderDiagram(renderId,body).then(function (svg) {
       if (!current()) return;
-      box.innerHTML = r.svg;
+      box.innerHTML = svg;
     }).catch(function () {
       if (!current()) return;
       if (!box.querySelector('.mf-diagram-error')) {
@@ -733,6 +743,7 @@
     require('./app-navigation.js');
     require('./app-recovery.js');
     require('./outline.js');
+    require('./app-export.js');
     require('./app-chrome.js');
   }
 })(typeof window !== 'undefined' ? window : globalThis);

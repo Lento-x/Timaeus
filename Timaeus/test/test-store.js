@@ -331,6 +331,36 @@ test('never clean up a displaced version when replacement is interrupted',async 
   assert.deepEqual(await fs.readdir(path.dirname(file)),[path.basename(result.recoveryPath)]);
 });
 
+test('an export snapshot protects an existing, newly created, changed or newly claimed target', async t => {
+  const store = createDocumentStore();
+  const file = await fixture(t, 'before');
+  let allowed = true;
+  const choose = () => store.prepareExport(file,() => allowed);
+  const older = await choose();
+  const write = await store.writeDestination(file,'latest');
+  assert.equal(write.bytes,6);
+  assert.equal((await older(Buffer.from('%PDF'))).code,'external-modified');
+  assert.equal(await fs.readFile(file,'utf8'),'latest');
+
+  const lost = await choose();
+  await fs.unlink(file);
+  assert.equal((await lost('stale')).code,'external-modified');
+  const empty = await choose();
+  await fs.writeFile(file,'new');
+  assert.equal((await empty('stale')).code,'external-modified');
+
+  const prior = await choose();
+  allowed = false;
+  assert.equal((await prior('stale')).code,'window-expired');
+  assert.equal(await fs.readFile(file,'utf8'),'new');
+  allowed = true;
+  const current = await choose();
+  const bytes = Buffer.from([0,37,80,68,70,255]);
+  assert.equal((await current(bytes)).bytes,bytes.length);
+  assert.deepEqual(await fs.readFile(file),bytes);
+  assert.deepEqual(await fs.readdir(path.dirname(file)),[path.basename(file)]);
+});
+
 test('expired publisher leaves disk untouched and removes the temporary file', async t => {
   const file = await fixture(t, 'before');
   const result = await createDocumentStore().writeDestination(file, 'after', null, { canPublish: () => false });

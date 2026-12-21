@@ -4,12 +4,13 @@ const { ipcMain, dialog, shell, app, BrowserWindow, clipboard } = require('elect
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 const os = require('os');
 const { randomUUID } = require('crypto');
 const { createDocumentStore } = require('./document-store');
 const { registerDocumentIPC } = require('./document-ipc');
 const store = createDocumentStore();
-const { writeDestination, statDoc, pathKey } = store;
+const { statDoc, pathKey } = store;
 
 let onRecentChange = null;
 let trackRecent = true;
@@ -188,15 +189,43 @@ async function prepareHtml(html) {
   return html.replace('<!-- MARKFLOW_KATEX -->', '<style>' + await katexCssPromise + '</style>');
 }
 
+// Only the renderer's per-export base is substituted. Relative URL tails
+// already contain the original escaping, query and fragment.
+function rebaseHtml(html,file,base) {
+  if (!base || !/^timaeus-[a-f0-9-]{36}\/$/.test(base.marker)) return html;
+  const folder = fileURLToPath(base.url);
+  const rel = path.relative(path.dirname(file),folder);
+  const prefix = path.isAbsolute(rel)
+    ? pathToFileURL(folder).href.replace(/\/?$/, '/').replace(/&/g,'&amp;')
+    : rel ? rel.split(path.sep).map(encodeURIComponent).join('/')+'/' : './';
+  return html.replaceAll(base.marker,() => prefix);
+}
+
+async function exportWriter(file,owner) {
+  function available() {
+    if (windowManager?.findWindowByFile?.(file)) {
+      throw new Error('目标文件正在 Timaeus 中打开。请换一个导出文件名，原稿未改动。');
+    }
+    return owner && !owner.isDestroyed();
+  }
+  available();
+  const write = await store.prepareExport(file,available);
+  return async data => {
+    const result = await write(data);
+    if (result.error) return result;
+    return { path:file, name:path.basename(file), bytes:result.bytes };
+  };
+}
+
 async function printHtml(html, title, toPdf, defaultName, parentWin) {
-  let outputPath = null;
+  let write;
   if (toPdf) {
     const res = await dialog.showSaveDialog(parentWin || win(), {
       title: '导出 PDF', defaultPath: defaultName || (title || 'document') + '.pdf',
       filters: [{ name: 'PDF 文档', extensions: ['pdf'] }]
     });
     if (res.canceled || !res.filePath) return null;
-    outputPath = res.filePath;
+    write = await exportWriter(res.filePath,parentWin);
   }
   html = await prepareHtml(html);
   const tmp = path.join(os.tmpdir(), 'markflow-print-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2) + '.html');
@@ -206,26 +235,28 @@ async function printHtml(html, title, toPdf, defaultName, parentWin) {
     preload: path.join(__dirname, 'print-preload.js')
   } });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  let ready, timer;
-  const imagesReady = new Promise(resolve => { ready = resolve; });
-  function onReady(event) {
-    if (!w.isDestroyed() && event.sender === w.webContents && event.senderFrame === w.webContents.mainFrame) ready();
+  let ready, failed, timer;
+  const imagesReady = new Promise((resolve,reject) => { ready = resolve; failed = reject; });
+  function onReady(event,missing) {
+    if (w.isDestroyed() || event.sender !== w.webContents || event.senderFrame !== w.webContents.mainFrame) return;
+    ready(missing ? missing+' 张图片未能加载，请检查文件路径或网络。' : '');
   }
   ipcMain.on('print:ready', onReady);
   try {
-    await w.loadFile(tmp);
-    // Keep the existing five-second upper bound for unavailable images.
-    timer = setTimeout(ready, 5000);
-    await imagesReady;
+    // Waiting for the load event first can block indefinitely on a remote
+    // image. Start the resource deadline when the document is parsed.
+    w.webContents.once('dom-ready',() => {
+      timer = setTimeout(() => ready('部分资源加载超时，请核对图片和公式。'),5000);
+    });
+    w.loadFile(tmp).catch(failed);
+    const warning = await imagesReady;
     if (toPdf) {
       const data = await w.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
-      const result = await writeDestination(outputPath, data);
-      if (result.error) return result;
-      return { path: outputPath, name: path.basename(outputPath), bytes: result.bytes };
+      return { ...await write(data), warning };
     }
     return await new Promise((resolve, reject) => {
       w.webContents.print({ printBackground: true }, (success, reason) => {
-        if (success || /cancel/i.test(reason || '')) resolve({ printed: success, cancelled: !success });
+        if (success || /cancel/i.test(reason || '')) resolve({ printed: success, cancelled: !success, warning });
         else reject(new Error(reason || '打印失败'));
       });
     });
@@ -260,12 +291,11 @@ function registerHandlers(options) {
   registerDocumentIPC({ recovery, recoveryEnabled,
     images, handle, senderWin, dialog, windowManager, store, addRecent });
   handle('doc:export', async (a, e) => {
-    const r = await dialog.showSaveDialog(senderWin(e), { title: '导出', defaultPath: a.defaultName || 'document.html', filters: a.filters || [{ name: 'HTML 网页', extensions: ['html'] }] });
+    const owner = senderWin(e);
+    const r = await dialog.showSaveDialog(owner, { title: '导出', defaultPath: a.defaultName || 'document.html', filters: a.filters || [{ name: 'HTML 网页', extensions: ['html'] }] });
     if (r.canceled || !r.filePath) return null;
-    const html = await prepareHtml(a.text);
-    const result = await writeDestination(r.filePath, html);
-    if (result.error) return result;
-    return { path: r.filePath, name: path.basename(r.filePath), bytes: result.bytes };
+    const write = await exportWriter(r.filePath,owner);
+    return write(await prepareHtml(rebaseHtml(a.text,r.filePath,a.base)));
   });
   handle('doc:print', async (a, e) => printHtml(a.html, a.title, false, null, senderWin(e)));
   handle('doc:pdf', async (a, e) => printHtml(a.html, a.title, true, a.defaultName, senderWin(e)));

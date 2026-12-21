@@ -27,7 +27,7 @@ const ENTRY_SCRIPTS = [
   'js/find-replace.js', 'js/document-session.js', 'js/desktop-requests.js',
   'node_modules/codemirror/lib/codemirror.js', 'node_modules/codemirror/mode/xml/xml.js',
   'node_modules/codemirror/mode/markdown/markdown.js', 'node_modules/codemirror/addon/selection/active-line.js',
-  'js/source-pane.js', 'js/app.js', 'js/document-view.js', 'js/app-document.js', 'js/app-navigation.js', 'js/app-recovery.js', 'js/outline.js', 'js/app-chrome.js',
+  'js/source-pane.js', 'js/app.js', 'js/document-view.js', 'js/app-document.js', 'js/app-navigation.js', 'js/app-recovery.js', 'js/outline.js', 'js/app-export.js', 'js/app-chrome.js',
   'js/extra entry.js',
 ];
 const ENTRY_FILES = [...ENTRY_SCRIPTS, 'node_modules/katex/dist/katex.min.css',

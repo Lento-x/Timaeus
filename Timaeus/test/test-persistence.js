@@ -429,6 +429,23 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.equal((await save(file, 'fresh', winner.mtime)).ok, true);
   });
 
+  await t.test('HTML and PDF cannot overwrite manuscripts already open in this or a second window', async t => {
+    const file = path.join(dir, '两岸 #.md'), peer = manager.createWindow();
+    const original = '两岸猿声啼不住。\r\n';
+    await fsp.writeFile(file,original);
+    try {
+      manager.setWindowFile(peer,{path:file,dirty:true});
+      t.mock.method(dialog,'showSaveDialog',async () => ({filePath:alias(file),canceled:false}));
+      for (const owner of [blank,peer]) {
+        for (const channel of ['doc:export','doc:pdf']) {
+          const result = await invoke(channel,{text:'html',html:'pdf'},owner);
+          assert.match(result.error,/换一个导出文件名/);
+        }
+      }
+      assert.equal(await fsp.readFile(file,'utf8'),original);
+    } finally { peer.destroy(); }
+  });
+
   await t.test('Save As and export serialize with saves to the same destination', { timeout: 3000 }, async t => {
     const file = path.join(dir, 'destination.md');
     await fsp.writeFile(file, 'original');
