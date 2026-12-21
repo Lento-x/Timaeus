@@ -1064,6 +1064,15 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   }
   const mZero = FR.compileMatcher('a*', { regex: true });
   eq('find zero-length regex terminates safely', FR.findInText('baab', mZero).map(x => x.text).join(','), 'aa');
+  const bridge = FR.compileMatcher('桥(.)', {regex:true}), name = '桥𠮷岸，桥😀上';
+  const people = FR.findInText(name,bridge);
+  eq('a capture keeps the whole character and the original UTF-16 offsets',
+    people.map(m => [m.offset,m.length,m.text].join('/')).join(','),'0/3/桥𠮷,5/3/桥😀');
+  eq('one replacement reuses the Unicode capture',FR.expandReplacement(name,people[0],'河【$1】',bridge),'河【𠮷】');
+  eq('a stale capture cannot be expanded against different text',FR.expandReplacement('桥😀岸',people[0],'河【$1】',bridge),null);
+  eq('all replacements use the same captures',FR.replaceAllInText(name,'河【$1】',bridge).text,'河【𠮷】岸，河【😀】上');
+  eq('zero-width matches advance past astral characters',FR.findInText('𠮷aa😀',mZero).map(x => x.offset).join(','),'2');
+  eq('zero-width replacements leave surrounding characters intact',FR.replaceAllInText('𠮷aa😀','中',mZero).text,'𠮷中😀');
   const mCap = FR.compileMatcher('v(\\d+)\\.(\\d+)', { regex: true });
   const capHits = FR.findInText('v1.2 and v3.4', mCap);
   eq('regex expand capture groups', FR.expandReplacement('v1.2 and v3.4', capHits[0], 'ver-$1_$2', mCap), 'ver-1_2');

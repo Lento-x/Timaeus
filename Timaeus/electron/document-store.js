@@ -213,6 +213,11 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
         return { code: 'lossy-encoding', error: '原始字节无法无损解码，请另存为 UTF-8 副本。' };
       }
 
+      // Buffer.from silently substitutes U+FFFD in UTF-8. UTF-16 would
+      // write the lone surrogate and fail our own lossless read on reopen.
+      if (!data.isWellFormed()) {
+        return {code:'invalid-text',error:'稿件中有不完整的字符。请撤销最近的修改或重新输入该字符，原文件未改动。'};
+      }
       const { encoding = 'utf8', bom = false } = convertedCopy ? {} : format || targetFormat || {};
       const output = encodeText(data, { encoding, bom });
       const saved = await atomicWrite(destination, output, observed, document.canPublish, document.metrics);

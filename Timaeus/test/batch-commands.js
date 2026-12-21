@@ -4,6 +4,30 @@
 // Exercise the same controller and renderer as the toolbar without sleeps.
 module.exports = async function ({run,rec}) {
   const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
+  for (const mode of ['live','source']) for (const all of [false,true]) {
+    const row = await call(async (mode,all) => {
+      const a = window.__app, raw = '桥𠮷岸。\r\n\r\n> 桥😀上。  \n';
+      const expected = raw.replace('桥𠮷','河【𠮷】').replace('桥😀',all ? '河【😀】' : '桥😀');
+      await a.openText(raw,'桥.md',null);
+      a.setMode(mode);
+      a.openFind(true);
+      a.finder.useRegex = true;
+      a.dom.findInput.value = '桥(.)';
+      a.dom.replaceInput.value = '河【$1】';
+      a.runFind(a.dom.findInput.value,{jump:true,sync:true});
+      const hits = a.finder.matches.map(m => m.text);
+      const count = all ? await a.replaceAll() : Number(a.replaceOne());
+      a.closeFind();
+      a.finder.useRegex = false;
+      const edited = a.serialize();
+      const replay = a.undo() && a.serialize() === raw && a.redo() && a.serialize() === expected;
+      a.setMode('live');
+      return {hits,count,edited,expected,replay};
+    },mode,all);
+    rec(mode+' Unicode capture '+(all?'all':'once')+' and replay',
+      row.hits.join(',') === '桥𠮷,桥😀' && row.count === (all?2:1) &&
+      row.edited === row.expected && row.replay,row);
+  }
   const cases = ['escape','button','query','replacement','draft','source','undo','open','apply'];
   for (const action of cases) {
     const row = await call(async action => {

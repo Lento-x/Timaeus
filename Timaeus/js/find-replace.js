@@ -68,7 +68,9 @@
     var cs = !!opts.caseSensitive;
     var word = !!opts.wholeWord;
     var isRegex = !!opts.regex;
-    var flags = cs ? 'g' : 'gi';
+    // Unicode matching consumes both halves of a supplementary character.
+    // Offsets remain UTF-16 indices, as used by the document and DOM.
+    var flags = cs ? 'gu' : 'giu';
     var pattern = isRegex ? q : escapeRegex(q);
     if (word) {
       if (isRegex) {
@@ -97,20 +99,25 @@
     }
   }
 
+  // Both scans consume the expression to the end. Skip zero-width matches
+  // by a whole code point so Unicode mode cannot step back onto the same hit.
+  function nextMatch(text,re) {
+    let m;
+    while ((m = re.exec(text)) && !m[0]) {
+      re.lastIndex += text.codePointAt(re.lastIndex) > 0xffff ? 2 : 1;
+    }
+    return m;
+  }
+
   /** Find all non-empty matches of a compiled matcher inside a string. */
   function findInText(text, matcher) {
     var out = [];
     if (!text || !matcher || matcher.empty || matcher.error || !matcher.regex) return out;
-    var re = matcher.regex;
+    const re = matcher.regex;
     re.lastIndex = 0;
-    var m, occ = 0;
-    while ((m = re.exec(text)) !== null) {
-      if (!m[0].length) {
-        re.lastIndex++;
-        if (re.lastIndex > text.length) break;
-        continue;
-      }
-      out.push({ offset: m.index, length: m[0].length, text: m[0], occurrence: occ++ });
+    let m;
+    while ((m = nextMatch(text,re))) {
+      out.push({ offset: m.index, length: m[0].length, text: m[0], occurrence: out.length });
     }
     return out;
   }
@@ -142,22 +149,16 @@
     });
   }
 
-  /** Compute the exact replacement string for a single match in rawText. */
+  /** Recheck the original context before expanding captures. A stale hit
+   * must never fall back to a match against just the selected substring. */
   function expandReplacement(rawText, match, replacement, matcher) {
-    var rep = replacement == null ? '' : String(replacement);
-    if (!matcher || !matcher.isRegex) return rep;
-    try {
-      var sticky = new RegExp(matcher.source, (matcher.caseSensitive ? '' : 'i') + 'y');
-      sticky.lastIndex = match.offset;
-      var m = sticky.exec(rawText);
-      if (m) return expandRegexTemplate(rawText, m, rep);
-    } catch (_) {}
-    try {
-      var single = new RegExp(matcher.source, matcher.caseSensitive ? '' : 'i');
-      var m2 = single.exec(rawText.slice(match.offset, match.offset + match.length));
-      if (m2) return expandRegexTemplate(rawText.slice(match.offset, match.offset + match.length), m2, rep);
-    } catch (_) {}
-    return rep;
+    const exact = new RegExp(matcher.source,matcher.flags.replace('g','y'));
+    exact.lastIndex = match.offset;
+    const found = exact.exec(rawText);
+    if (!found || found.index !== match.offset || !match.length ||
+        found[0].length !== match.length || found[0] !== match.text) return null;
+    const rep = String(replacement ?? '');
+    return matcher.isRegex ? expandRegexTemplate(rawText,found,rep) : rep;
   }
 
   /** Replace all non-empty matches in rawText and return { text, count }. */
@@ -166,17 +167,13 @@
       return { text: rawText, count: 0 };
     }
     var rep = replacement == null ? '' : String(replacement);
-    var re = new RegExp(matcher.source, matcher.flags);
     var out = '';
     var lastEnd = 0;
     var count = 0;
-    var m;
-    while ((m = re.exec(rawText)) !== null) {
-      if (!m[0].length) {
-        re.lastIndex++;
-        if (re.lastIndex > rawText.length) break;
-        continue;
-      }
+    const re = matcher.regex;
+    re.lastIndex = 0;
+    let m;
+    while ((m = nextMatch(rawText,re))) {
       out += rawText.slice(lastEnd, m.index);
       out += matcher.isRegex ? expandRegexTemplate(rawText, m, rep) : rep;
       lastEnd = m.index + m[0].length;
@@ -1194,17 +1191,11 @@
 
     var b = doc.getBlock(idx);
     var oldRaw = doc.getBlockText(b);
-    var matcher = this.matcher;
-    var exact = new RegExp(matcher.source, (matcher.caseSensitive ? '' : 'i') + 'y');
-    exact.lastIndex = match.offset;
-    var found = exact.exec(oldRaw);
-    if (!found || found.index !== match.offset || !match.length ||
-        found[0].length !== match.length || found[0] !== match.text) {
+    const replacement = expandReplacement(oldRaw,match,d.replaceInput?.value,this.matcher);
+    if (replacement === null) {
       this.runFind(q, { jump: false, sync: true, anchor: { blockId: b.id, offset: 0 } });
       return false;
     }
-    var rep = d.replaceInput ? (d.replaceInput.value || '') : '';
-    var replacement = matcher.isRegex ? expandRegexTemplate(oldRaw, found, rep) : rep;
     var newRaw = oldRaw.slice(0, match.offset) + replacement + oldRaw.slice(match.offset + match.length);
 
     this._suppressEditRefind = true;

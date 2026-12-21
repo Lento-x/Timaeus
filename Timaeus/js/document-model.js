@@ -893,29 +893,34 @@
       this.partitionEpoch === epoch && this.changeSeq === seq;
     var plans = [], total = 0, shift = 0, lineShift = 0, structural = 0;
     let sameLines = true;
-    // Callers see the index after prior local replacements. Shared boundaries
-    // are deliberately resolved only after the final callback.
-    for (var i = 0; i < this.blocks.length; i++) {
-      if (i && i % 512 === 0) {
-        yield 0.8*i/this.blocks.length;
+    // Search and replace must skip the same blocks. Scan a page without
+    // suspending in the middle of a callback or reparsing its neighbours.
+    const scan = (start,end) => {
+      for (let i = start; i < end; i++) {
+        const raw = this.searchTextAt(i);
+        if (raw == null) continue;
+        const b = this.blocks[i], res = replaceBlock(raw,b,i+shift);
+        if (!res?.count || typeof res.text !== 'string' || res.text === raw) continue;
+        const base = this.sourceLines.prefix(i) + lineShift;
+        const plain = this._plainReplacement(i,1,res.text,base);
+        const local = plain || (res.text ? MF.relex(res.text,base,false,this.syntax) : [createEmptyParagraph(base)]);
+        local[0].id = b.id;
+        plans.push({idx:i,blocks:local,needsContext:!plain,line:base});
+        if (!plain) structural++;
+        total += res.count;
+        shift += local.length - 1;
+        lineShift -= this.sourceLines.get(i);
+        for (const part of local) lineShift += newlineCount(this.li,part);
+        if (lineShift) sameLines = false;
+      }
+    };
+    const length = this.blocks.length;
+    for (let start = 0; start < length; start += 512) {
+      if (start) {
+        yield 0.8*start/length;
         if (!current()) return null;
       }
-      var b = this.blocks[i];
-      if (!b || b.type === 'blank' || b.empty) continue;
-      var raw = MF.blockText(this.li, b);
-      var res = replaceBlock(raw, b, i + shift);
-      if (!res || !res.count || typeof res.text !== 'string' || res.text === raw) continue;
-      var base = this.sourceLines.prefix(i) + lineShift;
-      var plain = this._plainReplacement(i, 1, res.text, base);
-      var local = plain || (res.text ? MF.relex(res.text, base, false, this.syntax) : [createEmptyParagraph(base)]);
-      local[0].id = b.id;
-      plans.push({ idx: i, blocks: local, needsContext: !plain, line: base });
-      if (!plain) structural++;
-      total += res.count;
-      shift += local.length - 1;
-      lineShift -= this.sourceLines.get(i);
-      for (var part of local) lineShift += newlineCount(this.li, part);
-      if (lineShift) sameLines = false;
+      scan(start,Math.min(length,start+512));
     }
     if (!plans.length || !current()) return null;
     let staged, range, op;

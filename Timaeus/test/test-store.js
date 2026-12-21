@@ -46,6 +46,24 @@ test('format round trips preserve BOM, surrogate pairs and mixed line endings', 
   }
 });
 
+test('a split character cannot silently turn into replacement bytes on disk',async t => {
+  const store = createDocumentStore();
+  for (const encoding of ['utf8','utf16le','utf16be']) {
+    const original = encodeText('桥𠮷岸。',{encoding,bom:true});
+    const file = await fixture(t,original);
+    const {version,format} = await store.readDoc(file);
+    const save = text => store.writeDestination(file,text,null,{expectedVersion:version,format});
+    for (const bad of ['桥\ud842','桥\udfb7岸。']) {
+      const refused = await save(bad);
+      assert.equal(refused.code,'invalid-text');
+      assert.match(refused.error,/字符/);
+      assert.deepEqual(await fs.readFile(file),original);
+    }
+    assert.equal((await save('桥𠮷岸。中')).error,undefined);
+    assert.equal((await store.readDoc(file)).text,'桥𠮷岸。中');
+  }
+});
+
 test('invalid input can only be converted to a distinct copy', async t => {
   const store = createDocumentStore();
   for (const hex of ['41ff42', 'fffe41', 'feffd800']) {
