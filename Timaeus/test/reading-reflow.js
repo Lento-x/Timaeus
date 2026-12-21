@@ -127,6 +127,18 @@ module.exports = async function ({run,rec,wait,win}) {
   rec('a visible caret below a delayed tall picture takes priority over the text above',
     close(caret,tall,3) && caretTyped,{caret,tall,caretTyped});
 
+  await open(lead+'![图]()\r\n\r\n'+mark);
+  await call(() => __app.virt.setScrollTop(__app.dom.scroller.scrollHeight));
+  const last = await frame();
+  await call(async () => {
+    const image = document.querySelector('#write .mf-img');
+    image.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="512"/>');
+    await image.decode();
+  });
+  const loadedLast = await frame();
+  rec('the final line remains visible after an image at the bottom loads',
+    close(last,loadedLast,2),{last,loadedLast});
+
   const old = await open(body,true);
   await call(() => { __app.setTheme('dark'); __app.zoomText(3); });
   const changed = await frame();

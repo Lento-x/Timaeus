@@ -306,6 +306,7 @@
 
   Virtualizer.prototype.releaseAll = function () {
     var self = this;
+    this._endScroll = null;
     this.nodes.forEach(function (el) { self._recycle(el); });
     this.nodes.clear();
   };
@@ -361,17 +362,9 @@
 
     var off = this.topOffset();
     var st = this.getScrollTop();
-    var relSt = Math.max(0, st - off);
     var vh = this.scroller.clientHeight || 1;
-    var wasPaged = this._paged;
-    var atBottom = wasPaged && st === this.maxScrollTop();
-
-    // Anchor before anything is re-measured, so estimates that turn out wrong
-    // above the viewport cannot make the page jump under the reader.
-    var anchorIdx = this.heights.indexAt(relSt);
-    var anchorOff = (st - off) - this.heights.prefix(anchorIdx);
-
-    var first = Math.max(0, this.heights.indexAt(relSt) - this.overscanTop);
+    var anchor = this._measureAnchor(st,off);
+    var first = Math.max(0, anchor.idx - this.overscanTop);
     var last = Math.min(n - 1, this.heights.indexAt(Math.max(0, st + vh - off)) + this.overscanBottom);
 
     // Preserve blocks spanned by an active non-collapsed selection so scrolling
@@ -457,13 +450,7 @@
     this.applyTotal();
 
     // 4. Re-anchor after measurements and position every node in the same page.
-    if (changed) {
-      var want = st;
-      if (!skipReanchor) {
-        want = atBottom ? this.maxScrollTop() : Math.max(0, off + this.heights.prefix(anchorIdx) + anchorOff);
-      }
-      if (wasPaged !== this._paged || Math.abs(want - st) > 0.5) this.setScrollTop(want);
-    }
+    if (changed) this._restoreAnchor(anchor,skipReanchor);
     this._positionNodes();
 
     if (this.first !== first || this.last !== last || force) {
@@ -489,6 +476,7 @@
     this._sampleFrame = requestAnimationFrame(() => {
       this._sampleFrame = 0;
       this._line = null;
+      this._endScroll = null;
       const st = this.getScrollTop();
       if (!st || !this.nodes.size) return;
       const box = this.scroller.getBoundingClientRect(), sel = doc.getSelection();
@@ -502,6 +490,12 @@
         return true;
       };
       if (sel?.rangeCount && sample(sel.focusNode,sel.focusOffset)) return;
+      // At the physical end, the space after the last sentence is padding.
+      // Its position is more meaningful than a point above a loading image.
+      if (!this._paged && st >= this._maxPhysicalScrollTop(this.scroller.clientHeight)-1) {
+        this._endScroll = st;
+        return;
+      }
       const hit = doc.caretRangeFromPoint?.(box.left + box.width/2, box.top + box.height/6);
       if (hit) sample(hit.startContainer,hit.startOffset);
     });
@@ -519,35 +513,49 @@
     return line?.st === st && line.block.contains(line.node) && line.offset <= line.node.length ? line : null;
   };
 
-  // Capture against the OLD index, then apply the height delta exactly once.
-  // Explicit edits own their caret. Only passive reflow follows a character
-  // inside a block, e.g. a paragraph taller than the entire screen.
-  Virtualizer.prototype._remeasure = function (idx) {
-    if (!this.nodes.size || !this.scroller.clientHeight) return;
-    const st = this.getScrollTop(), off = this.topOffset(), paged = this._paged;
-    const atBottom = paged && st === this.maxScrollTop();
-    let anchor = this.heights.indexAt(Math.max(0,st-off));
-    let delta = st - off - this.heights.prefix(anchor);
-    const line = idx == null && this.currentLine(st);
+  // Both a new window of blocks and a late resource can change heights in
+  // one frame. Carry the same anchor across both measurement passes.
+  Virtualizer.prototype._measureAnchor = function (st,off,followLine) {
+    const paged = this._paged, total = this.heights.total;
+    const end = paged ? st === this.maxScrollTop() : this._endScroll === st;
+    let idx = this.heights.indexAt(Math.max(0,st-off));
+    let delta = st - this.heights.prefix(idx);
+    const line = followLine && this.currentLine(st);
     if (line) {
       const rect = textRect(line.node,line.offset);
       if (rect.height) {
-        anchor = Number(line.block.dataset.idx);
-        delta = rect.top - line.block.getBoundingClientRect().top - Math.min(line.y,this.scroller.clientHeight-rect.height);
+        idx = Number(line.block.dataset.idx);
+        delta = off + rect.top - line.block.getBoundingClientRect().top - Math.min(line.y,this.scroller.clientHeight-rect.height);
       }
     }
+    return {idx,delta,st,paged,end,total};
+  };
+
+  Virtualizer.prototype._restoreAnchor = function ({idx,delta,st,paged,end,total},skip) {
+    let target = this.heights.prefix(idx)+delta;
+    if (end) target = this._paged ? this.maxScrollTop() : st + this.heights.total - total;
+    if (skip) target = st;
+    if (paged === this._paged && Math.abs(target-st) <= .5 && (!paged || st <= this.maxScrollTop())) return false;
+    this.setScrollTop(target);
+    if (!skip) {
+      if (end && !this._paged) this._endScroll = this.getScrollTop();
+      if (this._line?.st === st) this._line.st = this.getScrollTop();
+    }
+    return true;
+  };
+
+  Virtualizer.prototype._remeasure = function (idx) {
+    if (!this.nodes.size || !this.scroller.clientHeight) return;
+    const anchor = this._measureAnchor(this.getScrollTop(),this.topOffset(),idx == null);
+    // An edit owns its own caret and should not force the reader to the end.
+    if (idx != null && !anchor.paged) anchor.end = false;
     const measure = (el,i) => {
       if (el) this.heights.set(i,this.measure(el,this.blocks[i]));
     };
     if (idx == null) this.nodes.forEach(measure);
     else for (let i = idx; i <= idx+2; ++i) measure(this.nodes.get(i),i);
     this.applyTotal();
-    const target = atBottom ? this.maxScrollTop() : off + this.heights.prefix(anchor) + delta;
-    if (paged !== this._paged || Math.abs(target-st) > .5 || (paged && st > this.maxScrollTop())) {
-      this.setScrollTop(target);
-      this._positionNodes();
-      if (line) line.st = this.getScrollTop();
-    }
+    if (this._restoreAnchor(anchor)) this._positionNodes();
     this.requestRender();
   };
 
