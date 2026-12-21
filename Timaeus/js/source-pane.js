@@ -63,7 +63,7 @@
       const root = document.getElementById('source-pane');
       this.root = root;
       this.marks = [];
-      this.cm = CodeMirror(root, {
+      this.cm = CodeMirror(null, {
         dragDrop:false, mode:'markdown', lineNumbers:true, lineWrapping:true, styleActiveLine:true,
         indentUnit:2, tabSize:4, viewportMargin:8, maxHighlightLength:5000,
         screenReaderLabel:'Markdown 源码', extraKeys:{
@@ -211,18 +211,34 @@
       this.before = null;
       this.cm.clearHistory();
     }
+    releaseDocument() {
+      clearTimeout(this.timer);
+      this.clearHits();
+      const cm = this.cm;
+      // CodeMirror 5 keeps line handles for painting, active-line styling
+      // and the last offscreen measurement. Any one can retain the whole
+      // document. Move all three to a blank line while it can still render,
+      // before hiding the view or changing its wrapping policy.
+      cm.operation(() => {
+        cm.swapDoc(new CodeMirror.Doc('','markdown'));
+        cm.setCursor(0,0);
+        cm.cursorCoords(null,'local');
+      });
+    }
     load(line = 0, focus = false, position) {
       const cm = this.cm;
       this.loading = true;
       try {
-        this.clearHits();
-        this.root.classList.remove('hidden');
         const raw = this.app.doc.serialize();
         this.eol = raw.match(/\r\n?|\n/)?.[0] || '\n';
         this.bareCR = /\r(?!\n)/.test(raw);
         // Check for very long lines (e.g. data URIs) on the same lines that
         // CodeMirror will display. Don't split a whole book twice.
         const lines = CodeMirror.splitLines(raw);
+        const wrapper = cm.getWrapperElement();
+        if (wrapper.isConnected) this.releaseDocument();
+        else this.root.append(wrapper);
+        this.root.classList.remove('hidden');
         cm.setOption('lineWrapping', !lines.some(line => line.length > 16000));
         cm.swapDoc(new CodeMirror.Doc(lines, 'markdown'));
         this.reset();
@@ -235,10 +251,10 @@
       this.reading = !position || this.bareCR || !!position.reading;
     }
     hide() {
-      clearTimeout(this.timer);
-      this.clearHits();
+      this.releaseDocument();
       this.root.classList.add('hidden');
-      this.cm.swapDoc(new CodeMirror.Doc('','markdown'));
+      // Detaching the input also releases Chromium's native editing history.
+      this.cm.getWrapperElement().remove();
     }
     goto(line, focus = true, ch = 0) {
       const cm = this.cm;

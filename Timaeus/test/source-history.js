@@ -212,5 +212,42 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
   rec('source wrapping follows the displayed lines and retains mixed endings and trailing empty lines',
     wrapping.every(r => r.same) && !wrapping[0].wrap && wrapping[1].wrap &&
     wrapping[0].lines === 3 && wrapping[1].lines === 4,wrapping);
+
+  // A one-line placeholder alone does not prove that the previous line tree
+  // has gone. Exercise visible, offscreen and extra-long lines without
+  // relying on CodeMirror's private cache names or a heap-size threshold.
+  for (const action of ['live','shorter','wrap']) {
+    const raw = '江岸。\n\n'.repeat(4) + '小舟。\n\n' + '湖面。\n\n'.repeat(195) +
+      (action === 'wrap' ? 'x'.repeat(16001) : '尾声。');
+    await open(raw);
+    await call(() => {
+      const cm = window.__app.sourcePane.cm;
+      cm.setCursor(8,1);
+      cm.cursorCoords({line:350,ch:1},'local');
+      window.previousSource = new WeakRef(cm.getDoc());
+    });
+    const live = action === 'live';
+    if (live) await sendKey('/',['control']);
+    else await open('甲乙');
+    await wait(250);
+    debug.attach('1.3');
+    try {
+      await debug.sendCommand('HeapProfiler.collectGarbage');
+    } finally { debug.detach(); }
+    const release = await call(() => {
+      const a = window.__app;
+      const retained = window.previousSource.deref()?.lineCount() || 0;
+      delete window.previousSource;
+      return {retained,mode:a.mode,dirty:a.dirty,history:a.doc.undoStack.length};
+    });
+    await sendChars('中');
+    const expected = live ? raw.replace('小舟','小中舟') : '中甲乙';
+    const typed = await run('window.__app.serialize()') === expected;
+    await undo();
+    const restored = await run('window.__app.serialize()') === (live ? raw : '甲乙');
+    rec('source '+action+' releases the previous document, then types and undoes at the new cursor',
+      !release.retained && !release.dirty && !release.history && release.mode === (live?'live':'source') &&
+      typed && restored,{release,typed,restored});
+  }
   await run('window.__app.setMode("live")');
 };
