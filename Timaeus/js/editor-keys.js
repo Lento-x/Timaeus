@@ -124,7 +124,7 @@
     if (langInput) {
       if (e.key === 'Enter' || e.key === 'ArrowDown') {
         e.preventDefault();
-        var cArea = langInput.closest('.mf-code-editor').querySelector('.mf-code-area');
+        var cArea = t.closest('.mf-code-editor').querySelector('.mf-code-area');
         if (cArea) cArea.focus();
       }
       return;

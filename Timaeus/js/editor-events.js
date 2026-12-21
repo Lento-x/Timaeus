@@ -416,7 +416,6 @@
 
     // The virtualizer observes intrinsic size changes, including late images.
     global.addEventListener('resize', function () { self.updateFloatingTableTools(); });
-    this.ensureLangDatalist();
   };
 
   /* ====================================================================== *

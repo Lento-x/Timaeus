@@ -374,7 +374,10 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-code-ed-badge{color:var(--muted);font-size:11px;font-weight:550}
 .mf-code-ed-actions{display:flex;align-items:center;gap:6px}
 .mf-lang-input{width:128px;height:23px;padding:2px 7px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--accent);font-family:var(--mono-font);font-size:11.5px;outline:none}
-.mf-lang-input:focus{border-color:var(--accent)}
+.mf-lang-input:focus{border-color:var(--accent);anchor-name:--mf-language}
+.mf-lang-options{position:fixed;position-anchor:--mf-language;inset:auto;top:anchor(bottom);right:anchor(right);position-try-fallbacks:flip-block;margin:4px 0;padding:4px;min-width:148px;max-height:min(190px,35vh);overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:7px;box-shadow:var(--shadow);font:12px/1.5 var(--mono-font);color:var(--fg);background:var(--bg)}
+.mf-lang-options [role=option]{padding:4px 9px;border-radius:4px;cursor:pointer}
+.mf-lang-options [role=option]:hover,.mf-lang-options [aria-selected=true]{background:var(--sel)}
 .mf-code-ed-stage{display:flex;align-items:stretch;position:relative}
 .mf-code-gutter{padding:13px 8px 13px 10px;min-width:36px;text-align:right;font-family:var(--mono-font);font-size:.87em;line-height:1.62;color:var(--muted);opacity:.48;background:color-mix(in srgb,var(--code-bar) 35%,transparent);border-right:1px solid color-mix(in srgb,var(--border) 48%,transparent);user-select:none;white-space:pre}
 .mf-code-canvas{position:relative;flex:1;min-width:0}

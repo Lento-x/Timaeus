@@ -288,6 +288,85 @@
     area.setSelectionRange(pos,pos);
   }
 
+  // The native datalist can terminate the Electron process on Windows.
+  // Keep suggestions inside the widget; free-form info strings remain valid.
+  const languages = [
+    'javascript', 'typescript', 'python', 'rust', 'go', 'c', 'cpp', 'csharp', 'java',
+    'kotlin', 'swift', 'bash', 'shell', 'powershell', 'json', 'yaml', 'toml', 'html',
+    'css', 'scss', 'sql', 'markdown', 'xml', 'dockerfile', 'diff', 'lua', 'ruby',
+    'php', 'r', 'mermaid', 'plaintext'
+  ];
+
+  function languageOptions(editor,box,id) {
+    const input = box.querySelector('.mf-lang-input');
+    const list = document.createElement('div');
+    list.id = 'mf-languages-'+id;
+    list.className = 'mf-lang-options';
+    list.popover = 'manual';
+    list.setAttribute('role','listbox');
+    list.setAttribute('aria-label','代码语言建议');
+    input.setAttribute('aria-controls',list.id);
+    input.after(list);
+    const active = () => list.querySelector('[aria-selected=true]');
+    function hide() {
+      if (list.matches(':popover-open')) list.hidePopover();
+      input.setAttribute('aria-expanded','false');
+      input.removeAttribute('aria-activedescendant');
+      list.replaceChildren();
+    }
+    function show() {
+      hide();
+      const word = input.value.split(/\s/,1)[0].toLowerCase();
+      if (editor.composing || document.activeElement !== input || input.selectionStart > word.length) return;
+      for (const lang of languages) {
+        if (!lang.startsWith(word) || lang === word) continue;
+        const option = document.createElement('div');
+        option.id = list.id+'-'+lang;
+        option.setAttribute('role','option');
+        option.textContent = lang;
+        list.append(option);
+      }
+      if (!list.firstChild) return;
+      list.showPopover();
+      input.setAttribute('aria-expanded','true');
+    }
+    function accept(option) {
+      editor.syncFieldCaret(input);
+      input.setRangeText(option.textContent,0,input.value.match(/^\S*/)[0].length,'end');
+      hide();
+      editor.onWidgetInput(input,MF.editSession.STRUCTURAL_HISTORY);
+    }
+    input.addEventListener('blur',hide);
+    input.addEventListener('compositionstart',hide);
+    input.addEventListener('click',show);
+    input.addEventListener('input',show);
+    input.addEventListener('keydown',e => {
+      if (editor.composing || e.isComposing || e.keyCode===229) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return hide();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!list.firstChild) show();
+        if (!list.firstChild) return;
+        const prev = active();
+        const next = e.key === 'ArrowDown' ? prev?.nextSibling || list.firstChild : prev?.previousSibling || list.lastChild;
+        prev?.removeAttribute('aria-selected');
+        next.setAttribute('aria-selected','true');
+        input.setAttribute('aria-activedescendant',next.id);
+        next.scrollIntoView({block:'nearest'});
+        e.preventDefault();
+      } else if (e.key === 'Escape' && list.firstChild) {
+        hide();
+        e.preventDefault();
+      } else if (e.key === 'Enter' && active()) {
+        accept(active()); // Let the existing Enter path return to the code.
+      }
+    });
+    list.addEventListener('mousedown',e => {e.preventDefault();e.stopPropagation();});
+    list.addEventListener('click',e => {
+      e.stopPropagation();
+      if (e.target.parentNode === list) accept(e.target);
+    });
+  }
+
   Editor.prototype.mountCodeWidget = function (el, b, raw, opts) {
     var parsed = parseCodeRaw(raw);
     var isMermaid = (parsed.info.split(/\s+/)[0] || '').toLowerCase() === 'mermaid' || b.lang === 'mermaid';
@@ -302,7 +381,8 @@
         '<div class="mf-code-ed-bar">' +
           '<span class="mf-code-ed-badge">代码块</span>' +
           '<div class="mf-code-ed-actions">' +
-            '<input type="text" class="mf-lang-input" list="mf-lang-datalist" placeholder="选择语言…" spellcheck="false" aria-label="代码语言">' +
+            '<input type="text" class="mf-lang-input" placeholder="选择语言…" spellcheck="false" aria-label="代码语言" ' +
+              'role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off">' +
             '<button type="button" class="mf-copy" data-copy="1">复制</button>' +
           '</div>' +
         '</div>' +
@@ -314,6 +394,7 @@
           '</div>' +
         '</div>';
       el.appendChild(box);
+      languageOptions(this,box,b.id);
     }
     box._parsed = parsed;
     var langInput = box.querySelector('.mf-lang-input');

@@ -9,12 +9,6 @@
   var DRAFT_HISTORY_LIMIT = 200;
   var RICH_HISTORY_SKIP = '.mf-delimiter, .mf-table-tools, .mf-comment-toggle';
   var RICH_FIXED_CONTENT = '.mf-code-bar, .katex, .mf-math-inline, .mf-math-block, .mf-fn-label, .mf-fn-back';
-  var CODE_LANGS = [
-    'javascript', 'typescript', 'python', 'rust', 'go', 'c', 'cpp', 'csharp', 'java',
-    'kotlin', 'swift', 'bash', 'shell', 'powershell', 'json', 'yaml', 'toml', 'html',
-    'css', 'scss', 'sql', 'markdown', 'xml', 'dockerfile', 'diff', 'lua', 'ruby',
-    'php', 'r', 'mermaid', 'plaintext'
-  ];
 
   function Editor(host) {
     this.doc = host.doc;
@@ -56,17 +50,6 @@
     this.bind();
   }
 
-  Editor.prototype.ensureLangDatalist = function () {
-    if (document.getElementById('mf-lang-datalist')) return;
-    var dl = document.createElement('datalist');
-    dl.id = 'mf-lang-datalist';
-    for (var i = 0; i < CODE_LANGS.length; i++) {
-      var opt = document.createElement('option');
-      opt.value = CODE_LANGS[i];
-      dl.appendChild(opt);
-    }
-    document.body.appendChild(dl);
-  };
 
 
   Editor.prototype.blockIndexFrom = function (node) {
