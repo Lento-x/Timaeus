@@ -593,8 +593,11 @@
         for (var c = Math.min(values.length, spans.length) - 1; c >= 0; c--) {
           if (values[c] === original[c]) continue;
           var from = spans[c][0], to = spans[c][1], old = raw.slice(from, to);
-          raw = raw.slice(0, from) + old.match(/^\s*/)[0] + values[c] +
-            (old.trim() ? old.match(/\s*$/)[0] : '') + raw.slice(to);
+          // Empty cells have one undivided run of padding. Insert between
+          // its two halves so a generated "|  |" becomes "| 字 |".
+          const left = old.trim() ? old.match(/^\s*/)[0].length : Math.ceil(old.length/2);
+          const right = old.trim() ? old.trimEnd().length : left;
+          raw = raw.slice(0,from+left) + values[c] + raw.slice(from+right);
         }
         return raw;
       }

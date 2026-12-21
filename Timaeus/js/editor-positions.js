@@ -21,8 +21,8 @@
     if (!runs.length) return null;
     const root = this.docBlockRoot(idx,opts);
     const elements = [...root.querySelectorAll('p.mf-p,.mf-h,.mf-table th,.mf-table td')].filter(el =>
-      el.matches('th,td,[data-mf-quote-empty],li > p,.mf-fn-body > p') ||
-      (!el.closest('table,.mf-html') && !el.matches('p:has(> br:only-child)')));
+      el.matches('th,td,[data-mf-quote-empty],li > p:not([data-mf-math-exit]),.mf-fn-body > p:not([data-mf-math-exit])') ||
+      (!el.closest('table,.mf-html') && !MF.editContent.caretParagraph(el)));
     if (elements.length !== runs.length) return null;
     const spans = selectionSpans(root,elements);
     for (const [i,run] of runs.entries()) {

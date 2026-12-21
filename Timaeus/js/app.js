@@ -144,6 +144,7 @@
         getLi: function () { return self.li; },
         getPartitionEpoch: function () { return self.doc.partitionEpoch; },
         sourceLineOf: function (idx) { return self.doc.sourceLineOf(idx); },
+        preferredEol: idx => self.doc.preferredEol(idx),
         indexAtLine: function (line) { return self.doc.sourceLines.indexAt(Math.max(0,line-1)); },
         blockCount: function () { return self.doc.blockCount(); },
         getBlock: function (idx) { return MF.readDocumentData(self.doc.getBlock(idx)); },
@@ -153,6 +154,10 @@
         },
         indexOfId: function (id) { return self.doc.indexOfId(id); },
         applyEdit: function (idx, newRaw, history) { return self.applyEdit(idx, newRaw, history); },
+        replaceWithBlock(first,last,parts,history) {
+          const receipt = self.doc.replaceWithBlock(first,last,parts,history);
+          return self._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
+        },
         retainDraftRedo: (idx,id,initial,steps) => self.doc.retainDraftRedo(idx,id,initial,steps),
         splitBlockIntoTwo: function (idx, leftMd, rightMd, splitOpts) { return self.splitBlockIntoTwo(idx, leftMd, rightMd, splitOpts); },
         appendEmptyParagraphAfter: (idx,ephemeral,history) => self.appendEmptyParagraphAfter(idx,ephemeral,history),

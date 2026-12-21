@@ -448,11 +448,16 @@ async function runSmoke() {
   rec('app booted', await run('!!(window.__app && window.__app.virt)'));
   await checkThemePersistence();
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
-  if (process.env.TIMAEUS_SMOKE_ARTICLE === '1') {
+  async function articleCases() {
     await require('./language.js')({run,rec,sendKey,sendChars,wait,win});
     await require('./field-positions.js')({run,rec,sendKey,sendChars,wait});
     await require('./templates.js')({run,rec,sendKey,sendChars});
     await require('./prose-lists.js')({run,rec,sendKey,sendChars});
+    await require('./prose-objects.js')({run,rec,sendKey,sendChars});
+    await require('./authoring.js')({run,rec,sendKey,sendChars,win,wait,dir:SHOTS});
+  }
+  if (process.env.TIMAEUS_SMOKE_ARTICLE === '1') {
+    await articleCases();
     return finishSmoke();
   }
   if (process.env.TIMAEUS_SMOKE_COMPOSITION === '1') {
@@ -470,10 +475,7 @@ async function runSmoke() {
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
   }
   async function editingCases() {
-    await require('./language.js')({run,rec,sendKey,sendChars,wait,win});
-    await require('./field-positions.js')({run,rec,sendKey,sendChars,wait});
-    await require('./templates.js')({run,rec,sendKey,sendChars});
-    await require('./prose-lists.js')({run,rec,sendKey,sendChars});
+    await articleCases();
     await require('./composition.js')({run,rec,sendKey,sendChars,win,wait});
     await inlineCases();
     await objectCases();

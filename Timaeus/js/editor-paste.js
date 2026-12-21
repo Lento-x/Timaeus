@@ -101,6 +101,11 @@
     if (normalized.includes('\n') && !startEl?.closest('pre,code') &&
         this.pasteNestedBlocks(view,range,normalized,true)) return;
     var adj = this.adjacentChars(view, range);
+    // insertText at the edge of a style can edit its live closing marker.
+    // Insert an actual text node at the same DOM boundary as an HTML paste.
+    if (!normalized.includes('\n') && range && !adj.inCode) {
+      return insertInline(this,view,range,MF.escapeHtml(normalized),adj,false,true);
+    }
     const pad = pasteSpaces(this,adj,normalized,normalized.includes('\n'));
     var inserted = pad.before + normalized + pad.after;
     this.exec('insertText', inserted);
@@ -243,14 +248,22 @@
     if (inTableCell) md = md.replace(/[ \t]*\n[ \t\n]*/g, ' ');
 
     var adj = this.adjacentChars(view, range);
-    var rendered = MF.inline.render(md, this.ui.getRenderOpts());
+    return insertInline(this,view,range,MF.inline.render(md,this.ui.getRenderOpts()),adj,md.includes('\n'));
+  };
+
+  // Sanitized HTML and Markdown both own their final inline delimiter.
+  // Place the insertion point after the fragment, inside any original
+  // parent style. Blink's insertHTML may leave it inside the pasted style.
+  function insertInline(editor,view,range,rendered,adj,multiline,external = false) {
+    const sel = global.getSelection();
     var tmp = document.createElement('div');
     tmp.innerHTML = rendered;
-    const pad = pasteSpaces(this,adj,tmp.textContent,md.includes('\n'));
+    if (!tmp.firstChild) return false;
+    const pad = pasteSpaces(editor,adj,tmp.textContent,multiline);
     if (pad.before) tmp.insertBefore(document.createTextNode(pad.before), tmp.firstChild);
     if (pad.after) tmp.appendChild(document.createTextNode(pad.after));
 
-    this.updateInlineMarkers(null, []);
+    editor.updateInlineMarkers(null, []);
     range.deleteContents();
     var frag = document.createDocumentFragment();
     var lastInserted = null;
@@ -278,13 +291,14 @@
     sel.removeAllRanges();
     sel.addRange(caretRange);
 
-    this.prepareFootnoteRefs(view);
-    this.normalizeRichView(view);
-    this.syncEmptyBlockState(this.editing, view);
-    this.markChanged(STRUCTURAL_HISTORY);
-    this.updateContext();
+    editor.prepareFootnoteRefs(view);
+    editor.normalizeRichView(view);
+    if (external) editor.wrapLevel1EscapesInView(view);
+    editor.syncEmptyBlockState(editor.editing, view);
+    editor.markChanged(STRUCTURAL_HISTORY);
+    editor.updateContext();
     return true;
-  };
+  }
 
   function isBlockLevelMarkdown(md) {
     if (!md) return false;
@@ -441,10 +455,9 @@
     // 4. Sanitize rich HTML paste so external font/background styles and CF_HTML wrapper newlines never pollute prose
     if (html) {
       e.preventDefault();
-      var largeBlockHtml = !inTableCell && (html.length > 65536 || pasteStartEl?.closest('li,blockquote,.mf-fn-body')) &&
-        /<(?:p|div|h[1-6]|ul|ol|blockquote|table|pre|hr)\b/i.test(html);
-      var cleanFrag = this.cleanPastedHtml(html, plain, !largeBlockHtml && (adj.hasInlineText || inTableCell), inTableCell);
-      if (largeBlockHtml) {
+      var cleanFrag = this.cleanPastedHtml(html, plain, adj.hasInlineText || inTableCell, inTableCell);
+      const isBlockHtml = !inTableCell && /<(?:p|div|h[1-6]|ul|ol|li|blockquote|table|pre|hr)\b/i.test(cleanFrag);
+      if (isBlockHtml && (html.length > 65536 || pasteStartEl?.closest('li,blockquote,.mf-fn-body'))) {
         var blocks = document.createElement('div');
         blocks.innerHTML = cleanFrag;
         this.pasteMarkdownBlocks(MF.viewToMarkdown(blocks, Object.assign(this.ui.getRenderOpts(), { hadNewline: false })) || plain);
@@ -458,14 +471,8 @@
           this.insertSmartPlainText(view, probePlain.textContent || plain);
           return;
         }
-        var isBlockHtml = !inTableCell && /<(?:p|div|h[1-6]|ul|ol|li|blockquote|table|pre|hr)\b/i.test(cleanFrag);
-        var pad = { before: '', after: '' };
-        if (!adj.inCode && !isBlockHtml) {
-          var probe = document.createElement('div');
-          probe.innerHTML = cleanFrag;
-          pad = pasteSpaces(this,adj,probe.textContent,false);
-        }
-        this.exec('insertHTML', (pad.before ? '&nbsp;' : '') + cleanFrag + (pad.after ? '&nbsp;' : ''));
+        if (!isBlockHtml) return insertInline(this,view,range,cleanFrag,adj,false,true);
+        this.exec('insertHTML',cleanFrag);
         this.normalizeRichView(view);
         if (this.wrapLevel1EscapesInView) this.wrapLevel1EscapesInView(view);
         this.prepareQuoteMarkers(view);

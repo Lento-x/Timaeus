@@ -107,6 +107,20 @@
     }
   };
 
+  // Set the initial selection before enter captures the first history
+  // entry. Top-level code and math fields already choose their own caret.
+  Editor.prototype.enterObject = function (target,type,index = 0) {
+    this.enterKeepingScroll(target,{placeCaret:view => {
+      if (type === 'table') {
+        const table = view.querySelectorAll('table.mf-table')[index];
+        this.focusCell(table.rows[1]?.cells[0] || table.rows[0].cells[0],true);
+      } else {
+        const math = view.querySelectorAll('.mf-math-block')[index];
+        this.placeCaret(math.nextElementSibling,true);
+      }
+    }});
+  };
+
   Editor.prototype.enterKeepingScroll = function (idx, opts) {
     if (!this.viewport.getMountedElement || !this.viewport.getMountedElement(idx)) {
       if (this.viewport.scrollToIndex) this.viewport.scrollToIndex(idx, 'nearest');

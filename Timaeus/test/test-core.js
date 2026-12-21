@@ -5,6 +5,7 @@ require('../js/inline.js');
 require('../js/highlighter.js');
 require('../js/render.js');
 require('../js/height-map.js');
+require('../js/document-model.js');
 require('../js/virtualizer.js');
 require('../js/typora-themes.js');
 require('../js/find-replace.js');
@@ -199,26 +200,25 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
 
 // Exercise the virtual-selection path without building a DOM for any block.
 function formatAll(raw, kind, settings = {}) {
-  const {li, blocks} = MF.lex(raw, settings);
-  let result = raw;
+  const model = new MF.DocumentModel(settings);
+  model.load(raw);
   const e = Object.create(MF.Editor.prototype);
   e.editing = -1;
   e.ui = { getMode: () => 'live', getRenderOpts: () => settings, toast: () => {} };
   e.doc = {
-    getBlock: i => blocks[i], blockCount: () => blocks.length,
-    indexOfId: id => blocks.findIndex(b => b.id === id),
-    getBlockText: b => MF.blockText(li, b),
-    mergeBlocks(first, last, value) {
-      const text = b => MF.blockText(li, b);
-      result = blocks.slice(0, first).map(text).join('') + value + blocks.slice(last + 1).map(text).join('');
-      return first;
-    }
+    getBlock: i => model.getBlock(i), blockCount: () => model.blockCount(),
+    indexOfId: id => model.indexOfId(id),
+    getBlockText: b => MF.blockText(model.li,b),
+    preferredEol: i => model.preferredEol(i),
+    replaceWithBlock: (...args) => model.replaceWithBlock(...args)?.focusIndex,
+    mergeBlocks: (first,last,value) => model.mergeBlocks(first,last,value)?.idx
   };
+  e.enterObject = () => {};
   e.syncDocSelectionVisual = () => {};
   e.selectDocument();
-  if (blocks.length === 1) e.formatSelection(kind);
+  if (model.blockCount() === 1) e.formatSelection(kind);
   else e.applyFormat(kind);
-  return result;
+  return model.serialize();
 }
 {
   const plain = '甲\n\n乙\n\n丙';

@@ -82,7 +82,7 @@
     else {
       units = MF.parseQuote(lines, opts).blocks.filter(child => child.type !== 'blank');
     }
-    const elements = Array.from(host.children).filter(el => !el.matches('p:has(> br:only-child)') || el.textContent);
+    const elements = Array.from(host.children).filter(el => !MF.editContent.caretParagraph(el));
     if (elements.length !== units.length) return null;
     const spans = editor.selectionSpans(root, elements);
     let first = -1, last = -1;
@@ -272,26 +272,50 @@
       chunks.push(raw.slice(i === first ? from : 0, i === last ? to : raw.length));
     }
     const content = chunks.join('');
-    const nl = content.match(/\r?\n/)?.[0] || tail || '\n';
-    const fenced = MF.blockSyntax.buildCodeRaw(null, content, '', nl);
-    const prefix = rawAt(first).slice(0, from);
-    const suffix = endText.slice(to, endText.length - tail.length);
-    const result = (prefix ? prefix + nl + nl : '') + fenced + (suffix ? nl + nl + suffix : '') + tail;
-    const parsed = MF.lex(result, opts);
-    const fence = parsed.blocks.find(b => b.type === 'code' && b.closed && !b.indented);
-    if (!fence || MF.blockText(parsed.li, fence).replace(/\r?\n$/, '') !== fenced ||
-        (prefix && parsed.blocks[0].type !== 'paragraph') ||
-        (suffix && parsed.blocks.filter(b => b.type !== 'blank').at(-1)?.type !== 'paragraph')) {
-      return message('转换会影响选区外的段落，已保留原文。');
-    }
-    editor.transact({first,last,raw:result,bounds}, () => {
-      const codeIdx = first + parsed.blocks.indexOf(fence);
-      if (doc.getBlock(codeIdx)?.type === 'code') {
-        editor.viewport.scrollToIndex(codeIdx, 'nearest');
-        editor.enter(codeIdx);
+    const nl = content.match(/\r?\n/)?.[0] || tail || doc.preferredEol(first);
+    const prefix = rawAt(first).slice(0,from), suffix = endText.slice(to,endText.length-tail.length);
+    return placeBlock(editor,{first,last,bounds},{prefix,suffix,value:MF.blockSyntax.buildCodeRaw(null,content,'',nl),
+      type:'code',nl,terminal:tail});
+  }
+
+  function placeBlock(editor,{first,last=first,draft,bounds},parts) {
+    return editor.transact({first,last,draft,bounds,write:history =>
+      editor.doc.replaceWithBlock(first,last,parts,history)},target => editor.enterObject(target,parts.type));
+  }
+
+  function proseObject(editor,view,range,kind) {
+    const first = editor.editing, doc = editor.doc, draft = editor.structureDraft();
+    const reject = () => {
+      editor.ui.toast('无法保留选区外的正文或选中的对象，请先选择普通文字。');
+      return false;
+    };
+    if (!draft) return reject();
+    const opts = editor.ui.getRenderOpts(), raw = draft.text;
+    const nl = raw.match(/\r?\n/)?.[0] || doc.preferredEol(first);
+    const terminal = MF.blockSyntax.terminal(raw) || (doc.getBlock(first+1) ? nl : '');
+    const body = MF.blockSyntax.body(raw);
+    let parts;
+    if (kind === 'codeblock') {
+      // The code command applies to the paragraph, even for a partial selection.
+      parts = {prefix:'',suffix:'',type:'code',value:MF.blockSyntax.buildCodeRaw(null,body,'',nl)};
+    } else {
+      const slice = editor.proseSlice(draft,range,opts);
+      if (!slice) return reject();
+      const {content,prefix,suffix} = slice;
+      const math = kind === 'mathblock';
+      if (math && slice.run?.owner && !content.trim()) {
+        editor.ui.toast('请先选中要转为公式的文字，或按 Ctrl+/ 在源码中输入嵌套公式。');
+        return false;
       }
-    });
-    return true;
+      const value = math ? ['$$',content,'$$'].join('\n') : tableSource(content,opts);
+      const type = math ? 'math' : 'table';
+      if (slice.run?.owner) {
+        return editor.placeNestedBlock(draft,slice,value,type,opts);
+      }
+      parts = {prefix,suffix,type,value:value.replace(/\n/g,nl)};
+    }
+    editor.syncRichHistoryCaret(view);
+    return placeBlock(editor,{first,draft},{...parts,nl,terminal});
   }
 
   Editor.prototype.formatSelection = function (kind) {
@@ -427,7 +451,7 @@
     return el;
   };
 
-  Editor.prototype.tableHtml = function (text) {
+  function tableSource(text,opts) {
     var lines = text.replace(/\r/g, '').split('\n').filter(function (l) { return l.trim(); });
     var rows = [];
     if (lines.length > 1 && /[|\t,]/.test(text)) {
@@ -446,8 +470,10 @@
       for (var c2 = 0; c2 < cols; c2++) html += '<td>' + MF.escapeHtml(rows[r2][c2] || '') + '</td>';
       html += '</tr>';
     }
-    return html + '</tbody></table></div><p><br></p>';
-  };
+    const template = document.createElement('div');
+    template.innerHTML = html + '</tbody></table></div>';
+    return MF.viewToMarkdown(template,{...opts,hadNewline:false});
+  }
 
 
   Editor.prototype.normalizeRichView = function (view) {
@@ -730,6 +756,10 @@
       }
     }
     if (sProtected || eProtected) return false;
+    if (kind === 'table' || kind === 'mathblock' ||
+        kind === 'codeblock' && view.children.length === 1 && view.firstElementChild.matches('p')) {
+      return proseObject(this,view,range,kind);
+    }
     this.syncRichHistoryCaret(view);
     if (kind !== 'link' && kind !== 'image') {
       range = this.stripDelimitersPreservingSelection(view) || range;
@@ -938,8 +968,6 @@
         break;
       }
       case 'codeblock': this.exec('formatBlock', '<pre>'); break;
-      case 'table': this.exec('insertHTML', this.tableHtml(selected)); break;
-      case 'mathblock': this.exec('insertHTML', '<div class="mf-math-block mf-math-raw" data-mf-math="1" data-mf-tex="' + MF.escapeHtml(selected || '公式') + '">' + MF.escapeHtml(selected || '公式') + '</div><p><br></p>'); break;
       case 'image': {
         return this.insertImage({
           title:'插入图片',message:'请输入本地相对路径或 https:// 图片地址。也可通过右键菜单选择本地图片。',

@@ -636,9 +636,34 @@
     const terminal = next || !old || old.endsWith('\n') || raw.endsWith('\n') ? nl : '';
     const body = raw.replace(/\r?\n$/,'').replace(/\r?\n/g,nl) + terminal;
     const tail = next && next.type !== 'blank' && !next.empty ? nl : '';
-    const plan = this._parseReplacement(idx,1,old+gap+body+tail);
-    const at = plan.blocks.findLastIndex(item => item.type !== 'blank' && !item.empty);
-    if (at < 0 || plan.blocks[at].raw !== body) return null;
+    return this._placeBlock(idx,1,old+gap+body+tail,body,history);
+  };
+
+  // Both a template and a conversion validate the actual inserted object
+  // before committing. A conversion may leave a paragraph on either side.
+  DocumentModel.prototype.replaceWithBlock = function (first,last,{prefix,suffix,value,nl,terminal,type},history) {
+    const count = last-first+1;
+    if (!validRange(this.blocks,first,count) || !value) return null;
+    const left = prefix && prefix+nl;
+    const right = suffix && suffix+terminal;
+    const body = value+(right ? nl : terminal);
+    const raw = (left ? left+nl : '') + body + (right ? nl+right : '');
+    return this._placeBlock(first,count,raw,body,history,{left,right,type});
+  };
+
+  DocumentModel.prototype._placeBlock = function (idx,count,raw,body,history,expected) {
+    const plan = this._parseReplacement(idx,count,raw);
+    const parts = plan.blocks.filter(b => b.type !== 'blank' && !b.empty);
+    const target = parts.at(expected?.right ? -2 : -1);
+    if (!target || target.raw !== body) return null;
+    if (expected) {
+      const {left,right,type} = expected;
+      const paragraph = (b,src) => !src || b.type === 'paragraph' && b.raw === src;
+      if (plan.idx !== idx || plan.count !== count || parts.length !== 1+!!left+!!right ||
+          !paragraph(parts[0],left) || !paragraph(parts.at(-1),right) || target.type !== type ||
+          (type === 'code' || type === 'math') && !target.closed) return null;
+    }
+    const at = plan.blocks.indexOf(target);
     return this._replaceBlocks(plan.idx,plan.count,plan.blocks,false,null,receipt =>
       this._finishEdit(receipt,true,plan.idx+at,history));
   };

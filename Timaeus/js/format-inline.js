@@ -293,6 +293,12 @@
       fragment(from,to) {
         return JSON.stringify([plainText(nodes).slice(from,to),signature(nodes,null,from,to)]);
       },
+      literal(from,to) {
+        // A visible label cannot stand in for an address or a footnote.
+        const safe = n => from >= n.end || to <= n.start ||
+          !['link','rawHtml','atom'].includes(n.type) && (!n.children || n.children.every(safe));
+        return from===to ? '' : nodes.every(safe) ? plainText(nodes).slice(from,to) : null;
+      },
       toSource(pos,affinity) {
         const span = locate(pos,affinity);
         return span ? span.raw + pos - span.start : null;

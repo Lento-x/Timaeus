@@ -199,6 +199,36 @@ test('redo across a rich session keeps the current text, revision, logical point
   assert.equal(doc.canRedo(),false);
 });
 
+test('placing one object validates both fragments and the object in the document grammar', () => {
+  const sample='前\n\n甲水位乙\r\n\r\n<!-- 旧  稿 -->  \n';
+  const parts={prefix:'甲',suffix:'乙',type:'math',value:'$$\r\n水位\r\n$$',nl:'\r\n',terminal:'\r\n'};
+  const doc=load(sample);
+  const op=doc.replaceWithBlock(2,2,parts);
+  const expected=sample.replace('水位',()=>'\r\n\r\n'+parts.value+'\r\n\r\n');
+  assert.equal(doc.serialize(),expected);
+  assert.equal(doc.getBlock(op.focusIndex).type,'math');
+  assert.ok(doc.undo());
+  assert.equal(doc.serialize(),sample);
+  assert.ok(doc.redo());
+  assert.equal(doc.serialize(),expected);
+
+  const denied=load(sample);
+  denied.setSyntax({tables:false});
+  const revision=denied.revision;
+  for (const bad of [
+    {prefix:'# 新标题'}, {suffix:'> 新引用'}, {value:'$$\r\n吐出'}, {type:'code'},
+    {type:'table',value:'| a |\r\n| --- |\r\n| b |'}, {value:parts.value+'\r\n\r\n旁支'}
+  ]) {
+    assert.equal(denied.replaceWithBlock(2,2,{...parts,...bad}),null);
+    assert.equal(denied.serialize(),sample);
+    assert.equal(denied.revision,revision);
+    assert.equal(denied.canUndo(),false);
+  }
+  const failure=new Error('injected object history error');
+  denied._record=()=>{ throw failure; };
+  assertEditFailure(denied,failure,()=>denied.replaceWithBlock(2,2,parts));
+});
+
 test('history publication failure rolls back the entire pending structure edit', () => {
   const doc = load('前\n\n- [x] 任务\n\n后');
   const history = {id:doc.getBlock(2).id,steps:['- [x] \n','- \n']};

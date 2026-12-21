@@ -35,6 +35,12 @@
     return false;
   }
 
+  // :only-child ignores text siblings. Chromium keeps the terminal BR
+  // after typing into a new paragraph until the next DOM normalization.
+  function caretParagraph(el) {
+    return el.matches('p:has(> br:only-child)') && !hasContent(el);
+  }
+
   // A plain final BR supplied by contenteditable only holds the caret.
   function terminalBreak(br) {
     for (let n = br; n && n.parentElement; n = n.parentElement) {
@@ -405,7 +411,7 @@
 
   MF.editContent = Object.freeze({makeTask,charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,textAffinity,besidePoint,
     objectEdge,selectionPoint,
-    cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,explicitBreak,terminalBreak,fragmentVisibleText,
+    cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,restoreSelectionPoints,wrapInlineRunsInParagraphs,
     visibleTextLength,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
 })(typeof window !== 'undefined' ? window : globalThis);

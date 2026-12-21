@@ -51,6 +51,7 @@
     }
     if (state.sourceLocked || state.inPre) return '请先将光标移到正文中。';
     if (kind === 'tasklist' && opts.tasks === false) return '请先在 Markdown 设置中启用任务列表。';
+    if (kind === 'table' && opts.tables === false) return '请先在 Markdown 设置中启用表格。';
     if (/^math(inline|block)$/.test(kind) && opts.math === false) return '请先在 Markdown 设置中启用数学公式。';
     if (kind === 'indent' && state.canIndent === false) return '请选中有同级前项的连续列表项。';
     if (kind === 'outdent' && state.canOutdent === false) return '请先选中同级的连续列表项。';

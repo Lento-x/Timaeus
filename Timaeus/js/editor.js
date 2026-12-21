@@ -119,6 +119,16 @@
       if (b.type === 'list') this.prepareListGaps(view);
       var fixed = view.querySelectorAll(RICH_FIXED_CONTENT);
       for (var i = 0; i < fixed.length; i++) fixed[i].contentEditable = 'false';
+      // A nested formula is a fixed block. Give the first following
+      // keystroke a paragraph, also when restoring an edit after redo.
+      for (const math of view.querySelectorAll('.mf-math-block')) {
+        if (math.nextElementSibling?.matches('p')) continue;
+        const p = document.createElement('p');
+        p.className = 'mf-p';
+        p.dataset.mfMathExit = '';
+        p.append(document.createElement('br'));
+        math.after(p);
+      }
       this.prepareFootnoteRefs(view);
       if (this.prepareComments) this.prepareComments(view);
       this.prepareQuoteMarkers(view);

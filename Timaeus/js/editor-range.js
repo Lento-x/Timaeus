@@ -52,6 +52,56 @@
     return at == null ? null : {...cut,at};
   }
 
+  // Two cuts in a single prose run. Only the selected characters become
+  // object content. Keep untouched source, including each continuation line.
+  Editor.prototype.proseSlice = function (draft,range,opts) {
+    if (!MF.blockSyntax.body(draft.text)) return {content:'',prefix:'',suffix:''};
+    const map = this.textMap(this.editing,opts,draft.text);
+    if (!map) return null;
+    const {sameLine} = this.inspectRange(range);
+    const line = sameLine || (map.type === 'paragraph' && map.runs[0]?.element);
+    if (!line || line.tagName !== 'P') return null;
+    const a = endpoint(this,map,line,range.startContainer,range.startOffset,opts);
+    const b = endpoint(this,map,line,range.endContainer,range.endOffset,opts);
+    if (!a || a.run !== b?.run || a.boundary || b.boundary || a.run.heading) return null;
+    const {run,inline} = a;
+    const x = sourceCut(a), y = sourceCut(b), content = inline.literal(a.pos,b.pos);
+    if (!x || !y || content == null) return null;
+    // A delimiter beside the cut can acquire a different meaning at the
+    // new paragraph edge. Verify both surviving fragments before writing.
+    const same = (text,from,to) => {
+      const m = MF.inlinePositions(text,opts);
+      return m.length === to-from && m.fragment(0,m.length) === inline.fragment(from,to);
+    };
+    if (!same(run.src.slice(0,x.raw)+x.close,0,a.pos) ||
+        !same(y.open+run.src.slice(y.raw),b.pos,inline.length)) return null;
+    const body = map.lines.text;
+    const prefix = a.pos ? body.slice(run.owner ? run.at : 0,x.at)+x.close : '';
+    const suffix = b.pos < inline.length ? y.open+body.slice(y.at,run.end) : '';
+    return {map,run,content,prefix,suffix};
+  };
+
+  Editor.prototype.placeNestedBlock = function (draft,{map,run,prefix,suffix},value,type,opts) {
+    const reject = () => { this.ui.toast(unsafe); return false; };
+    const context = continuation(map,run);
+    if (!context) return reject();
+    const {eol,indent} = context;
+    const gap = eol+indent.trimEnd()+eol+indent;
+    const before = map.lines.text.slice(0,run.at) + (prefix ? prefix+gap : '');
+    const object = value.replace(/\n/g,eol+indent);
+    const text = before+object+(suffix ? gap+suffix : '')+map.lines.text.slice(run.end);
+    const next = MF.containers.reparseText(text,map.type,map.base,opts);
+    const inserted = next?.objects.find(o => o.kind === type && o.from === before.length && o.to === before.length+object.length);
+    if (!inserted) return reject();
+    const retained = MF.containers.sourceRange(map,0,0).after;
+    const others = MF.containers.sourceRange({...next,objects:next.objects.filter(o => o !== inserted)},0,0).after;
+    if (retained.length !== others.length || retained.some((s,i) => s !== others[i])) return reject();
+    const index = next.objects.filter(o => o.kind === type).indexOf(inserted);
+    this.syncRichHistoryCaret(map.root);
+    return this.transact({first:this.editing,draft,raw:text+map.terminal,joinTypes:[map.type]},
+      target => this.enterObject(target,type,index));
+  };
+
   // There is no text run on the other side of a whole-block selection.
   // Use the same source cut and protection rules for its one partial edge.
   Editor.prototype.containerFragment = function (point,left,opts) {
