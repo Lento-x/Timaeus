@@ -3,16 +3,19 @@
 
 const { once } = require('node:events');
 const os = require('node:os');
-const { app } = require('electron');
+const { app, contentTracing } = require('electron');
 
 const WARMUPS = 1;
-const SAMPLES = 9;
+const SAMPLES = Number(process.env.TIMAEUS_BENCH_SAMPLES || 9);
+if (!Number.isInteger(SAMPLES) || SAMPLES < 1 || SAMPLES > 100) throw Error('Use 1–100 samples per position');
+const TRACE = process.env.TIMAEUS_BENCH_TRACE;
+const PROFILE = process.env.TIMAEUS_BENCH_PROFILE === '1' || !!TRACE;
 const METRICS = ['modelMs', 'viewportMs', 'frameMs', 'serializeMs'];
 // Keep the historical zoom by default. Use TIMAEUS_BENCH_ZOOM=100 for the normal viewport.
 const ZOOM_FACTOR = process.env.TIMAEUS_BENCH_ZOOM === '100' ? 1 : 0.625;
 
 // Runs in the real renderer via executeJavaScript. Keep dependencies inside this function.
-async function benchmarkRenderer({ warmups, samples }) {
+async function benchmarkRenderer({ warmups, samples, profile, trace }) {
   function check(condition, message) {
     if (!condition) throw new Error(message);
   }
@@ -31,6 +34,19 @@ async function benchmarkRenderer({ warmups, samples }) {
   await twoFrames();
   check(a.mode === 'live' && document.documentElement.dataset.theme === 'light' && sidebarClosed(),
     'Could not establish live mode, light theme and closed sidebar');
+  const diagnostics = {frames:[],longTasks:[],headings:[]};
+  let observer;
+  if (profile) {
+    for (let i=0,last=0; i<=40; i++) {
+      const next = await new Promise(resolve => requestAnimationFrame(resolve));
+      if (last) diagnostics.frames.push(next-last);
+      last = next;
+    }
+    observer = new PerformanceObserver(list => {
+      for (const {startTime,duration} of list.getEntries()) diagnostics.longTasks.push({startTime,duration});
+    });
+    observer.observe({type:'longtask'});
+  }
 
   // Match the deterministic unit in bench-large.js. Importing that script writes fixtures.
   const BT = String.fromCharCode(96), F = BT + BT + BT;
@@ -54,6 +70,8 @@ async function benchmarkRenderer({ warmups, samples }) {
 
   function targetFor(text, unitIndex, label) {
     const line = unitIndex * linesPerUnit + 2;
+    // Retain the original full walk. It deliberately exercises the read-only
+    // views before typing, including any later cost of growing their cache.
     const index = a.blocks.findIndex(b => b.start === line && b.type === 'paragraph');
     check(index >= 0 && window.MF.blockText(a.li, a.blocks[index]) === originalRaw,
       label + ': target paragraph does not match fixture');
@@ -99,12 +117,27 @@ async function benchmarkRenderer({ warmups, samples }) {
     const ownSetDocument = Object.hasOwn(virt, 'setDocument');
     virt.replaceRange = wrap(replaceRange);
     virt.setDocument = wrap(setDocument);
-    let result, syncMs;
+    let result, syncMs, documentMs = 0;
+    const originals = new Map();
+    if (profile) for (const key of ['applyEdit','mergeBlocks']) {
+      const method = a.doc[key];
+      originals.set(key,Object.getOwnPropertyDescriptor(a.doc,key));
+      a.doc[key] = function (...args) {
+        const start = performance.now();
+        try { return method.apply(this,args); }
+        finally { documentMs += performance.now() - start; }
+      };
+    }
     const started = performance.now();
+    if (trace) performance.mark('edit:'+started);
     try {
       result = operation();
       syncMs = performance.now() - started;
     } finally {
+      for (const [key,descriptor] of originals) {
+        if (descriptor) Object.defineProperty(a.doc,key,descriptor);
+        else delete a.doc[key];
+      }
       if (ownReplaceRange) virt.replaceRange = replaceRange;
       else delete virt.replaceRange;
       if (ownSetDocument) virt.setDocument = setDocument;
@@ -112,7 +145,8 @@ async function benchmarkRenderer({ warmups, samples }) {
     }
     const frameMs = await twoFrames() - started;
     check(viewportCalls > 0, 'Edit bypassed virtualizer instrumentation');
-    return { result, timing: { modelMs: syncMs - viewportMs, viewportMs, frameMs } };
+    return { result, timing: { modelMs: syncMs - viewportMs, viewportMs, frameMs,
+      ...(profile ? {started,documentMs,syncMs} : {}) } };
   }
 
   async function exercise(text, position, iterations, instrument) {
@@ -160,6 +194,40 @@ async function benchmarkRenderer({ warmups, samples }) {
     return timings;
   }
 
+  // The outline may update after a debounce. Measure the end of that work
+  // separately, and verify the new heading has the actual document id.
+  async function editHeading(position,targetMiB) {
+    const {unitIndex:n,blockIndex,label} = position;
+    const index = blockIndex-2, total = a.outline.length;
+    check(a.doc.getBlock(index).type === 'heading','Expected a heading');
+    // Each unit immediately follows a quote. A bare text line would
+    // continue that quote, changing two blocks instead of one heading.
+    for (const [op,raw,title] of [
+      ['rename','## 新标题\n','新标题'], ['remove','***\n',null], ['add','## Section heading\n','Section heading']
+    ]) {
+      const build = a.buildOutline;
+      let buildMs = 0;
+      a.buildOutline = function (...args) {
+        const start = performance.now();
+        try { return build.apply(this,args); }
+        finally { buildMs += performance.now()-start; }
+      };
+      try {
+        await positionTarget(index,label);
+        const {result,timing} = await measure(() => a.applyEdit(index,raw));
+        const value = MF.blockText(a.doc.li,a.doc.getBlock(index));
+        check(result && value===raw,'Heading edit failed '+JSON.stringify({targetMiB,label,op,index,result,raw,value:value.slice(0,200)}));
+        const item = () => a.outline[n];
+        const current = () => title == null ? a.outline.length===total-1 :
+          a.outline.length===total && item()?.id===a.doc.getBlock(index).id && item().text===title;
+        while (!current() && performance.now()-timing.started<3000) await twoFrames();
+        check(current(),'Outline is stale after '+op);
+        const settledMs = await twoFrames()-timing.started;
+        diagnostics.headings.push({targetMiB,label,op,...timing,buildMs,settledMs});
+      } finally { delete a.buildOutline; }
+    }
+  }
+
   const preflight = unit.repeat(4);
   await openDocument(preflight, 'edit-preflight.md');
   await exercise(preflight, targetFor(preflight, 2, 'preflight'), 1, false);
@@ -176,11 +244,17 @@ async function benchmarkRenderer({ warmups, samples }) {
       const position = targetFor(text, unitIndex, name + ' ' + label);
       const timings = await exercise(text, position, warmups + samples, true);
       positions.push({ ...position, label, timings });
+      if (profile) {
+        await editHeading({...position,label},targetMiB);
+        check(a.serialize() === text,'Heading edits did not round-trip');
+      }
     }
     documents.push({ targetMiB, bytes: new TextEncoder().encode(text).byteLength, blockCount,
       headings:a.outline.length, mountedHeadings:a.dom.outlineList.querySelectorAll('.ol-item').length, positions });
   }
+  observer?.disconnect();
   return {
+    ...(profile ? {diagnostics} : {}),
     mode: a.mode,
     theme: document.documentElement.dataset.theme,
     sidebar: sidebarClosed() ? 'closed' : 'open',
@@ -220,7 +294,7 @@ function formatReport(report) {
 
 function run(createWindow) {
   let finished = false;
-  const watchdog = setTimeout(() => finish(new Error('Benchmark exceeded its 3-minute watchdog')), 180000);
+  const watchdog = setTimeout(() => finish(new Error('Benchmark timed out')), 180000 + Math.max(0,SAMPLES-9)*8000);
   function finish(error) {
     if (finished) return;
     finished = true;
@@ -243,8 +317,14 @@ function run(createWindow) {
     win.once('closed', () => finish(new Error('Benchmark window closed before completion')));
     await Promise.all([once(web, 'did-finish-load'), win.isVisible() ? null : once(win, 'show')]);
     web.setZoomFactor(ZOOM_FACTOR);
-    const params = { warmups: WARMUPS, samples: SAMPLES };
+    if (TRACE) await contentTracing.startRecording({
+      included_process_ids:[web.getOSProcessId()], recording_mode:'record-continuously',
+      included_categories:['devtools.timeline','blink.user_timing','v8','disabled-by-default-v8.gc',
+        'disabled-by-default-v8.cpu_profiler']
+    });
+    const params = { warmups: WARMUPS, samples: SAMPLES, profile: PROFILE, trace:!!TRACE };
     const { documents, ...renderer } = await web.executeJavaScript(`(${benchmarkRenderer})(${JSON.stringify(params)})`);
+    if (TRACE) await contentTracing.stopRecording(require('node:path').resolve(TRACE));
     if (finished) return;
     const [width, height] = win.getSize();
     const report = {
@@ -261,7 +341,7 @@ function run(createWindow) {
         positions: doc.positions.map(({ timings, ...position }) => ({
           ...position,
           operations: Object.entries(timings).map(([name, samples]) => ({
-            name, samples: samples.length, ...summarize(samples)
+            name, samples: samples.length, ...summarize(samples), ...(PROFILE ? {raw:samples} : {})
           }))
         }))
       }))
