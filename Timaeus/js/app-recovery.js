@@ -3,6 +3,7 @@
   'use strict';
   var App = global.MF.App, PF = global.PF;
   if (!PF?.recovery) return;
+  const IDLE_MS = 1200, MAX_WAIT_MS = 5000;
 
   async function request(op, data) {
     var result = await PF.recovery(op, data);
@@ -43,17 +44,29 @@
     if (!this.dirty) return this.endRecovery();
     if (!this.settings?.recovery) {
       clearTimeout(this._draft?.timer);
+      if (this._draft) this._draft.deadline = null;
       return;
     }
     var session = this._draft || (this._draft = { tail: Promise.resolve() });
+    // A queued snapshot reads the newest draft when its predecessor finishes.
+    // Only edits *after* that read need another request.
+    if (session.queued) return;
+    const now = performance.now();
+    session.deadline ??= now + MAX_WAIT_MS;
     clearTimeout(session.timer);
     session.timer = setTimeout(() => {
+      session.queued = true;
       session.tail = session.tail.then(async () => {
+        session.queued = false;
         if (this._draft !== session || !this.dirty || !this.settings.recovery) return;
-        if (this.doc.charCount > 8388608) throw new Error('草稿超过 8 MiB，未备份');
+        // The live DOM can contain an unconfirmed candidate. Keep the
+        // deadline so confirmation or cancellation can catch up immediately.
         var editing = this.editor.hasUncommittedChanges();
+        if (editing && this.editor.composing) return;
+        session.deadline = null;
+        if (this.doc.charCount > 8388608) throw new Error('草稿超过 8 MiB，未备份');
         var edit = editing && this.editor.snapshotEdit();
-        if (editing && !edit) return;
+        if (editing && !edit) throw new Error('暂时无法读取当前编辑段，请手动保存');
         var text = this.sourcePane?.active ? this.sourcePane.snapshot() : this.doc.serializeDraft(edit);
         if (new Blob([text]).size > 8388608) throw new Error('草稿超过 8 MiB，未备份');
         var receipt = await request('write', { id: session.id, name: this.fileName,
@@ -65,7 +78,7 @@
         if (!session.failed && this._draft === session) this.toast('草稿备份失败：' + err.message, 'error');
         session.failed = true;
       });
-    }, 1200);
+    }, Math.max(0,Math.min(IDLE_MS,session.deadline-now)));
   };
 
   App.prototype.restoreDraft = async function (id) {

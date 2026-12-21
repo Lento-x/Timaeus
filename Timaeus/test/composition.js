@@ -54,6 +54,18 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
     ['html','<div>轻舟</div>'],
     ['source','一叶轻舟过江南。']
   ];
+  const recovery = await run('window.__app.settings.recovery');
+  const enable = flag => call(async flag => {
+    const a = window.__app;
+    a.settings.recovery = flag;
+    await a.saveSettings();
+    a.scheduleRecovery();
+  },flag);
+  const backup = () => call(async () => {
+    const session = window.__app._draft;
+    await session?.tail;
+    return session?.id ? (await PF.recovery('read',{id:session.id})).text : null;
+  });
   debug.attach('1.3');
   try {
     for (const [kind,body] of cases) {
@@ -92,14 +104,22 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
         next.raw === result.replace('中','中续'), {written,back,after,next});
       if (!['code','source','p'].includes(kind)) continue;
       await start(raw,kind);
+      await enable(true);
       await reverse(kind);
       await sendKey('Right');
       await sendChars('前');
       await reverse(kind);
       await compose('zhong');
+      await wait(1410);
+      const during = await backup();
       await compose('');
-      await wait(40);
+      await wait(1440);
+      const afterCancel = await backup();
       const pending = await state();
+      rec(kind+' recovery ignores the candidate and catches the last confirmed edit after cancel',
+        (!during || during === pending.raw) && afterCancel === raw.replace('轻舟','轻舟前'),
+        {during,afterCancel});
+      await enable(recovery);
       await undo();
       const undone = await state();
       await redo();
@@ -147,6 +167,7 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
       {committed,undone,branch});
   } finally {
     debug.detach();
+    await enable(recovery);
     await call(() => window.__app.setMode('live'));
   }
 };

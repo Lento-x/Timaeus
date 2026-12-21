@@ -56,7 +56,10 @@
         if (focused) this.restoreRichCaret(target,state.caret);
       }
       this.viewport.invalidate(active.idx);
-      this.window.resumeAutoSave();
+      // A recovery snapshot may have been deferred while this draft was
+      // composing. Cancel has no final input event to schedule it again.
+      if (this.changed) this.window.scheduleAutoSave();
+      else this.window.resumeAutoSave();
       return;
     }
     if (state.entry) this.finishRichInput(active.view,STRUCTURAL_HISTORY,data);
