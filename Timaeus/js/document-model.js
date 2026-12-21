@@ -878,6 +878,16 @@
    * replacement. It must not mutate the document. All replacements undo together.
    */
   DocumentModel.prototype.applyBatchReplace = function (replaceBlock, opts) {
+    const steps = this.batchReplaceSteps(replaceBlock,opts);
+    let step;
+    do { step = steps.next(); } while (!step.done);
+    return step.value;
+  };
+
+  // Either drain synchronously or pause between bounded groups of blocks.
+  // Nothing has been published at a yield point. Abandoning the iterator
+  // or resuming it against a different revision leaves the document intact.
+  DocumentModel.prototype.batchReplaceSteps = function* (replaceBlock, opts) {
     const {li,revision,partitionEpoch:epoch,changeSeq:seq} = this;
     const current = () => this.li === li && this.revision === revision &&
       this.partitionEpoch === epoch && this.changeSeq === seq;
@@ -886,6 +896,10 @@
     // Callers see the index after prior local replacements. Shared boundaries
     // are deliberately resolved only after the final callback.
     for (var i = 0; i < this.blocks.length; i++) {
+      if (i && i % 512 === 0) {
+        yield 0.8*i/this.blocks.length;
+        if (!current()) return null;
+      }
       var b = this.blocks[i];
       if (!b || b.type === 'blank' || b.empty) continue;
       var raw = MF.blockText(this.li, b);
@@ -908,13 +922,21 @@
     if (!structural && sameLines) {
       op = {paragraphs:[],epoch,totalReplaced:total,chars:0,words:0};
       for (const {idx,line,blocks} of plans) {
+        if (op.paragraphs.length % 512 === 0) {
+          yield 0.8 + 0.18*op.paragraphs.length/plans.length;
+          if (!current()) return null;
+        }
         const b = this.blocks[idx], before = MF.blockText(this.li,b), after = blocks[0].raw;
         op.paragraphs.push(Object.freeze({idx,id:b.id,line,before,after,original:b.raw == null}));
         op.chars += after.length - before.length;
         op.words += MF.countWords(after) - MF.countWords(before);
       }
+      yield 0.98;
+      if (!current()) return null;
       ({staged,range} = paragraphBatch(this,op,false));
     } else {
+      yield 0.8;
+      if (!current()) return null;
       const result = structuralBatch(this,plans,structural);
       ({staged,range} = result);
       op = {batch:result.batch,totalReplaced:total};

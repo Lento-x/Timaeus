@@ -706,12 +706,16 @@
     this.scheduleAutoSave();
   };
 
-  App.prototype.applyBatchReplace = function (replaceBlock) {
+  App.prototype.applyBatchReplace = function (replaceBlock,job) {
     if (!this.blocks.length) return 0;
-    var savedScroll = this.virt.getScrollTop();
-    // The find host only needs text. Keep full records inside the model.
-    var receipt = this.doc.applyBatchReplace(raw => replaceBlock(raw));
-    return this._applyModelReceipt(receipt, { scrollTop: savedScroll }) ? receipt.totalReplaced : 0;
+    const replace = raw => replaceBlock(raw);
+    const finish = receipt => this._applyModelReceipt(receipt,{scrollTop:this.virt.getScrollTop()})
+      ? receipt.totalReplaced : 0;
+    if (!job) return finish(this.doc.applyBatchReplace(replace));
+    const source = sourceVersion(this), {mode,_openToken:open} = this;
+    const current = () => job.current() && this.mode === mode && this._openToken === open &&
+      !this._transitioning && !this._modalResolve && !this.editor.isEditing() && isSourceCurrent(this,source);
+    return MF.FindReplace.inSlices(this.doc.batchReplaceSteps(replace),current,job.progress,finish);
   };
 
   App.prototype.scheduleAutoSave = function () {

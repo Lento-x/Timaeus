@@ -19,7 +19,27 @@
 
   var LIVE_SKIP = '.mf-code-bar, .mf-table-tools, .mf-delimiter, .mf-quote-marker, .mf-fn-back, .mf-comment-toggle, .katex, script, style';
   var SYNC_BLOCK_LIMIT = 2500;
-  var CHUNK_BLOCKS = 2000;
+  const CHUNK_BLOCKS = 512;
+
+  // Publish the first slice promptly, then do as much work as fits in
+  // about one frame at 120 Hz. Let input and painting run between slices.
+  async function inSlices(steps, current, progress, finish) {
+    let first = true;
+    while (current()) {
+      const until = performance.now() + 7;
+      let step;
+      do {
+        step = steps.next();
+        if (step.done) return finish(step.value);
+      } while (!first && performance.now() < until);
+      first = false;
+      progress(step.value);
+      // A chain of priority continuations can starve input and rendering
+      // in Electron even when no individual task exceeds our budget.
+      await new Promise(resolve => setTimeout(resolve,0));
+    }
+    return null;
+  }
 
   function isSameDocument(doc, docId, epoch) {
     return doc.getDocId() === docId && doc.getPartitionEpoch() === epoch;
@@ -435,6 +455,7 @@
     this._editRefindT = null;
     this._suppressEditRefind = false;
     this._search = null;
+    this.replacement = null;
     this._activeEl = null;
     this._highlightCache = new WeakMap();
     this._supportsHighlight = !!(global.CSS && global.CSS.highlights && typeof global.Highlight === 'function');
@@ -556,6 +577,7 @@
   };
 
   FindReplace.prototype.onDocumentReset = function () {
+    this.setReplacement(null);
     clearTimeout(this._debounceT);
     clearTimeout(this._editRefindT);
     this._debounceT = null;
@@ -670,6 +692,7 @@
   };
 
   FindReplace.prototype.close = function (resume = true) {
+    this.setReplacement(null);
     const origin = this.origin;
     this.origin = null;
     var d = this.dom;
@@ -698,6 +721,7 @@
   };
 
   FindReplace.prototype.updateUI = function (done) {
+    if (this.replacement) return;
     var d = this.dom;
     var q = d.findInput ? d.findInput.value : '';
     var count = this.matches.length;
@@ -720,7 +744,23 @@
     if (d.btnReplaceAll) d.btnReplaceAll.disabled = noNav;
   };
 
+  FindReplace.prototype.setReplacement = function (job) {
+    if (this.replacement === job) return;
+    this.replacement = job;
+    const d = this.dom;
+    if (d.btnReplaceAll) {
+      d.btnReplaceAll.textContent = job ? '取消替换' : '全部替换';
+      d.btnReplaceAll.title = job ? '取消本次替换 (Esc)' : '替换全部匹配 (Ctrl+Enter)';
+      d.btnReplaceAll.disabled = false;
+    }
+    if (job) {
+      if (d.btnReplaceOne) d.btnReplaceOne.disabled = true;
+      job.progress(0);
+    } else this.updateUI(this.done);
+  };
+
   FindReplace.prototype.runFind = function (q, opts) {
+    this.setReplacement(null);
     opts = opts || {};
     var self = this;
     var doc = this.doc, viewport = this.viewport;
@@ -817,22 +857,16 @@
       return;
     }
 
-    this.updateUI(false);
-    var idx = 0;
-    function step() {
-      if (!isCurrent() || (self.dom.findInput && self.dom.findInput.value !== query)) return;
-      var end = Math.min(size, idx + CHUNK_BLOCKS);
-      scanRange(idx, end);
-      idx = end;
-      if (idx < size) {
-        self.updateUI(false);
-        self.paintHighlights();
-        setTimeout(step, 0);
-      } else {
-        finish();
+    function* scan() {
+      for (let i = 0; i < size; i += CHUNK_BLOCKS) {
+        scanRange(i, Math.min(size,i+CHUNK_BLOCKS));
+        if (i+CHUNK_BLOCKS < size) yield;
       }
     }
-    step();
+    return inSlices(scan(), () => isCurrent() && (!self.dom.findInput || self.dom.findInput.value === query), () => {
+      self.updateUI(false);
+      self.paintHighlights();
+    },finish);
   };
 
   FindReplace.prototype.findNext = function () {
@@ -1086,6 +1120,7 @@
   };
 
   FindReplace.prototype.replaceOne = function () {
+    if (this.replacement) return false;
     var doc = this.doc, d = this.dom, editor = this.editor;
     if (this.composing || !d.findInput) return false;
     var docId = doc.getDocId(), epoch = doc.getPartitionEpoch();
@@ -1196,7 +1231,12 @@
   FindReplace.prototype.replaceAll = function () {
     var doc = this.doc, d = this.dom, editor = this.editor;
     var q = d.findInput && d.findInput.value;
-    if (!q) return 0;
+    if (this.replacement) {
+      this.runFind(q,{jump:false});
+      this.ui.toast?.('已取消替换');
+      return 0;
+    }
+    if (!q || this.composing) return 0;
 
     var matcher = compileMatcher(q, {
       caseSensitive: this.caseSensitive,
@@ -1219,26 +1259,64 @@
     }
 
     var rep = d.replaceInput ? (d.replaceInput.value || '') : '';
-    var totalReplaced = 0;
-    this._suppressEditRefind = true;
-    try {
-      totalReplaced = doc.applyBatchReplace(function (raw) {
-        return replaceAllInText(raw, rep, matcher);
-      });
-    } finally {
-      this._suppressEditRefind = false;
+    const replace = raw => replaceAllInText(raw,rep,matcher);
+    const finish = count => {
+      if (count) {
+        clearTimeout(this._editRefindT);
+        this.runFind(q,{jump:false});
+        this.ui.toast?.('已全部替换 ' + count + ' 处');
+      } else {
+        this.ui.toast?.('未找到可替换的内容');
+      }
+      return count;
+    };
+
+    if (doc.blockCount() <= SYNC_BLOCK_LIMIT || !this.isOpen()) {
+      this._suppressEditRefind = true;
+      try { return finish(doc.applyBatchReplace(replace)); }
+      finally { this._suppressEditRefind = false; }
     }
 
-    if (!totalReplaced) {
-      if (this.ui.toast) this.ui.toast('未找到可替换的内容');
-      return 0;
-    }
-
-    this.runFind(q, { jump: false });
-    if (this.ui.toast) this.ui.toast('已全部替换 ' + totalReplaced + ' 处');
-    return totalReplaced;
+    // Stop the old search. A new query, edit or closed find bar cancels
+    // preparation. Keep document notifications live while work is paused.
+    clearTimeout(this._editRefindT);
+    clearTimeout(this._debounceT);
+    this._debounceT = null;
+    const token = ++this._token;
+    const job = {
+      current: () => this.replacement === job && token === this._token && !this.composing &&
+        d.findInput.value === q && (d.replaceInput?.value || '') === rep,
+      progress: fraction => {
+        if (d.findCount) d.findCount.textContent = '替换 ' + Math.floor(fraction*100) + '%';
+      }
+    };
+    return this.runReplacement(replace,job,finish);
   };
 
+  FindReplace.prototype.runReplacement = async function (replace,job,finish) {
+    this.setReplacement(job);
+    try {
+      const count = await this.doc.applyBatchReplace(replace,job);
+      if (this.replacement !== job) return 0;
+      this.setReplacement(null);
+      if (!count && !this.composing) this.runFind(this.dom.findInput.value,{jump:false});
+      if (count == null) {
+        this.ui.toast?.('文稿或查找条件已改变，已取消替换');
+        return 0;
+      }
+      return finish(count);
+    } catch (error) {
+      console.error('Batch replacement failed',error);
+      if (this.replacement === job) {
+        this.setReplacement(null);
+        this.runFind(this.dom.findInput.value,{jump:false});
+        this.ui.toast?.('未能完成替换，请检查原文和查找条件。','error');
+      }
+      return 0;
+    }
+  };
+
+  FindReplace.inSlices = inSlices;
   // Expose pure helpers for unit testing
   FindReplace.compileMatcher = compileMatcher;
   FindReplace.findInText = findInText;

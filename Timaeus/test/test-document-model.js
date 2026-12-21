@@ -1225,6 +1225,34 @@ test('offsetting newline shifts still use structural batch history', () => {
   assert.equal(doc.serialize(),src);
 });
 
+test('prepared replacement slices are read-only until publication, even after a reload', () => {
+  const raw = '旧稿\n\n'.repeat(1800)+'尾';
+  const replace = value=>({text:value.replace('旧','新'),count:1});
+  for (const action of ['edit','undo','reload','syntax','cancel','complete']) {
+    const doc=load(raw);
+    const steps=doc.batchReplaceSteps(replace);
+    for (let part=steps.next(); ;part=steps.next()) {
+      if (part.done) {
+        if (action==='complete') assert.equal(part.value.totalReplaced,1800);
+        else assert.equal(part.value,null);
+        break;
+      }
+      assert.equal(doc.serialize(),raw);
+      assert.equal(doc.revision,0);
+      if (part.value < 0.8) continue;
+      if (action==='cancel') { steps.return(); break; }
+      if (action==='reload') doc.load(raw+'新文件');
+      if (action==='syntax') doc.setSyntax({tables:false});
+      if (action==='edit' || action==='undo') doc.applyEdit(0,'中旧稿\n');
+      if (action==='undo') doc.undo();
+    }
+    const expected = {edit:'中'+raw,reload:raw+'新文件',complete:raw.replaceAll('旧','新')};
+    assert.equal(doc.serialize(),expected[action] || raw);
+    assert.equal(doc.canUndo(),action==='edit' || action==='complete');
+    assert.equal(doc.canRedo(),action==='undo');
+  }
+});
+
 test('a newer edit invalidates a prepared batch before publication', () => {
   const doc = load('item\nnext\n\n'.repeat(40));
   assert.equal(doc.applyBatchReplace(raw => ({ text: raw.replace('item', '# head'), count: 1 }),

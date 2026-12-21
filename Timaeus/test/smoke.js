@@ -500,6 +500,7 @@ async function runSmoke() {
     return finishSmoke();
   }
   async function crossCases() {
+    await require('./batch-commands.js')({run,rec});
     await require('./cross-range.js')({run,rec,sendKey,sendChars,sendMouseDrag,sendMouseClick,win,wait});
   }
   async function objectCases() {

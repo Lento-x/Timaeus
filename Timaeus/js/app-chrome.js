@@ -895,7 +895,7 @@
   App.prototype.toggleFindRegex = function () { if (this.finder) this.finder.toggleRegex(); };
   App.prototype.closeFind = function () { if (this.finder) this.finder.close(); };
   App.prototype.updateFindState = function (done) { if (this.finder) this.finder.updateUI(done); };
-  App.prototype.runFind = function (q, opts) { if (this.finder) this.finder.runFind(q, opts); };
+  App.prototype.runFind = function (q, opts) { return this.finder?.runFind(q, opts); };
   App.prototype.findNext = function () { if (this.finder) this.finder.findNext(); };
   App.prototype.findPrev = function () { if (this.finder) this.finder.findPrev(); };
   App.prototype.gotoMatch = function () {

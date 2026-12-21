@@ -231,7 +231,7 @@
         getBlockCharLen: function (block) { return MF.blockCharLen(self.doc.li, block); },
         indexOfId: function (id) { return self.doc.indexOfId(id); },
         applyEdit: function (idx, newRaw) { return self.applyEdit(idx, newRaw); },
-        applyBatchReplace: function (replaceBlock) { return self.applyBatchReplace(replaceBlock); }
+        applyBatchReplace: (replaceBlock,job) => self.applyBatchReplace(replaceBlock,job)
       },
       viewport: {
         getScroller: function () { return d.scroller; },
