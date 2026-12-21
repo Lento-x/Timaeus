@@ -12,14 +12,17 @@
     const raw = draft ?? this.doc.getBlockText(block);
     const body = MF.blockSyntax.body(raw);
     const base = this.doc.sourceLineOf(idx)-1;
+    // A just-created quote can still be a paragraph in the committed model.
+    // The draft is authoritative only if it parses as one matching view.
     const map = draft == null ? MF.containers.textMap(block,body,opts) :
-      MF.containers.reparseText(body,block.type,base,opts);
+      MF.containers.reparseText(body,null,base,opts);
     if (!map) return null;
     const {runs} = map;
     if (!runs.length) return null;
     const root = this.docBlockRoot(idx,opts);
     const elements = [...root.querySelectorAll('p.mf-p,.mf-h,.mf-table th,.mf-table td')].filter(el =>
-      el.matches('th,td,[data-mf-quote-empty]') || (!el.closest('table,.mf-html') && !el.matches('p:has(> br:only-child)')));
+      el.matches('th,td,[data-mf-quote-empty],li > p,.mf-fn-body > p') ||
+      (!el.closest('table,.mf-html') && !el.matches('p:has(> br:only-child)')));
     if (elements.length !== runs.length) return null;
     const spans = selectionSpans(root,elements);
     for (const [i,run] of runs.entries()) {
@@ -27,11 +30,12 @@
       if (run.src && !spans[i]) return null;
       run.element = elements[i];
       run.span = spans[i];
-      if (!run.src && run.span) run.span.end = run.span.start; // placeholder BR
+      // An empty paragraph has a distinct DOM slot but no source text.
+      if (!run.src && run.span) run.span.end = run.span.start;
     }
     // Keep the source slot of every cell, including empty and missing cells.
     // They occupy no visible characters but still precede the next paragraph.
-    return {...map,base,root,type:block.type,terminal:raw.slice(body.length)};
+    return {...map,base,root,terminal:raw.slice(body.length)};
   };
 
   // Reading, source navigation and replacement use the same affinity at

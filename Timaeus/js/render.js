@@ -32,7 +32,7 @@
       if (b.raw == null) b.raw = sub.sliceLines(b.start, b.end);
       const tight = b.tight ? ' data-mf-quote-tight="1"' : '';
       if (b.type === 'blank') {
-        if (preserveBlanks) {
+        if (preserveBlanks || (b.placeholder && opts?.live && !opts.forExport && !opts.forClipboard && !opts.forPlainText)) {
           const attr = b.explicit && opts?.live ? ' data-mf-quote-empty="1"' : '';
           out.push('<p class="mf-p"' + attr + tight + '><br></p>');
         }
@@ -125,12 +125,6 @@
           : '<input type="checkbox" class="mf-task" data-task="1" data-task-at="' + pos + '"' + label + (done ? ' checked' : '') + '>';
       }
       var bodyHtml = renderLines(lines, opts, depth, false, mapped, false, fragment);
-      if (opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText) {
-        // A parent with no text still needs its own caret before its children.
-        if (!bodyHtml || (fragment.blocks[0]?.type === 'blank' && fragment.blocks[1]?.type === 'list')) {
-          bodyHtml = '<p class="mf-p"><br></p>' + bodyHtml;
-        }
-      }
       let syntax = '';
       if (live) {
         const prefix = sourceLines[first].slice(0,item.prefix);

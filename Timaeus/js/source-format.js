@@ -6,6 +6,10 @@
   const kinds = /^(paragraph|h[1-6]|quote|list|olist|tasklist)$/;
   const listKinds = /^(list|olist|tasklist)$/;
 
+  function listPrefix(kind,number) {
+    return kind === 'olist' ? number + '. ' : kind === 'tasklist' ? '- [ ] ' : '- ';
+  }
+
   function transform(lines, first, last, kind, opts, base) {
     let unsafe = false;
     const selected = i => first <= i && i <= last;
@@ -96,8 +100,7 @@
             result[at] = '';
           } else if (b.type !== 'blank' || first === last) {
             if (listKinds.test(kind)) {
-              const marker = kind === 'list' ? '- ' : kind === 'tasklist' ? '- [ ] ' : number++ + '. ';
-              result[at] = marker + line;
+              result[at] = listPrefix(kind,number++) + line;
             } else result[at] = heading(line, kind);
           }
         }
@@ -148,11 +151,26 @@
   }
   function transformRuns(map,firstRun,lastRun,kind,opts,base=map.base) {
     const {lines} = map;
+    // One paragraph becomes one item. Continuations keep their own outer
+    // prefixes and separators, including lazy lines and hard breaks.
+    if (listKinds.test(kind)) {
+      const touched = map.runs.slice(map.runs.indexOf(firstRun),map.runs.indexOf(lastRun)+1);
+      if (touched.length && touched.every(r => !r?.heading && /^(quote|footnote)$/.test(r?.owner?.type))) {
+        let at = 0, text = '';
+        for (const [i,run] of touched.entries()) {
+          const prefix = listPrefix(kind,i+1);
+          const indent = ' '.repeat(MF.listMarker(prefix).indent);
+          text += lines.text.slice(at,run.at) + run.replace(prefix + run.src.replace(/\n/g,'\n'+indent));
+          at = run.end;
+        }
+        return text + lines.text.slice(at);
+      }
+    }
     const first = lines.position(firstRun.at).line, last = lines.position(lastRun.end).line;
     const rows = lines.text.split(/\r?\n/);
     const next = transform(rows,first,last,kind,opts,base);
     return next?.map((line,i) => line + lines.text.slice(lines.lineEnd(i),lines.lineStart(i+1))).join('');
   }
 
-  MF.sourceFormat = { kinds, plan, transform, transformRuns };
+  MF.sourceFormat = { kinds, listKinds, plan, transform, transformRuns };
 })(typeof window !== 'undefined' ? window : globalThis);

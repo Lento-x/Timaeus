@@ -118,6 +118,8 @@
   function listFragment(lines, opts) {
     var innerOpts = opts && opts.inListItem ? opts : Object.assign({}, opts, { inListItem: true });
     var fragment = parseLines(lines, innerOpts);
+    const [head,next] = fragment.blocks;
+    if (head?.type === 'blank' && (!next || next.type === 'list')) head.placeholder = true;
     if (opts && opts.tasks === false) return fragment;
     var first = fragment.blocks.find(function (b) { return b.type !== 'blank'; });
     var marker = first && first.type === 'paragraph' && TASK_MARKER.exec(lines[first.start]);
@@ -143,7 +145,12 @@
   function parse(block,source,opts,item) {
     if (item) return listFragment(listItemLines(source,block,item),opts);
     if (block.type === 'quote') return parseQuote(source,opts);
-    if (block.type === 'footnote' && opts?.footnotes !== false) return parseLines(footnoteSource(source).body,opts);
+    if (block.type === 'footnote' && opts?.footnotes !== false) {
+      const fragment = parseLines(footnoteSource(source).body,opts);
+      const [head,next] = fragment.blocks;
+      if (head?.type === 'blank' && !next) head.placeholder = true;
+      return fragment;
+    }
     return parseLines(source,opts);
   }
 
@@ -242,11 +249,6 @@
             // Sibling items and ordinary paragraphs share the enclosing
             // quote/footnote. A nested list belongs to its own parent item.
             const context = {type:b.type,scope:item ? parent : scope};
-            if (child.explicit) {
-              const start = index.lineEnd(offset + child.start);
-              runs.push({...textRun(raw,[{start,end:start}]),owner:context});
-            }
-            if (child.type === 'blank' || child.empty) continue;
             const body = fragment.lines.slice(child.start,child.end);
             if (fragment.task?.line === child.start) {
               context.task = task.marker;
@@ -255,6 +257,12 @@
             if (item && child.start === 0) {
               context.marker = lines[item.start-b.start].slice(0,item.prefix);
             }
+            if (child.explicit || child.placeholder || child.empty) {
+              const start = index.lineEnd(offset+child.start);
+              runs.push({...textRun(raw,[{start,end:start}]),owner:context});
+              continue;
+            }
+            if (child.type === 'blank') continue;
             walk(child,body,offset+child.start,depth+1,context,scope);
           }
           if (task) task.last = runs.length;
@@ -294,12 +302,12 @@
       }
     }
     walk(block, raw.split(/\r?\n/), 0, 0);
-    return {lines:index,runs,objects};
+    return {type:block.type,lines:index,runs,objects};
   }
 
   function reparseText(body,type,base,opts) {
     const blocks = MF.relex(body,base,true,opts);
-    return blocks.length === 1 && blocks[0].type === type ? textMap(blocks[0],body,opts) : null;
+    return blocks.length === 1 && (!type || blocks[0].type === type) ? textMap(blocks[0],body,opts) : null;
   }
 
   MF.containers = {parse,parseLines,offsets,MAX_DEPTH,proseLine,textMap,reparseText,coverage,sourceRange};

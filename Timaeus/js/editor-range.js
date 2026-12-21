@@ -107,8 +107,6 @@
       const before = head + x.close + closing + inner;
       const expected = action.enter ? [left+x.close,right] :
         (left+x.close + insert.replace(/\r\n?/g,'\n') + right).split(/\n\n/);
-      // Empty list items have a marker and a caret placeholder, no text run.
-      if (action.enter && !left && a.run.owner?.marker) expected.shift();
       if (action.enter && context.box) objects.push('task:'+context.box);
       return {text:before + y.open + tail,caret:before.length,expected,objects:objects.concat(rest.after)};
     }
@@ -255,23 +253,25 @@
 
   Editor.prototype.editSelectedRange = function (view,action,info) {
     const sel = global.getSelection();
-    if (!view || !sel?.rangeCount || sel.isCollapsed || this.composing) return false;
+    if (!view || !sel?.rangeCount || this.composing) return false;
     const range = sel.getRangeAt(0);
     if (!view.contains(range.commonAncestorContainer)) return false;
-    if (!/^(quote|list|footnote)$/.test(this.doc.getBlock(this.editing)?.type)) return false;
     info ||= this.inspectRange(range);
     const {startLine,endLine,sameLine,crossCell,partial} = info;
+    const wrap = MF.sourceFormat.listKinds.test(action.format) &&
+      startLine?.matches('blockquote > p,.mf-fn-body > p') && startLine.parentElement === endLine?.parentElement;
+    if (!wrap && (sel.isCollapsed || !/^(quote|list|footnote)$/.test(this.doc.getBlock(this.editing)?.type))) return false;
     if (!action.format && (partial || crossCell)) {
       this.ui.toast('请在同一单元格或完整的行内对象内编辑。');
       return true;
     }
-    if (sameLine || crossCell || partial) return false;
+    if ((!wrap && sameLine) || crossCell || partial) return false;
     if (!startLine || !endLine) {
       if (action.format || (!MF.editContent.objectEdge(view,range.startContainer,range.startOffset) &&
           !MF.editContent.objectEdge(view,range.endContainer,range.endOffset))) return false;
     }
     const list = startLine?.closest('ul,ol');
-    if (action.format && !MF.inline.formats[action.format] && list && list === endLine?.closest('ul,ol')) return false;
+    if (!wrap && action.format && !MF.inline.formats[action.format] && list && list === endLine?.closest('ul,ol')) return false;
     const reverse = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
     applyRange(this,action,{view,info,range,reverse});
     return true;

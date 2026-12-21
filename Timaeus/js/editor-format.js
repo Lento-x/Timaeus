@@ -6,7 +6,6 @@
   const inline = MF.inline.formats;
   const {STRUCTURAL_HISTORY} = MF.editSession;
   const {RICH_BLOCK_TAG_RE,restoreSelectionPoints,wrapInlineRunsInParagraphs} = MF.editContent;
-  const blockKinds = /^(quote|paragraph|h[1-6]|list|olist|tasklist)$/;
 
   function inlineParts(parts, kind, block, body, start, end, opts, editor, idx) {
     const partial = (start || end !== Infinity) && /^(list|quote|footnote|table)$/.test(block.type);
@@ -198,7 +197,7 @@
         b.type === 'list' ? unwrapList(b, body, opts) : stripHeading(b, body);
       return { active: false, on: off };
     }
-    if (b.type === 'list' && /^(list|olist|tasklist)$/.test(kind)) {
+    if (b.type === 'list' && MF.sourceFormat.listKinds.test(kind)) {
       const lines = body.split(/\r?\n/), eol = body.includes('\r\n') ? '\r\n' : '\n';
       let active = true;
       for (const item of b.items) {
@@ -297,7 +296,7 @@
 
   Editor.prototype.formatSelection = function (kind) {
     const message = text => { this.ui.toast(text); return true; };
-    if (this.ui.getMode() === 'source' || (kind !== 'codeblock' && !inline[kind] && !blockKinds.test(kind))) {
+    if (this.ui.getMode() === 'source' || (kind !== 'codeblock' && !inline[kind] && !MF.sourceFormat.kinds.test(kind))) {
       return message('请在单个区块中使用此操作。');
     }
     const opts = { ...this.ui.getRenderOpts(), katex: false };
@@ -334,7 +333,7 @@
         if (!ok) {
           return message('该选区包含无法安全转换的语法，已保留原文。');
         }
-      } else if (b.type === 'quote' && /^(list|olist|tasklist)$/.test(kind)) {
+      } else if (b.type === 'quote' && MF.sourceFormat.listKinds.test(kind)) {
         // A list can be a single direct child of the quote. Transform only
         // touched paragraphs, keeping earlier items and separators verbatim.
         const partial = left || right !== Infinity;
@@ -450,46 +449,6 @@
     return html + '</tbody></table></div><p><br></p>';
   };
 
-  Editor.prototype.listSelection = function (view, range, ordered, asTask) {
-    var anchor = range.commonAncestorContainer;
-    var anchorEl = anchor.nodeType === 1 ? anchor : anchor.parentElement;
-    var existingLi = anchorEl && anchorEl.closest('li');
-    var sel = global.getSelection();
-    var savedSel = sel && sel.rangeCount && view.contains(sel.anchorNode) && view.contains(sel.focusNode)
-      ? { aNode: sel.anchorNode, aOff: sel.anchorOffset, fNode: sel.focusNode, fOff: sel.focusOffset } : null;
-    if (existingLi || anchorEl?.matches('ul,ol')) {
-      return this.convertListItems(view,asTask ? 'tasklist' : ordered ? 'olist' : 'list');
-    }
-    var blocks = Array.prototype.filter.call(view.children, function (el) {
-      return /^(P|DIV|H[1-6]|BLOCKQUOTE|PRE)$/.test(el.tagName) && range.intersectsNode(el);
-    });
-    if (!blocks.length) {
-      var block = anchorEl && anchorEl.closest('p,h1,h2,h3,h4,h5,h6,div,blockquote,pre');
-      if (block && block !== view) blocks = [block];
-    }
-    if (!blocks.length) return;
-    var list = document.createElement(ordered ? 'ol' : 'ul');
-    list.className = 'mf-list mf-tight';
-    blocks[0].parentNode.insertBefore(list, blocks[0]);
-    for (var i = 0; i < blocks.length; i++) {
-      var item = document.createElement('li');
-      item.className = 'mf-li';
-      var pWrap = document.createElement('p');
-      pWrap.className = 'mf-p';
-      while (blocks[i].firstChild) pWrap.appendChild(blocks[i].firstChild);
-      if (!pWrap.firstChild) pWrap.appendChild(document.createElement('br'));
-      item.appendChild(pWrap);
-      if (asTask) MF.editContent.makeTask(item);
-      list.appendChild(item);
-      blocks[i].remove();
-    }
-    if (!savedSel || !sel || !view.contains(savedSel.aNode) || !view.contains(savedSel.fNode)) {
-      this.placeCaret(view, false);
-    } else {
-      try { restoreSelectionPoints(sel, savedSel.aNode, savedSel.aOff, savedSel.fNode, savedSel.fOff); }
-      catch (_) { this.placeCaret(view, false); }
-    }
-  };
 
   Editor.prototype.normalizeRichView = function (view) {
     var i;
@@ -709,8 +668,8 @@
     const reason = this.formatReason(kind,state,this.ui.getRenderOpts());
     if (reason) { this.ui.toast(reason); return false; }
     if (selectionIdx === -2) return this.formatSelection(kind);
-    if (selectionIdx === this.editing && selectedRange && !selectedRange.collapsed &&
-        (inline[kind] || /^(list|olist|tasklist)$/.test(kind)) &&
+    if (selectionIdx === this.editing && selectedRange &&
+        (inline[kind] && !selectedRange.collapsed || MF.sourceFormat.listKinds.test(kind)) &&
         this.editSelectedRange(this.activeView(),{format:kind},info)) return true;
     if (info?.objects && inline[kind]) return this.formatSelection(kind);
     if (info?.objects && /^(comment|link|image|mathinline|footnote)$/.test(kind)) {
@@ -728,7 +687,7 @@
       }
     }
     const rangeHost = selectedRange?.commonAncestorContainer;
-    const listScope = /^(list|olist|tasklist)$/.test(kind) && rangeHost &&
+    const listScope = MF.sourceFormat.listKinds.test(kind) && rangeHost &&
       (rangeHost.nodeType === 1 ? rangeHost : rangeHost.parentElement)?.closest('ul,ol');
     if (!listScope && selectedRange && !selectedRange.collapsed && this.ui.getMode() !== 'source') {
       const type = this.doc.getBlock(selectionIdx).type;
@@ -858,17 +817,10 @@
         this.applyHeadingFormat(view, range, kind);
         structuralChange = true;
         break;
-      case 'list': this.listSelection(view, range, false, false); structuralChange = true; break;
-      case 'olist': this.listSelection(view, range, true, false); structuralChange = true; break;
-      case 'tasklist': {
-        if (this.ui.getSettings().tasks === false) {
-          this.ui.toast('请先在 Markdown 设置中启用任务列表语法。');
-          return true;
-        }
-        this.listSelection(view, range, false, true);
+      case 'list': case 'olist': case 'tasklist':
+        if (!this.formatList(view,range,kind)) return false;
         structuralChange = true;
         break;
-      }
       case 'indent':
       case 'outdent': {
         var isOutdent = kind === 'outdent';

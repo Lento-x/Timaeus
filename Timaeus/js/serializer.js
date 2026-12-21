@@ -377,10 +377,22 @@
     return d > 0 ? new Array(d + 1).join('> ') : '';
   }
 
-  function quoteLines(body, prefix) {
+  function prefixedText(body,prefix,node,explicit) {
+    const original = node?.dataset?.mfQuotePrefixes?.split('\n');
+    return body.split('\n').map((line,i) => {
+      if (!line) return explicit ? prefix : prefix.trim();
+      const saved = original?.[i];
+      if (!saved || quotePrefixForDepth((saved.match(/>/g) || []).length) !== prefix) return prefix + line;
+      // ">甲" needs its optional space back if the author types a leading
+      // space. Otherwise the quote parser would consume the new character.
+      return saved + (saved.endsWith('>') && /^[ \t]/.test(line) ? ' ' : '') + line;
+    }).join('\n');
+  }
+
+  function quoteLines(body, prefix,node) {
     var text = body.replace(/^\n+|\n+$/g, '');
     if (!text) return '';
-    return text.split('\n').map(function (line) { return line ? prefix + line : prefix.trim(); }).join('\n');
+    return prefixedText(text,prefix,node,false);
   }
 
   function isInlineNode(node) {
@@ -420,7 +432,7 @@
         // last character on its continuation. Only a placeholder BR is empty.
         const bodyText = inlineChildren(child, ctx);
         const prefix = quotePrefixForDepth(pDepth);
-        const pText = bodyText && prefix + bodyText.replace(/\n/g,'\n'+prefix);
+        const pText = bodyText && prefixedText(bodyText,prefix,child,true);
         const tight = child.dataset?.mfQuoteTight;
         if (pText) {
           segs.push({ text: pText, firstDepth: pDepth, lastDepth: pDepth, empty: false, tight });
@@ -431,7 +443,7 @@
       } else if (child.nodeType === 1) {
         var body = block(child, ctx);
         if (child.dataset && body === child.dataset.mfQuoteBaseline) body = child.dataset.mfQuoteSource;
-        var bText = quoteLines(body, quotePrefixForDepth(depth));
+        var bText = quoteLines(body, quotePrefixForDepth(depth),child);
         if (bText) segs.push({ text: bText, firstDepth: depth, lastDepth: depth, empty: false });
       }
     }
@@ -461,10 +473,14 @@
     return seg ? seg.text + '\n\n' : '';
   }
 
-  // Fences and tables have source spelling (and possibly extra table cells)
-  // that the rendered object cannot reconstruct when a sibling is unquoted.
-  MF.snapshotQuoteObjects = function (quote, lines, ctx) {
+  // Only exceptional prefixes need storing. Fences and tables may also have
+  // extra source syntax that a rendered object cannot reconstruct.
+  MF.snapshotQuoteParts = function (quote, lines, ctx) {
     MF.visitQuote(lines,ctx,quote,(b,node,depth,start,end,inner) => {
+      if (!node) return;
+      const normal = quotePrefixForDepth(depth);
+      const prefixes = lines.slice(start,end).map((line,i) => line.slice(0,line.length-inner[b.start+i].length));
+      if (prefixes.some(p => p && p !== normal)) node.dataset.mfQuotePrefixes = prefixes.join('\n');
       if ((b.type !== 'code' && b.type !== 'table') ||
           !node.matches('.mf-code-wrap,.mf-mermaid,.mf-table-wrap')) return;
       const source = inner.slice(b.start,b.end).join('\n');

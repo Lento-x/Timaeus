@@ -142,8 +142,8 @@
       if (view.querySelector('table')) this.prepareTableTools(view);
       MF.snapshotReferences(view, this.ui.getRenderOpts());
       if (b.type === 'table') MF.snapshotTable(view.querySelector('table'), MF.blockLinesT(this.doc.getLi(), b), this.ui.getRenderOpts());
-      if (b.type === 'quote' && view.firstElementChild && view.querySelector('.mf-code-wrap, .mf-mermaid, .mf-table-wrap')) {
-        MF.snapshotQuoteObjects(view.firstElementChild, MF.blockLinesT(this.doc.getLi(), b), this.ui.getRenderOpts());
+      if (b.type === 'quote' && view.firstElementChild) {
+        MF.snapshotQuoteParts(view.firstElementChild, MF.blockLinesT(this.doc.getLi(), b), this.ui.getRenderOpts());
       }
       MF.snapshotFootnotes(view, this.ui.getRenderOpts());
       if (opts.focus !== false) {

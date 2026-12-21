@@ -199,6 +199,14 @@
     return extractMathTex(node);
   }
 
+  // Chromium may leave the caret BR behind after filling an empty line.
+  // It still locates the paragraph, but has no character in the source.
+  function selectionLength(leaf,value,atom) {
+    if (!atom) return visibleTextLength(value);
+    if (leaf.tagName === 'BR' && !meaningful(leaf)) return hasContent(leaf.parentNode) ? 0 : 1;
+    return Math.max(1,visibleTextLength(value));
+  }
+
   // Walk both directions over the same units. Math and images have visible
   // text but can only be addressed before or after the element by a DOM Range.
   function walkSelectionText(parent, visit) {
@@ -220,8 +228,8 @@
     const targets = new Map(elements.map(el => [el, null]));
     let offset = 0;
     walkSelectionText(root, (leaf, value, index, atom) => {
-      const start = offset, length = visibleTextLength(value);
-      offset += atom ? Math.max(1, length) : length;
+      const start = offset;
+      offset += selectionLength(leaf,value,atom);
       for (let el = leaf; el && el !== root; el = el.parentNode) {
         if (!targets.has(el)) continue;
         const span = targets.get(el);
@@ -240,7 +248,7 @@
     let point;
     walkSelectionText(view,(leaf,value,index,atom) => {
       if (atom) {
-        if (leaf.tagName !== 'BR' || leaf.hasAttribute('data-mf-raw-br') || --line) return false;
+        if (leaf.tagName !== 'BR' || !meaningful(leaf) || leaf.hasAttribute('data-mf-raw-br') || --line) return false;
         point = {node:leaf.parentNode,offset:index+1};
       } else {
         for (let at = value.indexOf('\n'); at >= 0; at = value.indexOf('\n',at+1)) {
@@ -266,12 +274,12 @@
         return true;
       }
       if (atom && leaf.contains(node)) {
-        if (offset > 0) length += Math.max(1, visibleTextLength(value));
+        if (offset > 0) length += selectionLength(leaf,value,atom);
         return true;
       }
       var end = atom ? prefix.comparePoint(leaf.parentNode, index + 1) : prefix.comparePoint(leaf, value.length);
       if (end > 0) return true;
-      length += atom ? Math.max(1, visibleTextLength(value)) : visibleTextLength(value);
+      length += selectionLength(leaf,value,atom);
       return false;
     });
     return length;
@@ -339,9 +347,8 @@
     var remaining = Math.max(0, targetOffset);
     var point = { node: view, offset: 0 };
     walkSelectionText(view, function (leaf, value, index, atom) {
-      var length = visibleTextLength(value);
+      var length = selectionLength(leaf,value,atom);
       if (atom) {
-        length = Math.max(1, length);
         point = { node: leaf.parentNode, offset: index + (remaining > length / 2 ? 1 : 0) };
       } else {
         var offset = Math.min(remaining, length);

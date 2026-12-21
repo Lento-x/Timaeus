@@ -407,11 +407,44 @@
     return {canIndent:valid && !!items[0].previousElementSibling,canOutdent:valid};
   };
 
+  Editor.prototype.formatList = function(view,range,kind) {
+    const node = range.commonAncestorContainer;
+    const host = node.nodeType === 1 ? node : node.parentElement;
+    const saved = captureDomSel(view);
+    if (host.closest('li,ul,ol')) {
+      if (!this.convertListItems(view,kind)) return false;
+    } else {
+      // Nested text uses the source range path. Never flatten a table,
+      // footnote or a whole quote when there is no addressable paragraph.
+      const blocks = [...view.children].filter(el => range.intersectsNode(el));
+      if (!blocks.length || !blocks.every(el => el.matches('p,h1,h2,h3,h4,h5,h6'))) {
+        this.ui.toast('请将光标放在要转换的段落内。');
+        return false;
+      }
+      const list = document.createElement(kind === 'olist' ? 'ol' : 'ul');
+      list.className = 'mf-list mf-tight';
+      blocks[0].before(list);
+      for (const block of blocks) {
+        const item = list.appendChild(document.createElement('li'));
+        item.className = 'mf-li';
+        if (block.tagName === 'P') item.append(block);
+        else {
+          const p = item.appendChild(document.createElement('p'));
+          p.className = 'mf-p';
+          p.append(...block.childNodes);
+          block.remove();
+        }
+        if (kind === 'tasklist') MF.editContent.makeTask(item);
+      }
+    }
+    if (!restoreDomSel(view,saved)) this.placeCaret(view,false);
+    return true;
+  };
+
   Editor.prototype.convertListItems = function(view,kind) {
     const items = selectedListItems(view,global.getSelection());
     if (!group(items)) { this.ui.toast('请选择同一级的连续列表项。'); return; }
     const first = items[0], last = items.at(-1), list = first.parentElement;
-    const saved = captureDomSel(view);
     const boxes = items.map(li => li.querySelector(':scope > .mf-task'));
     const ordered = kind === 'olist';
     if (kind === 'tasklist' || (!ordered && list.tagName === 'UL' && boxes.some(Boolean))) {
@@ -438,7 +471,7 @@
       if (rest.children.length) converted.after(rest);
       if (!list.children.length) list.remove();
     }
-    restoreDomSel(view,saved);
+    return true;
   };
 
   // Lift a child without losing the siblings on either side. Shared by
