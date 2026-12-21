@@ -103,9 +103,7 @@
         if (this.active && !this.loading && app.finder?.isOpen()) app.finder.paintHighlights();
       });
       cm.on('scroll', () => {
-        if (!this.active || this.loading) return;
-        app.updateScrollStatus();
-        app.updateOutlineActive(this.firstBlock());
+        if (this.active && !this.loading) app.updateScrollStatus();
       });
       cm.on('paste', (_, event) => {
         const image = Array.from(event.clipboardData?.files || []).find(f => /^image\//i.test(f.type));

@@ -657,13 +657,14 @@
     fold.setAttribute('aria-label',fold.title);
     fold.querySelector('path').setAttribute('d',collapse ? 'm7 4 5 5 5-5M7 20l5-5 5 5' : 'm7 9 5-5 5 5M7 15l5 5 5-5');
     this._outlineView.reset(this.outline,this.outlineQuery,this._folded);
-    if (this.virt && this.blocks.length) this.updateOutlineActive(this.sourcePane?.firstBlock() ?? this.virt.visibleRange().first, keepScroll);
+    if (this.virt && this.blocks.length) this.updateOutlineActive(null,keepScroll);
   };
 
   Object.defineProperty(App.prototype,'_activeOutlineBtn',{get() { return this._outlineView?.current || null; }});
   App.prototype.updateOutlineActive = function (first, keepScroll) {
     if (!this.outline.length || !this._outlineView) return;
     if (this.dom.outline && (this.dom.outline.classList.contains('hidden') || this.sidebarTab !== 'outline')) return;
+    first ??= this.sourcePane?.firstBlock() ?? this.virt.readingBlock();
     this._outlineView.select(MF.outline.at(this.outline,first),keepScroll);
   };
   App.prototype.scheduleOutline = function (change) {
@@ -737,7 +738,9 @@
   };
 
   App.prototype.updateScrollStatus = function () {
-    this.dom.stScroll.textContent = Math.round((this.sourcePane?.active ? this.sourcePane.progress() : this.virt.progress()) * 100) + '%';
+    const label = Math.round((this.sourcePane?.active ? this.sourcePane.progress() : this.virt.progress()) * 100) + '%';
+    this.updateOutlineActive();
+    if (this.dom.stScroll.textContent !== label) this.dom.stScroll.textContent = label;
     if (this.dom.statsPopover && !this.dom.statsPopover.classList.contains('hidden')) {
       byId('pop-dom').textContent = (this.virt ? this.virt.domNodes() : 0) + ' 个区块节点';
     }

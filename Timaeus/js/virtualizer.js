@@ -22,6 +22,7 @@
    * Virtualizer
    * ====================================================================== */
   var MAX_PHYSICAL_HEIGHT = 8000000;
+  const START_INSET = 24, SCROLL_TOLERANCE = 2;
 
   function Virtualizer(o) {
     this.scroller = o.scroller;
@@ -343,6 +344,15 @@
     return { first: first, last: last };
   };
 
+  // The leading edge of a chapter jump includes a little space above the
+  // heading. Overscan and the tail of the previous paragraph do not count.
+  Virtualizer.prototype.readingBlock = function () {
+    const top = this.getScrollTop();
+    if (!top) return 0;
+    if (top >= this.maxScrollTop()) return this.blocks.length-1;
+    return this.heights.indexAt(top-this.topOffset()+START_INSET+SCROLL_TOLERANCE);
+  };
+
   Virtualizer.prototype.getMountedElement = function (idx) {
     return this.nodes.get(idx) || null;
   };
@@ -598,7 +608,7 @@
       } else if (align === 'center') {
         targetY = top - Math.max(0, (vh - bh) / 2);
       } else {
-        targetY = idx === 0 ? 0 : (top - 24);
+        targetY = idx === 0 ? 0 : (top - START_INSET);
       }
       targetY = Math.max(0, targetY);
       if (!this._paged && targetY + vh > off + this.heights.total) {
@@ -618,10 +628,10 @@
         } else if (align === 'center') {
           desiredY = Math.max(0, realTop - Math.max(0, (vh - realBh) / 2));
         } else {
-          desiredY = Math.max(0, idx === 0 ? 0 : (realTop - 24));
+          desiredY = Math.max(0, idx === 0 ? 0 : (realTop - START_INSET));
         }
         if (this._paged) desiredY = Math.min(desiredY, this.maxScrollTop());
-        if (Math.abs(desiredY - this.getScrollTop()) <= 2) break;
+        if (Math.abs(desiredY - this.getScrollTop()) <= SCROLL_TOLERANCE) break;
       }
     }
     return this.nodes.get(idx) || null;

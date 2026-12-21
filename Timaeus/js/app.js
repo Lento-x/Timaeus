@@ -124,7 +124,7 @@
       scroller: d.scroller, content: d.content, blockView: MF.readDocumentData,
       estimate: function (b, k) { return self.estimate(b, k); },
       create: function (b, i, el) { self.createBlock(b, i, el); },
-      onRange: function (first) { if (self.mode === 'source') return; self.updateScrollStatus(); self.updateOutlineActive(first); },
+      onRange: function () { if (self.mode !== 'source') self.updateScrollStatus(); },
       hasDocSelection: function () { return self.editor && self.editor.hasDocSelection(); },
       onRender: function (first, last) {
         if (self.finder && self.finder.isOpen()) self.finder.paintHighlights();

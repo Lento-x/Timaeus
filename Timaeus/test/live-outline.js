@@ -59,4 +59,35 @@ module.exports = async function ({run,rec}) {
   rec('filtered membership, level, removal and history all follow the latest document',
     tree.before.join() === '上游' && tree.after.join() === '新上游' && tree.level === 1 &&
     tree.parent === '第二章' && tree.removed && tree.restored === '第二章' && tree.count === 802,tree);
+
+  const reading = await call(async () => {
+    const a = window.__app, v = a.virt;
+    const text = Array.from({length:100},(_,i) => '## 第 '+i+' 回\n\n'+'南岸的水位。'.repeat(75)).join('\n\n');
+    await a.openText(text,'从第三十七回起读.md',null);
+    a.showSidebarTab('outline');
+    const target = a.outline[37], active = () => a._activeOutlineBtn?.textContent;
+    const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    v.scrollToIndex(target.idx,'start');
+    await frames();
+    const start = active(), before = v.first;
+    a.renderOutline();
+    const rebuilt = active();
+    v.scrollBy(-44);
+    await frames();
+    const previous = active();
+    v.scrollBy(44);
+    await frames();
+    const returned = active(), after = v.first;
+    a.focusOutlineHeading(a.outline[81].id);
+    await frames();
+    const distant = active();
+    a.returnToReading();
+    await frames();
+    return {start,rebuilt,previous,returned,distant,back:active(),before,after,
+      unchanged:a.doc.serialize() === text && !a.dirty && !a.doc.undoStack.length};
+  });
+  rec('outline follows the reading position, independent of the extra mounted blocks above it',
+    [reading.start,reading.rebuilt,reading.returned,reading.back].every(s => s === '第 37 回') &&
+    reading.previous === '第 36 回' && reading.distant === '第 81 回' && reading.before === reading.after &&
+    reading.unchanged,reading);
 };
