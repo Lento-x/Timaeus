@@ -145,6 +145,33 @@
     return {toSource,toLive};
   }
 
+  // A textarea exposes offsets but no DOM range. Measure its prefix with
+  // the same wrapping and font only when moving between views or sessions.
+  function fieldLine(input) {
+    if (input.tagName !== 'TEXTAREA') return 0;
+    const end = input.selectionDirection === 'backward' ? input.selectionStart : input.selectionEnd;
+    const css = getComputedStyle(input);
+    const probe = input.cloneNode(false);
+    probe.value = input.value.slice(0,end);
+    Object.assign(probe.style,{position:'absolute',visibility:'hidden',width:css.width,
+      height:'0',minHeight:'0',overflow:'hidden'});
+    input.after(probe);
+    try {
+      return input.clientTop + probe.scrollHeight - parseFloat(css.paddingBottom) - parseFloat(css.lineHeight);
+    } finally {
+      probe.remove();
+    }
+  }
+
+  Editor.prototype.alignField = function (input,y) {
+    const top = fieldLine(input);
+    if (input.clientHeight && input.scrollHeight > input.clientHeight &&
+        (top < input.scrollTop || top > input.scrollTop+input.clientHeight-24)) {
+      input.scrollTop = top-input.clientHeight*0.4;
+    }
+    this.alignPoint({node:input,dy:top-input.scrollTop},y);
+  };
+
   function topOf(node,offset) {
     const r = document.createRange();
     r.setStart(node,offset);
@@ -159,8 +186,14 @@
     if (!this.isEditing()) return this.selectionBookmark(this.selectionBounds());
     const box = this.viewport.getScroller().getBoundingClientRect();
     if (!this.rich) {
-      const rect = this.editTarget()?.el.getBoundingClientRect();
-      return rect && rect.bottom > box.top && rect.top < box.bottom && this.structuralCaret();
+      const field = this.structuralCaret();
+      if (!field) return;
+      const input = this.fieldInput(this.editTarget().el,field);
+      if (!input?.clientHeight) return;
+      const top = input.getBoundingClientRect().top, dy = fieldLine(input)-input.scrollTop;
+      const y = top+dy-box.top;
+      if (dy >= 0 && dy < input.clientHeight && y >= 0 && y < box.height) return {...field,y};
+      return;
     }
     const view = this.activeView(), sel = global.getSelection();
     if (!view?.contains(sel.focusNode)) return;
@@ -173,6 +206,10 @@
   // Capture before commit detaches the edited DOM. A scrolled-away cursor
   // must not pull a reader back to an earlier chapter.
   Editor.prototype.livePosition = function () {
+    if (this.isEditing() && !this.rich) {
+      const field = this.navigationCaret();
+      if (field) return field;
+    }
     const box = this.viewport.getScroller().getBoundingClientRect();
     const bounds = this.selectionBounds(this.isEditing()), sel = global.getSelection();
     if (bounds && sel.rangeCount) {
@@ -189,6 +226,17 @@
   Editor.prototype.sourcePosition = function (point) {
     if (!point || point.source) return point;
     let {selection,caret,id,y,reading} = point;
+    if (point.input) {
+      const idx = this.doc.indexOfId(id), block = this.doc.getBlock(idx);
+      if (block?.type !== point.input) return null;
+      const map = MF.containers.fieldMap(block.type,this.doc.getBlockText(block));
+      const run = point.language ? map?.language : map?.body;
+      if (!run) return null;
+      const from = run.toRaw(point.start), to = run.toRaw(point.end);
+      if (from == null || to == null) return null;
+      const base = this.doc.sourceLineOf(idx)-1;
+      return sourceRange(map.lines.position(from,base),map.lines.position(to,base),point.direction === 'backward',y);
+    }
     if (caret?.anchor && caret.focus) {
       selection = {start:{...caret.anchor,blockId:id},end:{...caret.focus,blockId:id}};
     }
@@ -196,13 +244,36 @@
     const {start,end,reversed} = selection;
     const map = positions(this);
     const a = map.toSource(start), b = start === end ? a : map.toSource(end);
-    if (!a || !b) return null;
-    return {source:[reversed ? {anchor:b,head:a} : {anchor:a,head:b}],primary:0,y,reading};
+    return a && b && sourceRange(a,b,reversed,y,reading);
   };
+
+  function sourceRange(a,b,reversed,y,reading) {
+    return {source:[reversed ? {anchor:b,head:a} : {anchor:a,head:b}],primary:0,y,reading};
+  }
+
+  function fieldPosition(doc,idx,anchor,head) {
+    const block = doc.getBlock(idx);
+    if (!block || doc.indexAtLine(anchor.line+1) !== idx) return;
+    const map = MF.containers.fieldMap(block.type,doc.getBlockText(block));
+    if (!map) return;
+    const base = doc.sourceLineOf(idx)-1;
+    const at = pos => map.lines.lineStart(pos.line-base)+pos.ch;
+    for (const run of [map.body,map.language]) {
+      if (!run) continue;
+      const a = run.toInline(at(anchor)), b = run.toInline(at(head));
+      if (a == null || b == null) continue;
+      return {id:block.id,input:block.type,language:run===map.language,
+        start:Math.min(a,b),end:Math.max(a,b),direction:a>b?'backward':'forward'};
+    }
+  }
 
   Editor.prototype.restoreSourcePosition = function ({source,primary,y,reading}) {
     const {anchor,head} = source[primary] || source[0];
     const idx = this.doc.indexAtLine(head.line+1);
+    if (!reading && source.length===1 && !this.isRichBlock(this.doc.getBlock(idx))) {
+      const point = fieldPosition(this.doc,idx,anchor,head);
+      if (point) return this.restoreStructuralCaret({...point,y});
+    }
     if (!this.viewport.getMountedElement(idx)) this.viewport.scrollToIndex(idx,'start');
     const map = positions(this);
     const collapsed = anchor.line === head.line && anchor.ch === head.ch;
@@ -228,16 +299,17 @@
     this.alignPoint(this.editing === idx ? {node:sel.focusNode,offset:sel.focusOffset} : f.dom(),y);
   };
 
-  Editor.prototype.alignPoint = function ({node,offset},y) {
+  Editor.prototype.alignPoint = function ({node,offset,dy},y) {
     const box = this.viewport.getScroller().getBoundingClientRect();
-    const top = topOf(node,offset)-box.top;
+    const measure = () => (dy == null ? topOf(node,offset) : node.getBoundingClientRect().top+dy)-box.top;
+    const top = measure();
     if (y == null && top >= 0 && top < box.height-32) return;
     const target = y ?? box.height*0.4;
     // A distant jump can mount earlier paragraphs whose measured heights
     // differ from estimates. Settle them before the final pixel adjustment.
     if (this.viewport.scrollBy(top-target)) {
       this.viewport.render(false);
-      if (node.isConnected) this.viewport.scrollBy(topOf(node,offset)-box.top-target);
+      if (node.isConnected) this.viewport.scrollBy(measure()-target);
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

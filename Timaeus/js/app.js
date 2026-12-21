@@ -502,6 +502,10 @@
   };
 
 
+  function sourceShortcut(e) {
+    return (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === '/';
+  }
+
   App.prototype.keymap = function () {
     var self = this;
     var mod = function (e) { return e.ctrlKey || e.metaKey; };
@@ -530,7 +534,7 @@
       [byKey('c', true), function () { self.dispatch('copyMarkdown'); }],
       [function (e) { return mod(e) && e.altKey && !e.shiftKey && low(e) === 'v'; }, function () { self.dispatch('pasteMarkdown'); }],
       [function (e) { return mod(e) && e.key === '\\'; }, function () { self.toggleOutline(); }],
-      [function (e) { return mod(e) && !e.shiftKey && !e.altKey && e.key === '/'; }, function () { self.toggleSource(); }],
+      [sourceShortcut, function () { self.toggleSource(); }],
       [function (e) { return mod(e) && e.altKey && !e.shiftKey && (e.code === 'Slash' || e.key === '/'); }, fmt('comment')],
       [function (e) { return e.key === 'F8'; }, function () { self.toggleFocusMode(); }],
       [function (e) { return e.key === 'F9'; }, function () { self.toggleTypewriter(); }],
@@ -596,7 +600,8 @@
       if (formInput && !settingsOpen && !(e.ctrlKey && e.shiftKey && /^Digit[12]$/.test(e.code))) {
         var mod = e.ctrlKey || e.metaKey, key = (e.key || '').toLowerCase();
         if (!(e.key === 'F1' || e.key === 'F3' || e.key === 'Escape' ||
-              (mod && (/^(f|h|g|o|s|,)$/.test(key) || (e.shiftKey && key === 'l'))))) return;
+              (mod && (/^(f|h|g|o|s|,)$/.test(key) || (e.shiftKey && key === 'l') ||
+                (sourceShortcut(e) && target.matches('.mf-lang-input')))))) return;
       }
       for (var i = 0; i < map.length; i++) {
         if (map[i][0](e)) { if (!map[i][2]) e.preventDefault(); map[i][1](e); return; }

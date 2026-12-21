@@ -310,7 +310,31 @@
     return blocks.length === 1 && (!type || blocks[0].type === type) ? textMap(blocks[0],body,opts) : null;
   }
 
-  MF.containers = {parse,parseLines,offsets,MAX_DEPTH,proseLine,textMap,reparseText,coverage,sourceRange};
+  // CodeMirror and native fields both count LF as one character. Delimiters
+  // and per-line indentation stay outside the editable runs in both directions.
+  function fieldMap(type,raw) {
+    const text = MF.blockSyntax.rawBody(raw), lines = new MF.LineIndex(text);
+    const run = (start,length) => textRun(text,[{start,end:start+length}]);
+    if (type === 'code') {
+      const code = MF.blockSyntax.parseCodeRaw(raw);
+      if (code.prefixes) {
+        const body = textRun(text,code.prefixes.map((prefix,i) =>
+          ({start:lines.lineStart(i)+prefix.length,end:lines.lineEnd(i)})));
+        return {lines,body};
+      }
+      const info = code.infoSource;
+      const language = run(lines.lineEnd(0)-info.trimStart().length,code.info.length);
+      const body = lines.count > 1 && run(lines.lineStart(1),code.body.length);
+      return {lines,body,language};
+    }
+    if (type === 'math') {
+      const {open,body} = MF.blockSyntax.parseMathRaw(text);
+      return {lines,body:run(open.length,body.length)};
+    }
+    if (MF.blockSyntax.isContainedRawType(type)) return {lines,body:run(0,text.length)};
+  }
+
+  MF.containers = {parse,parseLines,offsets,MAX_DEPTH,proseLine,textMap,fieldMap,reparseText,coverage,sourceRange};
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -143,7 +143,30 @@
         }
         cm.changeGeneration(true);
       });
-      new ResizeObserver(() => { if (this.active) cm.refresh(); }).observe(root);
+      new ResizeObserver(() => {
+        if (this.active && (root.clientWidth !== this.width || root.clientHeight !== this.height)) this.layout();
+      }).observe(root);
+    }
+
+    layout(opening = false) {
+      // refresh() replaces measured wrapped heights with estimates. Opening
+      // already did this once, before placing the cursor. During a real
+      // resize, keep the visible line without touching the selection or IME.
+      const saved = !opening && this.livePosition();
+      this.width = this.root.clientWidth;
+      this.height = this.root.clientHeight;
+      this.cm.refresh();
+      if (saved && saved.y != null) this.align(saved.source[saved.primary].head,saved.y);
+    }
+
+    align(pos,y) {
+      const cm = this.cm;
+      // The first scroll can materialize previously estimated long lines.
+      const target = () => cm.cursorCoords(pos,'local').top-y;
+      const top = target();
+      cm.scrollTo(null,top);
+      const measured = target();
+      if (Math.abs(measured-top)>1) cm.scrollTo(null,measured);
     }
 
     selectionCheck() {
@@ -204,7 +227,7 @@
       cm.swapDoc(new CodeMirror.Doc(raw, 'markdown'));
       this.reset();
       this.loading = false;
-      cm.refresh();
+      this.layout(true);
       if (position && !this.bareCR) {
         this.restorePosition(position);
         if (focus) cm.focus();
@@ -233,7 +256,7 @@
       this.reading = false;
       cm.setSelections(source,primary,{scroll:false});
       cm.scrollIntoView(cm.getCursor(),60);
-      if (y != null) cm.scrollTo(null,cm.cursorCoords(null,'local').top - y);
+      if (y != null) this.align(cm.getCursor(),y);
     }
     livePosition() {
       const cm = this.cm, {top,height,clientHeight} = cm.getScrollInfo();

@@ -306,7 +306,7 @@
       this._themeKeys.forEach(function (k) { root.style.setProperty(k, vars[k]); });
     }
     root.setAttribute('data-theme', vars ? 'typora' : t);
-    if (this.sourcePane?.active) this.sourcePane.cm.refresh();
+    if (this.sourcePane?.active) this.sourcePane.layout();
     if (global.mermaid) {
       var theme = vars ? vars['--mermaid-theme'] || 'default' : (/^(dark|nord|terminal)$/.test(t) ? 'dark' : 'default');
       try { global.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme }); } catch (e) {}
@@ -1280,7 +1280,7 @@
     var r = document.documentElement.style;
     r.setProperty('--font-size', this.settings.fontSize + 'px');
     r.setProperty('--line-width', this.settings.lineWidth + 'px');
-    if (this.sourcePane?.active) this.sourcePane.cm.refresh();
+    if (this.sourcePane?.active) this.sourcePane.layout();
     document.body.classList.toggle('focus-mode', !!this.settings.focusMode);
     document.body.classList.toggle('typewriter-mode', !!this.settings.typewriter);
     if (this.dom.toolbar) this.dom.toolbar.classList.toggle('hidden', this.settings.showToolbar === false);

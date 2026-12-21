@@ -551,12 +551,16 @@
     return el && (el.querySelector('.mf-code-area, .mf-math-area') || el.querySelector('.mf-src'));
   };
 
+  Editor.prototype.fieldInput = function (el,point) {
+    return point.language ? el?.querySelector('.mf-lang-input') : this.rawHistoryInput(el);
+  };
+
   Editor.prototype.restoreFieldCaret = function (el,point) {
-    const input = point.language ? el?.querySelector('.mf-lang-input') : this.rawHistoryInput(el);
+    const input = this.fieldInput(el,point);
     if (!input) return;
     input.focus({preventScroll:true});
     input.setSelectionRange(point.start,point.end,point.direction);
-    this.ensureCaretVisible();
+    this.alignField(input,point.y);
   };
 
   // Store logical points only. DOM nodes and view HTML must not escape a session.
