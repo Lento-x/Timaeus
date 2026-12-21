@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
-  const {DOC_SELECTION_SKIP,SELECTION_ATOM,restoreSelectionPoints} = MF.editContent;
+  const {DOC_SELECTION_SKIP,SELECTION_ATOM,restoreSelectionPoints,objectEdge,selectionPoint} = MF.editContent;
   const {RICH_FIXED_CONTENT} = MF.editSession;
   const {sourceSliceOffset} = MF.blockSyntax;
 
@@ -87,7 +87,7 @@
     if (!el || !b) return null;
     var root = this.blockSelectionRoot(el);
     if (!root.contains(node)) return null;
-    return {blockIdx:idx,blockId:b.id,charOffset:this.charOffsetAtPoint(root,node,offset),
+    return {blockIdx:idx,blockId:b.id,charOffset:this.charOffsetAtPoint(root,node,offset),boundary:objectEdge(root,node,offset),
       ...MF.editContent.textAffinity(node,offset)};
   };
 
@@ -133,7 +133,7 @@
   // index that could refer to a different paragraph after replay.
   Editor.prototype.selectionBookmark = function (bounds) {
     if (!bounds) return;
-    const point = ({blockId,charOffset,bias,depth,atStart}) => ({blockId,charOffset,bias,depth,atStart});
+    const point = ({blockId,charOffset,bias,depth,atStart,boundary}) => ({blockId,charOffset,bias,depth,atStart,boundary});
     return {selection:{start:point(bounds.start),end:point(bounds.end),
       reversed:!!bounds.reversed,source:this.ui.getMode() === 'source'}};
   };
@@ -151,7 +151,9 @@
   Editor.prototype.sameDocSelection = function (saved) {
     const live = this.getDocSelectionBounds();
     if (!live || !saved) return live === saved;
-    const same = (a,b) => a.blockId === b.blockId && a.blockIdx === b.blockIdx && a.charOffset === b.charOffset;
+    const same = (a,b) => a.blockId === b.blockId && a.blockIdx === b.blockIdx && a.charOffset === b.charOffset &&
+      a.bias === b.bias && a.atStart === b.atStart && a.boundary?.kind === b.boundary?.kind &&
+      a.boundary?.index === b.boundary?.index && a.boundary?.after === b.boundary?.after;
     return live.reversed === saved.reversed && same(live.start,saved.start) && same(live.end,saved.end);
   };
 
@@ -223,8 +225,8 @@
       var el = this.viewport.getMountedElement(idx);
       if (el) {
         var root = this.blockSelectionRoot(el);
-        var a = this.pointAtCharOffset(root, anchor.charOffset);
-        var f = this.pointAtCharOffset(root, focus.charOffset);
+        var a = selectionPoint(root,anchor);
+        var f = selectionPoint(root,focus);
         restoreSelectionPoints(sel, a.node, a.offset, f.node, f.offset);
       }
       this.scheduleContext();
@@ -256,8 +258,8 @@
       } else {
         var firstRoot = this.blockSelectionRoot(first);
         var lastRoot = this.blockSelectionRoot(last);
-        var start = this.pointAtCharOffset(firstRoot, firstIdx === bounds.start.blockIdx ? bounds.start.charOffset : 0);
-        var end = this.pointAtCharOffset(lastRoot, lastIdx === bounds.end.blockIdx ? bounds.end.charOffset : Infinity);
+        var start = selectionPoint(firstRoot,firstIdx === bounds.start.blockIdx ? bounds.start : {charOffset:0});
+        var end = selectionPoint(lastRoot,lastIdx === bounds.end.blockIdx ? bounds.end : {charOffset:Infinity});
         var a = bounds.reversed ? end : start;
         var f = bounds.reversed ? start : end;
         if (sel.anchorNode !== a.node || sel.anchorOffset !== a.offset || sel.focusNode !== f.node || sel.focusOffset !== f.offset) {
@@ -585,8 +587,8 @@
       const node = start ? range.startContainer : range.endContainer;
       const offset = start ? range.startOffset : range.endOffset;
       if (!view.contains(node)) return null;
-      const charOffset = this.isRichBlock(block) ? this.charOffsetAtPoint(view,node,offset) : start ? 0 : Infinity;
-      return {blockIdx:hit.idx,blockId:block.id,charOffset};
+      if (this.isRichBlock(block)) return this.docPointFromDom(node,offset);
+      return {blockIdx:hit.idx,blockId:block.id,charOffset:start ? 0 : Infinity};
     };
     const start = point(hits[0],true), end = point(hits.at(-1),false);
     const reversed = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset;

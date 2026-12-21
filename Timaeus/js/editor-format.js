@@ -164,7 +164,7 @@
     const a = edge(first, head, 1);
     const z = edge(last, tail, -1);
     if (!a || !z || a.blockIdx > z.blockIdx) return;
-    editor.showSelection(a,z,bounds.reversed);
+    editor.showSelection({...bounds.start,...a},{...bounds.end,...z},bounds.reversed);
   }
 
   // Quote only the separators between affected paragraphs. Leading and

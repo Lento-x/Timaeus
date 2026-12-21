@@ -212,14 +212,16 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
   for (const [label,middle] of [
     ['task','> - [x] 任务'],['table','>\n> | 表 |\n> | --- |\n> | 格 |'],['code','>\n> ~~~\n> x\n> ~~~']
   ]) {
-    const protectedRaw=raw.replace('> - 第二项有[链接](a.md)',middle);
-    await start(protectedRaw,true);
+    const original=raw.replace('> - 第二项有[链接](a.md)',middle);
+    await start(original,true);
     const prev=await state();
-    await sendKey('Delete'); await paste('新'); await sendKey('Enter'); await sendChars('中');
+    await sendKey('Delete'); await sendChars('中');
     const next=await state();
-    rec('cross protects '+label+' inside a partially selected offscreen quote',
-      same(prev.visible,[false,false]) && next.raw===protectedRaw && same(next.bounds,prev.bounds) &&
-      !next.undo && !await run('window.__app.dirty'),brief(prev,next));
+    await undo(); await undo();
+    const back=await state();
+    rec('cross removes fully selected '+label+' inside an offscreen quote and restores its exact source',
+      same(prev.visible,[false,false]) && next.raw===replaced+note && same(back.bounds,prev.bounds) &&
+      back.raw===original && !back.undo && !await run('window.__app.dirty'),brief(prev,next,back));
   }
 
   // Keep the unselected bytes on either side, including non-default source

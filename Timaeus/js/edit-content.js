@@ -277,6 +277,31 @@
     return length;
   }
 
+  // A checkbox has no text width. The edge of a table and the edge of
+  // its first/last cell also share a visible offset. Keep the side and
+  // ordinal, never the DOM node, in a selection bookmark.
+  const boundaries = {task:'input.mf-task',table:'.mf-table-wrap'};
+  function objectEdge(root,node,offset) {
+    if (node.nodeType !== 1) return;
+    for (const after of [false,true]) {
+      const el = node.childNodes[offset-Number(after)];
+      if (el?.nodeType !== 1) continue;
+      for (const [kind,selector] of Object.entries(boundaries)) {
+        if (!el.matches(selector)) continue;
+        const index = Array.prototype.indexOf.call(root.querySelectorAll(selector),el);
+        if (index >= 0) return {kind,index,after};
+      }
+    }
+  }
+
+  function selectionPoint(root,{boundary,charOffset,bias,atStart}) {
+    if (boundary) {
+      const el = root.querySelectorAll(boundaries[boundary.kind])[boundary.index];
+      if (el) return {node:el.parentNode,offset:Array.prototype.indexOf.call(el.parentNode.childNodes,el)+Number(boundary.after)};
+    }
+    return pointAtCharOffset(root,charOffset,atStart ? 1 : bias);
+  }
+
   function textAffinity(node, offset) {
     if (node.nodeType === 3 && contentText.test(node.data)) {
       return {bias:offset === 0 ? 1 : offset === node.length ? -1 : 0};
@@ -353,6 +378,7 @@
   }
 
   MF.editContent = Object.freeze({charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,textAffinity,besidePoint,
+    objectEdge,selectionPoint,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,restoreSelectionPoints,wrapInlineRunsInParagraphs,
     visibleTextLength,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});

@@ -149,12 +149,11 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,win,wai
     ['fence','>\n> ~~~js\n> let a = 1\n> ~~~']
   ]) {
     const sample = raw.replace('> - 第二项有[链接](a.md)',middle);
-    await start(sample);
-    const before = await state();
-    await sendKey('Delete'); await paste('新'); await sendKey('Enter'); await sendChars('中');
-    const after = await state();
-    rec('range protects '+name,after.md === sample && after.reverse && after.selection === before.selection &&
-      !await run('window.__app.dirty'),{before,after});
+    for (const [op,act,result] of [
+      ['delete',()=>sendKey('Delete'),joined.replace('粗','粗¦')],
+      ['paste',()=>paste('新'),joined.replace('普通','新¦普通')],
+      ['enter',()=>sendKey('Enter'),split.replace('普通','¦普通')]
+    ]) await variant(op+' with fully selected '+name,sample,act,result+note);
   }
   const sublist = '> - 主项\n>   - 开头**粗体**\n>\n> 第三段是尾声';
   await start(sublist);

@@ -29,7 +29,16 @@
       run.span = spans[i];
       if (!run.src && run.span) run.span.end = run.span.start; // placeholder BR
     }
-    return {lines,runs:runs.filter(run => run?.span),base,root,type:block.type,terminal:raw.slice(body.length)};
+    const visible = runs.filter(run => run?.span);
+    if (visible.length !== runs.length) {
+      const offset = [0];
+      for (const run of runs) offset.push(offset.at(-1)+Number(!!run?.span));
+      for (const object of map.objects) if (object.first != null) {
+        object.first = offset[object.first];
+        object.last = offset[object.last];
+      }
+    }
+    return {lines,objects:map.objects,runs:visible,base,root,type:block.type,terminal:raw.slice(body.length)};
   };
 
   // Reading, source navigation and replacement use the same affinity at
@@ -40,8 +49,27 @@
     return map.length === run.span.end-run.span.start ? map : null;
   }
 
-  MF.textPoint = function (map,{charOffset,bias,atStart},opts) {
+  // Structural edges are empty text positions in their parent, not
+  // positions inside the adjacent cell or the preceding list item.
+  function boundaryPoint(map,boundary,opts) {
+    const {kind,index,after} = boundary;
+    const object = map.objects.filter(o => o.kind === kind)[index];
+    if (!object || object.first === object.last) return null;
+    const first = map.runs[object.first];
+    if (kind === 'task' && after) {
+      const body = inline(first,opts);
+      return body && first.at === object.body ? {map,index:object.first,run:first,inline:body,pos:0} : null;
+    }
+    const at = after ? object.to : object.from;
+    const slot = after ? object.last : object.first;
+    const owner = kind === 'task' ? {...first.owner,task:null} : object.owner;
+    const run = {at:object.from,end:object.to,src:'',owner,toRaw:() => at};
+    return {map,index:slot,run,inline:MF.inlinePositions('',opts),pos:0,boundary};
+  }
+
+  MF.textPoint = function (map,{charOffset,bias,atStart,boundary},opts) {
     if (!map) return null;
+    if (boundary) return boundaryPoint(map,boundary,opts);
     const {runs} = map;
     const right = charOffset !== Infinity && (atStart || bias > 0);
     if (charOffset === Infinity) charOffset = runs.at(-1)?.span.end;
@@ -66,7 +94,8 @@
       const map = idx >= 0 && block(idx);
       const p = MF.textPoint(map,point,opts);
       if (!p) return null;
-      const depth = point.charOffset === Infinity ? 0 : point.depth;
+      if (p.boundary) return map.lines.position(p.run.toRaw(0),map.base);
+      const depth = point.charOffset === Infinity || point.boundary ? 0 : point.depth;
       const pos = p.run.toRaw(p.inline.toSource(p.pos,{bias:point.bias,depth}));
       return pos == null ? null : map.lines.position(pos,map.base);
     }
@@ -77,6 +106,17 @@
       const {runs,lines,base} = map;
       const pos = lines.lineStart(line-base) + ch;
       const limit = reading ? lines.lineEnd(line-base) : pos;
+      if (!reading) {
+        const obj = map.objects.find(o => o.first !== o.last &&
+          (o.from === pos || (o.kind === 'table' && o.to === pos)));
+        if (obj) {
+          const after = pos === obj.to;
+          const boundary = {kind:obj.kind,after,index:map.objects.filter(o=>o.kind===obj.kind).indexOf(obj)};
+          const charOffset = after ? runs[obj.last-1].span.end : runs[obj.first].span.start;
+          const logical = {blockIdx:idx,blockId:doc.getBlock(idx).id,charOffset,boundary};
+          return {logical,dom:() => MF.editContent.selectionPoint(map.root,logical)};
+        }
+      }
       const run = runs.find(r => limit >= r.at && pos <= r.end);
       const inner = run?.toInline(pos,limit);
       if (inner == null) return null;

@@ -193,33 +193,58 @@
     };
   }
 
-  // One run per rendered paragraph or table cell, in document order.
-  // Missing cells have no source interval. Never descend into code fences.
+  // Half-open source intervals, relative to the original block including
+  // CRLF and container prefixes. Only a partial intersection needs a rule
+  // specific to the object. Touching an edge does not select its neighbour.
+  function coverage({from,to},start,end) {
+    if (start >= to || end <= from || end <= start) return 'outside';
+    return start <= from && end >= to ? 'whole' : 'partial';
+  }
+
+  // Runs address text. Objects describe the structure around it, including
+  // objects with no editable text. Both use the same source coordinates.
   function textMap(block, raw, opts) {
-    const index = new MF.LineIndex(raw), runs = [];
-    function walk(b, lines, base, depth, owner) {
+    const index = new MF.LineIndex(raw), runs = [], objects = [];
+    function walk(b, lines, base, depth, owner, parent) {
       if (depth > MAX_DEPTH) return;
       const lineStart = row => index.lineEnd(base+row) - lines[row].length;
       if (b.type === 'quote' || b.type === 'list' || b.type === 'footnote') {
         for (const item of b.type === 'list' ? b.items : [null]) {
           const fragment = parse(b,lines,opts,item);
           const offset = base + (item ? item.start-b.start : 0);
+          const scope = {};
+          let task;
+          if (fragment.task) {
+            const {line,marker} = fragment.task;
+            const from = index.lineEnd(offset+line)-fragment.lines[line].length;
+            task = {kind:'task',from,to:index.lineEnd(offset+fragment.lines.length-1),
+              body:from+marker.length,marker,first:runs.length};
+            objects.push(task);
+          }
           for (const child of fragment.blocks) {
+            // Sibling items and ordinary paragraphs share the enclosing
+            // quote/footnote. A nested list belongs to its own parent item.
+            const context = {type:b.type,scope:item ? parent : scope};
             if (child.explicit) {
               const start = index.lineEnd(offset + child.start);
-              runs.push(textRun(raw,[{start,end:start}]));
+              runs.push({...textRun(raw,[{start,end:start}]),owner:context});
             }
             if (child.type === 'blank' || child.empty) continue;
             const body = fragment.lines.slice(child.start,child.end);
-            if (fragment.task?.line === child.start) body[0] = body[0].slice(fragment.task.marker.length);
-            const context = {type:b.type};
+            if (fragment.task?.line === child.start) {
+              context.task = task.marker;
+              body[0] = body[0].slice(task.marker.length);
+            }
             if (item && child.start === 0) {
               context.marker = lines[item.start-b.start].slice(0,item.prefix);
             }
-            walk(child,body,offset+child.start,depth+1,context);
+            walk(child,body,offset+child.start,depth+1,context,scope);
           }
+          if (task) task.last = runs.length;
         }
       } else if (b.type === 'table') {
+        const table = {kind:b.type,from:lineStart(0),to:index.lineEnd(base+lines.length-1),first:runs.length,owner};
+        objects.push(table);
         const width = MF.splitTableRow(lines[0]).cells.length;
         for (let row = 0; row < lines.length; row++) {
           if (row === 1) continue;
@@ -236,6 +261,7 @@
             runs.push(textRun(raw,ranges,true));
           }
         }
+        table.last = runs.length;
       } else if (b.type === 'paragraph' || b.type === 'heading') {
         if (b.setext) lines.pop();
         if (!lines.length) return;
@@ -244,11 +270,14 @@
           return {start:at + start,end:at + end};
         }));
         run.owner = owner;
+        run.heading = b.type === 'heading';
         runs.push(run);
+      } else if (b.type !== 'blank' && lines.length) {
+        objects.push({kind:b.type,from:lineStart(0),to:index.lineEnd(base+lines.length-1)});
       }
     }
     walk(block, raw.split(/\r?\n/), 0, 0);
-    return {lines:index,runs};
+    return {lines:index,runs,objects};
   }
 
   function reparseText(body,type,base,opts) {
@@ -256,7 +285,7 @@
     return blocks.length === 1 && blocks[0].type === type ? textMap(blocks[0],body,opts) : null;
   }
 
-  MF.containers = {parse,parseLines,offsets,MAX_DEPTH,proseLine,textMap,reparseText};
+  MF.containers = {parse,parseLines,offsets,MAX_DEPTH,proseLine,textMap,reparseText,coverage};
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;
 })(typeof window !== 'undefined' ? window : globalThis);

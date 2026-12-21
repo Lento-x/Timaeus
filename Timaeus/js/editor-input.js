@@ -531,6 +531,15 @@
     if (!view || view.contentEditable !== 'true') return false;
     var sel = global.getSelection();
     if (!sel || !sel.rangeCount || !view.contains(sel.anchorNode)) return false;
+    // Chromium can put the first character before the inline task paragraph,
+    // between the checkbox and P. Keep that character in the paragraph.
+    const inserted = sel.anchorNode;
+    if (sel.isCollapsed && inserted.nodeType === 3 && inserted.previousSibling?.matches?.('input.mf-task') &&
+        inserted.nextSibling?.matches?.('p.mf-p')) {
+      const offset = sel.anchorOffset;
+      inserted.nextSibling.prepend(inserted);
+      sel.collapse(inserted,offset);
+    }
     var anchorEl = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
     if (!anchorEl) return false;
     if (anchorEl.closest(LEVEL2_SKIP_SELECTOR)) return false;

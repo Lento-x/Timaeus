@@ -27,6 +27,28 @@ function ok(name, cond, extra) { if (cond) pass++; else fails.push(name + (extra
 function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want ' + JSON.stringify(b)); }
 
 {
+  const {coverage,textMap}=MF.containers;
+  const raw='> - 甲\r\n> - [X]  乙\n>\r\n> | 列 |\n> | --- |\r\n> | 值 |\n>\n> ~~~\n> 代码\n> ~~~';
+  const map=textMap(MF.lex(raw).blocks[0],raw,{});
+  const [task,table,code]=map.objects;
+  eq('source intervals retain CRLF, quote prefixes and alignment rows',
+    map.objects.map(o=>raw.slice(o.from,o.to)).join('/'),
+    '[X]  乙/| 列 |\n> | --- |\r\n> | 值 |/~~~\n> 代码\n> ~~~');
+  eq('task source starts after its original box',raw.slice(task.body,task.to),'乙');
+  eq('cell text excludes padding',map.runs.slice(table.first,table.last).map(r=>r.src).join(','),'列,值');
+  for (const o of [task,table,code]) {
+    eq(o.kind+' exact coverage',coverage(o,o.from,o.to),'whole');
+    eq(o.kind+' fully enclosed',coverage(o,0,raw.length),'whole');
+    eq(o.kind+' only prefix',coverage(o,0,o.to-1),'partial');
+    eq(o.kind+' only suffix',coverage(o,o.from+1,raw.length),'partial');
+    eq(o.kind+' untouched left',coverage(o,0,o.from),'outside');
+    eq(o.kind+' untouched right',coverage(o,o.to,Infinity),'outside');
+    eq(o.kind+' empty',coverage(o,o.from+1,o.from+1),'outside');
+  }
+  eq('task syntax disabled has no task scope',textMap(MF.lex(raw).blocks[0],raw,{tasks:false}).objects.length,2);
+}
+
+{
   const opts = {live:true};
   for (const [src,html] of [
     ['**甲\\***','<strong>甲*</strong>'], ['**甲\\\\**','<strong>甲\\</strong>'],
