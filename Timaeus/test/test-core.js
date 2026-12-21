@@ -76,6 +76,29 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
   eq('link destination has no visible offset',map.toVisible(12),null);
   eq('cut inside bold keeps both delimiters',JSON.stringify(map.cut(2)),'{"raw":4,"open":"**","close":"**"}');
   eq('cut at the end keeps the entire pair outside',map.cut(3).raw,7);
+  // A visible seam has one structural cut, but typing may still belong to
+  // the last text on the left. Both lookups must agree with source mode.
+  for (const [marked,pos,affinity,close] of [
+    ['甲**乙丙¦**丁',3,{bias:-1},'**'],
+    ['甲**乙丙**¦丁',3,{depth:0},''],
+    ['甲**乙丙**¦丁',3,{bias:1},''],
+    ['**甲_乙¦_**丙',2,{bias:-1},'_**'],
+    ['**甲_乙_¦**丙',2,{depth:1},'**'],
+    ['[**甲¦**](a.md "题")乙',1,{bias:-1},'**](a.md "题")'],
+    ['[**甲**¦](a.md "题")乙',1,{depth:1},'](a.md "题")'],
+    ['[甲](a.md)¦[^注]',1,{depth:0},''],
+    ['甲'+BT+'乙¦'+BT+'丙',2,{bias:-1},BT],
+  ]) {
+    const m=MF.inlinePositions(marked.replace('¦',''),opts);
+    const cut=m.cut(pos,affinity);
+    eq('insertion column '+marked,cut?.raw,marked.indexOf('¦'));
+    eq('selection and source use the same stop '+marked,cut?.raw,m.toSource(pos,affinity));
+    eq('closers retained verbatim '+marked,cut?.close,close);
+  }
+  eq('a complete note remains indivisible even at its text end',
+    MF.inlinePositions('[^甲]乙',opts).cut(1,{bias:-1}).raw,4);
+  eq('selecting from the first letter leaves no empty wrapper',
+    MF.inlinePositions('甲**乙**',opts).cut(1,{bias:1}).raw,1);
   eq('cut through a link label cannot drop the URL',MF.inlinePositions('[甲乙](a.md)',opts).cut(1),null);
   eq('cut inside a note identifier is refused',MF.inlinePositions('[^甲乙]',{...opts,footnotes:true}).cut(1),null);
   eq('nested wrappers close inside out',MF.inlinePositions('**甲_乙丙_丁**',opts).cut(2).close,'_**');

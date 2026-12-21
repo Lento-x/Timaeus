@@ -11,7 +11,7 @@
     const run = map.runs.find(r => r?.span && r.element === line);
     if (!run) return null;
     const pos = editor.charOffsetAtPoint(line,node,offset);
-    const point = MF.textPoint(map,{charOffset:run.span.start+pos,atStart:!pos},opts);
+    const point = MF.textPoint(map,{...MF.editContent.textAffinity(node,offset),charOffset:run.span.start+pos,atStart:!pos},opts);
     return point?.run === run ? point : null;
   }
 
@@ -45,9 +45,9 @@
     return MF.sourceFormat.transformRuns(map,a.run,b.run,kind,opts);
   }
 
-  function sourceCut(point) {
+  function sourceCut(point,insertion = false) {
     if (!point || !point.inline.boundary(point.pos)) return null;
-    const cut = point.inline.cut(point.pos);
+    const cut = point.inline.cut(point.pos,insertion ? point.affinity : undefined);
     const at = cut && point.run.toRaw(cut.raw);
     return at == null ? null : {...cut,at};
   }
@@ -69,11 +69,13 @@
   };
 
   function replaceRange({map,a,b,opts},action) {
-    const x = sourceCut(a), y = sourceCut(b);
+    const x = sourceCut(a,true), y = sourceCut(b);
     if (!x || !y) return null;
     const left = a.run.src.slice(0,x.raw), right = y.open + b.run.src.slice(y.raw);
     const md = action.markdown;
-    const insert = md ?? MF.escapeMarkdownText(action.text || '',{...opts,notLineStart:!!left});
+    const literal = action.text || '';
+    const insert = md ?? (x.literal && !/[\r\n]/.test(literal) ? literal :
+      MF.escapeMarkdownText(literal,{...opts,notLineStart:!!left}));
     if (map === b.map && x.at > y.at) return null;
     const keep = MF.containers.sourceRange(map,x.at,map === b.map ? y.at : map.lines.text.length);
     const rest = map === b.map ? keep : MF.containers.sourceRange(b.map,0,y.at);
@@ -177,7 +179,7 @@
       if (!run) return null;
       const inline = MF.inlinePositions(run.src,opts);
       if (inline.length !== point.inline.length) return null;
-      return run.toRaw(inline.toSource(point.pos));
+      return run.toRaw(inline.toSource(point.pos,point.affinity) ?? inline.toSource(point.pos));
     }
     const from = caret ?? position(a), to = caret ?? position(b);
     if (from == null || to == null) return null;

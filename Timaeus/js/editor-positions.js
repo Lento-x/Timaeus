@@ -60,8 +60,9 @@
     return {map,index:slot,run,inline:MF.inlinePositions('',opts),pos:0,boundary};
   }
 
-  MF.textPoint = function (map,{charOffset,bias,atStart,boundary},opts) {
+  MF.textPoint = function (map,point,opts) {
     if (!map) return null;
+    let {charOffset,bias,atStart,boundary} = point;
     if (boundary) return boundaryPoint(map,boundary,opts);
     const {runs} = map;
     const right = charOffset !== Infinity && (atStart || bias > 0);
@@ -72,7 +73,7 @@
         (charOffset < span.end || (charOffset === span.end && (!right || span.start === span.end)));
     });
     const run = runs[index], body = inline(run,opts);
-    return body && {map,index,run,inline:body,pos:charOffset-run.span.start};
+    return body && {map,index,run,inline:body,pos:charOffset-run.span.start,affinity:point};
   };
 
   function positions(editor) {
@@ -125,8 +126,11 @@
       return {logical,dom:caret => {
         const p = pointAtCharOffset(run.element,offset,edge || bias);
         if (!edge) return p;
+        // For an image or formula the DOM point is already in its parent.
+        // Include the atom so a restored caret sits beside its delimiters.
+        const leaf = p.node.nodeType === 3 ? p.node : p.node.childNodes[p.offset - Number(edge < 0)];
         const path = [];
-        for (let n = p.node; n && n !== run.element; n = n.parentNode) path.push(n);
+        for (let n = leaf; n && n !== run.element; n = n.parentNode) path.push(n);
         const owner = path.at(-1-depth);
         if (!owner || owner.nodeType !== 1) return p;
         if (caret) return MF.editContent.besidePoint(owner,edge > 0);

@@ -454,6 +454,7 @@ async function runSmoke() {
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
   }
   async function editingCases() {
+    await inlineCases();
     await objectCases();
     await crossCases();
     await require('./selection-flow.js')({run,rec,sendKey,sendChars,sendMouseDrag,win,wait});
@@ -479,6 +480,13 @@ async function runSmoke() {
   }
   async function objectCases() {
     await require('./object-range.js')({run,rec,sendKey,sendChars,sendMouseDrag,win,wait});
+  }
+  async function inlineCases() {
+    await require('./inline-range.js')({run,rec,sendKey,sendChars});
+  }
+  if (process.env.TIMAEUS_SMOKE_INLINE === '1') {
+    await inlineCases();
+    return finishSmoke();
   }
   if (process.env.TIMAEUS_SMOKE_OBJECTS === '1') {
     await objectCases();

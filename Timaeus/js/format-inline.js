@@ -240,36 +240,48 @@
   // and editable children inside. URLs and marker interiors have no stop.
   MF.inlinePositions = function (src, opts) {
     const nodes = parse(src,opts), spans = [];
-    function visit(items,raw,depth) {
+    function visit(items,raw,depth,parent) {
       for (const n of items) {
         const end = raw + n.raw.length;
         if (n.type === 'text') {
-          spans.push({raw,start:n.start,end:n.end,depth});
+          spans.push({raw,start:n.start,end:n.end,depth,parent});
         } else {
-          spans.push({raw,start:n.start,end:n.start,depth,edge:1});
+          spans.push({raw,start:n.start,end:n.start,depth,edge:1,parent});
           const inner = raw + n.open.length;
-          if (n.children) visit(n.children,inner,depth + (n.type === 'both' ? 2 : 1));
-          else if (n.open) spans.push({raw:inner,start:n.start,end:n.end,depth:depth+1});
-          spans.push({raw:end,start:n.end,end:n.end,depth,edge:-1});
+          const owner = {node:n,parent};
+          if (n.children) visit(n.children,inner,depth + (n.type === 'both' ? 2 : 1),owner);
+          else if (n.open) spans.push({raw:inner,start:n.start,end:n.end,depth:depth+1,parent:owner});
+          spans.push({raw:end,start:n.end,end:n.end,depth,edge:-1,parent});
         }
         raw = end;
       }
     }
     visit(nodes,0,0);
     if (!src) spans.push({raw:0,start:0,end:0,depth:0});
-    // At a token boundary retain the complete token. Only reopen wrappers
-    // cut strictly inside their text. Never bisect a URL, atom or raw tag.
-    function cut(pos,items = nodes,raw = 0,open = '',close = '') {
-      for (const n of items) {
-        if (pos === n.start) return {raw,open,close};
-        if (pos < n.end) {
-          if (n.type === 'text') return {raw:raw+pos-n.start,open,close};
-          if (!n.children || n.type === 'link' || n.type === 'rawHtml') return null;
-          return cut(pos,n.children,raw+n.open.length,open+n.open,n.close+close);
-        }
-        raw += n.raw.length;
+    function locate(pos,{bias,depth} = {}) {
+      return spans.find(s => s.start <= pos && pos <= s.end &&
+        (depth == null || s.depth === depth) &&
+        !(bias > 0 && pos === s.end) && !(bias < 0 && pos === s.start));
+    }
+    // A structural cut keeps complete tokens. At the insertion end only,
+    // a caret explicitly inside the last character retains its closing
+    // markers (including a link destination) to the right of new text.
+    function cut(pos,affinity) {
+      const stop = (affinity?.bias < 0 || affinity?.depth > 0) && locate(pos,affinity);
+      const owner = stop?.parent?.node;
+      const span = owner && owner.end === pos && owner.type !== 'atom' && owner.type !== 'rawHtml'
+        ? stop : spans.find(s => s.start <= pos && pos <= s.end && s.parent?.node.end !== pos);
+      if (!span) return null;
+      let open = '', close = '';
+      for (let p = span.parent; p; p = p.parent) {
+        const n = p.node;
+        if (n.end !== pos && (!n.children || n.type === 'link' || n.type === 'rawHtml')) return null;
+        open = n.open + open;
+        close += n.close;
       }
-      return pos === (items.at(-1)?.end ?? 0) ? {raw,open,close} : null;
+      const result = {raw:span.raw + pos - span.start,open,close};
+      if (span.parent?.node.type === 'code') result.literal = true;
+      return result;
     }
     const length = nodes.at(-1)?.end ?? 0;
     return {
@@ -281,12 +293,8 @@
       fragment(from,to) {
         return JSON.stringify([plainText(nodes).slice(from,to),signature(nodes,null,from,to)]);
       },
-      toSource(pos,{bias,depth} = {}) {
-        // At "A**B**" the end of A (-1) and start of B (+1) share
-        // the same visible offset. Neutral points belong to their parent.
-        const span = spans.find(s => s.start <= pos && pos <= s.end &&
-          (depth == null || s.depth === depth) &&
-          !(bias > 0 && pos === s.end) && !(bias < 0 && pos === s.start));
+      toSource(pos,affinity) {
+        const span = locate(pos,affinity);
         return span ? span.raw + pos - span.start : null;
       },
       toVisible(pos) {
