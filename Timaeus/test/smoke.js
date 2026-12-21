@@ -473,6 +473,7 @@ async function runSmoke() {
     await require('./reading.js')({run,rec,sendKey,wait,win});
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./source-history.js')({run,rec,sendKey,sendChars,win,wait});
+    await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
   }
   async function editingCases() {

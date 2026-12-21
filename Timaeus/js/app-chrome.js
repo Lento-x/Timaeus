@@ -221,6 +221,11 @@
     const position = source ? this.editor.livePosition() : this.sourcePane.livePosition();
     const anchor = this.editor.isEditing() ? this.editor.editing : this.virt.visibleRange().first;
     if (!this.commitActiveEdit()) return;
+    this._displayMode(m,position,anchor);
+  };
+
+  App.prototype._displayMode = function (m,position,anchor) {
+    const source = m === 'source';
     this.editor.clearDocSelection(false);
     this.hideFloatingBar();
     this.mode = m;
@@ -236,7 +241,7 @@
       // measured heights and mounted blocks when returning to the page.
       this.virt.render(true);
       this.focusReader();
-      if (this.blocks.length) this.editor.restoreSourcePosition(position);
+      if (this.blocks.length && position) this.editor.restoreStructuralCaret(position);
     }
     this.updateChrome();
     this.updateStatus();

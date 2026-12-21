@@ -384,8 +384,18 @@
   };
   App.prototype.syncDirty = function () {
     this.dirty = this.doc.revision !== this._savedRevision || !!this.sourcePane?.pending || !!(this.editor && this.editor.hasUncommittedChanges());
-    this.scheduleRecovery?.();
+    scheduleBackup(this);
   };
+
+  // A draft may change many times while the dirty flag stays true.
+  // Failure to schedule its backup cannot reject an accepted keystroke.
+  function scheduleBackup(app) {
+    try { app.scheduleRecovery?.(); }
+    catch (error) {
+      console.error('Draft scheduling failed',error);
+      app.toast('无法安排草稿备份，请手动保存。','error');
+    }
+  }
 
   App.prototype.save = function (opts) {
     return this._saveDocument(false, !!(opts && opts.silent));
@@ -618,6 +628,34 @@
   App.prototype._rawRange = function (idx, count) { return this.doc.serialize(idx, count); };
 
   var DEFAULT_RECEIPT_OPTIONS = {};
+  // Undo can update the source view while the live viewport is hidden.
+  // Even if *both* live renders fail, CodeMirror must receive the new
+  // revision before it can accept another keystroke.
+  function restorePosition(app,receipt,fromSource) {
+    if (fromSource) return;
+    const pane = app.sourcePane?.active && app.sourcePane;
+    if (pane) {
+      try { pane.refresh(receipt); }
+      catch (error) {
+        console.error('Source synchronization failed',error);
+        try { pane.load(0,true,app.editor.sourcePosition(receipt.caret)); }
+        catch (reloadError) {
+          // Never ask an out-of-date pane for the current text or cursor.
+          console.error('Source reload failed',reloadError);
+          app._displayMode('live',receipt.caret);
+          app.toast('修改已保留，源码无法刷新，已返回正文。','error');
+        }
+      }
+    } else if (receipt.caret) {
+      try { app.editor.restoreStructuralCaret(receipt.caret); }
+      catch (error) {
+        // Retry only a position that failed before creating a new draft.
+        if (app.editor.isEditing()) throw error;
+        app.editor.restoreStructuralCaret(receipt.caret);
+      }
+    }
+  }
+
   App.prototype._applyModelReceipt = function (receipt, options) {
     if (!receipt || !receipt.ok) return false;
     var opts = options || DEFAULT_RECEIPT_OPTIONS;
@@ -627,9 +665,6 @@
     try {
       if (this.editor && this.editor.hasDocSelection()) this.editor.clearDocSelection(false);
       this._refreshEditedRange(receipt, opts);
-      if (this.sourcePane?.active) {
-        if (!opts.fromSource) this.sourcePane.refresh(receipt);
-      } else if (receipt.caret) this.editor.restoreStructuralCaret(receipt.caret);
     } catch (error) {
       try {
         this.virt.setDocument(this.li, this.doc.blocks, true);
@@ -639,6 +674,11 @@
       }
     }
     if (!opts.stage) {
+      try { restorePosition(this,receipt,opts.fromSource); }
+      catch (error) {
+        console.error('Position restoration failed',error);
+        this.toast('修改已保留，但无法恢复原来的输入位置。请重新选择位置。','error');
+      }
       try {
         this.reportEdit(receipt);
         if (opts.history) this.updateChrome();
@@ -710,12 +750,12 @@
   };
 
   App.prototype.reportEdit = function (receipt) {
+    this.scheduleAutoSave();
     this.updateTitle();
     if (this._countsReady) this.updateStatus(false);
     else this.scheduleCounts();
     if ((receipt.fullRefresh && !receipt.sameBlockOrder) || receipt.anyHeading) this.scheduleOutline(receipt);
     if (this.finder) this.finder.onDocumentEdit();
-    this.scheduleAutoSave();
   };
 
   App.prototype.applyBatchReplace = function (replaceBlock,job) {
@@ -731,7 +771,7 @@
   };
 
   App.prototype.scheduleAutoSave = function () {
-    this.scheduleRecovery?.();
+    scheduleBackup(this);
     clearTimeout(this._autoSaveT);
     this._autoSaveT = null;
     if (this._savePause || !this.settings.autoSave || !this.filePath || !this.dirty) {
