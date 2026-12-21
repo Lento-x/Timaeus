@@ -43,7 +43,6 @@
     this._folderRequest = 0;
     this._recentRequest = 0;
     this._mermaidSeq = 0;
-    this._savePromise = null;
     this._activeSave = null;
     this._saveQueue = [];
     this._autoSaveT = null;
@@ -156,8 +155,7 @@
         indexOfId: function (id) { return self.doc.indexOfId(id); },
         applyEdit: function (idx, newRaw, history) { return self.applyEdit(idx, newRaw, history); },
         replaceWithBlock(first,last,parts,history) {
-          const receipt = self.doc.replaceWithBlock(first,last,parts,history);
-          return self._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
+          return self._applyTarget(self.doc.replaceWithBlock(first,last,parts,history));
         },
         retainDraftRedo: (idx,id,initial,steps) => self.doc.retainDraftRedo(idx,id,initial,steps),
         splitBlockIntoTwo: function (idx, leftMd, rightMd, splitOpts) { return self.splitBlockIntoTwo(idx, leftMd, rightMd, splitOpts); },
@@ -210,7 +208,7 @@
         },
         getFilePath: function () { return self.filePath; },
         isCurrentEditor: function (editor) { return self.editor === editor; },
-        onDirtyChange: function () { self.syncDirty(); self.updateTitle(); },
+        onDirtyChange: function () { self.reportDraft(); },
         scheduleAutoSave: function () { self.scheduleAutoSave(); },
         resumeAutoSave: function () { self._resumeAutoSave(); }
       }
@@ -711,7 +709,7 @@
 
 
   App.prototype.destroy = function () {
-    clearTimeout(this._autoSaveT); this._autoSaveT = null;
+    this.cancelAutoSave();
     this.flushScrollPosition();
     clearTimeout(this._olT); this._olT = null;
     clearTimeout(this._cntT); this._cntT = null;
@@ -739,6 +737,7 @@
     require('./document-model.js');
     require('./document-view.js');
     require('./document-session.js');
+    require('./app-save.js');
     require('./app-document.js');
     require('./app-navigation.js');
     require('./app-recovery.js');

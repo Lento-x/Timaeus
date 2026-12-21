@@ -1880,7 +1880,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     document: { readyState: 'loading', addEventListener() {} } };
   shell.window = shell;
   shell.globalThis = shell;
-  for (const mod of ['../js/document-model.js', '../js/document-session.js', '../js/app.js', '../js/document-view.js', '../js/app-document.js', '../js/app-navigation.js', '../js/app-export.js', '../js/app-chrome.js']) {
+  for (const mod of ['../js/document-model.js', '../js/document-session.js', '../js/app.js', '../js/document-view.js', '../js/app-save.js', '../js/app-document.js', '../js/app-navigation.js', '../js/app-export.js', '../js/app-chrome.js']) {
     vm.runInNewContext(fs.readFileSync(require.resolve(mod), 'utf8'), shell);
   }
   ok('MF.App and MF.Editor expose modular prototypes cleanly',
@@ -2175,7 +2175,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('undo restores source line numbers', app._sourceGutter(4, 1), '5');
     ok('redo both edits restores the merged IDs', app.redo() && app.redo() && state(app) === merged && indexesMatch(app));
     const old = app.blocks.slice(0, 2), duplicate = Object.assign({}, old[0], { id: app.blocks[2].id });
-    app._replaceBlocks(0, 2, [duplicate, duplicate], true);
+    app.doc.replaceBlocks(0,2,[duplicate,duplicate],{stage:true});
     ok('equal-length replacements remove old IDs and resolve duplicates and outside collisions',
       indexesMatch(app) && app.indexOfId(old[1].id) === -1);
   }
@@ -2216,7 +2216,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   ];
   for (const [label, source, idx, raw] of contextCases) {
     const a = engine(source), before = state(a);
-    const bytes = a._rawRange(0, idx) + raw + a._rawRange(idx + 1, a.blocks.length - idx - 1);
+    const bytes = a.doc.serialize(0,idx) + raw + a.doc.serialize(idx+1);
     a.applyEdit(idx, raw);
     eq(label + ' matches full lex', partition(a), partition(engine(bytes)));
     eq(label + ' preserves exact bytes', a.serialize(), bytes);

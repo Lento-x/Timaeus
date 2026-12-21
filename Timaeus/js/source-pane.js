@@ -186,8 +186,7 @@
       this.reading = false;
       this.clearHits();
       this.record(changes,depth,before,bookmark(this.cm));
-      this.app.syncDirty();
-      this.app.updateTitle();
+      this.app.reportDraft();
       this.app.scheduleAutoSave();
       this.schedule();
     }
@@ -327,8 +326,7 @@
           if (receipt) app._applyModelReceipt(receipt,{fromSource:true});
         }
         this.reset();
-        app.syncDirty();
-        app.updateTitle();
+        app.reportDraft();
         return true;
       } catch (error) {
         console.error(error);

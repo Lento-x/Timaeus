@@ -119,16 +119,19 @@ function renderer(dirty = false) {
     autosaveSchedules: 0, confirmCount: 0,
     commitActiveEdit() { this.editor.changed = false; this.dirty = true; return true; },
     scheduleAutoSave() { this.autosaveSchedules++; this._autoSaveT = 1; },
+    cancelAutoSave() {
+      const pending = !!(this._autoSaveT || this._autoSavePending);
+      this._autoSavePending = false;
+      this._autoSaveT = null;
+      return pending;
+    },
     async confirmWindowClose({ quitting }) {
       this.confirmCount++;
       this._modalResolve = prompt.resolve;
       opened.resolve(quitting);
       const outcome = await prompt.promise;
       this._modalResolve = null;
-      if (outcome === 'discard') {
-        this._autoSaveT = null;
-        this._autoSavePending = false;
-      }
+      if (outcome === 'discard') this.cancelAutoSave();
       return outcome;
     },
     closeDialog(outcome) { this._modalResolve?.(outcome); }

@@ -101,4 +101,33 @@ module.exports = async function ({run,rec,sendKey,sendChars,dir}) {
       accepted.model === raw.replace('甲','甲\r\n\r\n') && !accepted.message.includes('保留原文') && saved,
       {accepted,saved});
   }
+
+  const output = await select('saved-once');
+  await sendChars('中');
+  const receipt = await call(async () => {
+    const a = window.__app, save = PF.save, title = a.updateTitle;
+    let writes = 0, shown = 0;
+    PF.save = async (...args) => {
+      writes++;
+      const result = await save(...args);
+      if (writes === 1) a.updateTitle = function () {
+        a.updateTitle = title;
+        shown++;
+        throw Error('Injected title failure after disk write');
+      };
+      return result;
+    };
+    try {
+      const first = await a.save();
+      const accepted = first && !a.dirty && !a._savePromise && a._savedRevision === a.doc.revision;
+      const message = a.dom.toast.textContent;
+      const version = a.fileVersion;
+      const changed = a.applyEdit(0,'甲中丁。\r\n');
+      const next = await a.save();
+      return {writes,shown,accepted,changed,next,message,clean:!a.dirty && a.fileVersion.digest !== version.digest};
+    } finally { PF.save = save; a.updateTitle = title; }
+  });
+  rec('a failed title update cannot reject a completed write or break the next save',
+    receipt.writes === 2 && receipt.shown === 1 && receipt.accepted && receipt.message.includes('已保存') &&
+    receipt.changed && receipt.next && receipt.clean && fs.readFileSync(output,'utf8') === typed.replace('丁','丁。'),receipt);
 };

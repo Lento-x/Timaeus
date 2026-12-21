@@ -1277,7 +1277,7 @@ require('../js/source-pane.js');
 function sourceDraft(doc, eol, steps) {
   const noop = () => {};
   return Object.assign(Object.create(MF.SourcePane.prototype), {
-    app:{doc,syncDirty:noop,updateTitle:noop,toast:noop,_applyModelReceipt:noop},
+    app:{doc,reportDraft:noop,toast:noop,_applyModelReceipt:noop},
     cm:{clearHistory:noop},eol,steps
   });
 }

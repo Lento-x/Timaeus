@@ -43,7 +43,7 @@
   };
 
 
-  var { sameTarget, sourceVersion, isSourceCurrent } = MF.DocumentSession;
+  var { sourceVersion, isSourceCurrent } = MF.DocumentSession;
 
   function checkOpenSource(app, source) {
     if (isSourceCurrent(app, source)) return true;
@@ -117,12 +117,7 @@
       this._beforeSidebar = null;
       this.dom.back?.classList.add('hidden');
       this._docId++;
-      this._savePromise = null;
-      this._activeSave = null;
-      this._saveQueue.splice(0).forEach(function (request) { request.resolve(false); });
-      clearTimeout(this._autoSaveT);
-      this._autoSaveT = null;
-      this._autoSavePending = false;
+      this.resetSaveQueue();
       this.filePath = filePath; this.fileName = doc.name || '未命名.md'; this.fileMtime = doc.mtime == null ? null : doc.mtime;
       this.fileVersion = doc.version || null;
       this.fileFormat = doc.format || null;
@@ -232,9 +227,7 @@
       ]
     });
     if (choice === 'discard') {
-      clearTimeout(this._autoSaveT);
-      this._autoSaveT = null;
-      this._autoSavePending = false;
+      this.cancelAutoSave();
       return 'discard';
     }
     if (choice === 'save') {
@@ -382,252 +375,8 @@
     if (!this.commitActiveEdit()) return null;
     return this.doc.serialize();
   };
-  App.prototype.syncDirty = function () {
-    this.dirty = this.doc.revision !== this._savedRevision || !!this.sourcePane?.pending || !!(this.editor && this.editor.hasUncommittedChanges());
-    scheduleBackup(this);
-  };
-
-  // A draft may change many times while the dirty flag stays true.
-  // Failure to schedule its backup cannot reject an accepted keystroke.
-  function scheduleBackup(app) {
-    try { app.scheduleRecovery?.(); }
-    catch (error) {
-      console.error('Draft scheduling failed',error);
-      app.toast('无法安排草稿备份，请手动保存。','error');
-    }
-  }
-
-  App.prototype.save = function (opts) {
-    return this._saveDocument(false, !!(opts && opts.silent));
-  };
-  App.prototype.saveAs = function () {
-    return this._saveDocument(true, false);
-  };
-  App.prototype._setSavePause = function (message) {
-    this._savePause = message;
-    if (message) {
-      clearTimeout(this._autoSaveT);
-      this._autoSaveT = null;
-      this._autoSavePending = false;
-    }
-    var file = this.dom && this.dom.stFile;
-    if (!this._saveWarning && message && file && file.parentNode) {
-      this._saveWarning = document.createElement('span');
-      this._saveWarning.className = 'st-item';
-      this._saveWarning.setAttribute('role', 'status');
-      file.after(this._saveWarning);
-    }
-    if (this._saveWarning) {
-      this._saveWarning.textContent = message;
-      this._saveWarning.hidden = !message;
-    }
-  };
-
-  App.prototype._confirmConvertedCopy = function () {
-    return this.showDialog({
-      title: '另存为 UTF-8 副本？',
-      tone: 'warning',
-      message: '原文件含有无法解码的字节。副本会保存当前看到的文本，包括替换字符。',
-      buttons: [
-        { id: 'cancel', label: '取消', default: true },
-        { id: 'copy', label: '另存转换副本', primary: true }
-      ]
-    });
-  };
-
-  App.prototype._compareSaveConflict = async function (target, text, isCurrent) {
-    var disk = await PF.read(target, { preview: true });
-    if (!isCurrent()) return;
-    var detail = disk && disk.error;
-    if (disk && typeof disk.text === 'string') {
-      var offset = 0, limit = Math.min(disk.text.length, text.length);
-      while (offset < limit && disk.text[offset] === text[offset]) offset++;
-      if (disk.text === text) detail = '当前文本与磁盘文本一致。';
-      else {
-        var start = Math.max(0, offset - 40);
-        detail = '磁盘版本片段：\n' + disk.text.slice(start, offset + 200) +
-          '\n\n当前文本片段：\n' + text.slice(start, offset + 200);
-      }
-    }
-    await this.showDialog({ title: '比较保存内容', detail: detail || '无法读取磁盘版本。' });
-  };
-
-  App.prototype._saveDocument = function (saveAs, silent) {
-    if (silent && this._savePause) return Promise.resolve(false);
-    if (!this.commitActiveEdit()) return Promise.resolve(false);
-    var active = this._activeSave, queue = this._saveQueue;
-    if (!saveAs) {
-      // Merge only adjacent ordinary saves so Save As keeps its place in the queue.
-      var tail = queue[queue.length - 1];
-      if (tail && !tail.saveAs) {
-        tail.silent = tail.silent && silent;
-        return tail.promise;
-      }
-      if (!tail && active && !active.saveAs && sameTarget(this, active) &&
-          active.revision === this.doc.revision &&
-          !(this.editor && this.editor.hasUncommittedChanges())) {
-        active.silent = active.silent && silent;
-        return active.promise;
-      }
-    }
-    var request = { docId: this._docId, saveAs: saveAs, silent: silent };
-    request.promise = new Promise(function (resolve) { request.resolve = resolve; });
-    if (active) queue.push(request);
-    else this._startSave(request, false);
-    return request.promise;
-  };
-
-  App.prototype._startSave = function (request, queued) {
-    var self = this;
-    this._activeSave = request;
-    this._savePromise = request.promise;
-    this.updateChrome();
-    request.resolve(this._writeSave(request, queued).finally(function () {
-      if (self._activeSave !== request) return;
-      var next = self._saveQueue.shift();
-      if (next) self._startSave(next, true);
-      else {
-        self._activeSave = null;
-        self._savePromise = null;
-        self.updateChrome();
-        self._resumeAutoSave();
-      }
-    }));
-  };
-
-  App.prototype._writeSave = async function (request, queued) {
-    if (request.docId !== this._docId || (queued && !this.commitActiveEdit())) return false;
-    if (request.silent && this._savePause) return false;
-    var self = this;
-    if (!this.filePath) {
-      request.saveAs = true;
-      request.silent = false;
-    }
-    var saveAs = request.saveAs;
-    var snapshot = Object.assign(request, {
-      path: this.filePath, name: this.fileName, mtime: this.fileMtime,
-      version: this.fileVersion, format: this.fileFormat,
-      revision: this.doc.revision, text: this.doc.serialize()
-    });
-    function isCurrent() {
-      return sameTarget(self, snapshot);
-    }
-    var r, convertedCopy = false;
-    var options = { sourcePath: snapshot.path, format: snapshot.format, expectedMtime: snapshot.mtime };
-    if (snapshot.version) options.expectedVersion = snapshot.version;
-    function pickCopy() {
-      // A copy receives its own disk version when the selected destination is saved.
-      var name = snapshot.name;
-      var defaultPath = snapshot.path || undefined;
-      if (convertedCopy) {
-        name = name.replace(/(\.[^./\\]+)?$/, function (ext) { return '-UTF-8' + ext; });
-        if (defaultPath) defaultPath = defaultPath.slice(0, defaultPath.length - snapshot.name.length) + name;
-      }
-      return PF.saveAs(name, snapshot.text, defaultPath, Object.assign({}, options, { convertedCopy: convertedCopy }));
-    }
-    try {
-      if (snapshot.format && snapshot.format.lossy) {
-        if (await self._confirmConvertedCopy() !== 'copy' || !isCurrent()) return false;
-        saveAs = convertedCopy = true;
-      }
-      r = saveAs ? await pickCopy() : await PF.save(snapshot.path, snapshot.text, snapshot.mtime, false, options);
-      while (isCurrent() && r?.code === 'external-modified' && !r.recoveryPath) {
-        var target = r.path || snapshot.path;
-        var versioned = Object.prototype.hasOwnProperty.call(r, 'observedVersion');
-        var deleted = versioned && r.observedVersion === null;
-        var buttons = [{ id: 'overwrite', label: deleted ? '重新创建' : '覆盖保存', danger: true, splitLeft: true }];
-        if (versioned) {
-          buttons.push({ id: 'copy', label: '另存副本' });
-          if (!deleted) buttons.push({ id: 'compare', label: '比较' });
-        }
-        buttons.push({ id: 'cancel', label: '取消', primary: true, default: true });
-        if (!self._savePause) {
-          self._setSavePause('保存冲突，自动保存已暂停');
-          if (request.silent) self.toast('磁盘文件已变化，自动保存已暂停。请手动保存处理。', 'error');
-        }
-        if (request.silent) return false;
-        var choice = await self.showDialog({
-          title: deleted ? '磁盘文件已被移动或删除' : '文件已在其他程序中修改',
-          tone: 'danger',
-          icon: 'i-alert',
-          message: deleted ? '可以在原位置重新创建文件，或另存副本。' : '直接保存将会覆盖磁盘上的版本。',
-          detail: target,
-          buttons: buttons
-        });
-        if (!isCurrent()) return false;
-        if (choice === 'compare') {
-          await self._compareSaveConflict(target, snapshot.text, isCurrent);
-        } else if (choice === 'copy') {
-          saveAs = true;
-          r = await pickCopy();
-        } else if (choice === 'overwrite') {
-          var targetName = r.name;
-          var approval = Object.assign({}, options, { convertedCopy: convertedCopy });
-          if (versioned) approval.expectedVersion = r.observedVersion;
-          r = await PF.save(target, snapshot.text, snapshot.mtime, true, approval);
-          if (saveAs && r) r = Object.assign({ path: target, name: targetName }, r);
-        } else return false;
-      }
-    } catch (err) {
-      if (isCurrent() && (!err || err.name !== 'AbortError')) self.toast('保存失败：' + (err && err.message || err), 'error');
-      return false;
-    }
-    if (!isCurrent()) return false;
-    if (r?.recoveryPath) {
-      self._setSavePause('请核对磁盘副本，自动保存已暂停');
-      await self.showDialog({title:'保存时文件发生变化',tone:'danger',icon:'i-alert',
-        message:r.error+' 当前编辑内容仍保留在窗口中，自动保存已暂停。',
-        detail:r.recoveryPath,buttons:[{id:'ok',label:'知道了',primary:true,default:true}]});
-      return false;
-    }
-    if (r && r.error) {
-      const reason = {permission:'没有写入权限或文件只读', 'disk-full':'磁盘空间不足', busy:'文件正被占用'}[r.code];
-      if (reason) {
-        if (!saveAs) self._setSavePause(reason+(self.settings.autoSave ? '，自动保存已暂停' : '，请重试或另存'));
-        self.toast('保存失败，'+reason+'。当前修改仍在窗口中，请重试或另存到其他位置。', 'error');
-        return false;
-      }
-      if (r.code === 'lossy-encoding' && !saveAs) self._setSavePause('编码无法无损保存，请另存副本');
-      self.toast('保存失败：' + r.error, 'error');
-      return false;
-    }
-    if (!r) return false;
-    self.filePath = r.path || snapshot.path; self.fileName = r.name || snapshot.name;
-    const previousBase = self.baseUrl || '';
-    self.baseUrl = self.computeBaseUrl(self.filePath);
-    if (self.baseUrl) self._imageBases.add(self.baseUrl);
-    if (previousBase !== self.baseUrl && self.dom?.content) {
-      // A newer draft may already be active. Only change the resolved
-      // attributes on mounted elements, never replace its DOM or selection.
-      MF.inline.refreshUrls(self.dom.content,self.renderOpts());
-    }
-    self.fileMtime = r.mtime == null ? (saveAs ? null : snapshot.mtime) : r.mtime;
-    self.fileVersion = r.version || (saveAs ? null : snapshot.version);
-    self.fileFormat = r.format || (saveAs ? null : snapshot.format);
-    self._setSavePause('');
-    self._savedRevision = snapshot.revision;
-    self.syncDirty();
-    self.updateTitle(); self.updateStatus();
-    if (saveAs) self.refreshRecent();
-    if (self.filePath && (saveAs || snapshot.path !== self.filePath)) {
-      self.loadFolderForPath(self.filePath);
-    } else if (self.folderData && self.folderData.files) {
-      var file = self.folderData.files.find(function (item) { return item.path === self.filePath; });
-      if (file) {
-        if (Number.isFinite(r.bytes)) file.size = r.bytes;
-        file.mtime = self.fileMtime;
-        self.renderFilesList();
-      }
-    }
-    if (!request.silent) self.toast(self.dirty ? '已保存，后续修改仍未保存' : '已保存 ' + self.fileName);
-    return true;
-  };
 
   /* ---------------- incremental editing & block operations ---------------- */
-  App.prototype._makeEmptyParagraph = function (line, hadNl) { return MF.DocumentModel.createEmptyParagraph(line, hadNl); };
-  App.prototype._rawRange = function (idx, count) { return this.doc.serialize(idx, count); };
-
-  var DEFAULT_RECEIPT_OPTIONS = {};
   // Undo can update the source view while the live viewport is hidden.
   // Even if *both* live renders fail, CodeMirror must receive the new
   // revision before it can accept another keystroke.
@@ -656,84 +405,67 @@
     }
   }
 
-  App.prototype._applyModelReceipt = function (receipt, options) {
-    if (!receipt || !receipt.ok) return false;
-    var opts = options || DEFAULT_RECEIPT_OPTIONS;
+  App.prototype._applyModelReceipt = function (receipt,{scrollTop,fromSource} = {}) {
+    if (!receipt?.ok) return false;
     ++this._countsToken;
     // From here on the model is committed. A view error must not retry the edit.
-    if (!opts.stage) this.syncDirty();
+    this.syncDirty();
     try {
       if (this.editor && this.editor.hasDocSelection()) this.editor.clearDocSelection(false);
-      this._refreshEditedRange(receipt, opts);
+      this._refreshEditedRange(receipt,scrollTop);
     } catch (error) {
       try {
         this.virt.setDocument(this.li, this.doc.blocks, true);
-        if (opts.scrollTop != null) this.virt.setScrollTop(opts.scrollTop);
+        if (scrollTop != null) this.virt.setScrollTop(scrollTop);
       } catch (rebuildError) {
         this.toast('修改已保留，但视图刷新失败。请另存副本后重新打开。', 'error');
       }
     }
-    if (!opts.stage) {
-      try { restorePosition(this,receipt,opts.fromSource); }
-      catch (error) {
-        console.error('Position restoration failed',error);
-        this.toast('修改已保留，但无法恢复原来的输入位置。请重新选择位置。','error');
-      }
-      try {
-        this.reportEdit(receipt);
-        if (opts.history) this.updateChrome();
-      } catch (error) {
-        // A notification failure must not turn a committed edit into a rejected draft.
-        console.error('Edit notification failed', error);
-        this.toast('修改已保留，状态栏更新失败。请手动保存。', 'error');
-      }
+    try { restorePosition(this,receipt,fromSource); }
+    catch (error) {
+      console.error('Position restoration failed',error);
+      this.toast('修改已保留，但无法恢复原来的输入位置。请重新选择位置。','error');
+    }
+    try { this.reportEdit(receipt); }
+    catch (error) {
+      console.error('Edit notification failed', error);
+      this.toast('修改已保留，状态栏更新失败。请手动保存。', 'error');
     }
     return true;
   };
 
-  App.prototype._refreshEditedRange = function (receipt, opts) {
+  App.prototype._refreshEditedRange = function (receipt,scrollTop) {
     const {idx,removedCount:count} = receipt;
-    if (!opts.silent) {
-      if (receipt.sameBlockOrder && this.virt.refreshText) this.virt.refreshText(this.doc.blocks);
-      else if (receipt.fullRefresh || receipt.touchesRefs || !this.virt.replaceRange) this.virt.setDocument(this.li, this.doc.blocks);
-      else this.virt.replaceRange(this.doc.blocks, idx, count, receipt.inserted);
-
-      if (receipt.fullRefresh && opts.scrollTop != null && opts.scrollTop !== this.virt.getScrollTop()) {
-        this.virt.setScrollTop(opts.scrollTop);
-        this.virt.render(true);
-      }
-
+    if (receipt.sameBlockOrder && this.virt.refreshText) this.virt.refreshText(this.doc.blocks);
+    else if (receipt.fullRefresh || receipt.touchesRefs || !this.virt.replaceRange) this.virt.setDocument(this.li, this.doc.blocks);
+    else this.virt.replaceRange(this.doc.blocks, idx, count, receipt.inserted);
+    if (receipt.fullRefresh && scrollTop != null && scrollTop !== this.virt.getScrollTop()) {
+      this.virt.setScrollTop(scrollTop);
+      this.virt.render(true);
     }
   };
 
-  App.prototype._replaceBlocks = function (idx, count, blocks, silent, exact) {
-    var receipt = this.doc.replaceBlocks(idx, count, blocks, { stage: true, exact: exact });
-    return this._applyModelReceipt(receipt, { stage: true, silent: silent }) ? receipt.inserted.map(MF.readDocumentData) : null;
+  App.prototype.applyEdit = function (idx,newRaw,history) {
+    return this._applyModelReceipt(this.doc.applyEdit(idx,newRaw,{history}));
   };
 
-  App.prototype.applyEdit = function (idx, newRaw, history) { return this._splice(idx, newRaw, true, history); };
-
-  App.prototype._splice = function (idx, newRaw, record, history) {
-    var receipt = this.doc.applyEdit(idx, newRaw, {record,history});
-    return this._applyModelReceipt(receipt);
+  App.prototype._applyTarget = function (receipt) {
+    return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
   };
 
   App.prototype.splitBlockIntoTwo = function (idx, leftMd, rightMd, splitOpts) {
-    var receipt = this.doc.splitBlockIntoTwo(idx, leftMd, rightMd, {
+    return this._applyTarget(this.doc.splitBlockIntoTwo(idx, leftMd, rightMd, {
       history: splitOpts?.history,
       emptyBeforeRight: !!splitOpts?.emptyBeforeRight, preserveTerminal: !!splitOpts?.preserveTerminal
-    });
-    return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
+    }));
   };
 
   App.prototype.appendEmptyParagraphAfter = function (idx,ephemeral,history) {
-    var receipt = this.doc.appendEmptyParagraphAfter(idx,ephemeral,{history});
-    return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
+    return this._applyTarget(this.doc.appendEmptyParagraphAfter(idx,ephemeral,{history}));
   };
 
   App.prototype.insertEmptyParagraphBefore = function (idx, headingRaw, history) {
-    var receipt = this.doc.insertEmptyParagraphBefore(idx, { headingRaw, history });
-    return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
+    return this._applyTarget(this.doc.insertEmptyParagraphBefore(idx,{headingRaw,history}));
   };
 
   App.prototype.convertBlockToEmptyParagraph = function (idx,history) {
@@ -745,8 +477,7 @@
   };
 
   App.prototype.mergeBlocks = function (firstIdx, lastIdx, mergedRaw, joinTypes, options) {
-    var receipt = this.doc.mergeBlocks(firstIdx, lastIdx, mergedRaw, { joinTypes, ...options });
-    return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
+    return this._applyTarget(this.doc.mergeBlocks(firstIdx,lastIdx,mergedRaw,{joinTypes,...options}));
   };
 
   App.prototype.reportEdit = function (receipt) {
@@ -770,41 +501,6 @@
     return MF.FindReplace.inSlices(this.doc.batchReplaceSteps(replace),current,job.progress,finish);
   };
 
-  App.prototype.scheduleAutoSave = function () {
-    scheduleBackup(this);
-    clearTimeout(this._autoSaveT);
-    this._autoSaveT = null;
-    if (this._savePause || !this.settings.autoSave || !this.filePath || !this.dirty) {
-      this._autoSavePending = false;
-      return;
-    }
-    if (this._autoSavePending) { this._resumeAutoSave(); return; }
-    var self = this, docId = this._docId;
-    this._autoSaveT = setTimeout(function () {
-      if (docId !== self._docId) return;
-      self._autoSaveT = null;
-      self._autoSavePending = true;
-      self._resumeAutoSave();
-    }, 1800);
-  };
-
-  App.prototype._resumeAutoSave = function () {
-    if (!this._autoSavePending) return;
-    var self = this, docId = this._docId;
-    // The editor can close its session before it finishes committing or canceling.
-    queueMicrotask(function () {
-      if (docId !== self._docId || !self._autoSavePending) return;
-      if (self._activeSave || self._saveQueue.length) return;
-      if (self._savePause || !self.settings.autoSave || !self.filePath || !self.dirty) {
-        self._autoSavePending = false;
-        return;
-      }
-      if (self._modalResolve || self._transitioning || self.sourcePane?.composing ||
-          self.editor?.composing || self.editor?.isEditing()) return;
-      self._autoSavePending = false;
-      self.save({ silent: true });
-    });
-  };
 
   App.prototype._replayHistory = function (undo) {
     if (this.editor?.composing || this.sourcePane?.composing) return false;
@@ -815,7 +511,7 @@
     }
     if (this.editor && this.editor.isEditing()) return this.editor.applyDraftHistory(undo ? 'undo' : 'redo');
     var receipt = undo ? this.doc.undo() : this.doc.redo();
-    return this._applyModelReceipt(receipt, { history: true });
+    return this._applyModelReceipt(receipt);
   };
 
   App.prototype.undo = function () { return this._replayHistory(true); };
@@ -942,7 +638,7 @@
     const nl = this.doc.preferredEol(0,true);
     const firstRaw = MF.blockText(this.li,first);
     const fm = template.replace(/\n/g,nl) + (firstRaw && first.type !== 'blank' ? nl : '');
-    if (!this._splice(0,fm+firstRaw,true,{carets})) return false;
+    if (!this.applyEdit(0,fm+firstRaw,{carets})) return false;
     return enterInsertedBlock(this,0,carets,{caretOffset:template.indexOf('\n---',4)});
   };
 

@@ -86,8 +86,7 @@
       var data = await request('read', { id: id });
       if (!await this.openDoc({ name: '恢复-' + data.name, text: data.text, assetBase: data.assetBase })) return false;
       this._savedRevision = -1;
-      this.syncDirty();
-      this.updateTitle();
+      this.reportDraft();
       var warnings = [];
       if (data.sourceChanged) warnings.push('原件已变化或无法读取，已恢复为单独副本');
       if (data.imageWarning) warnings.push('部分图片无法恢复，请核对原目录');

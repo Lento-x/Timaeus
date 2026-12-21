@@ -42,10 +42,7 @@
     const sameVersion = (version, saved) => a === window.__app && session.canClose(a, version, saved);
     const current = () => window[key] === request && a === window.__app;
     const pauseAutoSave = () => {
-      request.resumeAutoSave ||= !!(a._autoSaveT || a._autoSavePending);
-      clearTimeout(a._autoSaveT);
-      a._autoSaveT = null;
-      a._autoSavePending = false;
+      request.resumeAutoSave = a.cancelAutoSave() || request.resumeAutoSave;
     };
     function freeze(version, decision) {
       if (!current() || busy() || a._savePromise || !sameVersion(version, decision === 'saved') ||
