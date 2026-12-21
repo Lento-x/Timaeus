@@ -60,6 +60,23 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
     clean && start > 0 && (down === null || down < 0) && [back,dark,light].every(y => y != null && Math.abs(y-start) <= 2),
     {start,down,back,dark,light,clean});
 
+  win.setContentSize(880,760);
+  await wait(120);
+  const column = await call(async () => {
+    const a = window.__app;
+    await a.openText('正文。'.repeat(80),'行宽.md',null);
+    const width = () => a.dom.content.querySelector('.mf-view').clientWidth;
+    const initial = a.settings.lineWidth, normal = width();
+    a.settings.lineWidth = 600;
+    a.applySettings();
+    const custom = width();
+    a.settings.lineWidth = initial;
+    a.applySettings();
+    return {initial,normal,custom};
+  });
+  rec('compact gutters respect both the default and a custom maximum line width',
+    column.normal === column.initial && column.custom === 600,column);
+
   win.setContentSize(550,760);
   await wait(120);
   const notes = await call(async () => {
