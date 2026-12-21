@@ -151,8 +151,8 @@
       this.outlineQuery = '';
       if (this.dom.outlineFilter) this.dom.outlineFilter.value = '';
       // Choose the reading width before measuring the first screen.
-      const headings = MF.outline.headings(this.doc);
-      if (this.dom.outline) this.openDocumentSidebar(headings);
+      const headings = this.dom.outline && MF.outline.headings(this.doc);
+      if (headings) this.openDocumentSidebar(headings);
       this.virt.setScrollTop(0);
       this.virt.setDocument(this.li, this.doc.blocks, true);
       if (this.filePath) {

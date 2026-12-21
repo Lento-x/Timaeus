@@ -59,6 +59,34 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
   rec('paging and light/dark redraw preserve a Chinese sentence, reader focus and the original CRLF manuscript',
     clean && start > 0 && (down === null || down < 0) && [back,dark,light].every(y => y != null && Math.abs(y-start) <= 2),
     {start,down,back,dark,light,clean});
+
+  win.setContentSize(550,760);
+  await wait(120);
+  const notes = await call(async () => {
+    const a = window.__app, id = 'long-manuscript-reference-2026-12-first-edition';
+    const raw = '前文。[^张岱] 后文。[^'+id+']\r\n\r\n[^张岱]: 一则短注。\r\n\r\n[^'+id+']: '+ '注释内容。'.repeat(12);
+    const initial = a.settings.fontSize;
+    a.zoomText(20-initial);
+    await a.openText(raw,'脚注.md',null);
+    const note = document.getElementById('fn-'+id), body = note.querySelector('.mf-fn-body');
+    const link = note.querySelector('.mf-fn-back'), rect = link.getBoundingClientRect();
+    const geometry = {note:note.clientWidth,body:body.clientWidth,target:[rect.width,rect.height]};
+    const bounded = body.clientWidth > .6*note.clientWidth && note.scrollWidth <= note.clientWidth+1 &&
+      rect.width >= 24 && rect.height >= 24 && rect.height <= parseFloat(getComputedStyle(body).lineHeight)+1;
+    const labels = note.querySelector('.mf-fn-label').textContent === '['+id+']' &&
+      link.getAttribute('aria-label').includes(id) && link.hash === '#fnref-'+id;
+    const clean = !a.dirty && !a.undoStack.length && a.serialize() === raw;
+    a.editor.enter(a.blocks.findIndex(b => b.footnoteId === id));
+    getSelection().collapse(a.editor.activeView().querySelector('.mf-fn-body p').firstChild,2);
+    document.execCommand('insertText',false,'中');
+    const typed = a.serialize() === raw.replace('注释内容','注释中内容');
+    a.undo();
+    const restored = a.serialize() === raw;
+    a.zoomText(initial-a.settings.fontSize);
+    return {bounded,labels,clean,typed,restored,geometry};
+  });
+  rec('long note IDs leave room for prose, limit the backlink to one line and survive typing and undo',
+    notes.bounded && notes.labels && notes.clean && notes.typed && notes.restored,notes);
   win.setContentSize(...size);
   await wait(120);
 };

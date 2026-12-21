@@ -474,9 +474,9 @@
     var open = '<div class="mf-footnote-def" id="fn-' + id + '" data-fn-id="' + id + '"';
     if (exportOnly) return open + '>' + body + '</div>';
     return open + ' data-mf-fn-source="' + esc(JSON.stringify(raw)) + '">' +
-      '<span class="mf-fn-label" contenteditable="false">[^' + id + ']:</span>' +
+      '<span class="mf-fn-label" contenteditable="false" title="[^' + id + ']:">[' + id + ']</span>' +
       '<div class="mf-fn-body">' + (body || '<p class="mf-p"><br></p>') + '</div>' +
-      '<a class="mf-fn-back" href="#fnref-' + id + '" contenteditable="false" title="返回引用处">↩</a></div>';
+      '<a class="mf-fn-back" href="#fnref-' + id + '" contenteditable="false" aria-label="返回脚注 ' + id + ' 的引用处" title="返回引用处">↩</a></div>';
   }
 
   /* ---------------------------------------------------------------------- */

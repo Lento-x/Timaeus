@@ -1413,10 +1413,10 @@ async function runSmoke() {
         !byId('set-typewriter').checked && byId('set-toolbar').checked && !app.dom.toolbar.classList.contains('hidden') &&
         byId('set-html').checked && byId('set-sanitize').checked && !byId('set-sanitize').disabled &&
         layer.querySelector('[data-act="extAll"]').classList.contains('active') &&
-        css.getPropertyValue('--font-size').trim() === '16px' && css.getPropertyValue('--line-width').trim() === '860px' &&
-        byId('fs-val').textContent === '16px' && byId('lw-val').textContent === '860px';
+        css.getPropertyValue('--font-size').trim() === '16px' && css.getPropertyValue('--line-width').trim() === '740px' &&
+        byId('fs-val').textContent === '16px' && byId('lw-val').textContent === '740px';
       const persisted = stored.clickMode === 'single' && !stored.autoSave && stored.showToolbar && stored.html &&
-        stored.fontSize === 16 && stored.lineWidth === 860;
+        stored.fontSize === 16 && stored.lineWidth === 740;
       const pageAndFocus = app.isSettingsOpen() && byId('settings-tab-markdown').getAttribute('aria-selected') === 'true' &&
         document.activeElement === resetButton;
       return { changed, restored, persisted, pageAndFocus, autosaveCleared: app._autoSaveT == null && !app._autoSavePending };

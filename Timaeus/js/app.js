@@ -10,7 +10,7 @@
   function byId(id) { return document.getElementById(id); }
 
   var DEFAULTS = {
-    fontSize: 16, lineWidth: 860, clickMode: 'single',
+    fontSize: 16, lineWidth: 740, clickMode: 'single',
     recovery: false, autoSave: false, smartPasteSpaces: true, focusMode: false, typewriter: false, showToolbar: true,
     tables: true, tasks: true, strike: true, autolink: true,
     mark: true, footnotes: true, math: true, frontmatter: true, html: true, sanitize: true,
