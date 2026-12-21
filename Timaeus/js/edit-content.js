@@ -281,8 +281,13 @@
   // its first/last cell also share a visible offset. Keep the side and
   // ordinal, never the DOM node, in a selection bookmark.
   const boundaries = {task:'input.mf-task',table:'.mf-table-wrap'};
+  const cells = '.mf-table th,.mf-table td';
   function objectEdge(root,node,offset) {
     if (node.nodeType !== 1) return;
+    // Empty (including padded) cells must not resolve to the next paragraph.
+    if (node.matches('td,th') && !node.textContent && !node.querySelector('img,.mf-math')) {
+      return {kind:'cell',index:Array.prototype.indexOf.call(root.querySelectorAll(cells),node)};
+    }
     for (const after of [false,true]) {
       const el = node.childNodes[offset-Number(after)];
       if (el?.nodeType !== 1) continue;
@@ -296,7 +301,9 @@
 
   function selectionPoint(root,{boundary,charOffset,bias,atStart}) {
     if (boundary) {
-      const el = root.querySelectorAll(boundaries[boundary.kind])[boundary.index];
+      const cell = boundary.kind === 'cell';
+      const el = root.querySelectorAll(cell ? cells : boundaries[boundary.kind])[boundary.index];
+      if (el && cell) return {node:el,offset:0};
       if (el) return {node:el.parentNode,offset:Array.prototype.indexOf.call(el.parentNode.childNodes,el)+Number(boundary.after)};
     }
     return pointAtCharOffset(root,charOffset,atStart ? 1 : bias);

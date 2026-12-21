@@ -15,7 +15,7 @@
     const map = draft == null ? MF.containers.textMap(block,body,opts) :
       MF.containers.reparseText(body,block.type,base,opts);
     if (!map) return null;
-    const {lines,runs} = map;
+    const {runs} = map;
     if (!runs.length) return null;
     const root = this.docBlockRoot(idx,opts);
     const elements = [...root.querySelectorAll('p.mf-p,.mf-h,.mf-table th,.mf-table td')].filter(el =>
@@ -29,22 +29,15 @@
       run.span = spans[i];
       if (!run.src && run.span) run.span.end = run.span.start; // placeholder BR
     }
-    const visible = runs.filter(run => run?.span);
-    if (visible.length !== runs.length) {
-      const offset = [0];
-      for (const run of runs) offset.push(offset.at(-1)+Number(!!run?.span));
-      for (const object of map.objects) if (object.first != null) {
-        object.first = offset[object.first];
-        object.last = offset[object.last];
-      }
-    }
-    return {lines,objects:map.objects,runs:visible,base,root,type:block.type,terminal:raw.slice(body.length)};
+    // Keep the source slot of every cell, including empty and missing cells.
+    // They occupy no visible characters but still precede the next paragraph.
+    return {...map,base,root,type:block.type,terminal:raw.slice(body.length)};
   };
 
   // Reading, source navigation and replacement use the same affinity at
   // a seam. A visible offset alone cannot distinguish adjacent paragraphs.
   function inline(run,opts) {
-    if (!run) return null;
+    if (!run?.span) return null;
     const map = run.map ??= MF.inlinePositions(run.src,opts);
     return map.length === run.span.end-run.span.start ? map : null;
   }
@@ -72,9 +65,12 @@
     if (boundary) return boundaryPoint(map,boundary,opts);
     const {runs} = map;
     const right = charOffset !== Infinity && (atStart || bias > 0);
-    if (charOffset === Infinity) charOffset = runs.at(-1)?.span.end;
-    const index = runs.findIndex(({span}) => charOffset >= span.start &&
-      (charOffset < span.end || (charOffset === span.end && (!right || span.start === span.end))));
+    if (charOffset === Infinity) charOffset = runs.findLast(r => r?.span)?.span.end;
+    const index = runs.findIndex(r => {
+      const span = r?.span;
+      return span && charOffset >= span.start &&
+        (charOffset < span.end || (charOffset === span.end && (!right || span.start === span.end)));
+    });
     const run = runs[index], body = inline(run,opts);
     return body && {map,index,run,inline:body,pos:charOffset-run.span.start};
   };
@@ -99,25 +95,26 @@
       const pos = p.run.toRaw(p.inline.toSource(p.pos,{bias:point.bias,depth}));
       return pos == null ? null : map.lines.position(pos,map.base);
     }
-    function toLive({line,ch},reading) {
+    function toLive({line,ch},reading,selected) {
       const idx = doc.indexAtLine(line+1);
       const map = block(idx);
       if (!map) return null;
       const {runs,lines,base} = map;
       const pos = lines.lineStart(line-base) + ch;
       const limit = reading ? lines.lineEnd(line-base) : pos;
-      if (!reading) {
+      const run = runs.find(r => r?.span && limit >= r.at && pos <= r.end);
+      if (!run && selected && !reading) {
         const obj = map.objects.find(o => o.first !== o.last &&
           (o.from === pos || (o.kind === 'table' && o.to === pos)));
         if (obj) {
           const after = pos === obj.to;
           const boundary = {kind:obj.kind,after,index:map.objects.filter(o=>o.kind===obj.kind).indexOf(obj)};
-          const charOffset = after ? runs[obj.last-1].span.end : runs[obj.first].span.start;
+          const edge = MF.editContent.selectionPoint(map.root,{boundary});
+          const charOffset = editor.charOffsetAtPoint(map.root,edge.node,edge.offset);
           const logical = {blockIdx:idx,blockId:doc.getBlock(idx).id,charOffset,boundary};
-          return {logical,dom:() => MF.editContent.selectionPoint(map.root,logical)};
+          return {logical,dom:() => edge};
         }
       }
-      const run = runs.find(r => limit >= r.at && pos <= r.end);
       const inner = run?.toInline(pos,limit);
       if (inner == null) return null;
       const point = inline(run,opts)?.toVisible(inner);
@@ -184,7 +181,7 @@
     if (!this.viewport.getMountedElement(idx)) this.viewport.scrollToIndex(idx,'start');
     const map = positions(this);
     const collapsed = anchor.line === head.line && anchor.ch === head.ch;
-    const f = map.toLive(head,reading), a = collapsed ? f : map.toLive(anchor);
+    const f = map.toLive(head,reading,!collapsed), a = collapsed ? f : map.toLive(anchor,false,true);
     if (!f || !a || source.length !== 1 || (!collapsed && a.logical.blockIdx === idx &&
         a.logical.charOffset === f.logical.charOffset)) {
       this.viewport.scrollToIndex(idx,'start');

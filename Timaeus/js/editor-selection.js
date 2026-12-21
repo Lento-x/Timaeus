@@ -51,15 +51,15 @@
     return root;
   };
 
-  Editor.prototype.docBlockRange = function (root, start, end) {
+  Editor.prototype.docBlockRange = function (root, start, end, left, right) {
     var range = document.createRange();
     range.selectNodeContents(root);
-    if (start > 0) {
-      var a = this.pointAtCharOffset(root, start);
+    if (start > 0 || left?.boundary) {
+      var a = selectionPoint(root,left || {charOffset:start});
       range.setStart(a.node, a.offset);
     }
     if (end !== Infinity) {
-      var f = this.pointAtCharOffset(root, end);
+      var f = selectionPoint(root,right || {charOffset:end});
       range.setEnd(f.node, f.offset);
     }
     return range;
@@ -152,7 +152,7 @@
     const live = this.getDocSelectionBounds();
     if (!live || !saved) return live === saved;
     const same = (a,b) => a.blockId === b.blockId && a.blockIdx === b.blockIdx && a.charOffset === b.charOffset &&
-      a.bias === b.bias && a.atStart === b.atStart && a.boundary?.kind === b.boundary?.kind &&
+      a.bias === b.bias && a.depth === b.depth && a.atStart === b.atStart && a.boundary?.kind === b.boundary?.kind &&
       a.boundary?.index === b.boundary?.index && a.boundary?.after === b.boundary?.after;
     return live.reversed === saved.reversed && same(live.start,saved.start) && same(live.end,saved.end);
   };
@@ -310,7 +310,7 @@
 
     var hit = document.elementFromPoint(cx, cy);
     var hitBlock = hit && hit.closest('.mf-block:not(.mf-block-blank)');
-    var atom = hitBlock && hit.closest(SELECTION_ATOM);
+    var atom = hitBlock && hit.closest(SELECTION_ATOM+',input.mf-task');
     if (atom && content.contains(atom)) {
       atom = atom.closest('.mf-math-block') || atom;
       var rect = atom.getBoundingClientRect();
@@ -607,26 +607,37 @@
       return {prefix,suffix,seamOffset:prefix.replace(/\r\n/g,'\n').length,source:true,nl,tail};
     }
     const opts = {...this.ui.getRenderOpts(),hadNewline:false};
+    const container = idx => /^(quote|list|footnote|table)$/.test(this.doc.getBlock(idx).type);
     const length = root => this.charOffsetAtPoint(root,root,root.childNodes.length);
     const part = (root,from,to) => this.markdownFromSelectionRange(this.docBlockRange(root,from,to),opts);
     let prefix = '', suffix = '', seamOffset = 0, root;
-    if (start.charOffset > 0) {
+    if (container(i) && (start.charOffset || start.boundary || start.bias > 0 || start.atStart)) {
+      prefix = this.containerFragment(start,true,opts);
+      seamOffset = start.charOffset;
+    } else if (start.charOffset > 0) {
       root = this.docBlockRoot(i,opts);
       const size = length(root);
       seamOffset = Math.min(start.charOffset,size);
       prefix = seamOffset === size ? MF.blockSyntax.body(left) : part(root,0,seamOffset);
     }
     if (!end.charOffset) suffix = MF.blockSyntax.body(right);
+    else if (end.charOffset !== Infinity && container(j)) suffix = this.containerFragment(end,false,opts);
     else if (end.charOffset !== Infinity) {
       const last = i === j && root || this.docBlockRoot(j,opts);
       if (end.charOffset < length(last)) suffix = part(last,end.charOffset,Infinity);
+    }
+    if (prefix == null || suffix == null) {
+      this.ui.toast('无法保留选区外的任务或单元格，请选择完整对象或在对象内编辑。');
+      return null;
     }
     return {prefix,suffix,seamOffset,source:false,nl,tail};
   };
 
   Editor.prototype.replaceBlockSelection = function (bounds,action) {
     const start = bounds.start.blockIdx, end = bounds.end.blockIdx;
-    const {source,prefix,suffix,seamOffset,nl,tail} = this.planDocSelectionReplacement(bounds);
+    const plan = this.planDocSelectionReplacement(bounds);
+    if (!plan) return false;
+    const {source,prefix,suffix,seamOffset,nl,tail} = plan;
     if (action.text || action.markdown || action.enter) {
       const gap = nl+nl;
       const value = action.markdown ?? MF.escapeMarkdownText(action.text || '',this.ui.getRenderOpts());
@@ -657,6 +668,7 @@
   Editor.prototype.replaceDocSelectionWithImage = function (bounds, saved) {
     var start = bounds.start.blockIdx, end = bounds.end.blockIdx;
     var plan = this.planDocSelectionReplacement(bounds);
+    if (!plan) { this.toastUnusedPastedImage(saved); return false; }
     var first = this.doc.getBlock(start), last = this.doc.getBlock(end);
     var prefix = plan.prefix, suffix = plan.suffix;
     var alt = plan.source ? '' : '图片';

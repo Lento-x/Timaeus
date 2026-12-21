@@ -1,6 +1,6 @@
 'use strict';
 
-module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,win,wait}) {
+module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag}) {
   const call=(fn,...args)=>run('('+fn.toString()+')(...'+JSON.stringify(args)+')');
   const first='> - 第一项有**粗体**和脚注[^一]';
   const task='> - [x] 第二项已经完成';
@@ -120,4 +120,104 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,win,wai
         ok?{offset,result:typed.raw}: {before,after,typed,history,result,withChar});
     }
   }
+
+  // These pairs have identical visible offsets. Check the actual source
+  // column and the next insertion after a round trip through CodeMirror.
+  for(const [where,line,ch] of [
+    ['boxBefore',1,4],['boxAfter',1,8],['taskStart',1,8],
+    ['noteBefore',0,first.indexOf('[')],['noteAfter',0,first.length],
+    ['tableBefore',3,2],['cellStart',3,4],['cell',3,5],
+    ['tableAfter',5,table.split('\n')[2].length],['cellEnd',5,11]
+  ]) {
+    const crlf=raw.replaceAll('\n','\r\n');
+    await start(where,crlf);
+    const mapped=await call(()=>{
+      const a=window.__app;
+      a.setMode('source');
+      const {anchor,head}=a.sourcePane.cm.listSelections()[0];
+      a.setMode('live');
+      return [anchor.line,anchor.ch,head.line,head.ch];
+    });
+    const before=await state();
+    await sendChars('中');
+    const typed=await state();
+    const left=inputs.find(row=>row[0]===where)[2];
+    const expected=left?(left.replace('¦','中')+following+note).replaceAll('\n','\r\n'):crlf;
+    rec('object edge through source '+where,same(mapped,[11,5,line,ch]) && before.raw===crlf &&
+      before.bounds?.[3] && matches(typed,expected) && (left?typed.focus:!typed.undo),{mapped,before,typed});
+  }
+
+  // Whole-block and insertion paths must not bypass partial-object checks.
+  for(const [name,md,from,to] of [
+    ['first block to task','甲乙\n\n'+quote,[0,0],[2,13]],
+    ['first block to cell','甲乙\n\n'+quote,[0,0],[2,18]],
+    ['cell to end of document',raw,[0,18],[4,null]],
+    ['cell to untouched paragraph',raw,[0,18],[4,0]],
+    ['two partial tasks','- [x] 甲乙\n- [ ] 丙丁',[0,1],[0,3]],
+    ['partial note identifier',raw.replace('[^一]','[^一二]'),[0,10],[4,5]],
+    ['partial grapheme',raw.replace('粗体','e\u0301体'),[0,5],[4,5]]
+  ]) {
+    await call(async (md,from,to)=>{
+      const a=window.__app,e=a.editor;
+      await a.openText(md,'部分对象.md',null);
+      const point=([blockIdx,offset])=>({blockIdx,blockId:a.blocks[blockIdx].id,charOffset:offset??Infinity});
+      a.dom.scroller.focus({preventScroll:true});
+      e.showSelection(point(from),point(to),true);
+    },md,from,to);
+    const prev=await state();
+    for(const op of ['Delete','Enter','Backspace','paste','中']) await action(op);
+    const next=await state();
+    rec('partial object protected '+name,prev.bounds?.[3] && same(prev.bounds,next.bounds) &&
+      next.raw===md && !next.undo && !await run('window.__app.dirty'),{prev,next});
+  }
+
+  const points=await call(async md=>{
+    const a=window.__app;
+    await a.openText(md,'拖选.md',null);
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    function xy(el,i) {
+      const r=document.createRange();
+      r.setStart(el.firstChild,i);
+      r.collapse(true);
+      const box=r.getBoundingClientRect();
+      return [Math.round(box.left),Math.round(box.top+box.height/2)];
+    }
+    return [...xy(a.virt.getMountedElement(4).querySelector('p'),5),
+      ...xy(a.virt.getMountedElement(0).querySelector('.mf-li-task p'),3)];
+  },raw);
+  await sendMouseDrag(...points,true);
+  const selected=await state();
+  await sendKey('Enter'); await sendChars('中');
+  const continued=await state();
+  await undo(); await undo();
+  const restored=await state();
+  rec('object range real drag into checked task, Enter, 中 and two undos',
+    same(selected.bounds?.slice(0,4),[13,4,5,true]) &&
+    matches(continued,first+'\n> - [x] 第二项\n> - [ ] 中'+following+note) &&
+    matches(restored,raw) && same(selected.bounds,restored.bounds),{selected,continued,restored});
+
+  for(const row of ['> | 甲   |      |','> | 甲 |','> |    | 乙 |','> | 甲\\|乙 |  丙   |']) {
+    const source=raw.replace('> | 甲   | 乙   |',row);
+    await start('last',source,false);
+    const before=await state();
+    await sendKey('Delete'); await sendChars('中');
+    const typed=await state();
+    await undo(); await undo();
+    const back=await state();
+    rec('keep untouched cells when editing after '+row,
+      typed.raw===source.slice(0,source.indexOf('最后一段'))+'中'+following+note &&
+      back.raw===source && same(before.bounds,back.bounds) && !back.bounds[3],{before,typed,back});
+  }
+  const emptyCell=raw.replace('甲   | 乙','甲   |  ');
+  await start('last',emptyCell);
+  await call(()=>{
+    const a=window.__app,e=a.editor;
+    const cell=a.virt.getMountedElement(0).querySelector('td:last-child');
+    e.showSelection(e.docPointFromDom(cell,0),e.getDocSelectionBounds().end,true);
+  });
+  const empty=await state();
+  await sendKey('Delete'); await sendChars('中');
+  const protectedCell=await state();
+  rec('empty final cell does not select the following paragraph',empty.bounds.at(-1)?.kind==='cell' &&
+    same(protectedCell.bounds,empty.bounds)&&protectedCell.raw===emptyCell&&!protectedCell.undo,{empty,protectedCell});
 };

@@ -341,7 +341,7 @@
         const map = partial ? this.textMap(i,opts) : MF.containers.textMap(b,body,opts);
         if (!map) return message('无法可靠定位所选段落，已保留原文。');
         const rows = map.runs.filter(r => r && !r.cell &&
-          (!partial || (left < r.span.end && right > r.span.start)));
+          (!partial || (r.span && left < r.span.end && right > r.span.start)));
         if (!rows.length) continue;
         const on = MF.sourceFormat.transformRuns(map,rows[0],rows.at(-1),kind,opts,b.start);
         if (on == null) return message('无法保留未选中的列表内容，已保留原文。');

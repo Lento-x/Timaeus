@@ -230,7 +230,8 @@
         }
       } else if (b.type !== 'blank' && end > 0 && start !== Infinity) {
         root = root || this.docBlockRoot(idx, opts);
-        var range = this.docBlockRange(root, start, end);
+        var range = this.docBlockRange(root,start,end,
+          idx === first ? bounds.start : null,idx === last ? bounds.end : null);
         md.push(this.markdownFromSelectionRange(range, sliceOpts));
         if (!markdownOnly && !range.collapsed) {
           var payload = this.extractCleanSelection(range, withHtml);

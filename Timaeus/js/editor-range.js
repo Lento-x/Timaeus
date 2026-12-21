@@ -8,7 +8,7 @@
   function endpoint(editor,map,line,node,offset,opts) {
     const boundary = MF.editContent.objectEdge(map.root,node,offset);
     if (boundary) return MF.textPoint(map,{boundary},opts);
-    const run = map.runs.find(r => r.element === line);
+    const run = map.runs.find(r => r?.span && r.element === line);
     if (!run) return null;
     const pos = editor.charOffsetAtPoint(line,node,offset);
     const point = MF.textPoint(map,{charOffset:run.span.start+pos,atStart:!pos},opts);
@@ -45,43 +45,55 @@
     return MF.sourceFormat.transformRuns(map,a.run,b.run,kind,opts);
   }
 
-  // An intact object survives byte for byte. A task can additionally keep
-  // its own marker while its text is edited. Never absorb the marker of a
-  // second, partially selected task or split an independent object.
-  function retained(map,from,to) {
-    const before = [], after = [];
-    for (const object of map.objects || []) {
-      const relation = MF.containers.coverage(object,from,to);
-      if (relation === 'whole') continue;
-      if (relation === 'partial' && !(object.kind === 'task' && from >= object.body)) return null;
-      const side = object.from < from ? before : after;
-      side.push(object.kind + ':' + (object.marker ?? map.lines.text.slice(object.from,object.to)));
-    }
-    return {before,after};
+  function sourceCut(point) {
+    if (!point || !point.inline.boundary(point.pos)) return null;
+    const cut = point.inline.cut(point.pos);
+    const at = cut && point.run.toRaw(cut.raw);
+    return at == null ? null : {...cut,at};
   }
 
+  // There is no text run on the other side of a whole-block selection.
+  // Use the same source cut and protection rules for its one partial edge.
+  Editor.prototype.containerFragment = function (point,left,opts) {
+    const map = this.textMap(point.blockIdx,opts);
+    const p = MF.textPoint(map,point,opts);
+    const cut = sourceCut(p);
+    if (!cut || p.run.cell) return null;
+    const {lines} = map;
+    const range = MF.containers.sourceRange(map,left ? cut.at : 0,left ? lines.text.length : cut.at);
+    if (range.blocked) return null;
+    if (left) return lines.text.slice(0,range.from) + cut.close;
+    const row = lines.position(p.run.at).line;
+    const prefix = lines.text.slice(lines.lineStart(row),p.run.at);
+    return prefix + cut.open + lines.text.slice(range.to);
+  };
+
   function replaceRange({map,a,b,opts},action) {
-    const x = a.inline.cut(a.pos), y = b.inline.cut(b.pos);
+    const x = sourceCut(a), y = sourceCut(b);
     if (!x || !y) return null;
     const left = a.run.src.slice(0,x.raw), right = y.open + b.run.src.slice(y.raw);
     const md = action.markdown;
     const insert = md ?? MF.escapeMarkdownText(action.text || '',{...opts,notLineStart:!!left});
-    const start = a.run.toRaw(x.raw), end = b.run.toRaw(y.raw);
-    if (start == null || end == null || (map === b.map && start > end)) return null;
-    const keep = retained(map,start,map === b.map ? end : map.lines.text.length);
-    const rest = map === b.map ? keep : retained(b.map,0,end);
-    if (!keep || !rest) return null;
+    if (map === b.map && x.at > y.at) return null;
+    const keep = MF.containers.sourceRange(map,x.at,map === b.map ? y.at : map.lines.text.length);
+    const rest = map === b.map ? keep : MF.containers.sourceRange(b.map,0,y.at);
+    if (keep.blocked || rest.blocked) return {blocked:keep.blocked || rest.blocked};
     const objects = keep.before;
-    let head = map.lines.text.slice(0,start);
+    let head = map.lines.text.slice(0,keep.from);
     // The closing hashes or Setext underline belong to the heading, not
     // its last visible character. A join retains the left block's syntax.
     const closing = map.type === 'heading' ? map.lines.text.slice(a.run.end) : '';
-    let tail = b.map.lines.text.slice(end,b.map.type === 'heading' ? b.run.end : undefined);
+    let tail = b.map.lines.text.slice(rest.to,b.map.type === 'heading' ? b.run.end : undefined);
     // A surviving table needs a paragraph separator on the edited side.
-    if (a.boundary?.after) head += continuation(map,a.run).sibling;
+    if (a.boundary?.after) {
+      const gap = continuation(map,a.run);
+      if (!gap) return null;
+      head += gap.sibling;
+    }
     if (b.boundary && !b.boundary.after) {
-      if (b.boundary.kind !== 'table') return null;
-      tail = continuation(b.map,b.run).sibling + tail;
+      const gap = continuation(b.map,b.run);
+      if (!gap || b.boundary.kind !== 'table') return null;
+      tail = gap.sibling + tail;
     }
     if (action.enter || /[\r\n]/.test(insert)) {
       const context = continuation(map,a.run);
@@ -135,18 +147,19 @@
   // paragraph and both ends of the new selection must be addressable.
   function planRange(input,action) {
     const {map,a,b,opts,reverse} = input;
-    if (!a.inline.boundary(a.pos) || !b.inline.boundary(b.pos)) return null;
+    if (action.format && (!a.inline.boundary(a.pos) || !b.inline.boundary(b.pos))) return null;
     const result = action.format ? {text:formatRange(input,action.format)} : replaceRange(input,action);
+    if (result?.blocked) return result;
     if (result?.text == null) return null;
     const {text,caret,expected} = result;
     const next = parseResult(text,map,opts,expected);
     if (!next) return null;
     const runs = next.runs;
     if (expected) {
-      const actual = retained(next,0,0).after;
+      const actual = MF.containers.sourceRange(next,0,0).after;
       if (actual.length !== result.objects.length || actual.some((item,i) => item !== result.objects[i])) return null;
-      const sources = [...map.runs.slice(0,a.index).map(r => r.src), ...expected,
-        ...b.map.runs.slice(b.index+Number(!b.boundary)).map(r => r.src)];
+      const sources = [...map.runs.slice(0,a.index).map(r => r?.src), ...expected,
+        ...b.map.runs.slice(b.index+Number(!b.boundary)).map(r => r?.src)];
       if (sources.length !== runs.length || sources.some((src,i) => src !== runs[i]?.src)) return null;
       const target = runs[a.index+expected.length-1];
       const inner = target.toInline(caret);
@@ -211,7 +224,8 @@
     } catch (error) {
       console.error('Cannot resolve selection',error);
     }
-    if (!plan) return reject(unsafe);
+    if (plan?.blocked === 'task') return reject('这次接合会丢失另一项任务的勾选状态。请保留它的复选框，或选中整项任务。');
+    if (!plan || plan.blocked) return reject(unsafe);
     if (map === endMap && plan.text === map.lines.text && action.format) return true;
     if (view) editor.syncRichHistoryCaret(view);
     const raw = plan.text + endMap.terminal;
@@ -221,11 +235,16 @@
 
   Editor.prototype.editDocumentRange = function (bounds,action) {
     const {start,end,reversed} = bounds;
+    if (start.boundary?.kind === 'cell' || end.boundary?.kind === 'cell') {
+      this.ui.toast('选区从空单元格跨到表外，请在单元格内编辑或选中整张表格。');
+      return false;
+    }
     const type = this.doc.getBlock(start.blockIdx)?.type;
     // A whole block, an untouched right boundary and a standalone pasted
     // block have no pair of inline cuts. Keep the surrounding blocks apart.
+    const inside = start.boundary || ((start.atStart || start.bias > 0) && /^(quote|list|footnote|table)$/.test(type));
     if (this.ui.getMode() === 'source' || end.charOffset === Infinity || !end.charOffset ||
-        (!start.charOffset && start.blockIdx !== end.blockIdx) ||
+        (!start.charOffset && !inside && start.blockIdx !== end.blockIdx) ||
         (action.blocks && type === 'paragraph')) {
       return this.replaceBlockSelection(bounds,action);
     }

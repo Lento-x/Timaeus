@@ -201,6 +201,23 @@
     return start <= from && end >= to ? 'whole' : 'partial';
   }
 
+  // A task exposes a marker and an editable body. Everything else is
+  // indivisible at block level. A selection may cover any number of whole
+  // objects. Retain signatures in order for verification after parsing.
+  function sourceRange(map,from,to) {
+    const before = [], after = [];
+    for (const object of map.objects || []) {
+      const relation = coverage(object,from,to);
+      if (relation === 'whole') continue;
+      if (relation === 'partial' && !(object.body != null && from >= object.body)) {
+        return {blocked:object.kind};
+      }
+      const side = object.from < from ? before : after;
+      side.push(object.kind + ':' + (object.marker ?? map.lines.text.slice(object.from,object.to)));
+    }
+    return {from,to,before,after};
+  }
+
   // Runs address text. Objects describe the structure around it, including
   // objects with no editable text. Both use the same source coordinates.
   function textMap(block, raw, opts) {
@@ -285,7 +302,7 @@
     return blocks.length === 1 && blocks[0].type === type ? textMap(blocks[0],body,opts) : null;
   }
 
-  MF.containers = {parse,parseLines,offsets,MAX_DEPTH,proseLine,textMap,reparseText,coverage};
+  MF.containers = {parse,parseLines,offsets,MAX_DEPTH,proseLine,textMap,reparseText,coverage,sourceRange};
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;
 })(typeof window !== 'undefined' ? window : globalThis);
