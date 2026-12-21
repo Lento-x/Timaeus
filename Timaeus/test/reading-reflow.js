@@ -16,7 +16,7 @@ module.exports = async function ({run,rec,wait,win}) {
     return call(() => {
       const a = __app, {idx,mark,raw} = window.readTest, el = a.virt.getMountedElement(idx);
       const box = a.dom.scroller.getBoundingClientRect();
-      const node = el?.querySelector('p')?.firstChild;
+      const node = el && window.readTest.locate();
       const range = document.createRange();
       let y = null;
       if (node?.data?.includes(mark)) {
@@ -34,10 +34,14 @@ module.exports = async function ({run,rec,wait,win}) {
       const a = __app;
       await a.openText(raw,'重排.md',null);
       const idx = a.blocks.findIndex(b => MF.blockText(a.li,b).includes(mark));
-      window.readTest = {idx,mark,raw};
+      window.readTest = {idx,mark,raw,locate() {
+        const walker = document.createTreeWalker(a.virt.getMountedElement(idx),NodeFilter.SHOW_TEXT);
+        let node;
+        while (node = walker.nextNode()) if (node.data.includes(mark)) return node;
+      }};
       const el = a.virt.scrollToIndex(idx,'start');
       if (select) a.editor.enter(idx);
-      const node = el.querySelector('p').firstChild, at = node.data.indexOf(mark);
+      const node = window.readTest.locate(), at = node.data.indexOf(mark);
       if (select) getSelection().setBaseAndExtent(node,at+4,node,at);
       const range = document.createRange();
       range.setStart(node,at);
@@ -59,6 +63,29 @@ module.exports = async function ({run,rec,wait,win}) {
   const back = await frame();
   rec('reflow in the middle of one tall paragraph keeps the same phrase in the reading area',
     [narrow,large,sidebar,back].every(x => close(start,x,40)),{start,narrow,large,sidebar,back});
+  const away = await open(body+'\r\n\r\n## 文末');
+  await call(() => {
+    const a = __app, {idx} = window.readTest;
+    a.editor.enter(idx,{atStart:true});
+    getSelection().collapse(a.editor.activeView().querySelector('p').firstChild,1);
+  });
+  // Scroll back into the middle while the old editing point is still live.
+  await call(() => {
+    const a = __app, {mark} = window.readTest;
+    const node = window.readTest.locate();
+    const r = document.createRange();
+    r.setStart(node,node.data.indexOf(mark)); r.collapse(true);
+    a.virt.scrollBy(r.getBoundingClientRect().top-a.dom.scroller.getBoundingClientRect().top-108);
+  });
+  await wait(140);
+  const reading = await call(() => {
+    const a = __app;
+    return a.focusOutlineHeading(a.outline.at(-1).id) && a.returnToReading() &&
+      !a.editor.isEditing() && document.activeElement === a.dom.scroller;
+  });
+  const resumed = await frame();
+  rec('a distant caret inside the same paragraph cannot intercept typing on return',
+    reading && close(away,resumed,2),{reading,away,resumed});
   await call(initial => __app.zoomText(initial-__app.settings.fontSize),initial);
   win.setContentSize(...size);
   await wait(140);
@@ -108,7 +135,7 @@ module.exports = async function ({run,rec,wait,win}) {
     const a = __app, {idx,mark} = window.readTest;
     a.virt.scrollBy(-210);
     a.editor.enter(idx);
-    getSelection().collapse(a.editor.activeView().querySelector('p').firstChild,mark.length);
+    getSelection().collapse(window.readTest.locate(),mark.length);
   });
   const caret = await frame();
   await call(async () => {

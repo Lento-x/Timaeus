@@ -149,6 +149,23 @@
     return rect.height ? rect.top : (node.nodeType === 1 ? node : node.parentElement).getBoundingClientRect().top;
   }
 
+  // Use the live endpoints, not the caret of the last history entry. A
+  // mounted paragraph can extend far above and below the current page.
+  Editor.prototype.navigationCaret = function () {
+    if (!this.isEditing()) return this.selectionBookmark(this.selectionBounds());
+    const box = this.viewport.getScroller().getBoundingClientRect();
+    if (!this.rich) {
+      const rect = this.editTarget()?.el.getBoundingClientRect();
+      return rect && rect.bottom > box.top && rect.top < box.bottom && this.structuralCaret();
+    }
+    const view = this.activeView(), sel = global.getSelection();
+    if (!view?.contains(sel.focusNode)) return;
+    const y = topOf(sel.focusNode,sel.focusOffset);
+    if (y < box.top || y >= box.bottom) return;
+    const caret = this.captureRichCaret(view);
+    if (caret) return {id:this.doc.getBlock(this.editing).id,caret,eol:this._editEol};
+  };
+
   // Capture before commit detaches the edited DOM. A scrolled-away cursor
   // must not pull a reader back to an earlier chapter.
   Editor.prototype.livePosition = function () {
@@ -204,7 +221,10 @@
       }
     }
     const sel = global.getSelection();
-    const {node,offset} = this.editing === idx ? {node:sel.focusNode,offset:sel.focusOffset} : f.dom();
+    this.alignPoint(this.editing === idx ? {node:sel.focusNode,offset:sel.focusOffset} : f.dom(),y);
+  };
+
+  Editor.prototype.alignPoint = function ({node,offset},y) {
     const box = this.viewport.getScroller().getBoundingClientRect();
     const top = topOf(node,offset)-box.top;
     if (y == null && top >= 0 && top < box.height-32) return;

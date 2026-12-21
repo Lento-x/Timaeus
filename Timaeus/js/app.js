@@ -37,6 +37,7 @@
     this.dirty = false;
     this._savedRevision = 0;
     this._docId = 0;
+    this._trail = [];
     this._openToken = 0;
     this._countsToken = 0;
     this._folderRequest = 0;
@@ -110,6 +111,7 @@
     d.btnUndo = byId('btn-undo'); d.btnRedo = byId('btn-redo'); d.btnFind = byId('btn-find'); d.btnReplace = byId('btn-replace');
     d.btnOutline = byId('btn-outline'); d.btnTheme = byId('btn-theme'); d.btnSettings = byId('btn-settings');
     d.btnSave = byId('btn-save');
+    d.back = byId('st-back');
     d.findPrev = d.findbar.querySelector('[data-act="findPrev"]');
     d.findNext = d.findbar.querySelector('[data-act="findNext"]');
 
@@ -247,6 +249,7 @@
           var target = el && (el.querySelector('.mf-code-area') || el.querySelector('.mf-math-area') ||
             el.querySelector('.mf-src') || el.querySelector('.mf-view'));
           if (target) target.focus({ preventScroll: true });
+          else self.dom.scroller.focus({ preventScroll:true });
         }
       },
       ui: {
@@ -258,6 +261,9 @@
         },
         getMode: function () { return self.mode; },
         prepareOpen: function () { self.closeMenus(); self.closeSettings(); },
+        beginSearch: () => self.beginNavigation('search'),
+        rememberOrigin: origin => self.rememberOrigin(origin),
+        resumeSearch: origin => self.resumeReading(origin),
         updateChrome: function () { self.updateChrome(); },
         toast: function (msg, type) { self.toast(msg, type); }
       }
@@ -403,6 +409,7 @@
       case 'saveAs': return this.saveAs();
       case 'undo': return this.undo();
       case 'redo': return this.redo();
+      case 'back': return this.returnToReading();
       case 'find': return this.openFind(false);
       case 'replace': return this.openFind(true);
       case 'toggleReplaceRow': return this.toggleReplaceRow();
@@ -574,6 +581,13 @@
       var isEditorTextarea = target && target.classList && (target.classList.contains('mf-src') || target.classList.contains('mf-code-area') || target.classList.contains('mf-math-area'));
       var formInput = /^(INPUT|SELECT|TEXTAREA)$/.test(tag) && !isEditorTextarea && !target.closest('#source-pane');
       var settingsOpen = self.isSettingsOpen();
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'ArrowLeft' &&
+          !settingsOpen && !self.openMenu && self.dom.helpModal.classList.contains('hidden') &&
+          (!formInput || target.closest('#findbar')) && self._trail.length) {
+        e.preventDefault();
+        self.returnToReading();
+        return;
+      }
       if (formInput && !settingsOpen) {
         var mod = e.ctrlKey || e.metaKey, key = (e.key || '').toLowerCase();
         if (!(e.key === 'F1' || e.key === 'F3' || e.key === 'Escape' ||
@@ -672,7 +686,7 @@
 
   App.prototype.destroy = function () {
     clearTimeout(this._autoSaveT); this._autoSaveT = null;
-    clearTimeout(this._scrollSaveT); this._scrollSaveT = null;
+    this.flushScrollPosition();
     clearTimeout(this._olT); this._olT = null;
     clearTimeout(this._cntT); this._cntT = null;
     clearTimeout(this._toastT); this._toastT = null;
@@ -700,6 +714,7 @@
     require('./document-view.js');
     require('./document-session.js');
     require('./app-document.js');
+    require('./app-navigation.js');
     require('./app-recovery.js');
     require('./outline.js');
     require('./app-chrome.js');

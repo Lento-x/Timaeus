@@ -70,6 +70,7 @@
           Tab: cm => cm.somethingSelected() ? cm.indentSelection('add') : cm.replaceSelection('  '),
           'Ctrl-]': cm => cm.indentSelection('add'),
           'Ctrl-[': 'indentLess',
+          'Alt-Left': () => !app._trail.length || this.composing ? CodeMirror.Pass : app.returnToReading(),
           'Ctrl-U':() => app.dispatch('underline'),
           'Shift-Tab':'indentLess', 'Ctrl-Z':() => app.undo(), 'Ctrl-Y':() => app.redo(),
           'Shift-Ctrl-Z':() => app.redo()

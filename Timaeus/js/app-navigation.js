@@ -1,0 +1,169 @@
+/* Navigation is local to a document, independent of its undo history.
+ * Page locations contain coordinates only. The temporary editing bookmark
+ * is valid only while the same manuscript revision is still on screen. */
+(function (global) {
+  'use strict';
+  const MF = global.MF, {App,editContent} = MF;
+
+  App.prototype.pageLocation = function () {
+    const v = this.virt, scroll = v.getScrollTop();
+    if (!scroll || !v.count() || scroll === v.maxScrollTop()) return {scroll};
+    const line = v.currentLine(scroll);
+    const point = line && this.editor.docPointFromDom(line.node,line.offset);
+    const idx = point?.blockIdx ?? v.visibleRange().first;
+    const y = point ? line.y : v.topOffset()+v.topOf(idx)-scroll;
+    return {scroll,id:this.doc.getBlock(idx).id,line:this.doc.sourceLineOf(idx),y,
+      charOffset:point?.charOffset,bias:point?.bias,atStart:point?.atStart};
+  };
+
+  function pageIndex(app,place) {
+    if (!place.line) return place.scroll ? app.blocks.length-1 : 0;
+    const idx = place.id == null ? -1 : app.indexOfId(place.id);
+    return idx >= 0 ? idx : app.doc.sourceLines.indexAt(place.line-1);
+  }
+
+  // Store no manuscript fragments or in-memory block IDs. Older installations
+  // recorded a number; it is also sufficient at the document edges.
+  App.prototype.saveScrollPosition = function () {
+    if (!this.filePath || this.sourcePane?.active) return;
+    clearTimeout(this._scrollSaveT);
+    this._scrollSaveT = setTimeout(() => this.flushScrollPosition(),300);
+  };
+
+  App.prototype.flushScrollPosition = function () {
+    if (!this._scrollSaveT) return;
+    clearTimeout(this._scrollSaveT);
+    this._scrollSaveT = null;
+    if (!this.filePath) return;
+    try {
+      const map = JSON.parse(localStorage.getItem('markflow.scroll') || '{}') || {};
+      const {id,...place} = this.pageLocation();
+      delete map[this.filePath];
+      map[this.filePath] = place.line ? place : place.scroll;
+      const keys = Object.keys(map);
+      if (keys.length > 40) delete map[keys[0]];
+      localStorage.setItem('markflow.scroll',JSON.stringify(map));
+    } catch (_) {}
+  };
+
+  App.prototype.reopenPage = function () {
+    if (!this.filePath) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem('markflow.scroll') || '{}')?.[this.filePath];
+      if (Number.isFinite(saved) && saved > 0) this.restorePage({scroll:saved});
+      else if (Number.isInteger(saved?.line) && saved.line > 0 && Number.isFinite(saved.y) &&
+          (saved.charOffset == null || Number.isInteger(saved.charOffset))) this.restorePage(saved);
+    } catch (_) {}
+  };
+
+  App.prototype.restorePage = function (place,context) {
+    const v = this.virt;
+    if (!place.line) {
+      v.setScrollTop(place.scroll);
+      v.render(true);
+      if (context) this.editor.restoreStructuralCaret(context);
+      return;
+    }
+    const idx = pageIndex(this,place);
+    if (!v.getMountedElement(idx)) v.scrollToIndex(idx,'start');
+    if (context) this.editor.restoreStructuralCaret(context);
+    const el = v.getMountedElement(idx);
+    if (!el) return;
+    const p = place.charOffset == null ? {node:el,offset:0} :
+      editContent.selectionPoint(this.editor.blockSelectionRoot(el),place);
+    this.editor.alignPoint(p,place.y);
+  };
+
+  App.prototype.beginNavigation = function (target) {
+    if (!this.blocks.length) return null;
+    const place = this.sourcePane?.active ? {source:this.sourcePane.livePosition()} :
+      {page:this.pageLocation(),context:this.editor.navigationCaret()};
+    if (!this.commitActiveEdit()) return false;
+    return {...place,target,docId:this._docId,revision:this.doc.revision,epoch:this.doc.partitionEpoch};
+  };
+
+  App.prototype.rememberOrigin = function (origin) {
+    if (!origin || origin.docId !== this._docId) return;
+    const trail = this._trail;
+    trail.push(origin);
+    if (trail.length > 32) trail.shift();
+    this.dom.back.classList.remove('hidden');
+    this.editor.clearDocSelection(false);
+    const sel = global.getSelection();
+    if (this.dom.content.contains(sel.anchorNode)) sel.removeAllRanges();
+  };
+
+  App.prototype.returnToReading = function (at = this._trail.length-1) {
+    const origin = this._trail[at];
+    if (!origin || !this.commitActiveEdit()) return false;
+    if (this.finder?.isOpen()) this.finder.close(false);
+    this._trail.length = at;
+    this.dom.back.classList.toggle('hidden',!at);
+    return this.resumeReading(origin);
+  };
+
+  App.prototype.resumeReading = function (origin) {
+    if (origin.docId !== this._docId) return false;
+    this.editor.clearDocSelection(false);
+    const unchanged = origin.revision === this.doc.revision && origin.epoch === this.doc.partitionEpoch;
+    const {page,source,context} = origin;
+    if (this.sourcePane?.active) {
+      const pane = this.sourcePane;
+      const position = unchanged && (source || this.editor.sourcePosition(context));
+      if (position) pane.restorePosition(position);
+      else pane.goto(page ? this.doc.sourceLineOf(pageIndex(this,page))-1 : source.source[source.primary || 0].head.line,true);
+      pane.cm.focus();
+    } else {
+      this.dom.scroller.focus({preventScroll:true});
+      if (source) this.editor.restoreSourcePosition({...source,reading:!unchanged || source.reading});
+      else this.restorePage(page,unchanged && context);
+    }
+    return true;
+  };
+
+  // Only a real definition/reference is a target. A matching string in a
+  // code example or in a disabled extension must never steal a jump.
+  function anchorIndex(app,anchor) {
+    if (/^h-\d+$/.test(anchor)) {
+      const idx = app.indexOfId(Number(anchor.slice(2)));
+      if (idx >= 0) return idx;
+    }
+    const note = /^(fn|fnref)-(.+)$/.exec(anchor);
+    if (note && app.settings.footnotes !== false) {
+      const definition = note[1] === 'fn';
+      const needle = '[^'+note[2]+']'+(definition ? ':' : '');
+      const renderedId = 'id="'+MF.escapeHtml(anchor)+'"', opts = app.renderOpts();
+      for (let i = 0; i < app.doc.blockCount(); ++i) {
+        const b = app.doc.getBlock(i);
+        if (definition && !/^(footnote|quote|list)$/.test(b.type)) continue;
+        if (/^(blank|code|html|refdef)$/.test(b.type) || !MF.blockText(app.li,b).includes(needle)) continue;
+        if (MF.renderBlock(app.li,b,opts,0).includes(renderedId)) return i;
+      }
+    }
+    const slug = s => s.toLowerCase().replace(/\s+/g,'-');
+    let name;
+    try { name = slug(decodeURIComponent(anchor)); } catch (_) { return -1; }
+    return app.outline.find(h => slug(h.text || '') === name)?.idx ?? -1;
+  }
+
+  App.prototype.scrollToAnchor = function (anchor) {
+    if (!anchor) return false;
+    if (anchor.startsWith('fnref-')) {
+      const at = this._trail.findLastIndex(p => p.target === 'fn-'+anchor.slice(6));
+      if (at >= 0) return this.returnToReading(at);
+    }
+    const origin = this.beginNavigation(anchor);
+    if (!origin) return false;
+    const idx = anchorIndex(this,anchor);
+    if (idx < 0) {
+      if (origin?.context) this.editor.restoreStructuralCaret(origin.context);
+      return false;
+    }
+    this.rememberOrigin(origin);
+    const note = /^fn(ref)?-/.test(anchor);
+    const block = this.virt.scrollToIndex(idx,note ? 'center' : 'start');
+    if (note) block?.querySelector('#'+CSS.escape(anchor))?.scrollIntoView({block:'nearest'});
+    this.dom.scroller.focus({preventScroll:true});
+    return true;
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

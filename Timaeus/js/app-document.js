@@ -42,21 +42,6 @@
     return dir ? 'file:///' + encodeURI(dir.replace(/^\/+/, '')).replace(/#/g, '%23').replace(/\?/g, '%3F') : '';
   };
 
-  App.prototype.saveScrollPosition = function () {
-    if (!this.filePath) return;
-    var self = this;
-    clearTimeout(this._scrollSaveT);
-    this._scrollSaveT = setTimeout(function () {
-      if (!self.filePath) return;
-      try {
-        var map = JSON.parse(localStorage.getItem('markflow.scroll') || '{}') || {};
-        map[self.filePath] = self.virt.getScrollTop();
-        var keys = Object.keys(map);
-        if (keys.length > 40) delete map[keys[0]];
-        localStorage.setItem('markflow.scroll', JSON.stringify(map));
-      } catch (e) {}
-    }, 300);
-  };
 
   var { sameTarget, sourceVersion, isSourceCurrent } = MF.DocumentSession;
 
@@ -121,12 +106,15 @@
       var baseUrl = this.computeBaseUrl(filePath);
       if (!this.commitActiveEdit() || !checkOpenSource(this, source)) return false;
       if (this.editor) this.editor.hideFloatingTableTools();
-      if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
+      if (!this.dom.findbar.classList.contains('hidden')) this.finder.close(false);
       this.hideFloatingBar();
       this.editor.clearDocSelection(false);
       // The editor and finder keep references to this model instance.
+      this.flushScrollPosition();
       this.endRecovery?.();
       Object.assign(this.doc, candidate);
+      this._trail.length = 0;
+      this.dom.back?.classList.add('hidden');
       this._docId++;
       this._savePromise = null;
       this._activeSave = null;
@@ -155,16 +143,7 @@
       if (headings) this.openDocumentSidebar(headings);
       this.virt.setScrollTop(0);
       this.virt.setDocument(this.li, this.doc.blocks, true);
-      if (this.filePath) {
-        try {
-          var scrollMap = JSON.parse(localStorage.getItem('markflow.scroll') || '{}') || {};
-          var savedY = Number(scrollMap[this.filePath]);
-          if (savedY > 0) {
-            this.virt.setScrollTop(savedY);
-            this.virt.render(true);
-          }
-        } catch (e) {}
-      }
+      this.reopenPage();
       this.dom.welcome.classList.add('hidden');
       if (text) this.focusReader();
       this.buildOutline(headings);

@@ -107,4 +107,5 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
   win.setContentSize(...size);
   await wait(120);
   await require('./reading-reflow')({run,rec,wait,win});
+  await require('./reading-jumps')({run,rec,wait,win,sendKey});
 };

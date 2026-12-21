@@ -72,6 +72,11 @@
       self.stopDragScroll();
       self.hideCommentTip();
       var target = e.target;
+      if (target.closest('.mf-fn-back') ||
+          ((e.ctrlKey || e.metaKey) && target.closest('.mf-fnref, a.mf-link[href^="#"]'))) {
+        e.preventDefault();
+        return;
+      }
       if (target.closest('.mf-table-tools, .mf-comment-toggle, .mf-refdef-toggle')) { e.preventDefault(); return; }
       if (target.closest('[data-copy], [data-refdef-edit], .mf-refdef-chip, .mf-refdef-syntax, .mf-refdef > summary, .mf-frontmatter > summary, .mf-task, .mf-fn-back, button, input, textarea, select')) return;
       self.ui.hideFloatingBar();
@@ -482,7 +487,6 @@
       if (e.ctrlKey || e.metaKey) {
         var targetFnId = this.getFootnoteId(fnRef);
         if (!targetFnId) return;
-        if (this.isEditing() && !this.commit(false)) return;
         if (!this.viewport.scrollToAnchor('fn-' + targetFnId)) {
           this.ui.toast('未找到对应的脚注定义 [^' + targetFnId + ']');
         }

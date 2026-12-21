@@ -42,6 +42,7 @@
         { label: '查找文本（大小写 Alt+C · 全字 Alt+W · 正则 Alt+R）', keys: ['Ctrl', 'F'] },
         { label: '查找并替换（Enter 替换单处 · Ctrl+Enter 全部替换）', keys: ['Ctrl', 'H'] },
         { label: '跳至下一处 / 上一处匹配', keys: ['F3'], altKeys: ['Shift', 'F3'] },
+        { label: '返回跳转前的位置', keys: ['Alt', '←'], note: '从大纲、脚注、文内链接或查找返回。按 Esc 关闭查找会停在当前结果。同一次查找只需返回一次。' },
         { label: '复制选区为 Markdown 源码', keys: ['Ctrl', 'Shift', 'C'] },
         { label: '粘贴为纯文本', keys: ['Ctrl', 'Shift', 'V'] },
         { label: '作为 Markdown 粘贴（按源码解析渲染）', keys: ['Ctrl', 'Alt', 'V'] },
@@ -375,6 +376,10 @@
       self._folded = new Set(collapse ? branches.map(o => o.id) : []);
       self.renderOutline(true);
     };
+    // Keep the editor selection available until the jump captures it.
+    d.outlineList.addEventListener('mousedown', e => {
+      if (e.button === 0 && e.target.closest('.ol-item')) e.preventDefault();
+    });
     d.outlineList.addEventListener('click', function (e) {
       const turn = e.target.closest('button.ol-turn');
       if (turn) {
@@ -425,9 +430,14 @@
 
   App.prototype.focusOutlineHeading = function (id) {
     // Committing a draft can move the target. Resolve its stable ID afterwards.
-    if (!this.commitActiveEdit()) return false;
+    const origin = this.beginNavigation('outline');
+    if (!origin) return false;
     const idx = this.indexOfId(id);
-    if (idx < 0 || this.doc.getBlock(idx).type !== 'heading') return false;
+    if (idx < 0 || this.doc.getBlock(idx).type !== 'heading') {
+      this.resumeReading(origin);
+      return false;
+    }
+    this.rememberOrigin(origin);
     if (global.innerWidth <= 900 && !this.dom.outline.classList.contains('hidden')) this.toggleOutline();
     if (this.sourcePane?.active) {
       const line = this.doc.sourceLineOf(idx) - 1;
@@ -435,7 +445,6 @@
       const prefix = this.doc.getBlock(idx).setext ? /^ */ : /^ {0,3}#{1,6}[ \t]*/;
       this.sourcePane.goto(line,true,text.match(prefix)?.[0].length || 0);
     } else {
-      this.editor.clearDocSelection(false);
       const el = this.virt.scrollToIndex(idx,'start');
       const heading = el?.querySelector('.mf-view > .mf-h');
       if (!heading) return false;
@@ -557,41 +566,6 @@
   };
   App.prototype.scheduleOutline = function () { var self = this; clearTimeout(this._olT); this._olT = setTimeout(function () { self.buildOutline(); }, 400); };
 
-  App.prototype.scrollToAnchor = function (anchor) {
-    if (!anchor) return false;
-    if (/^h-(\d+)$/.test(anchor)) {
-      var hid = parseInt(anchor.slice(2), 10);
-      var hIdx = this.indexOfId(hid);
-      if (hIdx >= 0) { this.virt.scrollToIndex(hIdx, 'start'); return true; }
-    }
-    var footnote = /^(fn|fnref)-(.+)$/.exec(anchor);
-    if (footnote && this.settings.footnotes !== false) {
-      var definition = footnote[1] === 'fn';
-      var needle = '[^' + footnote[2] + ']' + (definition ? ':' : '');
-      var renderedId = 'id="' + MF.escapeHtml(anchor) + '"';
-      var opts = this.renderOpts();
-      for (var i = 0; i < this.doc.blockCount(); i++) {
-        var b = this.doc.getBlock(i);
-        if (definition && !/^(footnote|quote|list)$/.test(b.type)) continue;
-        if (/^(blank|code|html|refdef)$/.test(b.type) || !MF.blockText(this.li, b).includes(needle)) continue;
-        if (!MF.renderBlock(this.li, b, opts, 0).includes(renderedId)) continue;
-        this.virt.scrollToIndex(i, 'center');
-        var target = document.getElementById(anchor);
-        if (target) target.scrollIntoView({ block: 'nearest' });
-        return true;
-      }
-    }
-    // Match heading text slug
-    var cleanSlug = decodeURIComponent(anchor).toLowerCase().replace(/\s+/g, '-');
-    for (var k = 0; k < this.outline.length; k++) {
-      var oSlug = (this.outline[k].text || '').toLowerCase().replace(/\s+/g, '-');
-      if (oSlug === cleanSlug) {
-        this.virt.scrollToIndex(this.outline[k].idx, 'start');
-        return true;
-      }
-    }
-    return false;
-  };
 
   /* ---------------- counts / status / stats popover ---------------- */
   App.prototype.scheduleCounts = function () { var self = this; clearTimeout(this._cntT); this._cntT = setTimeout(function () { self.computeCounts(); }, 300); };

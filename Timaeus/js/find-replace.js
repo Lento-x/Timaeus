@@ -573,7 +573,11 @@
   FindReplace.prototype.open = function (withReplace) {
     var d = this.dom, editor = this.editor;
     if (!d.findbar || !d.findInput) return;
-    if (editor && editor.isEditing() && !editor.commit()) return;
+    const seed = global.getSelection()?.toString();
+    if (!this.isOpen() && this.ui.beginSearch) {
+      this.origin = this.ui.beginSearch();
+      if (this.origin === false) return;
+    } else if (editor && editor.isEditing() && !editor.commit()) return;
     if (this.ui.prepareOpen) this.ui.prepareOpen();
     d.findbar.classList.remove('hidden');
     if (withReplace) this.setReplaceRowVisible(true);
@@ -583,13 +587,7 @@
     var active = document.activeElement;
     var fromBar = active === d.findInput || active === d.replaceInput;
     if (!fromBar) {
-      var sel = global.getSelection();
-      if (sel && !sel.isCollapsed) {
-        var selText = sel.toString();
-        if (selText.trim() && selText.indexOf('\n') < 0 && selText.length <= 200) {
-          d.findInput.value = selText;
-        }
-      }
+      if (seed?.trim() && !seed.includes('\n') && seed.length <= 200) d.findInput.value = seed;
     }
 
     if (this.ui.updateChrome) this.ui.updateChrome();
@@ -671,7 +669,9 @@
     if (this.dom.findInput && this.dom.findInput.value) this.runFind(this.dom.findInput.value, { jump: true });
   };
 
-  FindReplace.prototype.close = function () {
+  FindReplace.prototype.close = function (resume = true) {
+    const origin = this.origin;
+    this.origin = null;
     var d = this.dom;
     clearTimeout(this._debounceT);
     clearTimeout(this._editRefindT);
@@ -693,6 +693,7 @@
     this.syncReplaceToggle();
     if (this.ui.updateChrome) this.ui.updateChrome();
 
+    if (resume && origin?.context && !this.editor.isEditing() && this.ui.resumeSearch(origin)) return;
     if (this.editor) this.editor.focusActive();
   };
 
@@ -855,11 +856,15 @@
     // Commit edits in another block without letting reportEdit overwrite our navigation
     if (editor && editor.isEditing() && editor.getEditingIndex() !== idx) {
       this._suppressEditRefind = true;
-      try { editor.commit(); } finally { this._suppressEditRefind = false; }
+      try { if (!editor.commit()) return; } finally { this._suppressEditRefind = false; }
       if (match.blockId != null) {
         var mapped = doc.indexOfId(match.blockId);
         if (mapped >= 0) idx = match.idx = mapped;
       }
+    }
+    if (this.origin) {
+      this.ui.rememberOrigin(this.origin);
+      this.origin = null;
     }
     if (editor) editor.setLastIndex(idx);
 
