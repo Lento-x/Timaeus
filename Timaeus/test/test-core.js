@@ -42,6 +42,18 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
   }
   const code = '  ~~~~  js\t  \nabc\n ~~~~~ ';
   eq('language change leaves spacing intact',buildCodeRaw(parseCodeRaw(code),'abc','ts'),code.replace('js','ts'));
+  for (const raw of ['    舟\n\t夜行','\t舟\n  \n    江','~~~js\n舟','~~~js\n舟 ~~~~\n ~~~  ']) {
+    const parsed = parseCodeRaw(raw);
+    eq('one character code edit preserves its delimiters '+raw,
+      buildCodeRaw(parsed,parsed.body.replace('舟','中'),parsed.info),raw.replace('舟','中'));
+  }
+  for (const raw of ['~~~js','~~~js\n~~~','~~~js\n\n~~~']) {
+    eq('language change preserves body slots '+raw,buildCodeRaw(parseCodeRaw(raw),'','ts'),raw.replace('js','ts'));
+  }
+  eq('embedded fence retains original close spaces',buildCodeRaw(parseCodeRaw('~~~\nx\n  ~~~\t'),'~~~',''),
+    '~~~~\n~~~\n  ~~~~\t');
+  eq('indented code with a new language uses fences',buildCodeRaw(parseCodeRaw('    abc'),'abc','js'),
+    F+'js\nabc\n'+F);
 }
 
 {

@@ -763,70 +763,42 @@
 
   App.prototype.undo = function () { return this._replayHistory(true); };
   App.prototype.redo = function () { return this._replayHistory(false); };
-  App.prototype.insertBlock = function (raw) {
-    if (this.sourcePane?.active) {
-      this.sourcePane.cm.replaceSelection(raw,'end','insert');
-      this.sourcePane.cm.focus();
-      return true;
-    }
-    if (!/\n$/.test(raw)) raw += '\n';
-    if (!this.blocks.length) return false;
-    var idx = this.blocks.length - 1, last = this.blocks[idx];
-    if (last.empty && !last.raw) {
-      if (!this._splice(idx, raw, true)) return false;
-      var t0 = this.blocks.length - 1;
-      while (t0 > 0 && this.blocks[t0].type === 'blank') t0--;
-      this.virt.scrollToIndex(t0, 'center'); this.editor.enter(t0);
-      return true;
-    }
-    var oldRaw = MF.blockText(this.li, last);
-    var separator = last.type === 'blank' || /^\n/.test(raw) ? '' : (/\n$/.test(oldRaw) ? '\n' : '\n\n');
-    if (!this._splice(idx, oldRaw + separator + raw, true)) return false;
-    var target = this.blocks.length - 1;
-    while (target > 0 && this.blocks[target].type === 'blank') target--;
-    this.virt.scrollToIndex(target, 'center'); this.editor.enter(target);
+  function enterInsertedBlock(app,idx,carets,options) {
+    app.editor.enterKeepingScroll(idx,options);
+    carets.after = app.editor.structuralCaret();
     return true;
+  }
+
+  App.prototype.insertBlock = function (raw,{before,select,afterCurrent} = {}) {
+    if (this.editor?.composing || this.sourcePane?.composing) return false;
+    if (this.sourcePane?.active) {
+      const cm = this.sourcePane.cm;
+      cm.replaceSelection(raw,'end','insert');
+      cm.focus();
+      return true;
+    }
+    const carets = {before:before ?? this.editor.navigationCaret()};
+    // Committing can split the draft into several blocks. Keep the next
+    // sibling as the boundary so the template follows the last fragment.
+    const idx = this.editor.isEditing() ? this.editor.editing : this.editor.lastIndex;
+    const next = afterCurrent && idx >= 0 && this.doc.getBlock(idx+1);
+    if (!this.commitActiveEdit() || !this.blocks.length) return false;
+    const end = next ? this.doc.indexOfId(next.id) : this.blocks.length;
+    const receipt = this.doc.insertBlockAfter(end-1,raw,{carets});
+    if (!this._applyModelReceipt(receipt)) {
+      if (carets.before) this.editor.restoreStructuralCaret(carets.before);
+      this.toast('此处无法插入独立区块，请检查围栏是否闭合，或换一个位置。');
+      return false;
+    }
+    return enterInsertedBlock(this,receipt.focusIndex,carets,select && {
+      placeCaret:view => this.editor.selectText(view,select) || this.editor.placeCaret(view,false)
+    });
   };
 
   App.prototype.insertMermaid = function () {
-    if (this.editor?.composing || this.sourcePane?.composing) return false;
-    var self = this;
-    var snippet = FENCE + 'mermaid\ngraph TD\n  A[开始] --> B[结束]\n' + FENCE;
-    if (!this.blocks.length) {
-      return this.newFile().then(function (ok) { if (ok) return self.insertMermaid(); return false; });
-    }
-    if (this.sourcePane?.active) {
-      this.sourcePane.cm.replaceSelection(snippet + '\n', 'end', 'insert');
-      this.sourcePane.cm.focus();
-      return true;
-    }
-    var curIdx = this.editor.isEditing() ? this.editor.editing : this.editor.lastIndex;
-    const current = curIdx >= 0 && this.doc.getBlock(curIdx);
-    const next = current && this.doc.getBlock(curIdx+1);
-    if (!this.commitActiveEdit()) return false;
-    if (current) {
-      // A split reuses the original ID on its first fragment. Anchor to
-      // the following sibling so the diagram follows the last fragment.
-      const end = next ? this.doc.indexOfId(next.id) : this.doc.blockCount();
-      curIdx = end > 0 ? end - 1 : this.doc.indexOfId(current.id);
-      if (curIdx < 0) return false;
-    }
-    var curBlock = curIdx >= 0 ? this.doc.getBlock(curIdx) : null;
-    if (curBlock && curBlock.empty && !curBlock.raw) {
-      if (!this._splice(curIdx, snippet + '\n', true)) return false;
-      this.editor.enterKeepingScroll(curIdx);
-      return true;
-    }
-    if (curBlock && curBlock.type !== 'blank') {
-      var oldRaw = MF.blockText(this.li, curBlock).replace(/\r?\n$/, '');
-      var newIdx = this.splitBlockIntoTwo(curIdx, oldRaw, snippet);
-      if (newIdx >= 0) {
-        this.editor.enterKeepingScroll(newIdx);
-        return true;
-      }
-      return false;
-    }
-    return this.insertBlock(snippet);
+    if (!this.blocks.length) return this.newFile().then(ok => ok && this.insertMermaid());
+    const snippet = FENCE + 'mermaid\ngraph TD\n  A[开始] --> B[结束]\n' + FENCE;
+    return this.insertBlock(this.sourcePane?.active ? snippet+'\n' : snippet,{afterCurrent:true});
   };
 
   App.prototype.insertFootnoteDef = function () {
@@ -840,6 +812,7 @@
       return this.newFile().then(function (ok) { if (ok) return self.insertFootnoteDef(); return false; });
     }
     const cm = this.sourcePane?.active && this.sourcePane.cm;
+    const before = !cm && this.editor.navigationCaret();
     if (!cm && !this.commitActiveEdit()) return false;
     const opts = {...this.renderOpts(),katex:false,onFootnoteRef:reserve};
     const {li,blocks} = cm ? MF.lex(cm.getValue(),opts) : this;
@@ -857,14 +830,20 @@
       MF.renderBlock(li,b,opts,0);
     }
     var nextId = String(BigInt(maxId) + 1n);
-    var raw = '[^' + nextId + ']: 脚注说明';
-    if (this.sourcePane?.active) {
-      const from = cm.getCursor('from');
-      cm.replaceSelection((from.ch ? '\n\n' : '') + raw + '\n', 'end', 'insert');
-      this.sourcePane.cm.focus();
+    const select = '脚注说明', raw = '[^' + nextId + ']: ' + select;
+    if (cm) {
+      const from = cm.getCursor('from'), to = cm.getCursor('to');
+      const head = from.ch ? '\n\n' : cm.getLine(from.line-1)?.trim() ? '\n' : '';
+      const tail = to.ch < cm.getLine(to.line).length ? '\n\n' : cm.getLine(to.line+1)?.trim() ? '\n' : '';
+      cm.operation(() => {
+        const end = cm.indexFromPos(from)+head.length+raw.length;
+        cm.replaceSelection(head+raw+tail,'end','insert');
+        cm.setSelection(cm.posFromIndex(end-select.length),cm.posFromIndex(end));
+      });
+      cm.focus();
       return true;
     }
-    return this.insertBlock(raw);
+    return this.insertBlock(raw,{before,select});
   };
 
   App.prototype.insertFrontmatter = function () {
@@ -894,6 +873,7 @@
       cm.focus();
       return true;
     }
+    const carets = {before:this.editor.navigationCaret()};
     if (!this.commitActiveEdit()) return false;
     var first = this.doc.getBlock(0);
     if (first && first.type === 'frontmatter') {
@@ -902,19 +882,11 @@
       this.toast('已定位到文档前置元数据');
       return true;
     }
-    var ok;
-    if (first && first.empty && !first.raw) {
-      ok = this._splice(0, template, true);
-    } else {
-      var firstRaw = first ? MF.blockText(this.li, first) : '';
-      var nl = firstRaw.match(/\r?\n/)?.[0] || '\n';
-      var fm = template.replace(/\n/g, nl) + (first && first.type === 'blank' ? '' : nl);
-      ok = this.mergeBlocks(0, 0, fm + firstRaw) >= 0;
-    }
-    if (!ok) return false;
-    this.virt.scrollToIndex(0, 'start');
-    this.editor.enter(0, { caretOffset: 11 });
-    return true;
+    const nl = this.doc.preferredEol(0,true);
+    const firstRaw = MF.blockText(this.li,first);
+    const fm = template.replace(/\n/g,nl) + (firstRaw && first.type !== 'blank' ? nl : '');
+    if (!this._splice(0,fm+firstRaw,true,{carets})) return false;
+    return enterInsertedBlock(this,0,carets,{caretOffset:template.indexOf('\n---',4)});
   };
 
   App.prototype.fmt = function (kind) {

@@ -324,14 +324,14 @@
     return { end: j, block: mkBlock('frontmatter', i, j) };
   }
 
-  function closingFence(open) {
-    var ch = open[2].charAt(0) === '~' ? '~' : '\\x60';
-    return new RegExp('^ {0,3}' + ch + '{' + open[2].length + ',}[ \\t]*$');
+  function closingFence(fence, flags) {
+    var ch = fence.charAt(0) === '~' ? '~' : '\\x60';
+    return new RegExp('^ {0,3}(' + ch + '{' + fence.length + ',})[ \\t]*$', flags);
   }
 
   function scanFence(li, i, hardTo, m) {
     var info = m[3].trim();
-    var closeRe = closingFence(m);
+    var closeRe = closingFence(m[2]);
     var j = i + 1;
     var closed = false;
     while (j < hardTo) {
@@ -491,7 +491,7 @@
     var j = i + 1;
     var first = li.get(i).slice(match[0].length);
     var opener = RE.fence.exec(first);
-    var fence = opener && closingFence(opener);
+    var fence = opener && closingFence(opener[2]);
     var lazy = !startsNewBlock(first, opts) && !markerKey(first) && !RE.indent4.test(first);
     while (j < hardTo) {
       var line = li.get(j);
@@ -509,7 +509,7 @@
           if (fence.test(body)) fence = null;
         } else {
           opener = RE.fence.exec(body);
-          if (opener) fence = closingFence(opener);
+          if (opener) fence = closingFence(opener[2]);
           if (startsNewBlock(body, opts) || markerKey(body) || RE.indent4.test(body) || RE.setext.test(body)) lazy = false;
         }
       } else if (!lazy || interruptsParagraph(line, opts) || markerKey(line) || RE.setext.test(line) ||
@@ -900,6 +900,7 @@
   MF.splitTableRow = splitTableRow;
   MF.tableCellSpans = tableCellSpans;
   MF.footnoteDefinition = RE.footnoteDef;
+  MF.closingFence = closingFence;
   MF.footnoteIndent = RE.indent4;
   MF.blockRaw = blockRaw;
   MF.blockText = blockText;

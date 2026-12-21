@@ -74,7 +74,8 @@
     return raw.charCodeAt(lf - 1) === 13 ? '\r\n' : '\n';
   }
 
-  function preferredEol(li, blocks, idx, fromStart) {
+  DocumentModel.prototype.preferredEol = function (idx,fromStart = false) {
+    const {li,blocks} = this;
     var eol = blockEol(li, blocks[idx], fromStart);
     // A placeholder or unterminated line may need to borrow a separator.
     for (var distance = 1; !eol && (idx >= distance || idx + distance < blocks.length); distance++) {
@@ -82,7 +83,7 @@
       eol = (prev && blockEol(li, prev, false)) || (next && blockEol(li, next, true));
     }
     return eol || '\n';
-  }
+  };
 
   function copyBlock(b) { return Object.assign({}, b); }
 
@@ -307,7 +308,7 @@
     if (!validRange(this.blocks, idx, count)) return null;
     var removed = this.blocks.slice(idx, idx + count);
     var nb = insertedBlocks.map(copyBlock);
-    if (!nb.length) nb = [makeBlankBlock(removed[0].start, preferredEol(this.li, this.blocks, idx, true))];
+    if (!nb.length) nb = [makeBlankBlock(removed[0].start, this.preferredEol(idx,true))];
     if (!exact) nb[0].id = removed[0].id;
     var seen = new Set(), touchesRefs = false, anyHeading = false;
     for (var u = 0; u < nb.length; u++) {
@@ -621,11 +622,32 @@
       this._finishEdit(receipt, !opts || opts.record !== false, Math.min(idx, this.blocks.length - 1),opts?.history));
   };
 
+  // Templates must become one independent block in their actual context.
+  // Parsing the two halves in isolation would let an open fence swallow
+  // the template when the file is reopened.
+  DocumentModel.prototype.insertBlockAfter = function (idx,raw,history) {
+    if (!validRange(this.blocks,idx,1) || !raw) return null;
+    const b = this.blocks[idx], next = this.blocks[idx+1];
+    const old = MF.blockText(this.li,b), nl = this.preferredEol(idx);
+    // A zero-width EOF block after a single newline is not a blank line.
+    // A real empty paragraph already owns its separator.
+    const gap = b.empty || !idx && !old ? '' : b.type === 'blank' ?
+      (old.endsWith('\n') ? '' : nl) : old.endsWith('\n') ? nl : nl+nl;
+    const terminal = next || !old || old.endsWith('\n') || raw.endsWith('\n') ? nl : '';
+    const body = raw.replace(/\r?\n$/,'').replace(/\r?\n/g,nl) + terminal;
+    const tail = next && next.type !== 'blank' && !next.empty ? nl : '';
+    const plan = this._parseReplacement(idx,1,old+gap+body+tail);
+    const at = plan.blocks.findLastIndex(item => item.type !== 'blank' && !item.empty);
+    if (at < 0 || plan.blocks[at].raw !== body) return null;
+    return this._replaceBlocks(plan.idx,plan.count,plan.blocks,false,null,receipt =>
+      this._finishEdit(receipt,true,plan.idx+at,history));
+  };
+
   DocumentModel.prototype.splitBlockIntoTwo = function (idx, leftMd, rightMd, opts) {
     if (!validRange(this.blocks, idx, 1)) return null;
     var old = this.blocks[idx];
     var beforeRaw = old.empty ? '' : MF.blockRaw(this.li, old);
-    var eol = preferredEol(this.li, this.blocks, idx, false);
+    var eol = this.preferredEol(idx);
     var base = this.sourceLines.prefix(idx);
     var left = leftMd ? MF.relex(leftMd + eol, base, false, this.syntax) : [createEmptyParagraph(base, true)];
     var blank = makeBlankBlock(base + 1, eol);
@@ -649,7 +671,7 @@
     if (!validRange(this.blocks, idx, 1)) return null;
     var old = this.blocks[idx];
     var beforeRaw = old.empty ? '' : MF.blockRaw(this.li, old);
-    var eol = preferredEol(this.li, this.blocks, idx, false);
+    var eol = this.preferredEol(idx);
     var oldClone = Object.assign({}, old, { raw: beforeRaw || eol, empty: !!old.empty });
     if (!oldClone.empty && !/\n$/.test(oldClone.raw)) oldClone.raw += eol;
     var blank = makeBlankBlock(old.end || 1, eol);
@@ -667,7 +689,7 @@
     if (!validRange(this.blocks, idx, 1)) return null;
     var old = this.blocks[idx];
     var beforeRaw = old.empty ? '' : MF.blockRaw(this.li, old);
-    var eol = preferredEol(this.li, this.blocks, idx, true);
+    var eol = this.preferredEol(idx,true);
     var empty = createEmptyParagraph(old.start || 0);
     var blank = makeBlankBlock((old.start || 0) + 1, eol);
     var oldClone = Object.assign({}, old, { id: MF.nextBlockId(), raw: beforeRaw });

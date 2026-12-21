@@ -96,47 +96,49 @@
   }
 
   function parseCodeRaw(raw) {
-    var cleanRaw = rawBody(raw);
-    var lines = cleanRaw.split('\n');
-    var first = lines[0] || '';
-    var m = /^( {0,3})(`{3,}|~{3,})[ \t]*(.*)$/.exec(first);
+    const lines = rawBody(raw).split('\n'), first = lines[0];
+    const m = MF.RE.fence.exec(first);
     if (!m) {
-      return { fenced: false, indent: '', fence: '```', info: '', body: lines.map(function (l) { return MF.dedent(l, 4); }).join('\n') };
+      const body = lines.map(line => MF.dedent(line,4));
+      const prefixes = lines.map((line,i) => line.slice(0,line.length-body[i].length));
+      return {fenced:false,info:'',body:body.join('\n'),prefixes};
     }
-    var fence = m[2];
-    var closeRe = new RegExp('^ {0,3}' + (fence.charAt(0) === '~' ? '~' : '`') + '{' + fence.length + ',}[ \\t]*$');
-    var end = lines.length;
-    if (end > 1 && closeRe.test(lines[end - 1])) end--;
-    return {
-      fenced: true,
-      indent: m[1],
-      fence: fence,
-      info: m[3].trim(),
-      infoSource: first.slice(m[1].length + fence.length),
-      closing: lines[end],
-      body: lines.slice(1, end).join('\n')
-    };
+    const [,indent,fence,info] = m;
+    const closed = lines.length > 1 && MF.closingFence(fence).test(lines.at(-1));
+    const end = lines.length - Number(closed);
+    return {fenced:true,indent,fence,info:info.trim(),infoSource:first.slice(indent.length+fence.length),
+      closed,closing:lines[end],hasBodyLine:end > 1,body:lines.slice(1,end).join('\n')};
   }
 
-  function buildCodeRaw(parsed, body, info, newline) {
-    var lang = (info || '').trim();
-    var content = String(body || '');
-    var original = parsed && parsed.fence || '```';
-    var marker = original.charAt(0) === '~' ? '~' : '`';
-    var runs = content.match(marker === '~' ? /~+/g : /`+/g) || [];
-    var length = Math.max(3, original.length);
-    for (var run of runs) length = Math.max(length, run.length + 1);
-    var fence = marker.repeat(length);
-    var nl = newline || '\n';
-    var indent = parsed && parsed.indent || '';
+  function buildCodeRaw(parsed,body,info,newline) {
+    const lang = (info || '').trim(), content = String(body || ''), nl = newline || '\n';
+    // Indented code cannot express a language or leading/trailing blank lines.
+    if (parsed?.prefixes && !lang) {
+      const lines = content.split('\n');
+      if (lines[0].trim() && lines.at(-1).trim()) {
+        return lines.map((line,i) => {
+          const prefix = parsed.prefixes[i] ?? '    ';
+          return (line && !MF.RE.indent4.test(prefix) ? '    ' : prefix) + line;
+        }).join(nl);
+      }
+    }
+    const original = parsed?.fence || '\x60\x60\x60', indent = parsed?.indent || '';
+    let length = original.length;
+    for (const m of content.matchAll(MF.closingFence(original,'gm'))) {
+      length = Math.max(length,m[1].length+1);
+    }
+    const fence = original[0].repeat(length);
     let infoText = lang;
     if (parsed?.fenced) {
-      const original = parsed.infoSource;
-      infoText = parsed.info ? original.replace(parsed.info,() => lang) : original + lang;
+      const source = parsed.infoSource;
+      infoText = parsed.info ? source.replace(parsed.info,() => lang) : source + lang;
     }
-    var closing = parsed && parsed.closing && parsed.closing.trim().length >= length ?
-      parsed.closing : indent + fence;
-    return indent + fence + infoText + nl + content + nl + closing;
+    if (infoText.startsWith(original[0])) infoText = ' ' + infoText;
+    const head = indent + fence + infoText;
+    const value = parsed?.hasBodyLine === false && !content ? head : head + nl + content;
+    if (parsed?.closed === false) return value;
+    const closing = parsed?.closing;
+    return value + nl + (closing ? closing.replace(closing.trim(),m => m.length < length ? fence : m) : indent+fence);
   }
 
   var CONTAINED_RAW_TYPES = { html: 1, frontmatter: 1, refdef: 1 };
