@@ -67,6 +67,54 @@ module.exports = async function ({run,sendKey,rec}) {
     rec('shared text history '+md.slice(0,16),edit.layout && !edit.stored &&
       edit.edits?.length === 1 && edit.edits[0].insert === '中' && restored && redone,{edit,restored,redone});
   }
+  {
+    const chunk = '记**南岸**第七日，桥下有*三层*石阶。';
+    const md = chunk.repeat(350)+'甲乙'+chunk.repeat(350);
+    await open(md);
+    const result = await call(() => {
+      const e=window.__app.editor, view=e.activeView(), h=e._draftHistory;
+      e.syncRichHistoryCaret(view);
+      let clones=0;
+      const clone=view.cloneNode;
+      view.cloneNode=function (...args) { clones++; return clone.apply(this,args); };
+      try { document.execCommand('insertText',false,'中'); }
+      finally { delete view.cloneNode; }
+      const entry=h.entries[h.pos], full=e.captureRichSnapshot(view,entry.layout);
+      return {clones,shared:entry.layout===full.layout,edits:entry.edits?.length,
+        exact:entry.size===full.size && JSON.stringify(entry.edits)===JSON.stringify(full.edits)};
+    });
+    const typed = (await text())===md.replace('甲','甲中');
+    await undo();
+    const restored = (await text())===md;
+    await redo();
+    await type();
+    const next = (await text())===md.replace('甲','甲中中');
+    rec('one rich text change keeps exact history without cloning the whole view',
+      !result.clones && result.shared && result.edits===1 && result.exact && typed && restored && next,
+      {result,typed,restored,next});
+  }
+  {
+    // Emptying a text node changes its normalized slot. A simultaneous
+    // attribute change must also invalidate the previous layout.
+    await open('甲**乙**丙');
+    const result = await call(() => {
+      const e=window.__app.editor,v=e.activeView(),h=e._draftHistory;
+      e.syncRichHistoryCaret(v);
+      const strong=v.querySelector('strong');
+      const p=strong.parentNode;
+      p.firstChild.data='';
+      p.lastChild.data='丙中';
+      e.recordDraftHistory({kind:'delete'});
+      const smaller=h.entries[h.pos];
+      p.lastChild.data='丙中文';
+      strong.setAttribute('title','新属性');
+      e.recordDraftHistory({kind:'insert'});
+      const changed=h.entries[h.pos];
+      return {empty:smaller.layout.base.length===2,updated:changed.layout!==smaller.layout &&
+        changed.layout.children.some(n=>n.attrs?.includes('新属性'))};
+    });
+    rec('empty text and attribute changes both rebuild normalized history',result.empty && result.updated,result);
+  }
   for (const depth of ['> ','> > ']) {
     const md = ['甲','','| 栏 |','| --- |','| 内容 |','','乙'].map(s => s ? depth+s : depth.trim()).join('\r\n');
     await open(md);

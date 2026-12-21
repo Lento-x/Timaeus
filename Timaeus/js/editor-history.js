@@ -30,22 +30,21 @@
   function captureLayout(root,previous) {
     if (root.querySelector('.katex,[data-mf-raw-open],[data-mf-raw-html],.mf-html,.mf-comment')) return;
     const children = [], values = [];
-    let size = 0;
+    let markup = 0;
     function walk(parent,at) {
       for (const n of parent.childNodes) {
         if (n.nodeType === 3) {
           children.push({at,slot:values.length});
           values.push(n.data);
-          size += n.length;
         } else {
           if (n.nodeType !== 1 || !supported.test(n.tagName)) return false;
           const attrs = [];
-          size += n.tagName.length*2 + 5;
+          markup += n.tagName.length*2 + 5;
           for (const a of n.attributes) {
             // Attribute names from arbitrary HTML need not be valid for setAttribute.
             if (!/^[a-zA-Z_][\w.:-]*$/.test(a.name) || /^on/i.test(a.name)) return false;
             attrs.push(a.name,a.value);
-            size += a.name.length + a.value.length + 4;
+            markup += a.name.length + a.value.length + 4;
           }
           const index = children.length;
           children.push({at,tag:n.tagName,attrs});
@@ -59,10 +58,30 @@
       const old = previous.children[i];
       return node.at === old.at && node.tag === old.tag && node.slot === old.slot && sameArray(node.attrs,old.attrs);
     });
-    return snapshotFields(same ? previous : {children,base:values},values,size);
+    return snapshotFields(same ? previous : {children,base:values,markup},values);
   }
 
-  function snapshotFields(layout,values,size) {
+  // When only character data changed, the preceding layout still describes
+  // the DOM. Normalization can coalesce adjacent nodes or drop empty ones.
+  // Fall back to the full snapshot unless each slot has one nonempty node.
+  function changedText(view,entry,records) {
+    const {layout,structure} = entry;
+    if (!layout || !records?.length ||
+        records.some(r => r.type !== 'characterData' || !visibleTextLength(r.target.data))) return;
+    // Checkbox state is a property. Changing it need not enqueue a mutation.
+    if (view.querySelector('input.mf-task')) return;
+    const hasMarkers = view.querySelector(RICH_HISTORY_SKIP);
+    const values = [], walker = document.createTreeWalker(view,NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (hasMarkers && node.parentElement.closest(RICH_HISTORY_SKIP)) continue;
+      const text = node.data.replace(/\u200b/g,'');
+      if (text) values.push(text);
+    }
+    if (values.length === layout.base.length) return {structure,...snapshotFields(layout,values)};
+  }
+
+  function snapshotFields(layout,values,size = values.reduce((n,s) => n+s.length,layout.markup)) {
     const edits = [];
     if (layout.base !== values) for (let i = 0; i < values.length; i++) {
       if (values[i] !== layout.base[i]) edits.push({slot:i,...difference(layout.base[i],values[i])});
@@ -428,7 +447,15 @@
     if (!view) return;
     opts = opts || STRUCTURAL_HISTORY;
     const cur = hist.entries[hist.pos];
-    const snap = hist.raw ? fieldEntry(this,view,field,cur.layout) : this.captureRichSnapshot(view,cur.layout);
+    const kind = opts.kind;
+    const ordinary = kind === 'insert' || kind === 'delete';
+    let snap;
+    if (hist.raw) snap = fieldEntry(this,view,field,cur.layout);
+    else {
+      if (ordinary && !hist.dirty) snap = changedText(view,cur,hist.observer?.takeRecords());
+      if (snap) snap.caret = this.captureRichCaret(view);
+      else snap = this.captureRichSnapshot(view,cur.layout);
+    }
     hist.observer?.takeRecords();
     hist.dirty = false;
     if (sameContent(hist,cur,snap)) {
@@ -438,8 +465,6 @@
       }
       return;
     }
-    var kind = opts.kind;
-    var ordinary = kind === 'insert' || kind === 'delete';
     snap.structural = !ordinary;
     const boundary = ordinary && crossesBoundary(textOf(hist,cur),textOf(hist,snap));
     if (snap.plain && hist.entries[0].plain) {

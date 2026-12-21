@@ -215,17 +215,18 @@
 
   // Walk both directions over the same units. Math and images have visible
   // text but can only be addressed before or after the element by a DOM Range.
-  function walkSelectionText(parent, visit) {
+  function walkSelectionText(parent, visit, stop, offset) {
     for (var node = parent.firstChild, i = 0; node; node = node.nextSibling, i++) {
+      if (parent === stop && i === offset) return true;
       if (node.nodeType === 3) {
         if (visit(node, node.nodeValue, i, false)) return true;
       } else if (node.nodeType === 1 && !node.matches(DOC_SELECTION_SKIP)) {
         if (node.matches(SELECTION_ATOM)) {
           if (visit(node, atomText(node), i, true)) return true;
-        } else if (walkSelectionText(node, visit)) return true;
-      }
+        } else if (walkSelectionText(node,visit,stop,offset)) return true;
+      } else if (stop && node.contains(stop)) return true;
     }
-    return false;
+    return parent === stop;
   }
 
   // Measure several non-overlapping descendants in one walk, with the same
@@ -270,9 +271,8 @@
 
   function charOffsetAtPoint(view, node, offset) {
     if (!view || !node || !view.contains(node)) return 0;
-    var prefix = document.createRange();
-    prefix.setStart(view, 0);
-    prefix.setEnd(node, offset);
+    // Stop at the actual DOM boundary. Comparing a range to every
+    // preceding leaf repeatedly scans siblings in a long formatted line.
     var length = 0;
     walkSelectionText(view, function (leaf, value, index, atom) {
       if (!atom && leaf === node) {
@@ -283,11 +283,9 @@
         if (offset > 0) length += selectionLength(leaf,value,atom);
         return true;
       }
-      var end = atom ? prefix.comparePoint(leaf.parentNode, index + 1) : prefix.comparePoint(leaf, value.length);
-      if (end > 0) return true;
       length += selectionLength(leaf,value,atom);
       return false;
-    });
+    },node,offset);
     return length;
   }
 
