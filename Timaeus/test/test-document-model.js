@@ -1165,6 +1165,66 @@ test('dense changes across fences, references and blank lines agree with a fresh
   assert.equal(doc.serialize(), expected);
 });
 
+test('disjoint paragraph history touches only matched prose and survives grammar changes', () => {
+  const text = '甲风  \r\n\r\n| 项 |\n|---|\n| 1 |\n\n# 附录\n\n乙风\t\n\n末尾风';
+  const doc = load(text), {idIndex,sourceLines} = doc, middle = doc.getBlock(2);
+  const count = () => doc._measureDeltaStats(doc.blocks);
+  const {chars,words} = count();
+  doc.setCounts(chars,words);
+  const before = batchState(doc), edited = text.replaceAll('风','山川');
+  const receipt = transact(doc,()=>doc.applyBatchReplace(raw=>({text:raw.replace('风','山川'),count:1})));
+  assert.equal(receipt.sameBlockOrder,true);
+  assert.equal(doc.undoStack[0].paragraphs.length,3);
+  assert.equal(doc.serialize(),edited);
+  assert.deepEqual(count(),{chars:doc.charCount,words:doc.wordCount});
+  const after = batchState(doc);
+  for (const undo of [true,false]) {
+    transact(doc,()=>undo ? doc.undo() : doc.redo());
+    assert.deepEqual(batchState(doc),undo ? before : after);
+    assert.equal(doc.idIndex,idIndex);
+    assert.equal(doc.sourceLines,sourceLines);
+    assert.equal(doc.getBlock(2),middle);
+    if (undo) assert.equal(doc.getBlock(0).raw,null);
+  }
+  doc.setSyntax({tables:false});
+  transact(doc,()=>doc.undo());
+  assert.equal(doc.serialize(),text);
+  transact(doc,()=>doc.redo());
+  assert.equal(doc.serialize(),edited);
+});
+
+test('staged paragraphs reject stale content, a new branch and publication failure', () => {
+  const original = '一次\n\n再次\n\n三次';
+  const doc = load(original);
+  const edit = () => doc.applyBatchReplace(raw=>({text:raw.replace('次','遍'),count:1}));
+  const fail = new Error('cannot publish');
+  const record = doc._record;
+  doc._record = function (...args) { record.apply(this,args); throw fail; };
+  assertEditFailure(doc,fail,edit);
+  delete doc._record;
+  transact(doc,edit);
+  const tail = doc.blocks.at(-1);
+  doc.blocks[doc.blocks.length-1] = {...tail,raw:'不覆盖'};
+  assert.equal(doc.undo(),null);
+  assert.equal(doc.serialize(),'一遍\n\n再遍\n\n不覆盖');
+  doc.blocks[doc.blocks.length-1] = tail;
+  transact(doc,()=>doc.undo());
+  assert.equal(doc.redo({beforeCommit() { doc.applyEdit(0,'新稿\n'); }}),null);
+  assert.equal(doc.serialize(),'新稿\n\n再次\n\n三次');
+  assert.equal(doc.redoStack.length,0);
+});
+
+test('offsetting newline shifts still use structural batch history', () => {
+  const src = '甲\r\n\r\n乙\n丙\n\n尾\n', doc = load(src);
+  const change = transact(doc,()=>doc.applyBatchReplace(raw=>({
+    text:raw.replace('甲','甲\n丁').replace('乙\n丙','乙丙'),count:1
+  })));
+  assert.ok(!change.sameBlockOrder);
+  assert.equal(doc.serialize(),'甲\n丁\r\n\r\n乙丙\n\n尾\n');
+  transact(doc,()=>doc.undo());
+  assert.equal(doc.serialize(),src);
+});
+
 test('a newer edit invalidates a prepared batch before publication', () => {
   const doc = load('item\nnext\n\n'.repeat(40));
   assert.equal(doc.applyBatchReplace(raw => ({ text: raw.replace('item', '# head'), count: 1 }),

@@ -84,6 +84,14 @@
     this.render(true);
   };
 
+  // Disjoint prose replacements preserve block IDs and their order.
+  // Reuse the same height estimates, remeasure the visible text normally.
+  Virtualizer.prototype.refreshText = function (blocks) {
+    this.blocks = this.blockView(blocks);
+    this.releaseAll();
+    this.render(true);
+  };
+
   /**
    * Swap in a new block array after an edit. Measured heights travel across by
    * block id, so untouched blocks keep their exact heights and the scrollbar

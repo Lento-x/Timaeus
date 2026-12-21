@@ -805,39 +805,47 @@
     range.newLines = next.newLines;
   }
 
-  /**
-   * The callback receives (raw, block, idx) and returns { text, count } for a
-   * replacement. It must not mutate the document. All replacements undo together.
-   */
-  DocumentModel.prototype.applyBatchReplace = function (replaceBlock, opts) {
-    var revision = this.revision, epoch = this.partitionEpoch, seq = this.changeSeq;
-    var plans = [], total = 0, shift = 0, lineShift = 0, structural = 0;
-    // Callers see the index after prior local replacements. Shared boundaries
-    // are deliberately resolved only after the final callback.
-    for (var i = 0; i < this.blocks.length; i++) {
-      var b = this.blocks[i];
-      if (!b || b.type === 'blank' || b.empty) continue;
-      var raw = MF.blockText(this.li, b);
-      var res = replaceBlock(raw, b, i + shift);
-      if (!res || !res.count || typeof res.text !== 'string' || res.text === raw) continue;
-      var base = this.sourceLines.prefix(i) + lineShift;
-      var plain = this._plainReplacement(i, 1, res.text, base);
-      var local = plain || (res.text ? MF.relex(res.text, base, false, this.syntax) : [createEmptyParagraph(base)]);
-      local[0].id = b.id;
-      plans.push({ idx: i, blocks: local, needsContext: !plain });
-      if (!plain) structural++;
-      total += res.count;
-      shift += local.length - 1;
-      lineShift -= this.sourceLines.get(i);
-      for (var part of local) lineShift += newlineCount(this.li, part);
+  // A paragraph between separators, reparsed as one paragraph with the
+  // same line count, cannot move any other block. Replay the same disjoint
+  // source ranges in either direction. No index (or intervening block) is
+  // copied, renumbered or made part of the history entry.
+  function paragraphBatch(doc, op, undo) {
+    const {paragraphs} = op;
+    if (!paragraphs.length) return null;
+    const blocks = doc.blocks.slice();
+    let previous = -1;
+    for (const p of paragraphs) {
+      const b = blocks[p.idx];
+      if (p.idx <= previous || b?.type !== 'paragraph' || b.id !== p.id ||
+          doc.indexOfId(b.id) !== p.idx || MF.blockText(doc.li,b) !== (undo ? p.after : p.before)) return null;
+      const raw = undo ? p.before : p.after;
+      const next = {...b,raw};
+      if (undo && p.original && originalSpan(doc.li,next)) next.raw = null;
+      blocks[p.idx] = next;
+      previous = p.idx;
     }
-    if (!plans.length || this.revision !== revision || this.partitionEpoch !== epoch || this.changeSeq !== seq) return null;
+    const first = paragraphs[0].idx, end = previous+1;
+    const inserted = !first && end === blocks.length ? blocks : blocks.slice(first,end);
+    const lines = doc.totalSourceLines();
+    const range = makeReceipt(first,end-first,inserted,doc.revision,lines,lines,false,false);
+    range.totalReplaced = op.totalReplaced;
+    range.fullRefresh = true;
+    range.sameBlockOrder = true;
+    const staged = Object.assign(Object.create(DocumentModel.prototype),doc,{blocks});
+    if (doc.countsReady) {
+      staged.charCount += undo ? -op.chars : op.chars;
+      staged.wordCount += undo ? -op.words : op.words;
+    }
+    return {range,staged};
+  }
+
+  function structuralBatch(doc, plans, structural) {
     var staged = Object.assign(Object.create(DocumentModel.prototype), {
-      li: this.li, _emptyStates: this._emptyStates, syntax: this.syntax,
-      blocks: this.blocks.slice(), idIndex: new MF.BlockIndex(this.idIndex),
-      sourceLines: this.sourceLines.clone(), refs: this.refs,
-      countsReady: this.countsReady, charCount: this.charCount, wordCount: this.wordCount,
-      revision: revision, changeSeq: seq
+      li: doc.li, _emptyStates: doc._emptyStates, syntax: doc.syntax,
+      blocks: doc.blocks.slice(), idIndex: new MF.BlockIndex(doc.idIndex),
+      sourceLines: doc.sourceLines.clone(), refs: doc.refs,
+      countsReady: doc.countsReady, charCount: doc.charCount, wordCount: doc.wordCount,
+      revision: doc.revision, changeSeq: doc.changeSeq
     });
     var range, batch = [];
     var first = plans[0].idx, span = plans[plans.length - 1].idx - first + 1;
@@ -846,7 +854,7 @@
     if (structural >= 32 && span <= plans.length * 16) {
       var combined = [], cursor = first;
       for (var plan of plans) {
-        while (cursor < plan.idx) combined.push(this.blocks[cursor++]);
+        while (cursor < plan.idx) combined.push(doc.blocks[cursor++]);
         for (var block of plan.blocks) combined.push(block);
         cursor++;
       }
@@ -862,7 +870,57 @@
         else range = receipt;
       }
     }
+    return {staged,range,batch};
+  }
 
+  /**
+   * The callback receives (raw, block, idx) and returns { text, count } for a
+   * replacement. It must not mutate the document. All replacements undo together.
+   */
+  DocumentModel.prototype.applyBatchReplace = function (replaceBlock, opts) {
+    const {li,revision,partitionEpoch:epoch,changeSeq:seq} = this;
+    const current = () => this.li === li && this.revision === revision &&
+      this.partitionEpoch === epoch && this.changeSeq === seq;
+    var plans = [], total = 0, shift = 0, lineShift = 0, structural = 0;
+    let sameLines = true;
+    // Callers see the index after prior local replacements. Shared boundaries
+    // are deliberately resolved only after the final callback.
+    for (var i = 0; i < this.blocks.length; i++) {
+      var b = this.blocks[i];
+      if (!b || b.type === 'blank' || b.empty) continue;
+      var raw = MF.blockText(this.li, b);
+      var res = replaceBlock(raw, b, i + shift);
+      if (!res || !res.count || typeof res.text !== 'string' || res.text === raw) continue;
+      var base = this.sourceLines.prefix(i) + lineShift;
+      var plain = this._plainReplacement(i, 1, res.text, base);
+      var local = plain || (res.text ? MF.relex(res.text, base, false, this.syntax) : [createEmptyParagraph(base)]);
+      local[0].id = b.id;
+      plans.push({ idx: i, blocks: local, needsContext: !plain, line: base });
+      if (!plain) structural++;
+      total += res.count;
+      shift += local.length - 1;
+      lineShift -= this.sourceLines.get(i);
+      for (var part of local) lineShift += newlineCount(this.li, part);
+      if (lineShift) sameLines = false;
+    }
+    if (!plans.length || !current()) return null;
+    let staged, range, op;
+    if (!structural && sameLines) {
+      op = {paragraphs:[],epoch,totalReplaced:total,chars:0,words:0};
+      for (const {idx,line,blocks} of plans) {
+        const b = this.blocks[idx], before = MF.blockText(this.li,b), after = blocks[0].raw;
+        op.paragraphs.push(Object.freeze({idx,id:b.id,line,before,after,original:b.raw == null}));
+        op.chars += after.length - before.length;
+        op.words += MF.countWords(after) - MF.countWords(before);
+      }
+      ({staged,range} = paragraphBatch(this,op,false));
+    } else {
+      const result = structuralBatch(this,plans,structural);
+      ({staged,range} = result);
+      op = {batch:result.batch,totalReplaced:total};
+    }
+
+    const batch = op.paragraphs || op.batch;
     var normalized = this._finishRangeBatch.call(staged, batch);
     if (normalized) {
       batch.push(normalized.inserted.change);
@@ -874,7 +932,7 @@
       range.inserted = staged.blocks;
     } else if (normalized && normalized.idx === range.idx && normalized.insertedCount === range.insertedCount) {
       range.inserted = normalized.inserted;
-    } else if (batch.length > 1) {
+    } else if (!op.paragraphs && batch.length > 1) {
       range.inserted = staged.blocks.slice(range.idx, range.idx + range.insertedCount);
     }
     range.lineDelta = range.newLines - range.oldLines;
@@ -882,8 +940,10 @@
     range.fullRefresh = true;
     range.totalReplaced = total;
     staged._finishEdit(range, false);
-    var op = { batch: batch, totalReplaced: total };
+    return this._publishBatch(staged,range,current,opts,() => this._record(op,range));
+  };
 
+  DocumentModel.prototype._publishBatch = function (staged,range,current,opts,finish) {
     var previous = {
       blocks: this.blocks, idIndex: this.idIndex, sourceLines: this.sourceLines, refs: this.refs,
       charCount: this.charCount, wordCount: this.wordCount,
@@ -894,10 +954,10 @@
     staged.redoStack = previous.redoStack.slice();
     var fields = Object.keys(previous);
     if (opts && typeof opts.beforeCommit === 'function') opts.beforeCommit();
-    if (this.revision !== revision || this.partitionEpoch !== epoch || this.changeSeq !== seq) return null;
+    if (!current()) return null;
     try {
       for (var field of fields) this[field] = staged[field];
-      this._record(op, range);
+      finish();
     } catch (err) {
       for (var field of fields) {
         if (this[field] !== previous[field]) this[field] = previous[field];
@@ -932,8 +992,21 @@
 
   DocumentModel.prototype._replaySourceHistory = function (op, undo, opts, finish) {
     if (!this.syntaxChanged) return null;
-    var steps = op.batch ? (undo ? op.batch.slice().reverse() : op.batch) : [op];
+    var steps = op.batch ? (undo ? op.batch.slice().reverse() : op.batch) : op.paragraphs ? [] : [op];
     var text = this.serialize();
+    if (op.paragraphs) {
+      // A grammar switch invalidates block IDs but not source line numbers.
+      const index = new MF.LineIndex(text), parts = [];
+      let pos = 0;
+      for (const p of op.paragraphs) {
+        const at = index.lineStart(p.line), from = undo ? p.after : p.before;
+        if (at === undefined || at < pos || !text.startsWith(from,at)) return null;
+        parts.push(text.slice(pos,at),undo ? p.before : p.after);
+        pos = at + from.length;
+      }
+      parts.push(text.slice(pos));
+      text = parts.join('');
+    }
     for (var i = 0; i < steps.length; i++) {
       var step = steps[i];
       if (!step.patchText) return null;
@@ -984,7 +1057,7 @@
       plan = historyRange(this.li, this.blocks, this.idIndex, op, undo);
     }
     var finish = receipt => {
-      stack.pop();
+      (undo ? this.undoStack : this.redoStack).pop();
       (undo ? this.redoStack : this.undoStack).push(op);
       receipt.revision = this.revision = undo ? op.beforeRevision : op.afterRevision;
       const caret = undo ? op.carets?.before : op.carets?.after;
@@ -992,9 +1065,16 @@
       if (plan && caret?.source) {
         receipt.sourcePatch = {line:op.patchLine,old:op.patchText(undo),raw:op.patchText(!undo)};
       }
-      if (op.batch) receipt.totalReplaced = op.totalReplaced;
+      if (op.batch || op.paragraphs) receipt.totalReplaced = op.totalReplaced;
       return receipt;
     };
+    if (op.paragraphs && op.epoch === this.partitionEpoch) {
+      const replay = paragraphBatch(this,op,undo);
+      if (!replay) return null;
+      const blocks = this.blocks, seq = this.changeSeq;
+      const current = () => this.blocks === blocks && this.changeSeq === seq && stack.at(-1) === op;
+      return this._publishBatch(replay.staged,replay.range,current,opts,() => finish(replay.range));
+    }
     return plan ? this._replaceBlocks(plan.idx, plan.count, plan.blocks, true, opts && opts.beforeCommit, finish) :
       this._replaySourceHistory(op, undo, opts, finish);
   };

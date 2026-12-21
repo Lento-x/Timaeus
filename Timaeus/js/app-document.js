@@ -642,7 +642,8 @@
   App.prototype._refreshEditedRange = function (receipt, opts) {
     const {idx,removedCount:count} = receipt;
     if (!opts.silent) {
-      if (receipt.fullRefresh || receipt.touchesRefs || !this.virt.replaceRange) this.virt.setDocument(this.li, this.doc.blocks);
+      if (receipt.sameBlockOrder && this.virt.refreshText) this.virt.refreshText(this.doc.blocks);
+      else if (receipt.fullRefresh || receipt.touchesRefs || !this.virt.replaceRange) this.virt.setDocument(this.li, this.doc.blocks);
       else this.virt.replaceRange(this.doc.blocks, idx, count, receipt.inserted);
 
       if (receipt.fullRefresh && opts.scrollTop != null && opts.scrollTop !== this.virt.getScrollTop()) {
@@ -700,7 +701,7 @@
     this.updateTitle();
     if (this._countsReady) this.updateStatus(false);
     else this.scheduleCounts();
-    if (receipt.fullRefresh || receipt.anyHeading) this.scheduleOutline();
+    if ((receipt.fullRefresh && !receipt.sameBlockOrder) || receipt.anyHeading) this.scheduleOutline();
     if (this.finder) this.finder.onDocumentEdit();
     this.scheduleAutoSave();
   };
