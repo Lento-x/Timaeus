@@ -80,8 +80,19 @@
     return Math.min(offset, raw.length);
   }
 
-  function mathSource(raw) {
-    return raw.replace(/^\s*\$\$\n?/, '').replace(/\n?\$\$\s*$/, '');
+  // Leave the exact spelling of both math delimiters outside the field.
+  function parseMathRaw(raw) {
+    const open = raw.match(/^[ \t]*\$\$(?:[ \t]*\n)?/)?.[0] || '';
+    const content = raw.slice(open.length);
+    const close = content.match(/(?:\n[ \t]*)?\$\$\s*$/)?.[0] || '';
+    return {open,body:content.slice(0,content.length-close.length),close};
+  }
+
+  function buildMathRaw({open,close,body},value) {
+    if (body === value) return open + body + close;
+    // The empty two-line form has a single separator shared by both fences.
+    if (!body && open.endsWith('\n') && close.startsWith('$$')) close = '\n' + close;
+    return open + value + close;
   }
 
   function parseCodeRaw(raw) {
@@ -118,7 +129,11 @@
     var fence = marker.repeat(length);
     var nl = newline || '\n';
     var indent = parsed && parsed.indent || '';
-    var infoText = parsed && parsed.fenced && lang === parsed.info ? parsed.infoSource : lang;
+    let infoText = lang;
+    if (parsed?.fenced) {
+      const original = parsed.infoSource;
+      infoText = parsed.info ? original.replace(parsed.info,() => lang) : original + lang;
+    }
     var closing = parsed && parsed.closing && parsed.closing.trim().length >= length ?
       parsed.closing : indent + fence;
     return indent + fence + infoText + nl + content + nl + closing;
@@ -397,5 +412,5 @@
 
   MF.blockSyntax = Object.freeze({terminal,body,headingParts,writeHeading,retainHeadingStyle,joinText,joinProse,
     rawBody,restoreRawSeparators,restoreLineEndings,separateEnding,sanitizeFootnoteId,sourceSliceOffset,
-    parseCodeRaw,buildCodeRaw,mathSource,isContainedRawType,currentLineSlice,analyzeRawBlockBoundary,sanitizeRawSrcInsertion});
+    parseCodeRaw,buildCodeRaw,parseMathRaw,buildMathRaw,isContainedRawType,currentLineSlice,analyzeRawBlockBoundary,sanitizeRawSrcInsertion});
 })(typeof window !== 'undefined' ? window : globalThis);

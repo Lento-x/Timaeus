@@ -742,7 +742,8 @@
         self._autoSavePending = false;
         return;
       }
-      if (self._modalResolve || self._transitioning || (self.editor && self.editor.isEditing())) return;
+      if (self._modalResolve || self._transitioning || self.sourcePane?.composing ||
+          self.editor?.composing || self.editor?.isEditing()) return;
       self._autoSavePending = false;
       self.save({ silent: true });
     });
@@ -755,7 +756,7 @@
       if (!undo || !this.sourcePane.commit()) return false;
       if (this.doc.revision === revision) return true;
     }
-    if (this.editor && this.editor.isEditing()) return this.editor.nativeHistory(undo ? 'undo' : 'redo');
+    if (this.editor && this.editor.isEditing()) return this.editor.applyDraftHistory(undo ? 'undo' : 'redo');
     var receipt = undo ? this.doc.undo() : this.doc.redo();
     return this._applyModelReceipt(receipt, { history: true });
   };

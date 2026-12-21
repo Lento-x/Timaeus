@@ -2236,10 +2236,10 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const autoCollapsed = !c.classList.contains('mf-comment-expanded') && c.getAttribute('contenteditable') === 'false';
     const noNativeTitle = !c.hasAttribute('title') && (c.getAttribute('aria-label') || '').includes('HTML 注释');
     // Undo inside block should restore previous comment text and expand comment since caret returns inside it
-    a.editor.applyRichHistory('undo');
+    a.editor.applyDraftHistory('undo');
     const expandedOnUndo = v.querySelector('.mf-comment').classList.contains('mf-comment-expanded');
     const mdAfterUndo = MF.viewToMarkdown(v, a.editor.ui.getRenderOpts()).trim();
-    a.editor.applyRichHistory('redo');
+    a.editor.applyDraftHistory('redo');
     a.editor.commit(false);
     const mdFinal = a.serialize().trim();
     return { expanded, autoCollapsed, noNativeTitle, expandedOnUndo, mdAfterUndo, mdFinal };
@@ -2460,13 +2460,13 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const s4 = probe();
 
     // Undo / Redo across shortcut transitions
-    a.editor.applyRichHistory('undo');
+    a.editor.applyDraftHistory('undo');
     const u1 = probe();
-    a.editor.applyRichHistory('undo');
+    a.editor.applyDraftHistory('undo');
     const u2 = probe();
-    a.editor.applyRichHistory('undo');
+    a.editor.applyDraftHistory('undo');
     const u3 = probe();
-    a.editor.applyRichHistory('redo');
+    a.editor.applyDraftHistory('redo');
     const r1 = probe();
 
     // Shortcut while caret is directly inside the heading's muted delimiter ('# ')

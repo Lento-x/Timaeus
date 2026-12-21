@@ -197,6 +197,9 @@
   };
 
   Editor.prototype.closeSelectionEditor = function () {
+    // A clean draft may still own unconfirmed IME text. Let the platform
+    // finish the composition before blur or a click switches paragraphs.
+    if (this.composing) return false;
     var el = this.viewport.getMountedElement(this.editing);
     var view = this.rich && el && el.querySelector('.mf-view');
     if (!view || this.changed) return this.commit(false);

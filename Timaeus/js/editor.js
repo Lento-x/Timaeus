@@ -6,7 +6,7 @@
   var RAW_TYPES = { code: 1, math: 1, frontmatter: 1, html: 1, refdef: 1 };
   var FORMAT_ACTION = /^(paragraph|bold|italic|underline|strike|code|link|footnote|mark|mathinline|comment|indent|outdent|h[1-6]|list|olist|tasklist|quote|table|codeblock|image|hr|mathblock)$/;
   var STRUCTURAL_HISTORY = { kind: 'structural', forceNew: true };
-  var RICH_HISTORY_LIMIT = 200;
+  var DRAFT_HISTORY_LIMIT = 200;
   var RICH_HISTORY_SKIP = '.mf-delimiter, .mf-table-tools, .mf-comment-toggle';
   var RICH_FIXED_CONTENT = '.mf-code-bar, .katex, .mf-math-inline, .mf-math-block, .mf-fn-label, .mf-fn-back';
   var CODE_LANGS = [
@@ -27,12 +27,12 @@
     this.changed = false;
     this.composing = false;
     this._editEol = null;
-    this._richHistory = null;
-    this._applyingRichHistory = false;
+    this._preedit = null;
+    this._draftHistory = null;
+    this._applyingHistory = false;
     this._pendingInputType = null;
     this._pendingInputData = null;
     this._executingRichCommand = false;
-    this._rawHistoryStart = null;
     this.downX = 0;
     this.downY = 0;
     this.dragged = false;
@@ -200,9 +200,7 @@
           ta.setSelectionRange(caret, caret);
         } catch (e2) { if (opts.focus !== false) ta.focus(); }
       }
-      var input = this.rawHistoryInput(el);
-      var language = el.querySelector('.mf-lang-input');
-      this._rawHistoryStart = { value: input.value, source: ta.value, language: language && language.value };
+      if (!el.classList.contains('mf-refdef-widget-editing')) this.startFieldHistory(idx,el,ta);
     }
     this.viewport.invalidate(idx);
     this.ui.updateChrome();
@@ -218,14 +216,14 @@
     ta.style.overflowY = bounded && height > 260 ? 'auto' : '';
   };
 
-  Editor.prototype.markChanged = function (historyOpts) {
+  Editor.prototype.markChanged = function (historyOpts,field) {
     if (this.editing < 0) return;
-    if (this._applyingRichHistory) return;
+    if (this._applyingHistory) return;
     this._draftRevision++;
     var view = this.rich && this.activeView();
-    var hist = this._richHistory;
-    if (view && !this.composing) this.recordRichHistory(historyOpts);
-    var changed = view && hist && !this.composing ? hist.pos !== 0 : true;
+    var hist = this._draftHistory;
+    if (hist && !this.composing) this.recordDraftHistory(historyOpts,field);
+    var changed = hist && !this.composing ? hist.pos !== 0 : true;
     if (changed !== this.changed) {
       this.changed = changed;
       this.window.onDirtyChange();
@@ -245,11 +243,11 @@
     this.changed = false;
     this.composing = false;
     this._editEol = null;
-    this._richHistory?.observer?.disconnect();
-    this._richHistory = null;
+    this._preedit = null;
+    this._draftHistory?.observer?.disconnect();
+    this._draftHistory = null;
     this._pendingInputType = null;
     this._pendingInputData = null;
-    this._rawHistoryStart = null;
     clearTimeout(this._mermaidTimer);
     if (!deferNotification) {
       if (wasChanged) this.window.onDirtyChange();
@@ -382,7 +380,7 @@
       if (!edit) return false;
       ({oldRaw,emptyRich} = edit);
       const {newRaw} = edit;
-      if (!cancel && !this.changed && wasRich) this.retainDraftRedo();
+      if (!cancel && !this.changed) this.retainDraftRedo();
       if (newRaw !== oldRaw && !emptyRich) {
         applied = this.writeEditPlan({first:idx,raw:newRaw,apply:true},this.historyBeforeWrite(false)) >= 0;
         if (!applied) return false;
@@ -493,7 +491,7 @@
 
   Editor.prototype.isEditing = function () { return this.editing >= 0; };
   Editor.prototype.FORMAT_ACTION = FORMAT_ACTION;
-  MF.editSession = Object.freeze({STRUCTURAL_HISTORY,RICH_HISTORY_LIMIT,
+  MF.editSession = Object.freeze({STRUCTURAL_HISTORY,DRAFT_HISTORY_LIMIT,
     RICH_HISTORY_SKIP,RICH_FIXED_CONTENT});
 
   MF.Editor = Editor;

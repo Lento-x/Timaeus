@@ -341,16 +341,21 @@
     area.style.height = h + 'px';
   };
 
-  Editor.prototype.onWidgetInput = function (target) {
+  Editor.prototype.fieldSource = function (raw,body,language) {
+    if (body === raw.base[0] && language === raw.base[1]) return raw.source;
+    if (raw.code) return buildCodeRaw(raw.code,body,language);
+    return raw.math ? MF.blockSyntax.buildMathRaw(raw.math,body) : body;
+  };
+
+  Editor.prototype.onWidgetInput = function (target,opts) {
     const active = this.editTarget();
     if (!active?.ta || !active.el.contains(target)) return;
     const {el,ta,idx} = active;
     const code = target.closest('.mf-code-editor');
     const area = code ? code.querySelector('.mf-code-area') : target;
-    const language = code && code.querySelector('.mf-lang-input').value;
-    const body = area.value, initial = this._rawHistoryStart;
-    ta.value = initial && body === initial.value && language === initial.language ? initial.source :
-      code ? buildCodeRaw(code._parsed,body,language) : '$$\n' + body + '\n$$';
+    const language = code?.querySelector('.mf-lang-input').value;
+    const body = area.value;
+    ta.value = this.fieldSource(this._draftHistory.raw,body,language);
     const diagram = code && /^mermaid(?:\s|$)/i.test(language.trim());
     if (code) {
       this.refreshCodeMirror(code);
@@ -360,7 +365,7 @@
       this.refreshMathPreview(el,body);
     }
     clearTimeout(this._mermaidTimer);
-    this.markChanged();
+    this.markChanged(opts,target);
     if (!diagram || !global.mermaid) return;
     const token = this.editVersion();
     const current = () => this.isCurrentEdit(token) && this.viewport.getMountedElement(idx) === el;
@@ -381,7 +386,7 @@
 
   Editor.prototype.mountMathWidget = function (el, _b, raw, opts) {
     el.classList.add('mf-math-widget-editing');
-    const body = MF.blockSyntax.mathSource(rawBody(raw));
+    const parsed = MF.blockSyntax.parseMathRaw(rawBody(raw));
     var box = el.querySelector('.mf-math-editor');
     if (!box) {
       box = document.createElement('div');
@@ -392,9 +397,10 @@
       el.insertBefore(box, el.firstChild);
     }
     var area = box.querySelector('.mf-math-area');
-    area.value = body;
+    box._parsed = parsed;
+    area.value = parsed.body;
     this.autoGrow(area);
-    this.refreshMathPreview(el, body);
+    this.refreshMathPreview(el,parsed.body);
     focusWidget(area,opts);
   };
 
@@ -416,10 +422,7 @@
       var indent = e.shiftKey ? '' : /^[ \t]*/.exec(line)[0];
       if (!e.shiftKey && /[{[(:]$/.test(line.trim())) indent += '  ';
       e.preventDefault();
-      // Native textarea insertion participates in Chromium's undo stack.
-      if (ta === document.activeElement && document.execCommand('insertText', false, '\n' + indent)) return;
-      ta.setRangeText('\n' + indent, pos, ta.selectionEnd, 'end');
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      this.replaceRawSelection(ta,'\n' + indent,pos,ta.selectionEnd);
       return;
     }
     if (e.key === 'Backspace' && ta.value === '' && ta.selectionStart === 0 && ta.selectionEnd === 0) {

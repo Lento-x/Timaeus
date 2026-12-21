@@ -62,7 +62,7 @@
     if (!richView && !rawSrc && !codeArea && !langInput && !mathArea) return;
     if (e.key === 'Escape' && this.ui.isMenuOpen()) return;
 
-    if (!langInput && (e.ctrlKey || e.metaKey) && !e.altKey) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       var low = e.key.toLowerCase();
       if (!e.shiftKey && low === 'z') {
         e.preventDefault();
@@ -76,6 +76,7 @@
       }
     }
 
+    if (!richView) this.syncFieldCaret(t);
     if (richView) {
       var selection = global.getSelection();
       var context = this.editContext(richView, selection);

@@ -4,7 +4,7 @@
   const MF = global.MF, Editor = MF.Editor;
   const {STRUCTURAL_HISTORY} = MF.editSession;
 
-  function richInputHistory(type) {
+  function inputHistory(type) {
     if (type === 'insertText') return { kind: 'insert' };
     if (type === 'deleteContentBackward' || type === 'deleteContentForward') return { kind: 'delete' };
     return STRUCTURAL_HISTORY;
@@ -13,6 +13,57 @@
   function isShiftSelection(e) {
     return e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
   }
+
+  Editor.prototype.startComposition = function (target) {
+    const active = this.editTarget();
+    if (this.composing || !active?.el.contains(target)) return;
+    const state = {target};
+    if (this.rich) {
+      const {view} = active, hist = this._draftHistory;
+      this.syncRichHistoryCaret(view);
+      // Reuse what is already in history. Only an unrecorded DOM change
+      // requires a private snapshot, never a second history entry.
+      state.entry = hist && !hist.dirty ? hist.entries[hist.pos] : this.captureRichSnapshot(view);
+      active.el.classList.remove('mf-empty-block');
+    } else if (target.matches('input,textarea')) {
+      this.syncFieldCaret(target);
+      state.value = target.value;
+      state.selection = [target.selectionStart,target.selectionEnd,target.selectionDirection];
+    } else if (target.matches('.mf-refdef-syntax')) {
+      state.html = target.innerHTML;
+      state.caret = this.captureRichCaret(target);
+    } else return;
+    this._draftRevision++;
+    this._preedit = state;
+    this.composing = true;
+  };
+
+  Editor.prototype.finishComposition = function (target,data) {
+    const state = this._preedit;
+    if (!state || state.target !== target) return;
+    this.composing = false;
+    this._preedit = this._pendingInputType = this._pendingInputData = null;
+    const active = this.editTarget();
+    if (!active?.el.contains(target)) return;
+    if (data === '') {
+      const focused = target === document.activeElement;
+      if (state.entry) this.restoreRichEntry(active.view,state.entry,focused);
+      else if (state.selection) {
+        if (target.value !== state.value) target.value = state.value;
+        target.setSelectionRange(...state.selection);
+      } else {
+        target.innerHTML = state.html;
+        if (focused) this.restoreRichCaret(target,state.caret);
+      }
+      this.viewport.invalidate(active.idx);
+      this.window.resumeAutoSave();
+      return;
+    }
+    if (state.entry) this.finishRichInput(active.view,STRUCTURAL_HISTORY,data);
+    else if (!state.selection) this.onRefDefSyntaxInput(target);
+    else if (target.classList.contains('mf-src')) this.onRawSrcInput(target);
+    else this.onWidgetInput(target);
+  };
 
   // A virtual selection has no editable DOM host. Give the IME an empty
   // buffer, never the clipped browser selection or the whole selected book.
@@ -153,41 +204,26 @@
       }
     });
 
-    c.addEventListener('compositionstart', function () {
-      if (self.editing >= 0 && self.rich) {
-        self.syncRichHistoryCaret(self.activeView());
-        var compEl = self.viewport.getMountedElement(self.editing);
-        if (compEl) compEl.classList.remove('mf-empty-block');
-      }
-      self.composing = true;
-    });
-    c.addEventListener('compositionend', function (e) {
-      self.composing = false;
-      self._pendingInputType = null;
-      self._pendingInputData = null;
-      var compData = typeof e.data === 'string' ? e.data : null;
-      var view = self.rich && self.activeView();
-      if (view && view.contains(e.target)) self.finishRichInput(view, STRUCTURAL_HISTORY, compData);
-      else if (!self.rich && e.target && e.target.closest && e.target.closest('.mf-refdef-syntax[contenteditable="true"]')) self.onRefDefSyntaxInput(e.target.closest('.mf-refdef-syntax[contenteditable="true"]'));
-      else if (!self.rich && e.target && e.target.classList && e.target.classList.contains('mf-src')) self.onRawSrcInput(e.target);
-      else if (self.changed) self.window.scheduleAutoSave();
-    });
+    c.addEventListener('compositionstart', e => self.startComposition(e.target));
+    c.addEventListener('compositionend', e => self.finishComposition(e.target,e.data));
 
     c.addEventListener('beforeinput', function (e) {
       if (self.composing || e.isComposing || e.defaultPrevented) return;
-      if (self.editing >= 0 && !self.rich && e.target && e.target.classList && e.target.classList.contains('mf-src')) {
-        if (self.guardRawSrcBeforeInput && self.guardRawSrcBeforeInput(e, e.target)) return;
-      }
-      if (self.editing < 0 || !self.rich || self._executingRichCommand) return;
-      var view = self.activeView();
-      if (!view || !view.contains(e.target)) return;
-      if (e.cancelable && self.routeBeforeInput(e,view)) return;
-      if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+      if (self.editing < 0 || self._executingRichCommand) return;
+      if (self._draftHistory && (e.inputType === 'historyUndo' || e.inputType === 'historyRedo')) {
         e.preventDefault();
         if (e.inputType === 'historyUndo') self.doc.undo();
         else self.doc.redo();
         return;
       }
+      if (!self.rich) self.syncFieldCaret(e.target);
+      if (self.editing >= 0 && !self.rich && e.target && e.target.classList && e.target.classList.contains('mf-src')) {
+        if (self.guardRawSrcBeforeInput && self.guardRawSrcBeforeInput(e, e.target)) return;
+      }
+      if (!self.rich) return;
+      var view = self.activeView();
+      if (!view || !view.contains(e.target)) return;
+      if (e.cancelable && self.routeBeforeInput(e,view)) return;
       self._pendingInputType = e.inputType;
       self._pendingInputData = typeof e.data === 'string' ? e.data : null;
       if (!self.composing) self.syncRichHistoryCaret(view);
@@ -196,12 +232,18 @@
     c.addEventListener('input', function (e) {
       var t = e.target;
       if (!t) return;
+      if (self.composing) {
+        // The last input before a cancelled composition removes the
+        // original selection as well. Never commit that intermediate DOM.
+        self.viewport.invalidate(self.editing);
+        return;
+      }
       if (t.classList.contains('mf-src')) {
-        self.onRawSrcInput(t);
+        self.onRawSrcInput(t,inputHistory(e.inputType));
       } else if (t.matches('.mf-code-area,.mf-lang-input,.mf-math-area')) {
-        self.onWidgetInput(t);
+        self.onWidgetInput(t,inputHistory(e.inputType));
       } else if (!self.rich && t.closest && t.closest('.mf-refdef-syntax[contenteditable="true"]')) {
-        if (!self.composing) self.onRefDefSyntaxInput(t.closest('.mf-refdef-syntax[contenteditable="true"]'));
+        self.onRefDefSyntaxInput(t.closest('.mf-refdef-syntax[contenteditable="true"]'));
       } else if (self.rich && !self._executingRichCommand && !t.classList.contains('mf-task')) {
         var view = self.activeView();
         if (!view || !view.contains(t)) return;
@@ -209,8 +251,7 @@
         var inputData = typeof e.data === 'string' ? e.data : self._pendingInputData;
         self._pendingInputType = null;
         self._pendingInputData = null;
-        if (self.composing) self.markChanged();
-        else self.finishRichInput(view, richInputHistory(inputType), inputData);
+        self.finishRichInput(view, inputHistory(inputType), inputData);
       }
     });
 

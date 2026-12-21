@@ -27,6 +27,24 @@ function ok(name, cond, extra) { if (cond) pass++; else fails.push(name + (extra
 function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want ' + JSON.stringify(b)); }
 
 {
+  const {parseMathRaw,buildMathRaw,parseCodeRaw,buildCodeRaw} = MF.blockSyntax;
+  for (const [raw,body,expected] of [
+    ['  $$x$$  ','x','  $$y$$  '],
+    ['  $$ \n x\n  $$\t',' x','  $$ \ny\n  $$\t'],
+    ['$$\n$$','','$$\ny\n$$'],
+    ['$$\n\n$$','','$$\ny\n$$'],
+    ['$$\nx','x','$$\ny']
+  ]) {
+    const parsed = parseMathRaw(raw);
+    eq('formula field keeps the original fences '+raw,parsed.body,body);
+    eq('unchanged formula round trips '+raw,buildMathRaw(parsed,body),raw);
+    eq('formula edit touches only its body '+raw,buildMathRaw(parsed,'y'),expected);
+  }
+  const code = '  ~~~~  js\t  \nabc\n ~~~~~ ';
+  eq('language change leaves spacing intact',buildCodeRaw(parseCodeRaw(code),'abc','ts'),code.replace('js','ts'));
+}
+
+{
   const {coverage,textMap}=MF.containers;
   const raw='> - 甲\r\n> - [X]  乙\n>\r\n> | 列 |\n> | --- |\r\n> | 值 |\n>\n> ~~~\n> 代码\n> ~~~';
   const map=textMap(MF.lex(raw).blocks[0],raw,{});
@@ -1742,12 +1760,12 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   const entry = (text, structure = 'P') => ({ html: structure + ':' + text, text, structure, caret: null });
   editor.activeView = () => view;
   const history = { idx: 0, entries: [entry('')], pos: 0, lastAt: 0, lastKind: null };
-  editor._richHistory = history;
+  editor._draftHistory = history;
   let nextEntry;
   editor.captureRichSnapshot = () => nextEntry;
   const record = (text, kind = 'insert', structure = 'P', forceNew = false) => {
     nextEntry = entry(text, structure);
-    editor.recordRichHistory({ kind, forceNew });
+    editor.recordDraftHistory({ kind, forceNew });
   };
   const originalNow = Date.now;
   let now = 1000;
@@ -1798,7 +1816,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   }
   ok('MF.App and MF.Editor expose modular prototypes cleanly',
     typeof shell.MF.App === 'function' && typeof shell.MF.App.prototype.applyBatchReplace === 'function' &&
-    typeof shell.MF.App.prototype.destroy === 'function' && typeof MF.Editor.prototype.applyRichHistory === 'function' &&
+    typeof shell.MF.App.prototype.destroy === 'function' && typeof MF.Editor.prototype.applyDraftHistory === 'function' &&
     typeof MF.Editor.prototype.extractDocSelectionPayload === 'function' && typeof MF.Editor.prototype.handleTableAction === 'function' &&
     typeof MF.Editor.computePasteSpaces === 'function');
   eq('DocumentModel exposes blockCount', typeof MF.DocumentModel.prototype.blockCount, 'function');

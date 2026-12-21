@@ -339,7 +339,7 @@ test('source draft survives a rejected, throwing or composing commit', () => {
     let calls = 0;
     const editor = Object.assign(Object.create(MF.Editor.prototype), {
       editing: 0, rich: false, changed: true, composing: mode === 'composing',
-      _rawHistoryStart: { value: 'Original' },
+      _draftHistory: { raw:{source:'Original'} },
       ui: { toast() {} },
       viewport: { getMountedElement: () => el },
       doc: {
@@ -356,7 +356,7 @@ test('source draft survives a rejected, throwing or composing commit', () => {
     assert.equal(input.value, 'Draft');
     assert.equal(editor.editing, 0);
     assert.equal(editor.changed, true);
-    assert.equal(editor._rawHistoryStart.value, 'Original');
+    assert.equal(editor._draftHistory.raw.source, 'Original');
   }
 });
 

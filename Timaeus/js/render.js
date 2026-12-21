@@ -253,7 +253,7 @@
   }
 
   function mathBody(li, b) {
-    return MF.blockText(li, b).replace(/^\s*\$\$|\$\$\s*$/g, '').trim();
+    return MF.blockSyntax.parseMathRaw(MF.blockText(li,b)).body.trim();
   }
 
   function renderFrontmatter(li, b, opts) {

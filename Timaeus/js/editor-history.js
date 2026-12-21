@@ -7,7 +7,7 @@
   var MF = global.MF;
   var Editor = MF && MF.Editor;
   if (!Editor) return;
-  const {STRUCTURAL_HISTORY,RICH_HISTORY_LIMIT,RICH_HISTORY_SKIP,RICH_FIXED_CONTENT} = MF.editSession;
+  const {STRUCTURAL_HISTORY,DRAFT_HISTORY_LIMIT,RICH_HISTORY_SKIP,RICH_FIXED_CONTENT} = MF.editSession;
   const {cleanDelimiterVal,clearMarkerDefaults} = MF.markers;
   const {restoreSelectionPoints,visibleTextLength} = MF.editContent;
 
@@ -59,9 +59,12 @@
       const old = previous.children[i];
       return node.at === old.at && node.tag === old.tag && node.slot === old.slot && sameArray(node.attrs,old.attrs);
     });
-    const layout = same ? previous : {children,base:values};
+    return snapshotFields(same ? previous : {children,base:values},values,size);
+  }
+
+  function snapshotFields(layout,values,size) {
     const edits = [];
-    if (same) for (let i = 0; i < values.length; i++) {
+    if (layout.base !== values) for (let i = 0; i < values.length; i++) {
       if (values[i] !== layout.base[i]) edits.push({slot:i,...difference(layout.base[i],values[i])});
     }
     return {layout,edits,size};
@@ -107,16 +110,50 @@
     } else root.innerHTML = entry.html;
   }
 
+  function history(idx,first) {
+    return {idx,entries:[first],pos:0,lastAt:0,lastKind:null};
+  }
+
   Editor.prototype.startRichHistory = function (idx,view) {
     const first = this.captureRichSnapshot(view);
     // A cursor movement without a DOM change needs only logical points.
     // takeRecords also sees mutations in the current input event, before
     // the observer's microtask. Actual writes always capture fresh content.
-    this._richHistory?.observer?.disconnect();
-    const hist = this._richHistory = {idx,entries:[first],pos:0,lastAt:0,lastKind:null};
+    this._draftHistory?.observer?.disconnect();
+    const hist = this._draftHistory = history(idx,first);
     if (!global.MutationObserver) return;
     hist.observer = new global.MutationObserver(() => { hist.dirty = true; });
     hist.observer.observe(view,{subtree:true,childList:true,characterData:true,attributes:true});
+  };
+
+  // A code block has two fields, body and language. A formula or raw source
+  // has one. They use the same text slots and branch rules as rich drafts.
+  function fieldCaret(input) {
+    return {kind:'field',language:input.classList.contains('mf-lang-input'),
+      start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection};
+  }
+
+  function fieldEntry(editor,el,target,layout) {
+    const input = editor.rawHistoryInput(el), values = [input.value];
+    const language = el.querySelector('.mf-lang-input');
+    if (language) values.push(language.value);
+    return {...snapshotFields(layout || {base:values},values,input.value.length),
+      caret:fieldCaret(target || input),trailing:input._mfHadTrailingSameLine};
+  }
+
+  Editor.prototype.startFieldHistory = function (idx,el,ta) {
+    const first = fieldEntry(this,el);
+    const hist = this._draftHistory = history(idx,first);
+    hist.raw = {source:ta.value,base:first.layout.base,code:el.querySelector('.mf-code-editor')?._parsed,
+      math:el.querySelector('.mf-math-editor')?._parsed};
+  };
+
+  Editor.prototype.syncFieldCaret = function (target) {
+    const hist = this._draftHistory;
+    if (!hist?.raw || this.composing || this._applyingHistory || !target?.matches('textarea,.mf-lang-input')) return;
+    const entry = hist.entries[hist.pos], caret = fieldCaret(target);
+    if (!sameCaret(entry.caret,caret)) hist.lastKind = null;
+    entry.caret = caret;
   };
 
   // HTML serialization joins adjacent text nodes and drops empty ones. Use the
@@ -340,9 +377,11 @@
       !!a.placeholder === !!b.placeholder && sameArray(a.path, b.path);
   }
 
-  function sameRichCaret(a, b) {
+  function sameCaret(a, b) {
     if (a === b) return true;
     if (!a || !b || a.kind !== b.kind) return false;
+    if (a.kind === 'field') return a.language === b.language && a.start === b.start &&
+      a.end === b.end && a.direction === b.direction;
     if (a.kind === 'delimiter') {
       return a.role === b.role && a.offset === b.offset && a.focusOffset === b.focusOffset &&
         sameArray(a.ownerPath, b.ownerPath) && sameRichPoint(a.anchor, b.anchor) && sameRichPoint(a.focus, b.focus);
@@ -351,8 +390,8 @@
   }
 
   Editor.prototype.syncRichHistoryCaret = function (view) {
-    var hist = this._richHistory;
-    if (!view || !hist || hist.idx !== this.editing || this._applyingRichHistory || this.composing) return;
+    var hist = this._draftHistory;
+    if (!view || !hist || hist.raw || hist.idx !== this.editing || this._applyingHistory || this.composing) return;
     var entry = hist.entries[hist.pos];
     if (view !== this.activeView()) return;
     if (!hist.observer || hist.dirty || hist.observer.takeRecords().length) {
@@ -362,7 +401,7 @@
     }
     var caret = this.captureRichCaret(view);
     if (!caret) return;
-    if (hist.lastKind && !sameRichCaret(entry.caret, caret)) hist.lastKind = null;
+    if (hist.lastKind && !sameCaret(entry.caret, caret)) hist.lastKind = null;
     entry.caret = caret;
   };
 
@@ -382,17 +421,18 @@
     return /[\s\p{P}]/u.test(before.slice(from,to)+insert);
   }
 
-  Editor.prototype.recordRichHistory = function (opts) {
-    var hist = this._richHistory;
-    if (!hist || hist.idx !== this.editing || this._applyingRichHistory || this.composing) return;
-    var view = this.activeView();
+  Editor.prototype.recordDraftHistory = function (opts,field) {
+    var hist = this._draftHistory;
+    if (!hist || hist.idx !== this.editing || this._applyingHistory || this.composing) return;
+    var view = hist.raw ? this.editTarget()?.el : this.activeView();
     if (!view) return;
     opts = opts || STRUCTURAL_HISTORY;
-    const cur = hist.entries[hist.pos], snap = this.captureRichSnapshot(view,cur.layout);
+    const cur = hist.entries[hist.pos];
+    const snap = hist.raw ? fieldEntry(this,view,field,cur.layout) : this.captureRichSnapshot(view,cur.layout);
     hist.observer?.takeRecords();
     hist.dirty = false;
     if (sameContent(hist,cur,snap)) {
-      if (snap.caret && !sameRichCaret(cur.caret, snap.caret)) {
+      if (snap.caret && !sameCaret(cur.caret, snap.caret)) {
         cur.caret = snap.caret;
         hist.lastKind = null;
       }
@@ -415,7 +455,7 @@
     } else {
       hist.entries.push(snap);
       hist.pos++;
-      if (hist.entries.length > RICH_HISTORY_LIMIT) {
+      if (hist.entries.length > DRAFT_HISTORY_LIMIT) {
         hist.entries.splice(1, 1);
         hist.pos--;
       }
@@ -426,35 +466,64 @@
 
 
   Editor.prototype.canUndo = function () {
-    if (!this.rich) return true;
-    return !!((this._richHistory && this._richHistory.pos > 0) || this.doc.canUndo());
+    if (!this._draftHistory) return true;
+    return !!((this._draftHistory && this._draftHistory.pos > 0) || this.doc.canUndo());
   };
 
   Editor.prototype.canRedo = function () {
-    if (!this.rich) return true;
-    var hist = this._richHistory;
+    if (!this._draftHistory) return true;
+    var hist = this._draftHistory;
     return !!((hist && hist.pos < hist.entries.length - 1) || (!this.changed && this.doc.canRedo()));
   };
 
-  Editor.prototype.applyRichHistory = function (command) {
-    var idx = this.editing;
-    var hist = this._richHistory;
-    var view = this.activeView();
-    if (!hist || hist.idx !== idx || !view || this.composing) return false;
+  Editor.prototype.applyDraftHistory = function (command) {
+    const active = this.editTarget(), hist = this._draftHistory;
+    if (!active || this.composing) return false;
+    const {idx,el,view} = active;
+    if (el.classList.contains('mf-refdef-widget-editing')) return this.applyRefDefHistory(el,command);
+    if (!hist || hist.idx !== idx) return false;
     var next = hist.pos + (command === 'undo' ? -1 : 1);
     if (next < 0 || next >= hist.entries.length) {
       if (this.changed || !(command === 'undo' ? this.doc.canUndo() : this.doc.canRedo())) return false;
-      this.exitRichInPlace(this.viewport.getMountedElement(idx), view);
+      if (hist.raw) {
+        if (!this.commit(false)) return false;
+      } else this.exitRichInPlace(el,view);
       return this.doc[command]();
     }
 
-    this.syncRichHistoryCaret(view);
+    if (!hist.raw) this.syncRichHistoryCaret(view);
     this._draftRevision++;
     hist.pos = next;
     hist.lastKind = null;
     this._pendingInputType = null;
-    var entry = hist.entries[next];
-    this._applyingRichHistory = true;
+    const entry = hist.entries[next];
+    if (hist.raw) {
+      const input = this.rawHistoryInput(el), values = fieldValues(entry);
+      const language = el.querySelector('.mf-lang-input');
+      this._applyingHistory = true;
+      try {
+        input.value = values[0];
+        input._mfHadTrailingSameLine = entry.trailing;
+        if (language) language.value = values[1];
+        if (input === active.ta) this.onRawSrcInput(input);
+        else this.onWidgetInput(input);
+        this.restoreFieldCaret(el,entry.caret);
+        this.viewport.invalidate(idx);
+      } finally {
+        this._applyingHistory = false;
+      }
+    } else this.restoreRichEntry(view,entry);
+    this.changed = next !== 0;
+    this.window.onDirtyChange();
+    this.window.scheduleAutoSave();
+    return true;
+  };
+
+  // IME cancellation restores the current entry without moving the history
+  // cursor. Undo and redo choose a different entry and own the dirty flag.
+  Editor.prototype.restoreRichEntry = function (view,entry,focus = true) {
+    const idx = this.editing, hist = this._draftHistory;
+    this._applyingHistory = true;
     try {
       this.updateInlineMarkers(null, []);
       this.removeTableTools(view);
@@ -465,36 +534,43 @@
       if (this.prepareComments) this.prepareComments(view);
       this.prepareQuoteMarkers(view);
       this.syncEmptyBlockState(idx, view);
-      view.focus({ preventScroll: true });
-      this.suppressMarkers = false;
-      this.restoreRichCaret(view, entry.caret);
-      this.updateContext();
+      if (focus) {
+        view.focus({ preventScroll: true });
+        this.suppressMarkers = false;
+        this.restoreRichCaret(view, entry.caret);
+        this.updateContext();
+      }
       this.updateFloatingTableTools();
       this.viewport.invalidate(idx);
     } finally {
-      this._applyingRichHistory = false;
+      this._applyingHistory = false;
     }
-    this.changed = next !== 0;
-    this.window.onDirtyChange();
-    this.window.scheduleAutoSave();
-    return true;
   };
 
   Editor.prototype.rawHistoryInput = function (el) {
     return el && (el.querySelector('.mf-code-area, .mf-math-area') || el.querySelector('.mf-src'));
   };
 
+  Editor.prototype.restoreFieldCaret = function (el,point) {
+    const input = point.language ? el?.querySelector('.mf-lang-input') : this.rawHistoryInput(el);
+    if (!input) return;
+    input.focus({preventScroll:true});
+    input.setSelectionRange(point.start,point.end,point.direction);
+    this.ensureCaretVisible();
+  };
+
   // Store logical points only. DOM nodes and view HTML must not escape a session.
   Editor.prototype.structuralCaret = function (pos) {
-    const hist = this._richHistory;
-    if (!this.rich && this._rawHistoryStart && this.editing >= 0) {
-      const active = this.editTarget(), input = active && this.rawHistoryInput(active.el);
-      if (input && active.b.type !== 'refdef') {
-        return {id:active.b.id, input:active.b.type, start:input.selectionStart,
-          end:input.selectionEnd, direction:input.selectionDirection};
-      }
-    }
+    const hist = this._draftHistory;
     if (hist?.idx !== this.editing) return;
+    if (hist.raw) {
+      const active = this.editTarget();
+      if (!active) return;
+      const {el,b} = active;
+      const current = el.contains(document.activeElement) && document.activeElement.matches('textarea,.mf-lang-input');
+      const caret = pos != null ? hist.entries[pos].caret : fieldCaret(current ? document.activeElement : this.rawHistoryInput(el));
+      return {id:b.id,input:b.type,...caret};
+    }
     return {id:this.doc.getBlock(this.editing).id, caret:hist.entries[pos ?? hist.pos].caret, eol:this._editEol};
   };
 
@@ -512,9 +588,7 @@
     if (point.input) {
       if (block?.type !== point.input || this.isRichBlock(block) || this.ui.getMode() === 'source') return;
       this.enterKeepingScroll(idx,{atStart:true});
-      const input = this.rawHistoryInput(this.viewport.getMountedElement(idx));
-      input?.setSelectionRange(point.start,point.end,point.direction);
-      this.ensureCaretVisible();
+      this.restoreFieldCaret(this.viewport.getMountedElement(idx),point);
       return;
     }
     if (!this.isRichBlock(block)) return;
@@ -532,10 +606,16 @@
       if (!redo && !entry.structural && !hist.entries[i+1].structural) continue;
       budget -= entry.size ?? (entry.plain ? textOf(hist,entry).length : entry.html.length);
       if (budget < 0) break;
-      const template = document.createElement('template');
-      if (entry.html != null) template.innerHTML = entry.html;
-      else restoreEntry(template.content,hist,entry);
-      const {newRaw} = editor.readRichDraft(hist.idx,b,template.content);
+      let newRaw;
+      if (hist.raw) {
+        const value = editor.fieldSource(hist.raw,...fieldValues(entry));
+        newRaw = editor.readEdit(hist.idx,b,null,{value,_mfHadTrailingSameLine:entry.trailing},false,true).newRaw;
+      } else {
+        const template = document.createElement('template');
+        if (entry.html != null) template.innerHTML = entry.html;
+        else restoreEntry(template.content,hist,entry);
+        newRaw = editor.readRichDraft(hist.idx,b,template.content).newRaw;
+      }
       if (newRaw) steps.push({text:newRaw,caret:editor.structuralCaret(i)});
       else if (redo) break;
     }
@@ -543,7 +623,7 @@
   }
 
   Editor.prototype.retainDraftRedo = function () {
-    const hist = this._richHistory;
+    const hist = this._draftHistory;
     if (this.changed || !hist || hist.pos || hist.entries.length < 2 || hist.idx !== this.editing) return;
     const b = this.doc.getBlock(hist.idx);
     if (!b || b.empty) return;
@@ -551,8 +631,8 @@
   };
 
   Editor.prototype.historyBeforeWrite = function (includeCurrent, draft) {
-    const hist = this._richHistory, idx = this.editing, b = this.doc.getBlock(idx);
-    if (!this.changed || !this.rich || !hist?.pos || hist.idx !== idx || !b || b.empty) return;
+    const hist = this._draftHistory, idx = this.editing, b = this.doc.getBlock(idx);
+    if (!this.changed || !hist?.pos || hist.idx !== idx || !b || b.empty) return;
     const steps = draftSteps(this,hist,b,false);
     if (includeCurrent) {
       const text = (draft || this.snapshotEdit())?.text;
@@ -561,35 +641,5 @@
     return {id:b.id,steps,initial:this.structuralCaret(0),last:includeCurrent ? null : this.structuralCaret()};
   };
 
-  Editor.prototype.nativeHistory = function (command) {
-    if (this.editing < 0 || this.composing) return false;
-    if (this.rich) return this.applyRichHistory(command);
-    var el = this.viewport.getMountedElement(this.editing);
-    if (el && el.classList.contains('mf-refdef-widget-editing') && this.applyRefDefHistory) {
-      return this.applyRefDefHistory(el, command);
-    }
-    var ta = this.rawHistoryInput(el);
-    if (!ta) return false;
-    var before = ta.value;
-    ta.focus({ preventScroll: true });
-    document.execCommand(command);
-    if (ta.value === before) {
-      if (this.changed || !(command === 'undo' ? this.doc.canUndo() : this.doc.canRedo()) || !this.commit(false)) return false;
-      ta.blur();
-      return this.doc[command]();
-    }
-    var initial = this._rawHistoryStart;
-    var language = el.querySelector('.mf-lang-input');
-    if (initial && ta.value === initial.value && (language && language.value) === initial.language) {
-      var source = el.querySelector('.mf-src');
-      if (source && source !== ta) source.value = initial.source;
-      this.changed = false;
-      this.window.onDirtyChange();
-      this.window.scheduleAutoSave();
-    } else {
-      this.ui.updateChrome();
-    }
-    return true;
-  };
 
 })(typeof window !== 'undefined' ? window : globalThis);

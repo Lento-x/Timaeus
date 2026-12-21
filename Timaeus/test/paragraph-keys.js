@@ -56,7 +56,7 @@ module.exports = async function ({run,sendKey,rec}) {
     await call(() => { const e = window.__app.editor; e.syncRichHistoryCaret(e.activeView()); });
     await type();
     const edit = await call(() => {
-      const h = window.__app.editor._richHistory, last = h.entries[h.pos];
+      const h = window.__app.editor._draftHistory, last = h.entries[h.pos];
       return {layout:!!last.layout && last.layout === h.entries[0].layout,
         stored:'html' in last || 'text' in last,edits:last.edits};
     });
@@ -161,7 +161,7 @@ module.exports = async function ({run,sendKey,rec}) {
   await call(() => { const e = window.__app.editor; e.syncRichHistoryCaret(e.activeView()); });
   await type();
   const delta = await call(() => {
-    const e = window.__app.editor, item = e._richHistory.entries.at(-1);
+    const e = window.__app.editor, item = e._draftHistory.entries.at(-1);
     return {plain:item.plain,full:'text' in item || 'html' in item,
       from:item.change?.from,to:item.change?.to,length:item.change?.insert.length,
       dom:e.activeView().innerHTML.slice(0,48)};

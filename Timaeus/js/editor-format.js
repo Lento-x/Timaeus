@@ -1015,6 +1015,7 @@
   };
 
   Editor.prototype.replaceRawSelection = function (ta, text, start, end) {
+    this.syncFieldCaret(ta);
     ta.setRangeText(text, start, end, 'end');
     try { ta.focus({ preventScroll: true }); } catch (_) { ta.focus(); }
     this.autoGrow(ta);
@@ -1025,6 +1026,7 @@
     var el = !input && this.viewport.getMountedElement(this.editing);
     var ta = input || (el && (el.querySelector('.mf-code-area') || el.querySelector('.mf-math-area') || el.querySelector('.mf-src')));
     if (!ta) return false;
+    this.syncFieldCaret(ta);
     if (kind === 'indent' || kind === 'outdent') {
       this.indentOutdent(ta, kind === 'outdent');
       return true;
@@ -1068,14 +1070,7 @@
   Editor.prototype.applySourceChange = function (ta, change) {
     const { from, to, value, start, end } = change;
     const direction = ta.selectionDirection;
-    // Keep the native undo stack of an active code/source field.
-    if (ta === document.activeElement) {
-      ta.setSelectionRange(from, to);
-      if (document.execCommand('insertText', false, value)) {
-        ta.setSelectionRange(start, end, direction);
-        return;
-      }
-    }
+    this.syncFieldCaret(ta);
     ta.setRangeText(value, from, to, 'end');
     ta.setSelectionRange(start, end, direction);
     ta.dispatchEvent(new Event('input', { bubbles: true }));

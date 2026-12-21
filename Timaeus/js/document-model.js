@@ -498,6 +498,15 @@
     return change;
   };
 
+  // An intermediate fence, HTML terminator or reference can temporarily
+  // absorb a neighbour. Only keep steps which still stand on their own.
+  DocumentModel.prototype._isolatedDraft = function (idx,original,text) {
+    const plan = this._parseReplacement(idx,1,text);
+    if (plan.idx !== idx || plan.count !== 1 || plan.blocks.length !== 1 ||
+        plan.blocks[0].type !== original.type || plan.blocks[0].raw !== text) return null;
+    return {...plan.blocks[0],id:original.id};
+  };
+
   DocumentModel.prototype.retainDraftRedo = function (idx,id,initial,steps) {
     let previous = this.blocks[idx];
     if (!previous || previous.id !== id || previous.empty || !steps.length) return false;
@@ -506,10 +515,8 @@
     let before = initial;
     for (const {text,caret} of steps) {
       if (!text || text === MF.blockText(this.li,previous)) continue;
-      const plan = this._parseReplacement(idx,1,text);
-      if (plan.idx !== idx || plan.count !== 1 || plan.blocks.length !== 1 ||
-          plan.blocks[0].type !== previous.type || plan.blocks[0].raw !== text) break;
-      const next = {...plan.blocks[0],id};
+      const next = this._isolatedDraft(idx,previous,text);
+      if (!next) break;
       const op = this._historyChange(idx,[previous],[next],patchAt);
       op.carets = {before,after:caret};
       pending.push(op);
@@ -563,11 +570,17 @@
     for (const draft of history.steps) {
       const raw = typeof draft === 'string' ? draft : draft.text;
       if (!raw || raw === previous || raw.endsWith('\n') !== previous.endsWith('\n')) continue;
-      const parsed = MF.relex(raw,original.start,false,this.syntax);
-      if (parsed.length !== 1 || parsed[0].raw !== raw || parsed[0].type === 'blank' ||
-          !/^(paragraph|heading|list|quote|table|footnote)$/.test(parsed[0].type)) continue;
       const next = change.beforeBlocks.slice();
-      next[at] = {...parsed[0],id:original.id};
+      if (draft.caret?.input) {
+        if (change.beforeCount !== 1 || change.afterCount !== 1) continue;
+        next[at] = this._isolatedDraft(receipt.idx,original,raw);
+        if (!next[at]) continue;
+      } else {
+        const parsed = MF.relex(raw,original.start,false,this.syntax);
+        if (parsed.length !== 1 || parsed[0].raw !== raw ||
+            !/^(paragraph|heading|list|quote|table|footnote)$/.test(parsed[0].type)) continue;
+        next[at] = {...parsed[0],id:original.id};
+      }
       if (next.length === change.afterCount && next.every((b,i) => sameBlock(this.li,b,change.afterBlocks[i]))) continue;
       const step = Object.defineProperties({},Object.getOwnPropertyDescriptors(change));
       step.afterBlocks = next;

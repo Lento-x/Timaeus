@@ -86,14 +86,13 @@
         if (!this.active || this.loading) return;
         changes = changes.filter(change => change.origin !== REPLAY);
         if (!changes.length) return;
-        this.reading = false;
-        this.clearHits();
-        this.record(changes,cm.historySize().undo,this.before,bookmark(cm));
+        if (this.composing) {
+          for (const change of changes) appendChange(this.preedit.changes,change);
+          this.before = null;
+          return;
+        }
+        this.accept(changes,cm.historySize().undo,this.before);
         this.before = null;
-        app.syncDirty();
-        app.updateTitle();
-        app.scheduleAutoSave();
-        this.schedule();
       });
       cm.on('cursorActivity', () => {
         if (!this.active || this.loading) return;
@@ -116,13 +115,33 @@
       });
       const input = cm.getInputField();
       input.addEventListener('compositionstart', () => {
+        if (this.composing || !this.active) return;
         cm.changeGeneration(true);
+        this.preedit = {before:bookmark(cm),changes:[],reading:this.reading};
         this.composing = true;
       });
-      input.addEventListener('compositionend', () => {
+      input.addEventListener('compositionend', e => {
+        if (!this.composing) return;
+        const {changes,before,reading} = this.preedit;
+        this.preedit = null;
         this.composing = false;
+        this.before = null;
+        if (e.data === '') {
+          // CodeMirror has already deleted the old selection. Invert only
+          // the IME changes, preserving pending work and the redo branch.
+          cm.operation(() => {
+            for (const change of changes.reverse()) {
+              cm.replaceRange(change.removed,change.from,CodeMirror.changeEnd(change),REPLAY);
+            }
+            cm.setSelections(before.source,before.primary,{scroll:false});
+          });
+          this.reading = reading;
+          this.schedule();
+          app._resumeAutoSave();
+        } else if (changes.length) {
+          this.accept(changes,cm.historySize().undo,before);
+        }
         cm.changeGeneration(true);
-        this.schedule();
       });
       new ResizeObserver(() => { if (this.active) cm.refresh(); }).observe(root);
     }
@@ -140,10 +159,19 @@
     }
     get active() { return this.app.mode === 'source'; }
     get pending() { return !!this.steps?.length; }
+    accept(changes,depth,before) {
+      this.reading = false;
+      this.clearHits();
+      this.record(changes,depth,before,bookmark(this.cm));
+      this.app.syncDirty();
+      this.app.updateTitle();
+      this.app.scheduleAutoSave();
+      this.schedule();
+    }
     record(changes,depth,before,after) {
       // Use CodeMirror's grouping except for inserted line breaks. Enter
       // stands alone, typing over a multiline selection still forms a word.
-      const boundary = !this.composing && changes.some(c => c.text.length > 1);
+      const boundary = changes.some(c => c.text.length > 1);
       let step = this.steps.at(-1);
       if (!step || step.depth !== depth || boundary) {
         step = {depth,changes:[],carets:{before}};

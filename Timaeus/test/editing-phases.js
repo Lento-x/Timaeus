@@ -135,12 +135,12 @@ module.exports = async function ({run,sendKey,rec}) {
   await sendKey('Backspace');
   const failure=await call(()=>{
     const a=window.__app,e=a.editor,merge=e.doc.mergeBlocks;
-    const view=e.activeView(),pos=e._richHistory.pos,s=getSelection(),node=s.anchorNode,offset=s.anchorOffset;
+    const view=e.activeView(),pos=e._draftHistory.pos,s=getSelection(),node=s.anchorNode,offset=s.anchorOffset;
     let tried=false;
     e.doc.mergeBlocks=()=>{tried=true;return -1;};
     try {view.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true}));}
     finally {e.doc.mergeBlocks=merge;}
-    return {tried,kept:view===e.activeView() && e._richHistory?.pos===pos && node===s.anchorNode && offset===s.anchorOffset,
+    return {tried,kept:view===e.activeView() && e._draftHistory?.pos===pos && node===s.anchorNode && offset===s.anchorOffset,
       model:e.doc.getBlockText(0),draft:e.snapshotEdit()?.text};
   });
   rec('rejected exit retains pending checkbox and text history',failure.tried && failure.kept &&

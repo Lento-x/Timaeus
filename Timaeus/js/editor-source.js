@@ -457,8 +457,8 @@
     return false;
   };
 
-  Editor.prototype.onRawSrcInput = function (ta) {
-    var clamped = this.enforceRawSrcBoundary(ta);
+  Editor.prototype.onRawSrcInput = function (ta,opts) {
+    this.enforceRawSrcBoundary(ta);
     this.autoGrow(ta);
     var el = ta.closest('.mf-block');
     if (el) {
@@ -473,7 +473,7 @@
       }
       var mathBox = el.querySelector('.mf-math-editor');
       if (mathBox) {
-        const mBody = MF.blockSyntax.mathSource(ta.value);
+        const mBody = MF.blockSyntax.parseMathRaw(ta.value).body;
         mathBox.querySelector('.mf-math-area').value = mBody;
         this.refreshMathPreview(el, mBody);
       }
@@ -481,15 +481,7 @@
     var i = this.blockIndexFrom(ta);
     if (i >= 0) {
       if (i !== this.editing) this.viewport.invalidate(i);
-      if (clamped && this._rawHistoryStart && ta.value === this._rawHistoryStart.source) {
-        if (this.changed) {
-          this.changed = false;
-          if (this.window && this.window.onDirtyChange) this.window.onDirtyChange();
-        }
-        this.viewport.invalidate(i);
-        return;
-      }
-      this.markChanged();
+      this.markChanged(opts,ta);
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
