@@ -17,10 +17,11 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
     ['math out','.katex',false,'$x+y$尾','$x+y$¦'],
     ['nested','em',true,'**王_先生_**尾','**王_先生¦_**'],
   ];
-  const start = (raw,selector,inside,options={})=>call(async (raw,selector,inside,{local,forward})=>{
+  const start = (raw,selector,inside,options={})=>call(async (raw,selector,inside,{local,forward,file,offscreen})=>{
     const a=window.__app,e=a.editor;
     a.setMode('live');
-    await a.openText(raw,'行内边界.md',null);
+    if (file) await a.openDoc(await PF.read(file));
+    else await a.openText(raw,'行内边界.md',null);
     const root=e.docBlockRoot(0,a.renderOpts());
     const el=root.querySelector('p '+selector);
     if (!el) throw new Error('Missing '+selector);
@@ -38,6 +39,12 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
     const end={blockIdx:i,blockId:a.blocks[i].id,charOffset:5};
     a.dom.scroller.focus({preventScroll:true});
     e.showSelection(start,end,!forward);
+    if (offscreen) {
+      a.virt.scrollToIndex(Math.floor(i/2),'center');
+      a.virt.render(true);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      return !a.virt.getMountedElement(0) && !a.virt.getMountedElement(i);
+    }
   },raw,selector,inside,options);
   const state=()=>call(()=>{
     const a=window.__app,e=a.editor,b=e.selectionBounds();
@@ -145,4 +152,59 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
   const literal=await state();
   rec('inline edge plain paste into code stays literal',
     literal.raw===prefix+'`a * + _中`'+end+def,literal);
+
+  const fs=require('node:fs'), path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(require('electron').app.getPath('userData'),'inline-'));
+  const file=path.join(dir,'边界.md');
+  const url="](  <./附录%20一.md>  '出处'  )";
+  const gap=Array.from({length:240},(_,i)=>'中间第'+(i+1)+'段。').join('\n\n');
+  const first=prefix+bold+more+'[附录';
+  const raw=(first+url+note+body.replace('## 下一节',gap+'\n\n## 下一节')+def).replaceAll('\n','\r\n');
+  const expected=first+'中'+url+end+def.replaceAll('\n','\r\n');
+  fs.writeFileSync(file,'\uFEFF'+raw);
+  const detached=await start(raw,'a',true,{file,offscreen:true});
+  await sendKey('Delete');
+  await sendChars('中');
+  const typed=await state();
+  await undo(); await undo();
+  const original=await state();
+  await redo(); await redo();
+  const saved=await run('window.__app.save()');
+  const equal=fs.readFileSync(file).equals(Buffer.from('\uFEFF'+expected));
+  const reopened=await call(async file=>{
+    const a=window.__app;
+    await a.openDoc(await PF.read(file));
+    const el=a.dom.content.querySelector('p a');
+    return {raw:a.serialize(),label:el?.textContent,title:el?.title};
+  },file);
+  rec('inline edge offscreen link, replay and exact BOM save/reopen',
+    detached && typed.raw===expected && original.raw===raw && selected(original,487,first.length,5) &&
+    saved && equal && reopened.raw===expected && reopened.label==='附录中' && reopened.title==='出处',
+    {detached,typed,restored:original.pos,saved,equal,reopened});
+
+  // Exercise the real click handler but intercept opening the file.
+  const info=await call(()=>{
+    const a=window.__app,e=a.editor,el=a.dom.content.querySelector('p a');
+    const r=document.createRange();
+    r.selectNode(el);
+    const copy=e.extractCleanSelection(r,true);
+    const md=e.markdownFromSelectionRange(r,{...a.renderOpts(),hadNewline:false});
+    const open=a.openPath;
+    let target;
+    try {
+      a.openPath=async path=>{target=path;};
+      el.dispatchEvent(new MouseEvent('click',{ctrlKey:true,bubbles:true,cancelable:true}));
+    } finally { a.openPath=open; }
+    e.enter(0,{placeCaret(){getSelection().collapse(el.firstChild,1);}});
+    e.updateContext();
+    const marker=e.activeView().querySelector('.mf-delimiter-url');
+    const oldUrl=marker.textContent;
+    marker.textContent='./新版.md';
+    marker.dispatchEvent(new InputEvent('input',{bubbles:true}));
+    return {target,oldUrl,md,html:copy.html,edited:a.serialize()};
+  });
+  rec('inline edge link target for navigation, clean clipboard and explicit edits',
+    info.oldUrl==='./附录%20一.md' && info.target?.endsWith('/附录 一.md') &&
+    info.md==='[附录中'+url && !info.html.includes('data-mf-link-source') &&
+    info.html.includes('href="file:') && info.edited===expected.replace('./附录%20一.md','./新版.md'),info);
 };

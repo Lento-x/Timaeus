@@ -468,6 +468,19 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('raw amp escaped', I.render('a & b'), 'a &amp; b');
   eq('link', I.render('[t](http://e.com)'),
      '<a class="mf-link" href="http://e.com" target="_blank" rel="noopener noreferrer">t</a>');
+  const localLink = {live:true,baseUrl:'file:///D:/books/'};
+  const relative = '[附录](./附录%20一.md)';
+  const resolvedHref = 'href="file:///D:/books/附录%20一.md"';
+  const liveLink = I.render(relative,localLink);
+  ok('resolved target and written target are independent',
+    liveLink.includes(resolvedHref) && liveLink.includes('data-mf-link-source="(./附录%20一.md)"'));
+  for (const key of ['forClipboard','forExport']) {
+    const html = I.render(relative,{...localLink,[key]:true});
+    ok('resolved link without source metadata '+key,
+      html.includes(resolvedHref) && !html.includes('data-mf-link-source'));
+  }
+  ok('reference links retain their own target rules',
+    !I.render('[附录][a]',{...localLink,refs:{a:{url:'./附录.md'}}}).includes('data-mf-link-source'));
   ok('image is lazy', I.render('![a](p.png)').includes('loading="lazy"'), I.render('![a](p.png)'));
   ok('bare url autolinked', I.render('see https://e.com/x now').includes('href="https://e.com/x"'));
   eq('two-space hard break trims dead spaces', I.render('a  \nb'), 'a<br>b');
@@ -1476,6 +1489,16 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('serializer writes all reference styles without resolved data or title', refMarkdown,
     '[**details**][ Read \t ME ] ![][SNAP] ![sNaP][] ![snap] [Read ME][] [Read ME]');
   const serializeInline = node => MF.viewToMarkdown({ childNodes: [node] }, { hadNewline: false });
+  for (const [target,edited] of [
+    ['(./a.md)','(./b.md)'], ['(  <./a.md>  \'题\'  )','(  <./b.md>  \'题\'  )'],
+    ['(<>)','(<./b.md>)'], ['(./a.md  "题")','(./b.md  "题")']
+  ]) {
+    const attrs = {'data-mf-link-source':target,href:'file:///D:/a.md',title:target.includes('题')?'题':null};
+    eq('writing a link label preserves its original target '+target,
+      serializeInline(makeInlineEl('A','新',attrs)),'[新]'+target);
+    eq('only the edited URL changes '+target,
+      serializeInline(makeInlineEl('A','新',{...attrs,'data-mf-url':'./b.md'})),'[新]'+edited);
+  }
   eq('typing before a link leaves its unedited delimiters implicit',
     serializeInline(makeInlineEl('A','乙',{href:'./page','data-mf-open':'['})), '[乙](./page)');
   eq('serializer preserves original markup in a collapsed label',

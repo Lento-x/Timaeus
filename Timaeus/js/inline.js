@@ -270,7 +270,19 @@
            escapeHtml(alt) + '"' + titleAttr(title) + urlAttr + (refAttrs || '') + '>';
   }
 
-  function link(body, url, title, opts, refAttrs, emptySource) {
+  // The navigable href has already resolved "./". Keep spelling that
+  // cannot be recovered from it, including brackets and title spacing.
+  const linkTarget = /(?<prefix>\(\s*<?)(?<url>[^\s>)]*)>?(?:\s+["'](?<title>[^"']*)["'])?\s*\)/;
+  function originalLink(el) {
+    const raw = el.getAttribute('data-mf-link-source');
+    const match = raw && linkTarget.exec(raw);
+    if (!match || match[0] !== raw) return null;
+    const {prefix,url,title} = match.groups;
+    return {url,title:title || '',target:edited => edited == null ? raw :
+      prefix + edited + raw.slice(prefix.length + url.length)};
+  }
+
+  function link(body, url, title, opts, attrs, emptySource) {
     var content = render(body, Object.assign({}, opts, { inLink: true }));
     if (opts && opts.forPlainText) return content;
     var emptyAttr = '';
@@ -279,7 +291,7 @@
       emptyAttr = ' data-mf-empty-link="' + escapeHtml(label) + '"';
     }
     return '<a class="mf-link" href="' + escapeHtml(resolveUrl(url, opts)) +
-           '" target="_blank" rel="noopener noreferrer"' + titleAttr(title) + emptyAttr + (refAttrs || '') + '>' +
+           '" target="_blank" rel="noopener noreferrer"' + titleAttr(title) + emptyAttr + (attrs || '') + '>' +
            content + '</a>';
   }
 
@@ -459,9 +471,17 @@
         return renderFootnoteRef(m[1]);
       } },
 
-    { n: 'link', re: /\[([^\]]*)\]\(\s*<?([^\s>)]*)>?(?:\s+["']([^"']*)["'])?\s*\)/y,
+    { n: 'link', re: new RegExp(/\[([^\]]*)\]/.source + linkTarget.source,'y'),
       fn: function (m, src, at, opts) {
-        return link(m[1], m[2], m[3] || null, opts);
+        const {url,title} = m.groups;
+        let attrs = '';
+        if (isLiveRich(opts)) {
+          const target = m[0].slice(m[1].length+2);
+          if (target !== '('+url+')' || url.startsWith('./') || (opts.baseUrl && url.startsWith(opts.baseUrl))) {
+            attrs = ' data-mf-link-source="' + escapeHtml(target) + '"';
+          }
+        }
+        return link(m[1], url, title || null, opts, attrs);
       } },
 
     { n: 'refLink', re: /\[((?:\\[\s\S]|[^\[\]\\])*)\](?:\[((?:\\[\s\S]|[^\[\]\\])*)\])?/y, fn: reference },
@@ -707,7 +727,7 @@
 
   MF.inline = {
     formats, byTag, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
-    render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl: resolveUrl,
+    render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl: resolveUrl, originalLink,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,
     PHRASING_HTML: PHRASING_HTML, DANGEROUS: DANGEROUS, VOID_HTML: VOID_HTML,

@@ -115,7 +115,7 @@
 
     var stripAttrs = ['data-mf-prefix','data-mf-box','data-mf-number','data-mf-gap','data-mf-list-gap','data-mf-before',
       'data-mf-quote-empty','data-mf-quote-tight','data-mf-quote-source','data-mf-quote-baseline',
-      'data-mf-break', 'data-mf-inline-id', 'data-mf-open', 'data-mf-close', 'data-mf-sep', 'data-mf-ref', 'data-mf-ref-style', 'data-mf-ref-original',
+      'data-mf-break', 'data-mf-inline-id', 'data-mf-open', 'data-mf-close', 'data-mf-sep', 'data-mf-ref', 'data-mf-ref-style', 'data-mf-ref-original', 'data-mf-link-source',
       'data-mf-row', 'data-mf-delimiter', 'data-mf-fn-source', 'data-mf-fn-part', 'data-mf-fn-initial', 'data-task-at', 'data-mf-autolink', 'data-mf-url-text', 'data-mf-url-abbreviated', 'data-mf-html-source', 'data-mf-html-fallback', 'data-mf-html-kind', 'data-mf-raw-open', 'data-mf-raw-close', 'data-mf-raw-html', 'data-mf-raw-br', 'data-mf-entity', 'data-mf-empty-link', 'data-mf-empty-hashes', 'contenteditable', 'spellcheck'];
     var els = div.querySelectorAll('*');
     for (var e = 0; e < els.length; e++) {

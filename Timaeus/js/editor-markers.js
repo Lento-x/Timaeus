@@ -8,6 +8,8 @@
   Editor.prototype.linkUrl = function (anchor) {
     var custom = anchor.getAttribute('data-mf-url');
     if (custom !== null) return custom;
+    const original = MF.inline.originalLink(anchor);
+    if (original) return original.url;
     var href = anchor.getAttribute('href') || '';
     var base = this.ui.getBaseUrl() || '';
     return base && href.indexOf(base) === 0 ? href.slice(base.length) : href;

@@ -267,6 +267,10 @@
       }
       href = tablePipes(href, ctx);
       var content = inlineChildren(el, ctx);
+      const original = MF.inline.originalLink(el);
+      if (original && !isOpen && original.title === (el.getAttribute('title') || '')) {
+        return '[' + content + ']' + tablePipes(original.target(customUrl),ctx);
+      }
       if (isOpen) {
         // The editor only stores delimiters that changed. Typing beside
         // "[" can leave the other two at their implicit defaults.
