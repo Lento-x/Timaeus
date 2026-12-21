@@ -452,13 +452,29 @@
 
   /* ------------------------------- headings ----------------------------- */
 
-  function proseText(li, b) {
+  // Record only syntax that isn't represented by the live text. Paragraphs
+  // in quotes, lists and footnotes arrive here after their outer prefixes
+  // have been removed, so each level only owns its own whitespace.
+  function prose(li, b, opts) {
     const lines = MF.blockLinesT(li,b);
-    if (b.setext) lines.pop();
-    return lines.map(line => {
+    const live = inline.isLiveRich(opts);
+    const underline = b.setext ? lines.pop() : null;
+    let attrs = '', indents;
+    const text = lines.map((line,i) => {
       const {start,end} = MF.containers.proseLine(b,line);
+      if (live && b.type === 'heading' && !b.setext) {
+        const prefix = line.slice(0,start), suffix = line.slice(end);
+        if (prefix !== '#'.repeat(b.level)+' ' || suffix) {
+          attrs += ' data-mf-heading="'+esc(JSON.stringify({prefix,suffix}))+'"';
+        }
+      } else if (live && start) {
+        if (i === 0) attrs += ' data-mf-indent="'+line.slice(0,start)+'"';
+        else (indents ??= [])[i] = line.slice(0,start);
+      }
       return line.slice(start,end);
     }).join('\n');
+    if (live && underline) attrs += ' data-mf-heading="'+esc(JSON.stringify({prefix:'',suffix:'\n'+underline}))+'"';
+    return {text,attrs,options:indents ? {...opts,indents} : opts};
   }
 
   function renderFootnote(li, b, opts, depth, offsets) {
@@ -486,15 +502,16 @@
     switch (b.type) {
       case 'heading': {
         var lvl = Math.min(6, Math.max(1, b.level || 1));
-        var hText = proseText(li, b);
-        var hLiveEmpty = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText && !hText.trim());
-        var hAttrs = hLiveEmpty ? ' data-mf-empty-hashes="' + new Array(lvl + 1).join('#') + ' "' : '';
+        const {text:hText,attrs,options} = prose(li,b,opts);
+        const hLiveEmpty = inline.isLiveRich(opts) && !hText.trim();
+        const hAttrs = hLiveEmpty ? ' data-mf-empty-hashes="' + new Array(lvl + 1).join('#') + ' "' : attrs;
         return '<h' + lvl + ' class="mf-h mf-h' + lvl + (hLiveEmpty ? ' mf-h-empty' : '') + '" id="h-' + b.id + '"' + hAttrs + '>' +
-               (hLiveEmpty ? '<br>' : inline.render(hText, opts)) + '</h' + lvl + '>';
+               (hLiveEmpty ? '<br>' : inline.render(hText, options)) + '</h' + lvl + '>';
       }
       case 'paragraph': {
         if (b.empty) return '<p class="mf-p"><br></p>';
-        return '<p class="mf-p">' + inline.render(proseText(li, b), opts) + '</p>';
+        const {text,attrs,options} = prose(li,b,opts);
+        return '<p class="mf-p"'+attrs+'>' + inline.render(text, options) + '</p>';
       }
       case 'code':        return renderCode(li, b, opts, depth);
       case 'refdef':      return renderRefDef(li, b, opts);
@@ -553,10 +570,10 @@
       case 'code': return codeBody(li, b);
       case 'math': return mathBody(li, b);
       case 'frontmatter': return frontmatterBody(li, b);
-      case 'heading': return inlineText(proseText(li, b), opts);
+      case 'heading': return inlineText(prose(li,b).text, opts);
       case 'paragraph': {
         if (b.empty) return '';
-        return inlineText(proseText(li, b), opts);
+        return inlineText(prose(li,b).text, opts);
       }
       case 'footnote':
       case 'quote':

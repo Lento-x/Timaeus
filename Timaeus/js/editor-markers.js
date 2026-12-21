@@ -88,7 +88,8 @@
   }
 
   function isEntityOwner(el) {
-    return !!(el && el.nodeType === 1 && el.classList && el.classList.contains('mf-entity') && !el.classList.contains('mf-entity-zw'));
+    return !!(el && el.nodeType === 1 && el.classList && el.classList.contains('mf-entity') &&
+      !el.classList.contains('mf-entity-zw') && el.dataset.mfEntity !== '\u00a0');
   }
 
   function isHeadingOwner(el) {

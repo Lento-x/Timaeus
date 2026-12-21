@@ -46,6 +46,32 @@ test('format round trips preserve BOM, surrogate pairs and mixed line endings', 
   }
 });
 
+test('a leading character matching the signature survives a save and reopen',async t => {
+  const store = createDocumentStore();
+  const file = await fixture(t,'原稿');
+  const {version,format} = await store.readDoc(file);
+  const text = '\ufeff正文';
+  const saved = await store.writeDestination(file,text,null,{expectedVersion:version,format});
+  const reopened = await store.readDoc(file);
+  assert.equal(reopened.text,text);
+  assert.deepEqual(reopened.format,saved.format);
+  assert.deepEqual(await fs.readFile(file),Buffer.from('\ufeff'+text));
+});
+
+test('NUL-bearing input is protected on open, overwrite, and first save',async t => {
+  const store = createDocumentStore();
+  for (const hex of ['41004200','fffe000041000000','0000feff00000041','efbbbf410042','feff0000']) {
+    const bytes = Buffer.from(hex,'hex'), file = await fixture(t,bytes);
+    await assert.rejects(store.readDoc(file),/NUL/);
+    assert.equal((await store.writeDestination(file,'改写',null,{})).code,'unsupported-text');
+    assert.deepEqual(await fs.readFile(file),bytes);
+    await assert.rejects(fs.stat(file+'.new'),{code:'ENOENT'});
+    const saved = await store.writeDestination(file+'.new','甲\0乙',null,{});
+    assert.equal(saved.code,'invalid-text');
+    assert.deepEqual(await fs.readdir(path.dirname(file)),['note.md']);
+  }
+});
+
 test('a split character cannot silently turn into replacement bytes on disk',async t => {
   const store = createDocumentStore();
   for (const encoding of ['utf8','utf16le','utf16be']) {
@@ -114,6 +140,33 @@ test('same-time modifications and changes after overwrite approval conflict', as
     version = result.observedVersion;
   }
 });
+
+for (const [phase,code] of [['open','EACCES'],['writeFile','ENOSPC'],['sync','ENOSPC']]) {
+  test('temporary '+phase+' failure preserves the original and permits a clean retry',async t => {
+    const file = await fixture(t,'原稿\r\n');
+    const fsp = Object.create(fs);
+    const fail = () => { throw Object.assign(new Error(phase),{code}); };
+    fsp.open = async (name,mode) => {
+      if (mode !== 'wx') return fs.open(name,mode);
+      if (phase === 'open') fail();
+      const handle = await fs.open(name,mode);
+      handle[phase] = async () => {
+        if (phase === 'writeFile') await handle.write('半');
+        fail();
+      };
+      return handle;
+    };
+    const store = createDocumentStore({fsp});
+    const {version} = await store.readDoc(file);
+    const save = () => store.writeDestination(file,'新稿\r\n',null,{expectedVersion:version});
+    await assert.rejects(save(),{code});
+    assert.equal(await fs.readFile(file,'utf8'),'原稿\r\n');
+    assert.deepEqual(await fs.readdir(path.dirname(file)),['note.md']);
+    delete fsp.open;
+    assert.equal((await save()).error,undefined);
+    assert.equal(await fs.readFile(file,'utf8'),'新稿\r\n');
+  });
+}
 
 for (const phase of ['sync', 'retry']) {
   test('rechecks target after ' + phase + ' and removes temporary file', async t => {

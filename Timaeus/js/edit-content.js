@@ -260,7 +260,14 @@
       } else {
         for (let at = value.indexOf('\n'); at >= 0; at = value.indexOf('\n',at+1)) {
           if (--line) continue;
-          point = {node:leaf,offset:at+1};
+          // The first position of a new line belongs to the following
+          // text, outside the wrapper that preserves the soft break.
+          const wrap = leaf.parentElement;
+          if (wrap?.dataset?.mfSpacing && at+1 === value.length) {
+            const next = wrap.nextSibling;
+            point = next?.nodeType === 3 ? {node:next,offset:0} :
+              {node:wrap.parentNode,offset:Array.prototype.indexOf.call(wrap.parentNode.childNodes,wrap)+1};
+          } else point = {node:leaf,offset:at+1};
           break;
         }
       }

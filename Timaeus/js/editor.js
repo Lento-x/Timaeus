@@ -262,9 +262,6 @@
     var hadNl = !!b.hadNl || /\n$/.test(oldRaw) || (idx + 1 < this.doc.blockCount());
     const opts = {...this.ui.getRenderOpts(),hadNewline:hadNl};
     let newRaw = MF.viewToMarkdown(view, opts);
-    if (b.type === 'heading' && view.children.length === 1 && /^H[1-6]$/.test(view.firstElementChild.tagName)) {
-      newRaw = MF.blockSyntax.retainHeadingStyle(b, oldRaw, newRaw);
-    }
     if (/\r\n/.test(oldRaw)) newRaw = restoreRawSeparators(oldRaw, rawBody(newRaw));
     else if (!oldRaw.includes('\n')) {
       var eol = this._editEol;

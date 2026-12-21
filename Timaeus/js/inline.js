@@ -428,10 +428,9 @@
         return isLiveRich(opts) ? '<span class="mf-escape">' + ch + '</span>' : ch;
       } },
 
-    { n: 'hardbr', re: /\\[ \t]*\n/y, trim: true,
-      fn: function (m, src, at, opts) { return isLiveRich(opts) ? '<br data-mf-break="slash">' : '<br>'; } },
+    { n: 'hardbr', re: /\\[ \t]*\n/y, break: true },
 
-    { n: 'entity', re: /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/y,
+    { n: 'entity', re: /\u00a0|&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/y,
       fn: function (m, src, at, opts) {
         var raw = m[0];
         if (!isLiveRich(opts)) return raw;
@@ -515,13 +514,7 @@
     { n: 'mark', re: paired(/==/),
       fn: (m,src,at,opts) => styled('mark',render(m[2],opts),m[1],opts) },
 
-    { n: 'br', re: /\n/y, trim: true,
-      fn: function (m, src, at, opts) {
-        var i = at - 1, sp = 0;
-        while (i >= 0 && src.charCodeAt(i) === 32) { sp++; i--; }
-        if (sp < 2) return '\n';
-        return isLiveRich(opts) ? '<br data-mf-break="space">' : '<br>';
-      } },
+    { n: 'br', re: /\n/y, break: true },
 
     { n: 'emptyHtml', re: /<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>[ \t]*<\/\1[ \t]*>/y,
       guard: function (src, at, m, opts) {
@@ -639,8 +632,24 @@
   }
 
   /** Characters that can begin any construct above, plus bare-URL starts. */
-  var SPECIAL = /[\x60\\!\[<~*_=$&\n]/g;
-  var SPECIAL_LINKS = /https?:\/\/|www\.|(?<![A-Za-z0-9._+-])[A-Za-z0-9._+-]+(?=@)|[\x60\\!\[<~*_=$&\n]/gi;
+  var SPECIAL = /[\x60\\!\[<~*_=$&\u00a0\n]/g;
+  var SPECIAL_LINKS = /https?:\/\/|www\.|(?<![A-Za-z0-9._+-])[A-Za-z0-9._+-]+(?=@)|[\x60\\!\[<~*_=$&\u00a0\n]/gi;
+
+  // A break owns both the trailing spaces and the next line's hidden
+  // indent. Cloning a range brings them along through splits and joins.
+  function lineBreak(src,at,end,name,opts) {
+    let start = at;
+    while (start && /[ \t]/.test(src[start-1])) start--;
+    const kind = name === 'hardbr' ? 'slash' : src.endsWith('  ',at) ? 'space' : '';
+    let html = kind ? '<br>' : '\n';
+    if (isLiveRich(opts)) {
+      const raw = src.slice(start,end) + (opts.indents?.[(opts.row || 0)+1] || '');
+      const normal = kind === 'slash' ? '\\\n' : '  \n';
+      const attr = kind && raw === normal ? '' : ' data-mf-spacing="'+escapeHtml(raw)+'"';
+      html = kind ? '<br data-mf-break="'+kind+'"'+attr+'>' : '<span'+attr+'>\n</span>';
+    }
+    return {name,start,end,html};
+  }
 
   function tryRules(src, at, opts, htmlStack) {
     for (var i = 0; i < RULES.length; i++) {
@@ -655,8 +664,10 @@
       var m = r.re.exec(src);
       if (!m || !m[0].length) continue;
       if (r.guard && !r.guard(src, at, m, opts)) continue;
+      const end = at + m[0].length;
+      if (r.break) return lineBreak(src,at,end,r.n,opts);
       var html = r.fn(m, src, at, opts, htmlStack);
-      if (html !== null) return { html: html, end: at + m[0].length, trim: !!r.trim, name: r.n };
+      if (html !== null) return {html,end,name:r.n};
     }
     return null;
   }
@@ -692,10 +703,12 @@
         if (unclosed) hit = unclosed;
       }
       if (!hit) { candidates.lastIndex = pos + m[0].length; continue; }
-      var seg = src.slice(textStart, m.index);
-      // Trailing whitespace before a line break is collapsible; drop it so the
-      // emitted HTML carries no dead spaces.
-      if (hit.trim) seg = seg.replace(/[ \t]+$/, '');
+      var seg = src.slice(textStart, hit.start ?? pos);
+      if (opts?.indents) {
+        // A nested style or an opaque token may span several physical lines.
+        const count = hit.start != null ? 1 : src.slice(pos,hit.end).match(/\n/g)?.length;
+        if (count) opts = {...opts,row:(opts.row || 0)+count};
+      }
       if (seg) out.push(escapeHtml(seg));
       if (onToken) onToken(hit.name || 'bare', pos, hit.end, hit.html);
       out.push(hit.html);
@@ -726,7 +739,7 @@
   }
 
   MF.inline = {
-    formats, byTag, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
+    formats, byTag, isLiveRich, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl: resolveUrl, originalLink,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,

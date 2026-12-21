@@ -9,6 +9,7 @@ const publication = require('./publication');
 
 const renameRetryCodes = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const unsupportedText = '文件含有空字符（NUL），可能是二进制文件或编码不受支持。请先用其他工具将文本转换为 UTF-8。';
 
 // Preserve the full filesystem identity internally. IPC versions still
 // contain only size, milliseconds and the content digest.
@@ -81,7 +82,9 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
 
   async function readDoc(p) {
     const { bytes, version } = await readSnapshot(p,true);
-    return { path: p, name: path.basename(p), ...decodeText(bytes), bytes: bytes.length, mtime: version.mtimeMs, version };
+    const decoded = decodeText(bytes);
+    if (decoded.format.nul) throw new Error(unsupportedText);
+    return { path: p, name: path.basename(p), ...decoded, bytes: bytes.length, mtime: version.mtimeMs, version };
   }
 
   function recovery(backup) {
@@ -198,6 +201,7 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
       if (!document) return atomicWrite(destination, Buffer.isBuffer(data) ? data : Buffer.from(data), observed);
 
       const targetFormat = observed && inspectText(observed.bytes);
+      if (targetFormat?.nul) return {code:'unsupported-text',error:'未覆盖目标文件。'+unsupportedText};
       const { format, convertedCopy, sourcePath } = document;
       if (convertedCopy && sourcePath) {
         const source = await fsp.stat(sourcePath,precise).catch(err => {
@@ -218,7 +222,14 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
       if (!data.isWellFormed()) {
         return {code:'invalid-text',error:'稿件中有不完整的字符。请撤销最近的修改或重新输入该字符，原文件未改动。'};
       }
-      const { encoding = 'utf8', bom = false } = convertedCopy ? {} : format || targetFormat || {};
+      if (data.includes('\0')) {
+        return {code:'invalid-text',error:'稿件中有空字符（NUL），请在源码中删除该字符后重试。原文件未改动。'};
+      }
+      const outputFormat = convertedCopy ? {} : format || targetFormat || {};
+      const encoding = outputFormat.encoding || 'utf8';
+      // If the author inserted U+FEFF as the first character, distinguish
+      // that character from the signature stripped by the reader.
+      const bom = !!outputFormat.bom || data.startsWith('\ufeff');
       const output = encodeText(data, { encoding, bom });
       const saved = await atomicWrite(destination, output, observed, document.canPublish, document.metrics);
       if (saved.error) return saved;

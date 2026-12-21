@@ -24,6 +24,44 @@ module.exports = async function ({run,sendKey,rec}) {
   const type = () => run('document.execCommand("insertText",false,"中")');
   const undo = () => sendKey('Z',['control']);
   const redo = () => sendKey('Z',['control','shift']);
+  for (const [md,key,expected = md.replace('甲','甲中')] of [
+    ['  甲乙\r\n  续行   \n  末句  '],
+    ['  #  甲乙  ##  '],
+    ['>  ##  甲乙  ##  '],
+    ['  甲乙   \n  第二行\n  ---  '],
+    ['  **甲乙**\u00a0[岸](./图%20片%23一.png "图")  '],
+    ['开头 \\  \n  甲乙\t\n   末行'],
+    ['   甲乙\n   **后面\n  一段** \n   尾行','Enter','   甲\n\n中乙\n   **后面\n  一段** \n   尾行'],
+    ['第一行  \n  甲乙\n  末行','Enter','第一行  \n  甲\n\n中乙\n  末行'],
+    ['  甲乙\n   剩下\n===  \n','Enter','  甲\n===  \n\n中乙\n   剩下\n'],
+    ['>   甲乙\n>    续行','Enter','>   甲\n>\n> 中乙\n>    续行'],
+    ['-  甲乙\n     续行','Enter','-  甲\n-  中乙\n     续行'],
+    ['[^一]: 甲乙\n      续行','Enter','[^一]: 甲\n\n    中乙\n      续行'],
+    ['  甲乙\n  续行','Shift+Enter','  甲  \n中乙\n  续行'],
+    ['第一行\n  甲乙','Backspace','第一行\n  中乙'],
+    ['甲乙\n丙丁','Delete','甲中\n丙丁'],
+    ['  甲乙 \n  续行','Delete','  甲中 \n  续行'],
+    ['>   甲乙\n>   续行','source']
+  ]) {
+    await open(md);
+    if (key === 'source') await call(() => { __app.setMode('source'); __app.setMode('live'); });
+    else if (key === 'Shift+Enter') await sendKey('Enter',['shift']);
+    else if (key) await sendKey(key);
+    const intermediate = await text();
+    await type();
+    const typed = await text();
+    const structural = key && key !== 'source';
+    await undo();
+    const firstUndo = await text();
+    if (structural) await undo();
+    const restored = await text();
+    await redo();
+    if (structural) await redo();
+    const redone = await call(() => window.__app.serialize());
+    rec('preserve prose spacing '+(key || 'type')+' '+JSON.stringify(md),
+      typed === expected && firstUndo === intermediate && restored === md && redone === expected,
+      {intermediate,typed,firstUndo,restored,redone,expected});
+  }
   for (const [source,end,expected] of [
     ['甲删\n\n> 乙',0,'甲\n\n> 乙'],
     ['> 甲删\r\n\r\n## 乙 ##',0,'> 甲\r\n\r\n## 乙 ##'],

@@ -571,6 +571,12 @@
       return false;
     }
     if (r && r.error) {
+      const reason = {permission:'没有写入权限或文件只读', 'disk-full':'磁盘空间不足', busy:'文件正被占用'}[r.code];
+      if (reason) {
+        if (!saveAs) self._setSavePause(reason+(self.settings.autoSave ? '，自动保存已暂停' : '，请重试或另存'));
+        self.toast('保存失败，'+reason+'。当前修改仍在窗口中，请重试或另存到其他位置。', 'error');
+        return false;
+      }
       if (r.code === 'lossy-encoding' && !saveAs) self._setSavePause('编码无法无损保存，请另存副本');
       self.toast('保存失败：' + r.error, 'error');
       return false;
@@ -597,7 +603,7 @@
         self.renderFilesList();
       }
     }
-    if (!request.silent) self.toast(self.dirty ? '已保存；此后的修改仍未保存' : '已保存 ' + self.fileName);
+    if (!request.silent) self.toast(self.dirty ? '已保存，后续修改仍未保存' : '已保存 ' + self.fileName);
     return true;
   };
 

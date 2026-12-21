@@ -201,6 +201,14 @@
         if (el.textContent === rawTag) return tablePipes(rawTag, ctx);
       } catch (err) { /* A pasted attribute is not necessarily editor metadata. */ }
     }
+    if (el.dataset?.mfSpacing) {
+      const raw = el.dataset.mfSpacing;
+      if (tag === 'BR') return raw;
+      // Chromium may normalize a soft newline to a space when the author
+      // changes an adjacent character. Keep any text typed into this span.
+      const value = inlineChildren(el,ctx);
+      return value.replace(value.includes('\n') ? '\n' : ' ',() => raw);
+    }
     if (tag === 'BR') {
       var rawBr = el.getAttribute('data-mf-raw-br');
       if (rawBr !== null) return rawBr;
@@ -307,6 +315,7 @@
     return content;
   }
 
+
   function inlineChildren(node, ctx) {
     var out = [];
     var atStart = !(ctx && ctx.notLineStart);
@@ -322,10 +331,11 @@
       var part = inline(child, curCtx);
       out.push(part);
       if (part) {
-        atStart = part.charAt(part.length - 1) === '\n';
+        atStart = part.endsWith('\n') || (child.dataset?.mfSpacing && /\n *$/.test(part));
       }
     }
-    return out.join('');
+    const text = out.join('');
+    return text && node.dataset?.mfIndent ? node.dataset.mfIndent + text : text;
   }
 
   MF.inlineMarkdown = inlineChildren;
@@ -691,7 +701,11 @@
     var tag = el.tagName;
     if (el.classList.contains('mf-footnote-def') && el.hasAttribute('data-mf-fn-source')) return footnote(el, ctx) + '\n\n';
     var heading = /^H([1-6])$/.exec(tag);
-    if (heading) return new Array(+heading[1] + 1).join('#') + ' ' + inlineChildren(el, Object.assign({}, ctx, { notLineStart: true })).trim() + '\n\n';
+    if (heading) {
+      const text = inlineChildren(el,{...ctx,notLineStart:true});
+      const style = el.dataset?.mfHeading;
+      return MF.blockSyntax.headingSource(+heading[1],text,style && JSON.parse(style),ctx) + '\n\n';
+    }
     if (tag === 'P') {
       // The inline serializer knows whether a textless object has source.
       var paragraph = inlineChildren(el, ctx);

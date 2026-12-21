@@ -363,15 +363,15 @@
     return parts.prefix + gap + text + parts.suffix;
   }
 
-  function retainHeadingStyle(block, raw, draft) {
-    const original = headingParts(body(raw));
-    const generated = MF.RE.atx.exec(body(draft));
-    if (!original || !generated || generated[2].length !== block.level || !generated[3]) return draft;
-    const candidate = writeHeading(original, generated[3]) + terminal(draft);
-    // A Setext body can become a list or a fence when edited. Keep the
-    // serializer's ATX form in that case.
-    if (block.setext && MF.scan(new MF.LineIndex(candidate), 0, 1, [], 1)[0]?.type !== 'heading') return draft;
-    return candidate;
+  function headingSource(level,text,style,opts) {
+    // An edited Setext heading may now be a list or a fence. Only reuse
+    // the old spelling if the entire result is still the intended heading.
+    if (style && text.trim()) {
+      const raw = writeHeading(style,text), li = new MF.LineIndex(raw);
+      const block = MF.scan(li,0,1,[],1,opts)[0];
+      if (block?.type === 'heading' && block.level === level && block.end === li.count) return raw;
+    }
+    return '#'.repeat(level) + ' ' + (text.trim() ? text : '');
   }
 
   function joinText(left, right, isHeading, opts) {
@@ -412,7 +412,7 @@
     return null;
   }
 
-  MF.blockSyntax = Object.freeze({terminal,body,headingParts,writeHeading,retainHeadingStyle,joinText,joinProse,
+  MF.blockSyntax = Object.freeze({terminal,body,headingParts,writeHeading,headingSource,joinText,joinProse,
     rawBody,restoreRawSeparators,restoreLineEndings,separateEnding,sanitizeFootnoteId,sourceSliceOffset,
     parseCodeRaw,buildCodeRaw,parseMathRaw,buildMathRaw,isContainedRawType,currentLineSlice,analyzeRawBlockBoundary,sanitizeRawSrcInsertion});
 })(typeof window !== 'undefined' ? window : globalThis);

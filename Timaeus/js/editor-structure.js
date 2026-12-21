@@ -227,7 +227,6 @@
     if (unchanged && !b && !block.empty) a = body(original);
     else if (unchanged && atStart && !block.empty) b = body(original);
     else {
-      if (originalHeading) a = writeHeading(originalHeading, a.replace(/^#{1,6}[ \t]*/, ''));
       if (original.includes('\r\n')) {
         // Keep internal separators on their original lines. The separator
         // between halves is supplied separately by the document model.

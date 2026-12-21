@@ -36,6 +36,9 @@ function inspectText(bytes, preview = false) {
     new TextDecoder(encoding === 'utf16le' ? 'utf-16le' : 'utf-16be', { ignoreBOM: true }).decode(body);
   const lossy = encoding === 'utf8' ? !isUtf8(body) : !encodeText(text, { encoding }).equals(body);
   const format = { encoding, bom: !!detected, lossy };
+  // Some binary data, UTF-32LE and unmarked UTF-16 can all pass the
+  // encoding test. HTML editing cannot preserve a literal NUL.
+  if (encoding === 'utf8' ? body.includes(0) : text.includes('\0')) format.nul = true;
   return preview ? { text, format: { ...format, ...describeEol(text) } } : format;
 }
 

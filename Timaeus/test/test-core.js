@@ -1348,6 +1348,9 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('user spaces are retained',paragraphSource({nodeType:3,nodeValue:'  '}),'  ');
     for (const mode of ['forClipboard','forExport']) {
       eq('hard break helpers excluded from '+mode,MF.inline.render('甲\\\n乙  \n丙',{live:true,[mode]:true}),'甲<br>乙<br>丙');
+      const styled = MF.lex('  甲 \n   乙   \n  丙\n---  ');
+      const html = MF.renderBlock(styled.li,styled.blocks[0],{live:true,[mode]:true},0);
+      ok('no editor spacing attributes '+mode,!html.includes('data-mf-') && html.includes('甲\n乙<br>丙'));
       const parent = MF.lex('- \n  - [ ] 子');
       ok('empty parent caret excluded from '+mode,
         !MF.renderBlock(parent.li,parent.blocks[0],{live:true,[mode]:true},0).includes('<br>'));
@@ -2083,6 +2086,21 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('autosave resumes with the unsaved revision after the queue drains', autosave.text, 'Autosave after queue drains\n');
     autosave.finish({ mtime: 33 });
     eq('resumed autosave clears the saved revision', await app._savePromise && !app.dirty, true);
+
+    for (const [code,reason] of [['disk-full','空间'],['permission','权限'],['busy','占用']]) {
+      const draft = '未保存的文字 '+code;
+      edit(draft);
+      const failed = app.save({silent:true});
+      const history = app.undoStack.length;
+      take('save').finish({code,error:'untranslated error'});
+      ok('an IO failure explains and pauses autosave '+code,
+        !await failed && app.dirty && app._savePause.includes(reason) && toasts.at(-1).includes('另存') &&
+        !await app.save({silent:true}) && !writes.length && app.doc.serialize() === draft+'\n' &&
+        app.undoStack.length === history);
+      const retry = app.save();
+      take('save').finish({mtime:app.fileMtime+1});
+      ok('manual retry unpauses '+code,await retry && !app._savePause && !app.dirty && disk.get(app.filePath) === draft+'\n');
+    }
 
     let notice;
     app.showDialog = async options => { notice = options; return 'ok'; };
