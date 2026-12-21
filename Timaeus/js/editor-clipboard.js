@@ -184,66 +184,68 @@
   Editor.prototype.extractDocSelectionPayload = function (bounds, markdownOnly) {
     bounds = bounds || this.getDocSelectionBounds();
     if (!bounds) return null;
-    var li = this.doc.getLi();
-    var first = bounds.start.blockIdx, last = bounds.end.blockIdx;
-    var md = [], text = [], html = [];
-    if (this.ui.getMode() === 'source') {
-      for (var i = first; i <= last; i++) {
-        var raw = MF.blockText(li, this.doc.getBlock(i));
-        md.push(raw.slice(i === first ? sourceSliceOffset(raw, bounds.start.charOffset) : 0,
-          i === last ? sourceSliceOffset(raw, bounds.end.charOffset) : raw.length));
-      }
-      var source = md.join('');
-      return { text: source, html: '', markdown: source };
-    }
+    const first = bounds.start.blockIdx, last = bounds.end.blockIdx;
+    const left = bounds.start.charOffset > 0;
+    const right = bounds.end.charOffset !== Infinity && (!left || first !== last);
+    const from = left ? first+1 : first;
+    const to = right ? last : last+1;
+    const source = this.ui.getMode() === 'source';
+    const rich = !source && !markdownOnly;
+    const opts = this.ui.getRenderOpts(), li = this.doc.getLi();
+    const clip = rich && {...opts,forClipboard:true,katex:last-first < 100 && opts.katex};
+    const md = [], text = [], html = [];
 
-    var total = 0;
-    for (var j = first; !markdownOnly && j <= last && total <= 4 * 1024 * 1024; j++) total += MF.blockCharLen(li, this.doc.getBlock(j));
-    var withHtml = !markdownOnly && total <= 4 * 1024 * 1024;
-    var opts = this.ui.getRenderOpts();
-    var textOpts = Object.assign({}, opts, { katex: false });
-    var clipOpts = Object.assign({}, opts, { forClipboard: true, katex: last - first < 100 && opts.katex });
-    var sliceOpts = Object.assign({}, opts, { hadNewline: false });
-    for (var idx = first; idx <= last; idx++) {
-      var b = this.doc.getBlock(idx);
-      var bRaw = MF.blockText(li, b);
-      var start = idx === first ? bounds.start.charOffset : 0;
-      var end = idx === last ? bounds.end.charOffset : Infinity;
-      // A rendered definition is a single source block. Its preview has no
-      // character offsets that can be mapped back to the original Markdown.
+    // Only the two cut edges need visible character offsets. A range
+    // contained in one block has at most one such fragment.
+    const size = i => MF.blockCharLen(li,this.doc.getBlock(i));
+    const edges = (left ? size(first) : 0) + (right ? size(last) : 0);
+    const full = this.doc.clipboardBlocks(from,to,clip,edges);
+    const edge = idx => {
+      const b = this.doc.getBlock(idx), raw = MF.blockText(li,b);
+      let start = idx === first ? bounds.start.charOffset : 0;
+      let end = idx === last ? bounds.end.charOffset : Infinity;
+      if (source) {
+        md.push(raw.slice(sourceSliceOffset(raw,start),sourceSliceOffset(raw,end)));
+        return;
+      }
       if (b.type === 'refdef') {
-        if (end > start) md.push(bRaw);
-        continue;
+        // The definition preview is indivisible.
+        if (end > start) md.push(raw);
+        return;
       }
-      var root = null;
-      if ((start > 0 || (end !== Infinity && end > 0)) && b.type !== 'blank') {
-        root = this.docBlockRoot(idx, opts);
-        var length = this.charOffsetAtPoint(root, root, root.childNodes.length);
+      if (b.type !== 'blank' && end > 0) {
+        const root = this.docBlockRoot(idx,opts);
+        const length = this.charOffsetAtPoint(root,root,root.childNodes.length);
         if (end >= length) end = Infinity;
-        if (start > 0 && start >= length) start = Infinity;
-      }
-      if (start === 0 && end === Infinity) {
-        md.push(bRaw);
-        if (!markdownOnly && b.type !== 'blank' && !b.empty) {
-          text.push(MF.blockToPlainText(li, b, textOpts));
-          if (withHtml) html.push(MF.renderBlock(li, b, clipOpts, 0));
+        if (!start && end === Infinity) {
+          md.push(raw);
+          if (rich && !b.empty) {
+            text.push(MF.blockToPlainText(li,b,opts));
+            if (full.withHtml) html.push(MF.renderBlock(li,b,clip,0));
+          }
+          return;
         }
-      } else if (b.type !== 'blank' && end > 0 && start !== Infinity) {
-        root = root || this.docBlockRoot(idx, opts);
-        var range = this.docBlockRange(root,start,end,
-          idx === first ? bounds.start : null,idx === last ? bounds.end : null);
-        md.push(this.markdownFromSelectionRange(range, sliceOpts));
-        if (!markdownOnly && !range.collapsed) {
-          var payload = this.extractCleanSelection(range, withHtml);
-          if (payload.text || payload.html) text.push(payload.text);
-          if (withHtml && payload.html) html.push(payload.html);
+        if (start < length) {
+          const range = this.docBlockRange(root,start,end,
+            idx === first ? bounds.start : null,idx === last ? bounds.end : null);
+          md.push(this.markdownFromSelectionRange(range,{...opts,hadNewline:false}));
+          if (rich && !range.collapsed) {
+            const payload = this.extractCleanSelection(range,full.withHtml);
+            if (payload.text || payload.html) text.push(payload.text);
+            if (payload.html) html.push(payload.html);
+          }
         }
-        if (idx < last && /\n$/.test(bRaw)) md.push(/\r\n$/.test(bRaw) ? '\r\n' : '\n');
-      } else if (idx < last && /\n$/.test(bRaw)) {
-        md.push(/\r\n$/.test(bRaw) ? '\r\n' : '\n');
       }
-    }
-    return { text: text.join('\n\n'), html: html.join('\n'), markdown: md.join('') };
+      if (idx < last && raw.endsWith('\n')) md.push(raw.endsWith('\r\n') ? '\r\n' : '\n');
+    };
+    if (left) edge(first);
+    md.push(full.markdown);
+    if (full.text != null) text.push(full.text);
+    if (full.html) html.push(full.html);
+    if (right) edge(last);
+    const markdown = md.join('');
+    const whitespace = rich && !text.length && !markdown.trim();
+    return {text:source || whitespace ? markdown : text.join('\n\n'),html:html.join('\n'),markdown};
   };
 
   Editor.prototype.writeDocClipboard = function (e, bounds, markdownOnly) {

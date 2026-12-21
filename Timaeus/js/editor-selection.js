@@ -186,11 +186,13 @@
   };
 
   Editor.prototype.selectDocument = function () {
-    var first = 0, last = this.doc.blockCount() - 1;
-    while (first <= last && (this.doc.getBlock(first).type === 'blank' || this.doc.getBlock(first).empty)) first++;
-    while (first <= last && (this.doc.getBlock(last).type === 'blank' || this.doc.getBlock(last).empty)) last--;
-    if (first > last) return false;
-    this._selAnchor = { blockIdx: first, blockId: this.doc.getBlock(first).id, charOffset: 0 };
+    let last = this.doc.blockCount() - 1;
+    if (last < 0 || (!last && this.doc.getBlock(0).empty)) return false;
+    const eof = this.doc.getBlock(last);
+    if (last && (eof.empty || eof.type === 'blank') && !this.doc.getBlockText(eof)) last--;
+    // Blank lines belong to the manuscript. Only the visible highlight
+    // may skip them, never the range used for copy, cut or undo.
+    this._selAnchor = { blockIdx: 0, blockId: this.doc.getBlock(0).id, charOffset: 0 };
     this._docSel = { anchor: this._selAnchor, focus: { blockIdx: last, blockId: this.doc.getBlock(last).id, charOffset: Infinity } };
     this.syncDocSelectionVisual();
     return true;

@@ -144,6 +144,7 @@
         getLi: function () { return self.li; },
         getPartitionEpoch: function () { return self.doc.partitionEpoch; },
         sourceLineOf: function (idx) { return self.doc.sourceLineOf(idx); },
+        clipboardBlocks: (from,to,opts,edges) => MF.clipboardBlocks(self.doc,from,to,opts,edges),
         preferredEol: idx => self.doc.preferredEol(idx),
         indexAtLine: function (line) { return self.doc.sourceLines.indexAt(Math.max(0,line-1)); },
         blockCount: function () { return self.doc.blockCount(); },

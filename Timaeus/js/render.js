@@ -590,6 +590,33 @@
     return plainBlock(li, b, Object.assign({}, opts, { katex: false, forPlainText: true }), 0);
   }
 
+  // Whole blocks already have exact source ranges. Keep the walk inside
+  // the renderer so a single copy doesn't create a proxy for every object.
+  function clipboardBlocks(doc, from, to, opts, edges) {
+    const markdown = doc.serialize(from,Math.max(0,to-from));
+    if (!opts) return {markdown};
+    const withHtml = markdown.length + edges <= 4 * 1024 * 1024;
+    const plain = {...opts,katex:false,forClipboard:false,forPlainText:true};
+    const text = [], html = [];
+    // Reports often repeat a header, row or boilerplate between changing
+    // sections. Keep only the last example per kind during this one copy.
+    const recent = withHtml ? null : Object.create(null);
+    for (let idx = from; idx < to; idx++) {
+      const b = doc.getBlock(idx);
+      if (b.empty || b.type === 'blank' || b.type === 'refdef') continue;
+      const raw = recent && MF.blockText(doc.li,b);
+      const prev = recent?.[b.type];
+      if (prev && prev.raw === raw) text.push(prev.value);
+      else {
+        const value = plainBlock(doc.li,b,plain,0);
+        if (recent) recent[b.type] = {raw,value};
+        text.push(value);
+      }
+      if (withHtml) html.push(renderBlock(doc.li,b,opts,0));
+    }
+    return {markdown,withHtml,text:text.length ? text.join('\n\n') : null,html:html.join('\n')};
+  }
+
   /** Render a whole document - used only for export/print, never for the live view. */
   function renderDocument(li, blocks, opts) {
     opts = Object.assign({}, opts);
@@ -607,6 +634,7 @@
   MF.renderMathBody = renderMathBody;
   MF.renderBlock = renderBlock;
   MF.blockToPlainText = blockToPlainText;
+  MF.clipboardBlocks = clipboardBlocks;
   MF.renderDocument = renderDocument;
   MF.renderLines = renderLines;
   MF.formatDataSize = dataSize;

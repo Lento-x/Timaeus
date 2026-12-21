@@ -317,4 +317,28 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
       same(at.bounds,restored.bounds) && restored.visible[0] && saved && equal && reopened===expected,
       {bytes:Buffer.byteLength(initial),saved,equal,states:brief(at,typed,restored)});
   }
+
+  const margins = await call(async () => {
+    const a=window.__app,e=a.editor,rows=[];
+    for (const raw of ['\n\n甲  \r\n \n乙\t\n\n','\r\n\r\n甲\r\n\r\n','甲\n','\n\n','  \n\n甲\n\n  ',
+      '甲','  ','\n\n> - 甲**乙**\n\n\n[^a]: 值 \r\n\r\n']) {
+      await a.openText(raw,'文首与文末.md',null);
+      a.dom.scroller.focus();
+      const selected=e.selectDocument();
+      const copied=selected && e.extractDocSelectionPayload(null,true).markdown;
+      const data=new DataTransfer();
+      if (selected) e.onCut(new ClipboardEvent('cut',{clipboardData:data,cancelable:true}));
+      const cut=data.getData(MF.clipboardTypes.TIMAEUS_MARKDOWN) || data.getData(MF.clipboardTypes.TIMAEUS_INLINE_MARKDOWN);
+      const empty=a.serialize()==='';
+      const restored=a.undo() && a.serialize()===raw && e.extractDocSelectionPayload()?.markdown===raw;
+      rows.push({raw,exact:copied===raw && cut===raw,empty,restored});
+    }
+    return rows;
+  });
+  rec('Select All preserves edge blanks in Markdown, cut and undo',
+    margins.every(x=>x.exact && x.empty && x.restored),margins);
+  await sendChars('中');
+  const typed=await state();
+  rec('writing over the restored selection replaces all edge blanks too',
+    /^中(?:\r?\n)?$/.test(typed.raw) && typed.focus,typed);
 };

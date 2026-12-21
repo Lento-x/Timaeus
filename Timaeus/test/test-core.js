@@ -441,6 +441,20 @@ ok('over 1 MB converts to complete clipboard HTML',
     i % 3 === 1 ? html.includes('Text <em>example</em>' + clipboardFiller) : html === '<pre><code>const n = 1;</code></pre>'));
 ok('clipboard text rendering budget', clipboardTextMs < 250, clipboardTextMs.toFixed(1) + 'ms');
 ok('clipboard HTML rendering budget', clipboardHtmlMs < 350, clipboardHtmlMs.toFixed(1) + 'ms');
+{
+  const doc = new MF.DocumentModel();
+  const repeated = '## 细目\r\n\r\n> **摘记**\n\n- 甲\n- 乙\n\n[ref]: ./a.md\n\n';
+  const raw = repeated.repeat(3) + repeated.replace('摘记','改过') + repeated;
+  doc.load(raw);
+  const items = doc.blocks.filter(b => !b.empty && b.type !== 'blank' && b.type !== 'refdef');
+  const text = items.map(b => MF.blockToPlainText(doc.li,b)).join('\n\n');
+  const html = items.map(b => MF.renderBlock(doc.li,b,clipOpts)).join('\n');
+  for (const edges of [0,4*1024*1024]) {
+    const copied = MF.clipboardBlocks(doc,0,doc.blockCount(),clipOpts,edges);
+    ok('copy repeated and changing blocks, with HTML budget '+edges,
+      copied.text === text && copied.markdown === raw && copied.html === (edges ? '' : html));
+  }
+}
 console.log('  [clipboard perf] ' + clipboardBlocks.length + ' blocks -> ' +
   clipboardTextMs.toFixed(1) + 'ms text, ' + clipboardHtmlMs.toFixed(1) + 'ms HTML');
 
