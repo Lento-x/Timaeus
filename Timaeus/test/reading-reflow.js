@@ -1,0 +1,147 @@
+'use strict';
+
+// The measuring range is independent of the reader's own choice of anchor.
+module.exports = async function ({run,rec,wait,win}) {
+  const call = (fn,...args) => run('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
+  const size = win.getContentSize();
+  win.setContentSize(1152,760);
+  await wait(140);
+  const around = '這一日，風定了，人們從門前的橋上走過。';
+  const lead = (around.repeat(7)+'\r\n\r\n').repeat(30);
+  const mark = '山重水复疑无路';
+  const body = lead + around.repeat(135) + mark + around.repeat(140) + '\r\n\r\n' + lead;
+  const initial = await call(() => __app.settings.fontSize);
+  async function frame() {
+    await wait(140);
+    return call(() => {
+      const a = __app, {idx,mark,raw} = window.readTest, el = a.virt.getMountedElement(idx);
+      const box = a.dom.scroller.getBoundingClientRect();
+      const node = el?.querySelector('p')?.firstChild;
+      const range = document.createRange();
+      let y = null;
+      if (node?.data?.includes(mark)) {
+        range.setStart(node,node.data.indexOf(mark));
+        range.setEnd(node,range.startOffset+1);
+        y = Math.round(range.getBoundingClientRect().top-box.top);
+      }
+      const s = getSelection();
+      return {y,height:box.height,selected:s.toString(),reverse:s.anchorOffset>s.focusOffset,
+        clean:!a.dirty && a.doc.serialize() === raw && !a.undoStack.length && !a.redoStack.length};
+    });
+  }
+  async function open(raw,select = false) {
+    await call(async (raw,mark,select) => {
+      const a = __app;
+      await a.openText(raw,'重排.md',null);
+      const idx = a.blocks.findIndex(b => MF.blockText(a.li,b).includes(mark));
+      window.readTest = {idx,mark,raw};
+      const el = a.virt.scrollToIndex(idx,'start');
+      if (select) a.editor.enter(idx);
+      const node = el.querySelector('p').firstChild, at = node.data.indexOf(mark);
+      if (select) getSelection().setBaseAndExtent(node,at+4,node,at);
+      const range = document.createRange();
+      range.setStart(node,at);
+      range.collapse(true);
+      a.virt.scrollBy(range.getBoundingClientRect().top-a.dom.scroller.getBoundingClientRect().top-108);
+    },raw,mark,select);
+    return frame();
+  }
+  const close = (x,y,limit) => x.clean && y.clean && x.y > 0 && y.y > 0 &&
+    x.y < x.height && y.y < y.height && Math.abs(x.y-y.y) <= limit;
+  const start = await open(body);
+  win.setContentSize(695,760);
+  const narrow = await frame();
+  await call(() => __app.zoomText(4));
+  const large = await frame();
+  await call(() => __app.toggleOutline());
+  const sidebar = await frame();
+  await call(() => __app.toggleOutline());
+  const back = await frame();
+  rec('reflow in the middle of one tall paragraph keeps the same phrase in the reading area',
+    [narrow,large,sidebar,back].every(x => close(start,x,40)),{start,narrow,large,sidebar,back});
+  await call(initial => __app.zoomText(initial-__app.settings.fontSize),initial);
+  win.setContentSize(...size);
+  await wait(140);
+
+  const page = lead + '![图]()\r\n\r\n$$\r\nx\r\n$$\r\n\r\n' + mark + around.repeat(4) + '\r\n\r\n' + lead;
+  const before = await open(page);
+  const imageHeight = await call(async () => {
+    const image = document.querySelector('#write .mf-img');
+    const old = image.offsetHeight;
+    image.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="230" height="180"/>');
+    await image.decode();
+    return image.offsetHeight-old;
+  });
+  const loaded = await frame();
+  const mathHeight = await call(() => {
+    const formula = document.querySelector('#write .mf-math-block');
+    const old = formula.offsetHeight;
+    katex.render('\\begin{matrix}a\\\\b\\\\c\\\\d\\\\e\\end{matrix}',formula,{displayMode:true});
+    return formula.offsetHeight-old;
+  });
+  const math = await frame();
+  const fontHeight = await call(async () => {
+    const view = __app.dom.content.querySelector('.mf-view'), old = view.offsetHeight;
+    const sheet = document.createElement('style');
+    sheet.textContent = '#write .mf-view {font-family: TestReader, var(--prose-font)}';
+    document.head.appendChild(sheet);
+    const face = new FontFace('TestReader','local("Microsoft YaHei"),local("Arial")',{sizeAdjust:'135%'});
+    await face.load();
+    document.fonts.add(face);
+    window.readTest.cleanup = () => { sheet.remove(); document.fonts.delete(face); };
+    return view.offsetHeight-old;
+  });
+  const font = await frame();
+  const separated = await call(() => {
+    const a = __app, el = a.virt.getMountedElement(window.readTest.idx);
+    const formula = document.querySelector('#write .mf-math-block');
+    const ok = el.getBoundingClientRect().top >= formula.getBoundingClientRect().bottom-1;
+    window.readTest.cleanup();
+    return ok;
+  });
+  rec('a decoded image, typeset formula and late font above a visible line preserve position and bytes',
+    separated && imageHeight > 80 && mathHeight > 40 && fontHeight !== 0 && [loaded,math,font].every(x => close(before,x,30)),
+    {before,loaded,math,font,imageHeight,mathHeight,fontHeight});
+
+  await open(page);
+  await call(() => {
+    const a = __app, {idx,mark} = window.readTest;
+    a.virt.scrollBy(-210);
+    a.editor.enter(idx);
+    getSelection().collapse(a.editor.activeView().querySelector('p').firstChild,mark.length);
+  });
+  const caret = await frame();
+  await call(async () => {
+    const image = document.querySelector('#write .mf-img');
+    image.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="480"/>');
+    await image.decode();
+  });
+  const tall = await frame();
+  await win.webContents.insertText('中');
+  const caretTyped = await call((page,mark) => {
+    const a = __app;
+    const ok = a.serialize() === page.replace(mark,mark+'中');
+    a.undo();
+    return ok && a.doc.serialize() === page;
+  },page,mark);
+  rec('a visible caret below a delayed tall picture takes priority over the text above',
+    close(caret,tall,3) && caretTyped,{caret,tall,caretTyped});
+
+  const old = await open(body,true);
+  await call(() => { __app.setTheme('dark'); __app.zoomText(3); });
+  const changed = await frame();
+  await win.webContents.insertText('中');
+  const replay = await call((body,mark,initial) => {
+    const a = __app;
+    const typed = a.serialize() === body.replace(mark.slice(0,4),'中');
+    a.undo();
+    const restored = a.doc.serialize() === body && getSelection().toString() === mark.slice(0,4);
+    a.setTheme('light');
+    a.zoomText(initial-a.settings.fontSize);
+    delete window.readTest;
+    return {typed,restored};
+  },body,mark,initial);
+  rec('theme and zoom keep the reversed selection and typing context without creating a change',
+    close(old,changed,4) && changed.reverse && changed.selected === mark.slice(0,4) && replay.typed && replay.restored,
+    {old,changed,replay});
+};

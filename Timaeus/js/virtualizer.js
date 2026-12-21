@@ -54,9 +54,16 @@
     this._ro = null;
     if (global.ResizeObserver) {
       var self = this;
-      this._ro = new ResizeObserver(function () { self.invalidateAll(); });
+      // Fonts, formulae and media can finish after their block was measured.
+      // Ignore first deliveries that agree with the synchronous render pass.
+      this._ro = new ResizeObserver(function (entries) {
+        if (entries.some(({target}) => target === self.scroller ||
+          target.offsetHeight !== self.heights.get(Number(target.dataset.idx)))) self.invalidateAll();
+      });
       this._ro.observe(this.scroller);
     }
+    this._sampleLine = () => this.rememberLine();
+    this.content.ownerDocument?.addEventListener('selectionchange',this._sampleLine);
   }
 
   function applyNodeY(el, y) {
@@ -94,6 +101,8 @@
   };
 
   Virtualizer.prototype._recycle = function (el) {
+    this._ro?.unobserve(el);
+    if (this._line?.block === el) this._line = null;
     el.remove();
     el.innerHTML = '';
     el.removeAttribute('style');
@@ -343,6 +352,7 @@
       this._rendering = false;
     }
     if (this.onRender) this.onRender(this.first, this.last);
+    this.rememberLine();
   };
 
   Virtualizer.prototype.renderWindow = function (force, skipReanchor) {
@@ -416,6 +426,7 @@
       });
       if (refNode) this.content.insertBefore(el, refNode);
       else this.content.appendChild(el);
+      this._ro?.observe(el);
       fresh.push(i);
     }
 
@@ -469,44 +480,83 @@
 
   Virtualizer.prototype.domNodes = function () { return this.nodes.size; };
 
-  /** Force one block (and immediate sibling-dependent neighbors) to re-measure. */
-  Virtualizer.prototype.invalidate = function (idx) {
-    var el = this.nodes.get(idx);
-    if (!el) return;
-    var st = this._paged ? this.getScrollTop() : null;
-    var atBottom = st !== null && st === this.maxScrollTop();
-    var m = this.measure(el, this.blocks[idx]);
-    this.heights.set(idx, m);
-    for (var d = 1; d <= 2; d++) {
-      var nel = this.nodes.get(idx + d);
-      if (nel && this.blocks[idx + d]) {
-        this.heights.set(idx + d, this.measure(nel, this.blocks[idx + d]));
+  // A resize notification arrives *after* line breaks have changed. Keep one
+  // visible text point from the previous frame, only while its block is live.
+  // No selection changes, text walks or document serialization while scrolling.
+  Virtualizer.prototype.rememberLine = function () {
+    const doc = this.content.ownerDocument;
+    if (!doc || this._sampleFrame) return;
+    this._sampleFrame = requestAnimationFrame(() => {
+      this._sampleFrame = 0;
+      this._line = null;
+      const st = this.getScrollTop();
+      if (!st || !this.nodes.size) return;
+      const box = this.scroller.getBoundingClientRect(), sel = doc.getSelection();
+      const sample = (node,offset) => {
+        if (node?.nodeType !== 3 || !this.content.contains(node)) return false;
+        const block = node.parentElement.closest('.mf-block');
+        if (!block) return false;
+        const rect = textRect(node,offset);
+        if (!rect.height || rect.top < box.top || rect.top >= box.bottom) return false;
+        this._line = {block,node,offset,y:rect.top-box.top,st};
+        return true;
+      };
+      if (sel?.rangeCount && sample(sel.focusNode,sel.focusOffset)) return;
+      const hit = doc.caretRangeFromPoint?.(box.left + box.width/2, box.top + box.height/6);
+      if (hit) sample(hit.startContainer,hit.startOffset);
+    });
+  };
+
+  function textRect(node,offset) {
+    const range = node.ownerDocument.createRange();
+    range.setStart(node,offset);
+    range.collapse(true);
+    return range.getBoundingClientRect();
+  }
+
+  Virtualizer.prototype.currentLine = function (st = this.getScrollTop()) {
+    const line = this._line;
+    return line?.st === st && line.block.contains(line.node) && line.offset <= line.node.length ? line : null;
+  };
+
+  // Capture against the OLD index, then apply the height delta exactly once.
+  // Explicit edits own their caret. Only passive reflow follows a character
+  // inside a block, e.g. a paragraph taller than the entire screen.
+  Virtualizer.prototype._remeasure = function (idx) {
+    if (!this.nodes.size || !this.scroller.clientHeight) return;
+    const st = this.getScrollTop(), off = this.topOffset(), paged = this._paged;
+    const atBottom = paged && st === this.maxScrollTop();
+    let anchor = this.heights.indexAt(Math.max(0,st-off));
+    let delta = st - off - this.heights.prefix(anchor);
+    const line = idx == null && this.currentLine(st);
+    if (line) {
+      const rect = textRect(line.node,line.offset);
+      if (rect.height) {
+        anchor = Number(line.block.dataset.idx);
+        delta = rect.top - line.block.getBoundingClientRect().top - Math.min(line.y,this.scroller.clientHeight-rect.height);
       }
     }
-    this._finishInvalidation(st, atBottom);
-  };
-
-  /** Invalidate every live node - used when fonts, theme or width change. */
-  Virtualizer.prototype.invalidateAll = function () {
-    var self = this;
-    var st = this._paged ? this.getScrollTop() : null;
-    var atBottom = st !== null && st === this.maxScrollTop();
-    this.nodes.forEach(function (el, idx) {
-      self.heights.set(idx, self.measure(el, self.blocks[idx]));
-    });
-    // Off-screen blocks keep their estimates until they enter the viewport.
-    this._finishInvalidation(st, atBottom);
-  };
-
-  Virtualizer.prototype._finishInvalidation = function (st, atBottom) {
-    var wasPaged = this._paged;
-    if (!wasPaged && this.heights.total > MAX_PHYSICAL_HEIGHT) st = this.scroller.scrollTop;
+    const measure = (el,i) => {
+      if (el) this.heights.set(i,this.measure(el,this.blocks[i]));
+    };
+    if (idx == null) this.nodes.forEach(measure);
+    else for (let i = idx; i <= idx+2; ++i) measure(this.nodes.get(i),i);
     this.applyTotal();
-    var target = atBottom ? this.maxScrollTop() : st;
-    if (wasPaged !== this._paged || (wasPaged && (target !== st || st > this.maxScrollTop()))) {
+    const target = atBottom ? this.maxScrollTop() : off + this.heights.prefix(anchor) + delta;
+    if (paged !== this._paged || Math.abs(target-st) > .5 || (paged && st > this.maxScrollTop())) {
       this.setScrollTop(target);
+      this._positionNodes();
+      if (line) line.st = this.getScrollTop();
     }
     this.requestRender();
+  };
+
+  Virtualizer.prototype.invalidate = function (idx) {
+    if (this.nodes.has(idx)) this._remeasure(idx);
+  };
+
+  Virtualizer.prototype.invalidateAll = function () {
+    this._remeasure();
   };
 
   Virtualizer.prototype.scrollToIndex = function (idx, align) {
@@ -568,6 +618,8 @@
   };
 
   Virtualizer.prototype.destroy = function () {
+    this.content.ownerDocument?.removeEventListener('selectionchange',this._sampleLine);
+    if (this._sampleFrame) cancelAnimationFrame(this._sampleFrame);
     if (this.scroller && this._onScroll) this.scroller.removeEventListener('scroll', this._onScroll);
     if (this._ro) { this._ro.disconnect(); this._ro = null; }
     this.releaseAll();

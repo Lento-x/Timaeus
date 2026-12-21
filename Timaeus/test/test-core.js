@@ -1389,6 +1389,22 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   longVirt.setDocument(null, longBlocks.slice(0, 20), true);
   eq('returning to a regular document resets the page offset', longVirt._pageOffset, 0);
   eq('regular content keeps its full CSS height', longContent.style.height, '2000px');
+  for (const n of [20,250000]) {
+    longVirt.setDocument(null,longBlocks.slice(0,n),true);
+    longVirt.setScrollTop(n*50+17);
+    const idx = longVirt.visibleRange().first;
+    const screen = () => longVirt.topOf(idx)-longVirt.getScrollTop();
+    const original = screen();
+    // An image above the reader grows. The reader's own paragraph follows.
+    longVirt.nodes.set(idx-1,{firstElementChild:{},offsetHeight:420,style:{}});
+    longVirt.nodes.set(idx,{firstElementChild:{},offsetHeight:180,style:{}});
+    longVirt.invalidateAll();
+    eq('passive geometry keeps the original block offset in '+n+' blocks',screen(),original);
+    longVirt.nodes.get(idx-1).offsetHeight = 60;
+    longVirt.invalidate(idx-1);
+    eq('single height change above a reader keeps the same offset in '+n+' blocks',screen(),original);
+    longVirt.nodes.clear();
+  }
 
   /* ============ 7j. Connected multi-paragraph blockquote serialization & round-trip ============ */
   const makeQuoteP = (text, markerText) => {

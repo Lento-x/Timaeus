@@ -339,16 +339,18 @@
     var end = lines.length; if (b.closed && end > 1) end--;
     var body = lines.slice(1, end).join('\n');
     var renderId = 'mmd-' + b.id + '-' + (++this._mermaidSeq);
+    box._renderId = renderId;
+    const current = () => box._renderId === renderId && el.contains(box) &&
+      self.virt.getMountedElement(Number(el.dataset.idx)) === el && el.dataset.id === String(b.id);
     Promise.resolve().then(function () { return global.mermaid.render(renderId, body); }).then(function (r) {
-      if (self.virt.getMountedElement(i) !== el || !self.blocks[i] || self.blocks[i].id !== b.id) return;
-      box.innerHTML = r.svg; self.virt.invalidate(i);
+      if (!current()) return;
+      box.innerHTML = r.svg;
     }).catch(function () {
-      if (self.virt.getMountedElement(i) !== el || !self.blocks[i] || self.blocks[i].id !== b.id) return;
+      if (!current()) return;
       if (!box.querySelector('.mf-diagram-error')) {
         var note = document.createElement('div'); note.className = 'mf-diagram-error';
         note.textContent = '图表暂时无法渲染，请点击检查 Mermaid 源码。'; box.appendChild(note);
       }
-      self.virt.invalidate(i);
     });
   };
 

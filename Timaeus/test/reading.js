@@ -106,4 +106,5 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
     notes.bounded && notes.labels && notes.clean && notes.typed && notes.restored,notes);
   win.setContentSize(...size);
   await wait(120);
+  await require('./reading-reflow')({run,rec,wait,win});
 };

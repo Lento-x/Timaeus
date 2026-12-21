@@ -242,8 +242,15 @@
   App.prototype.setTheme = function (t) {
     var imported = isTyporaTheme(t) && this.typoraThemes?.[t.slice(7)];
     if (!imported && (typeof t !== 'string' || !Object.prototype.hasOwnProperty.call(THEME_NAMES, t))) t = DEFAULTS.theme;
-    if (!this.commitActiveEdit()) return false;
-    this.editor.clearDocSelection(false);
+    // A colour change needn't end the draft or collapse its selection. Keep
+    // the same refusal for IME and drafts that cannot be read back safely.
+    if (this.editor.composing || this.sourcePane?.composing) return false;
+    try {
+      if (this.editor.hasUncommittedChanges() && !this.editor.snapshotEdit()) return false;
+    } catch (_) {
+      this.toast('暂时无法读取正在编辑的内容，已保留当前主题。');
+      return false;
+    }
     this.settings.theme = t;
     this.saveSettings();
     this.applyTheme(t);
@@ -1183,14 +1190,15 @@
     if (changed.includes('autoSave')) this.scheduleAutoSave();
     this.syncSettingsUI();
     if (syntaxChanged) this.refreshView();
-    else this.refreshSettingsView();
+    else this.refreshSettingsView(changed.includes('theme'));
   };
-  App.prototype.refreshSettingsView = function () {
-    if (!this.blocks.length || this.editor.isEditing()) return this.virt.invalidateAll();
-    // Refresh theme-dependent widgets. Keep the measured heights so render
-    // can anchor to the visible block before it measures the new layout.
-    this.virt.releaseAll();
-    this.virt.render(true);
+  App.prototype.refreshSettingsView = function (theme = true) {
+    // The live page is styled by CSS. Only Mermaid bakes colours into its SVG.
+    if (theme) this.virt.forEachMounted((el,i) => {
+      const b = this.doc.getBlock(i);
+      if (i !== this.editor.editing && b?.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el,b,i);
+    });
+    this.virt.invalidateAll();
   };
   App.prototype.applySettings = function () {
     var r = document.documentElement.style;

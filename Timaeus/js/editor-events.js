@@ -366,15 +366,8 @@
     this._inlineMarkerId = 1;
     this._contextScheduled = false;
 
-    document.addEventListener('load', function (e) {
-      var t = e.target;
-      if (t && t.tagName === 'IMG') {
-        var i = self.blockIndexFrom(t);
-        if (i >= 0) self.viewport.invalidate(i);
-      }
-    }, true);
-
-    global.addEventListener('resize', function () { self.viewport.invalidateAll(); self.updateFloatingTableTools(); });
+    // The virtualizer observes intrinsic size changes, including late images.
+    global.addEventListener('resize', function () { self.updateFloatingTableTools(); });
     this.ensureLangDatalist();
   };
 
