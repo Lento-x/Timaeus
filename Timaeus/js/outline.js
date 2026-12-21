@@ -40,11 +40,13 @@
       this.el = el;
       this.buttons = new Map();
       el.addEventListener('scroll',() => this.paint());
-      el.addEventListener('focusin',() => this.paint());
+      el.addEventListener('focusin',() => { this.paint(); this.tabStop(); });
+      el.addEventListener('keydown',event => this.onKey(event));
       new ResizeObserver(() => this.paint()).observe(el);
     }
     reset(out,query,folded) {
       this.active = null;
+      this.stop = null;
       this.buttons.clear();
       this.rows = [];
       this.query = query;
@@ -98,12 +100,14 @@
         if (expandable) {
           const open = !this.folded.has(o.id);
           turn.type = 'button';
+          turn.tabIndex = -1;
           turn.dataset.id = o.id;
           turn.setAttribute('aria-expanded',open);
           turn.setAttribute('aria-label',(open ? '收起 ' : '展开 ')+title);
         }
         const button = document.createElement('button');
         button.type = 'button';
+        button.tabIndex = -1;
         button.className = 'ol-item ol-lvl-'+o.level;
         button.dataset.id = o.id;
         button.dataset.level = o.level;
@@ -114,6 +118,47 @@
         next = row;
         if (o === this.active) this.highlight(button);
       }
+      this.tabStop();
+    }
+    // One tab stop for the whole outline. Arrow keys follow logical rows
+    // even when the next destination hasn't been mounted yet.
+    tabStop() {
+      const active = this.el.contains(document.activeElement) && document.activeElement.closest('.ol-item');
+      const visible = this.rows?.[Math.floor(this.el.scrollTop / ROW)];
+      const next = active || this.current || this.buttons.get(visible?.id) || this.buttons.values().next().value;
+      if (next !== this.stop) {
+        if (this.stop) this.stop.tabIndex = -1;
+        this.stop = next;
+      }
+      if (next) next.tabIndex = 0;
+    }
+    focusRow(i) {
+      if (!this.rows?.length) return;
+      i = Math.max(0,Math.min(this.rows.length-1,i));
+      const y = i*ROW, el = this.el;
+      if (y < el.scrollTop) el.scrollTop = y;
+      else if (y+ROW > el.scrollTop+el.clientHeight) el.scrollTop = y+ROW-el.clientHeight;
+      this.paint();
+      this.buttons.get(this.rows[i].id)?.focus({preventScroll:true});
+    }
+    onKey(e) {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const row = e.target.closest('.ol-row');
+      if (!row) return;
+      const i = +row.dataset.row;
+      if (e.key === 'ArrowDown') this.focusRow(i+1);
+      else if (e.key === 'ArrowUp') this.focusRow(i-1);
+      else if (e.key === 'Home') this.focusRow(0);
+      else if (e.key === 'End') this.focusRow(this.rows.length-1);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const turn = row.querySelector('button.ol-turn'), left = e.key === 'ArrowLeft';
+        if (turn && (turn.getAttribute('aria-expanded') === 'true') === left) {
+          turn.click();
+          this.focusRow(i);
+        } else if (!this.query && left && this.rows[i].parent) this.focusRow(this.rows[i].parent.row);
+        else if (turn && !left) this.focusRow(i+1);
+      } else return;
+      e.preventDefault();
     }
     highlight(button) {
       button.classList.add('active');
@@ -127,6 +172,7 @@
       old?.classList.remove('active');
       old?.removeAttribute('aria-current');
       this.active = item;
+      this.tabStop();
       if (!(item?.row >= 0)) return;
       if (!keepScroll) {
         const top = item.row*ROW+4, el = this.el;

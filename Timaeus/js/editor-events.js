@@ -284,7 +284,7 @@
         var currentBlockEl = self.viewport.getMountedElement(self.editing);
         var active = document.activeElement;
         if (!currentBlockEl) return;
-        if (active && (currentBlockEl.contains(active) || (active.closest && active.closest('#toolbar,.dropdown,#ctx-menu,#findbar,#modal,#table-tools-float')))) return;
+        if (active && (currentBlockEl.contains(active) || active.closest?.('#toolbar,.dropdown,#ctx-menu,#findbar,.modal-layer,#settings,#outline,#table-tools-float'))) return;
         if (self.mouseSelecting) { self._deferFocusOutCommit = true; return; }
         self.commit(false);
       }, 0);
@@ -316,6 +316,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Control' || e.key === 'Meta') document.body.classList.add('mf-mod-key');
       if (e.defaultPrevented || e.isComposing || self.composing || e.keyCode === 229) return;
+      if (e.target.closest?.('button,a,#outline')) return;
       if (self.editing >= 0 || !self.canUseDocSelection()) return;
       var active = document.activeElement;
       if (active && active.isContentEditable) return;
@@ -347,6 +348,7 @@
     // Electron can deliver committed text without a printable keydown.
     document.addEventListener('keypress', function (e) {
       if (self.editing >= 0 || scroller.editContext || e.defaultPrevented || e.isComposing || self.composing ||
+          e.target.closest?.('button,a,#outline') ||
           e.ctrlKey || e.metaKey || e.altKey || e.charCode < 32 || self.ui.getMode() === 'source') return;
       const bounds = self.activeDocSelectionBounds();
       if (!bounds) return;
@@ -484,7 +486,7 @@
     if (fnRef) {
       e.preventDefault(); e.stopPropagation();
       if (this.dragged) return;
-      if (e.ctrlKey || e.metaKey) {
+      if (e.ctrlKey || e.metaKey || (e.detail === 0 && fnRef.contains(document.activeElement))) {
         var targetFnId = this.getFootnoteId(fnRef);
         if (!targetFnId) return;
         if (!this.viewport.scrollToAnchor('fn-' + targetFnId)) {
@@ -523,7 +525,7 @@
     var task = e.target.closest('.mf-task');
     if (task) {
       var ti = this.blockIndexFrom(task);
-      if (ti >= 0) this.toggleTask(ti, task);
+      if (ti >= 0) this.toggleTask(ti,task,e.detail === 0 && task === document.activeElement);
       e.preventDefault();
       return;
     }
@@ -599,7 +601,7 @@
       var mathSel = global.getSelection(); mathSel.removeAllRanges(); mathSel.addRange(specialRange);
     }
     var link = e.target.closest('a');
-    if (link && (e.ctrlKey || e.metaKey)) { e.preventDefault(); return; }
+    if (link && (e.ctrlKey || e.metaKey || (e.detail === 0 && link === document.activeElement))) { e.preventDefault(); return; }
     if (link) e.preventDefault();
 
     if (this.ui.getSettings().clickMode === 'single') {
@@ -691,7 +693,7 @@
     tip.setAttribute('aria-hidden', 'true');
   };
 
-  Editor.prototype.toggleTask = function (idx, checkbox) {
+  Editor.prototype.toggleTask = function (idx, checkbox, keyboard) {
     var block = this.doc.getBlock(idx);
     if (!block) return;
     var checked = checkbox.checked;
@@ -714,9 +716,13 @@
     }
     if (!/^\[[ xX]\][ \t]/.test(raw.slice(at - 1, at + 3))) return;
     const next = raw.slice(0, at) + (checked ? 'x' : ' ') + raw.slice(at + 1);
-    if (this.writeEditPlan({first:idx,raw:next,apply:true}) < 0) {
+    const history = keyboard ? {carets:{before:{id:block.id,taskAt:at}}} : undefined;
+    if (this.writeEditPlan({first:idx,raw:next,apply:true},history) < 0) {
       checkbox.checked = !checked;
       this.ui.toast('无法修改任务状态，已保留原文。');
+    } else if (keyboard) {
+      history.carets.after = {id:this.doc.getBlock(idx).id,taskAt:at};
+      this.restoreStructuralCaret(history.carets.after);
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

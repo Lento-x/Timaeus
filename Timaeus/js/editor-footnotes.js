@@ -70,7 +70,10 @@
     fnref.setAttribute('data-fn-id', id);
     if (id) fnref.id = 'fnref-' + id;
     else fnref.removeAttribute('id');
-    if (anchor) anchor.setAttribute('href', id ? ('#fn-' + id) : '#');
+    if (anchor) {
+      anchor.setAttribute('href', id ? ('#fn-' + id) : '#');
+      anchor.setAttribute('aria-label',id ? '查看脚注 '+id : '脚注编号');
+    }
     return id;
   };
 
@@ -91,6 +94,7 @@
     if (cleanId) sup.id = 'fnref-' + cleanId;
     var a = document.createElement('a');
     a.setAttribute('href', cleanId ? ('#fn-' + cleanId) : '#');
+    a.setAttribute('aria-label',cleanId ? '查看脚注 '+cleanId : '脚注编号');
     a.setAttribute('draggable', 'false');
     a.setAttribute('title', '单击编辑脚注引用 · Ctrl+点击跳转到脚注');
     a.textContent = cleanId || '\u200b';

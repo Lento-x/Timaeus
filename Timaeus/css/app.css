@@ -96,6 +96,8 @@ body{font-family:var(--ui-font);color:var(--fg);background-color:var(--bg);backg
 .ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block;flex:0 0 auto}
 button,input,select,textarea{font:inherit}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:none;box-shadow:var(--focus-ring)}
+:is(button,a,input[type=checkbox],summary,[role=button]):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+:is(.ol-item,.ol-turn,.help-tab,.file-item):focus-visible{outline-offset:-2px}
 button:disabled{cursor:default}
 
 #app{display:flex;flex-direction:column;height:100vh}
@@ -247,7 +249,8 @@ body.focus-mode #write .mf-block:hover{opacity:1}
 /* Heading level indicator only appears subtly on hover or active edit (Typora style) */
 .mf-h::before{position:absolute;left:-32px;top:.45em;width:24px;text-align:right;font-family:var(--ui-font);font-size:10px;font-weight:550;line-height:1.2;letter-spacing:.03em;color:var(--muted);opacity:0;pointer-events:none}
 .mf-editing .mf-h::before,.mf-block:hover .mf-h::before{opacity:.48}
-.mf-h1::before{content:"H1"}.mf-h2::before{content:"H2"}.mf-h3::before{content:"H3"}.mf-h4::before{content:"H4"}.mf-h5::before{content:"H5"}.mf-h6::before{content:"H6"}
+/* The heading level is already announced by the native h1…h6 element. */
+.mf-h1::before{content:"H1" / ""}.mf-h2::before{content:"H2" / ""}.mf-h3::before{content:"H3" / ""}.mf-h4::before{content:"H4" / ""}.mf-h5::before{content:"H5" / ""}.mf-h6::before{content:"H6" / ""}
 
 .mf-inline-context:not(.mf-h)::before,.mf-inline-context:not(.mf-h)::after{content:none}
 .mf-delimiter{font-family:var(--mono-font);font-variant-ligatures:none;font-size:.82em;font-weight:400;font-style:normal;line-height:1.25;color:var(--muted);opacity:.44;text-decoration:none;background:none;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text}

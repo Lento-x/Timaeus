@@ -420,7 +420,7 @@
         if (remove) {
           boxes[i]?.remove();
           li.classList.remove('mf-li-task');
-        } else if (!boxes[i]) makeTask(li);
+        } else if (!boxes[i]) MF.editContent.makeTask(li);
       });
     } else if ((list.tagName === 'OL') === ordered) {
       for (const li of items.slice().reverse()) this.moveListItem(view,li,true,true);
@@ -440,15 +440,6 @@
     }
     restoreDomSel(view,saved);
   };
-
-  function makeTask(li) {
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.className = 'mf-task';
-    box.dataset.task = '1';
-    li.classList.add('mf-li-task');
-    li.prepend(box);
-  }
 
   // Lift a child without losing the siblings on either side. Shared by
   // nested quotes, unwrapped items and a new paragraph between two lists.
@@ -604,7 +595,6 @@
     inheritMarker(next,li);
     if (li.dataset.mfGap || li.nextElementSibling?.dataset.mfGap) next.dataset.mfGap = '1';
     if (li.dataset.mfBox) next.dataset.mfBox = li.dataset.mfBox;
-    if (li.querySelector(':scope > .mf-task')) makeTask(next);
     // The extracted range can already contain a paragraph (and a sublist
     // with its own checked tasks). Never wrap that subtree in a second P.
     let p = content.firstChild;
@@ -617,6 +607,7 @@
       content.prepend(p);
     }
     next.append(content);
+    if (li.querySelector(':scope > .mf-task')) MF.editContent.makeTask(next);
     li.after(next);
     this.placeCaretInQuoteParagraph(p, true);
     this.markChanged(STRUCTURAL_HISTORY);

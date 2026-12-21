@@ -503,6 +503,11 @@
     if (point.selection) return this.restoreSelectionBookmark(point.selection);
     const idx = this.doc.indexOfId(point.id);
     if (!(idx >= 0)) return;
+    if (point.taskAt != null) {
+      const el = this.viewport.getMountedElement(idx) || this.viewport.scrollToIndex(idx,'nearest');
+      el?.querySelector('.mf-task[data-task-at="'+point.taskAt+'"]')?.focus();
+      return;
+    }
     const block = this.doc.getBlock(idx);
     if (point.input) {
       if (block?.type !== point.input || this.isRichBlock(block) || this.ui.getMode() === 'source') return;

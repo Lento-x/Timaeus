@@ -164,22 +164,22 @@
       <div id="sidebar-grip" role="separator" aria-orientation="vertical" aria-label="调整侧边栏宽度" tabindex="0" title="拖动调整宽度，双击恢复默认"></div>
       <div class="sb-tabs">
         <div class="sb-seg" role="tablist" aria-label="侧边栏切换">
-          <button type="button" class="sb-tab active" id="tab-btn-outline" data-act="outlineTab" role="tab" aria-selected="true">大纲</button>
-          <button type="button" class="sb-tab" id="tab-btn-files" data-act="filesTab" role="tab" aria-selected="false">文件</button>
+          <button type="button" class="sb-tab active" id="tab-btn-outline" data-act="outlineTab" role="tab" aria-controls="pane-outline" aria-selected="true">大纲</button>
+          <button type="button" class="sb-tab" id="tab-btn-files" data-act="filesTab" role="tab" aria-controls="pane-files" aria-selected="false" tabindex="-1">文件</button>
         </div>
         <button type="button" class="tb" id="outline-fold" aria-controls="outline-list" title="全部收起" aria-label="全部收起" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg></button>
         <button type="button" class="tb sb-close" data-act="outline" title="隐藏侧边栏 (Ctrl+\)" aria-label="关闭侧边栏"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
 
-      <div id="pane-outline" class="sb-pane">
+      <div id="pane-outline" class="sb-pane" role="tabpanel" aria-labelledby="tab-btn-outline">
         <div class="sb-search-wrap">
           <svg class="ic sb-search-ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
           <input id="outline-filter" type="text" class="sb-search" placeholder="筛选大纲标题…" spellcheck="false" autocomplete="off" aria-label="筛选大纲标题">
         </div>
-        <nav id="outline-list"></nav>
+        <nav id="outline-list" aria-label="文档大纲"></nav>
       </div>
 
-      <div id="pane-files" class="sb-pane hidden">
+      <div id="pane-files" class="sb-pane hidden" role="tabpanel" aria-labelledby="tab-btn-files">
         <div class="sb-folder-bar">
           <span id="folder-name" class="sb-folder-name" title="当前文件夹">未打开文件夹</span>
           <button type="button" class="btn mini sb-folder-btn" data-act="openFolder" title="选择文件夹 (Ctrl+Shift+O)">打开目录</button>
@@ -194,7 +194,7 @@
 
     <div id="editor-wrap">
       <div id="source-pane" class="hidden"></div>
-      <div id="scroller" role="region" aria-label="文档正文" tabindex="-1"><div id="write"></div></div>
+      <div id="scroller" role="region" aria-label="文档正文" tabindex="0"><div id="write"></div></div>
 
       <!-- Floating selection mini-bar (Typora quick formatting) -->
       <div id="float-bar" class="float-bar hidden" role="toolbar" aria-label="选区快捷格式">
@@ -507,7 +507,7 @@
       <button type="button" class="help-tab" data-help-cat="syntax" role="tab" aria-selected="false">实时语法触发</button>
       <button type="button" class="help-tab" data-help-cat="tips" role="tab" aria-selected="false">交互与鼠标技巧</button>
     </div>
-    <div id="help-body" class="help-body"></div>
+    <div id="help-body" class="help-body" role="tabpanel" tabindex="0" aria-label="操作说明"></div>
   </section>
 </div>
 

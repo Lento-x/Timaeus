@@ -783,11 +783,7 @@
       var tmLi = /^( {0,3}\[([ xX])\][ \t]+)/.exec(lead);
       if (tmLi) {
         var remNode = consumeLeadingPrefix(info.parts, tmLi[1].length);
-        firstItem.classList.add('mf-li-task');
-        var cb = document.createElement('input');
-        cb.type = 'checkbox'; cb.className = 'mf-task'; cb.setAttribute('data-task', '1');
-        cb.checked = tmLi[2].toLowerCase() === 'x';
-        firstItem.insertBefore(cb, firstItem.firstChild);
+        MF.editContent.makeTask(firstItem,tmLi[2].toLowerCase() === 'x');
         if (remNode) setCollapsedCaret(remNode, 0);
         else this.placeCaret(firstItem, true);
         this.normalizeRichView(view);
@@ -819,13 +815,12 @@
       if (tm) {
         var remT = consumeLeadingPrefix(info.parts, tm[1].length);
         var ulT = document.createElement('ul'); ulT.className = 'mf-list mf-tight';
-        var liT = document.createElement('li'); liT.className = 'mf-li mf-li-task';
-        var box = document.createElement('input'); box.type = 'checkbox'; box.className = 'mf-task'; box.setAttribute('data-task', '1');
-        box.checked = tm[2].toLowerCase() === 'x';
+        var liT = document.createElement('li'); liT.className = 'mf-li';
         var innerP = document.createElement('p'); innerP.className = 'mf-p';
         while (host.firstChild) innerP.appendChild(host.firstChild);
         if (!innerP.firstChild) innerP.appendChild(document.createTextNode('\u200b'));
-        liT.appendChild(box); liT.appendChild(innerP); ulT.appendChild(liT);
+        liT.appendChild(innerP); ulT.appendChild(liT);
+        MF.editContent.makeTask(liT,tm[2].toLowerCase() === 'x');
         host.replaceWith(ulT);
         if (remT && remT.isConnected) setCollapsedCaret(remT, 0);
         else this.placeCaret(innerP, true);

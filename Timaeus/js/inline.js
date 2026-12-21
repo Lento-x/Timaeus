@@ -85,7 +85,7 @@
 
   function renderFootnoteRef(label) {
     var id = escapeHtml(label);
-    return '<sup class="mf-fnref" id="fnref-' + id + '" data-fn-id="' + id + '"><a href="#fn-' + id + '" draggable="false" title="单击编辑脚注引用 · Ctrl+点击跳转到脚注">' + id + '</a></sup>';
+    return '<sup class="mf-fnref" id="fnref-' + id + '" data-fn-id="' + id + '"><a href="#fn-' + id + '" draggable="false" aria-label="查看脚注 ' + id + '" title="单击编辑脚注引用 · Ctrl+点击跳转到脚注">' + id + '</a></sup>';
   }
 
   function isWrapper(tag) {

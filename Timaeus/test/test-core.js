@@ -756,6 +756,10 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   const tasks = R('- [ ] open\n- [x] done\n');
   eq('two task checkboxes', (tasks.match(/class="mf-task"/g) || []).length, 2);
   eq('one checked', (tasks.match(/checked/g) || []).length, 1);
+  const labels = [];
+  const named = R('> - [x] **核对** [书名](a.md)[^一]\n',{onFootnoteRef:id => labels.push(id)});
+  ok('task names use their prose without a task marker or a URL',named.includes('aria-label="核对 书名一"'),named);
+  eq('computing the task name does not announce its footnote twice',labels.join(','),'一');
   const originalTask = MF.lex('# 标题\n\n- [ ] \n');
   const originalTaskBlock = originalTask.blocks.find(b => b.type === 'list');
   const editedTask = MF.relex('- [x] \n', originalTaskBlock.start)[0];

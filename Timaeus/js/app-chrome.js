@@ -89,7 +89,7 @@
       items: [
         { label: '切换实时模式 / 源码模式', keys: ['Ctrl', '/'], note: '源码模式支持跨段选取、删除和粘贴。用 Ctrl+A 全选源码，用 Ctrl+/ 返回实时模式。' },
         { label: '显示 / 隐藏侧边栏', keys: ['Ctrl', '\\'], note: '宽度超过 900 像素时，有章节的文稿会自动展开大纲。无标题或只有开篇标题时可手动展开。' },
-        { label: '侧边栏：切换至「大纲」视图', keys: ['Ctrl', 'Shift', '1'] },
+        { label: '在大纲中筛选和跳转', keys: ['Ctrl', 'Shift', '1'], note: '输入标题中的文字，按 ↓ 进入结果，按 Enter 跳转。Esc 回到原处。' },
         { label: '侧边栏：切换至「文件」树视图', keys: ['Ctrl', 'Shift', '2'] },
         { label: '专注模式（弱化非当前段落）', keys: ['F8'] },
         { label: '打字机模式（光标保持纵向居中）', keys: ['F9'] },
@@ -122,6 +122,8 @@
       items: [
         { label: '调整侧边栏宽度', code: '拖动右边缘', note: '软件会记住调整后的宽度。双击分界线恢复默认宽度。' },
         { label: '跳转到标题并定位光标', code: '单击标题文字', note: '光标移到标题文字开头，源码模式会跳过行首的 # 和空格。窄窗口会自动收起侧边栏。' },
+        { label: '用键盘浏览大纲', code: '↑ ↓ · Home / End · ← →', note: '上下移动，Home 和 End 到首末项。左右收起或展开分支，按 Enter 跳转。' },
+        { label: '阅读时访问链接和任务', code: 'Tab · Enter · 空格', note: '从本页起用 Tab 选择，Enter 打开链接或脚注，空格勾选任务。' },
         { label: '展开或收起子标题', code: '单击左侧三角形', note: '收起上级标题后，下级标题各自的折叠状态会保留。' },
         { label: '全部收起 / 全部展开', code: '单击顶部双箭头', note: '有分支展开时全部收起。所有分支都收起时全部展开。' },
         { label: '查找折叠中的标题', code: '在大纲顶部筛选', note: '清空筛选框即可恢复原来的折叠状态。' }
@@ -190,6 +192,27 @@
     }
   };
 
+  // One mounted block may span many pages. Starting Tab traversal at its
+  // first DOM link can pull the reader back to the beginning of a chapter.
+  App.prototype.tabFromPage = function (e) {
+    const {scroller,content} = this.dom;
+    if (e.target !== scroller || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || !scroller.scrollTop) return;
+    const page = scroller.getBoundingClientRect();
+    for (const el of content.querySelectorAll('a[href],button:enabled,input:enabled,textarea:enabled,summary,[tabindex],[contenteditable=true]')) {
+      if (el.tabIndex < 0) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom <= page.top || !rect.height) continue;
+      if (rect.top >= page.bottom) break;
+      el.focus({preventScroll:true});
+      if (el === document.activeElement) return e.preventDefault();
+    }
+    const next = document.querySelector('#statusbar button:enabled:not(.hidden)');
+    if (next?.getClientRects().length) {
+      next.focus({preventScroll:true});
+      e.preventDefault();
+    }
+  };
+
   App.prototype.setMode = function (m) {
     if (this.mode === m) return;
     if (m === 'source' && !this.blocks.length) {
@@ -221,7 +244,11 @@
     this.updateScrollStatus();
     if (this.finder?.isOpen()) this.finder.paintHighlights();
   };
-  App.prototype.toggleSource = function () { this.setMode(this.mode === 'live' ? 'source' : 'live'); };
+  App.prototype.toggleSource = function () {
+    this.closeSettings();
+    this.closeHelp();
+    this.setMode(this.mode === 'live' ? 'source' : 'live');
+  };
 
   App.prototype.toggleFocusMode = function () {
     this.settings.focusMode = !this.settings.focusMode;
@@ -320,9 +347,69 @@
   };
   App.prototype.toggleTheme = function (trigger) { this.toggleMenu('theme-menu', true, trigger); };
 
+  // Sidebar, settings and help expose the same tablist keyboard contract.
+  function tabKeys(list) {
+    list.addEventListener('keydown',e => {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const vertical = list.getAttribute('aria-orientation') === 'vertical';
+      const tabs = [...list.querySelectorAll('[role=tab]')];
+      let i = tabs.indexOf(e.target);
+      if (i < 0) return;
+      if (e.key === 'Home') i = 0;
+      else if (e.key === 'End') i = tabs.length-1;
+      else if (e.key === (vertical ? 'ArrowUp' : 'ArrowLeft')) i = (i+tabs.length-1)%tabs.length;
+      else if (e.key === (vertical ? 'ArrowDown' : 'ArrowRight')) i = (i+1)%tabs.length;
+      else return;
+      e.preventDefault();
+      tabs[i].focus({preventScroll:true});
+      tabs[i].click();
+    });
+  }
+
+  function cycleModalFocus(layer,e) {
+    const controls = [...layer.querySelectorAll('button:enabled,input:enabled,select:enabled,[tabindex="0"]')]
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length && (el.type !== 'radio' || el.checked));
+    if (document.activeElement === controls[e.shiftKey ? 0 : controls.length-1] ||
+        !controls.includes(document.activeElement)) {
+      e.preventDefault();
+      controls[e.shiftKey ? controls.length-1 : 0]?.focus();
+    }
+  }
+
   App.prototype.bindSidebar = function () {
     var self = this, d = this.dom;
     this._folded = new Set();
+    tabKeys(d.outline.querySelector('[role=tablist]'));
+    document.addEventListener('focusout', e => {
+      if (d.outline.contains(e.relatedTarget) && !d.outline.contains(e.target) && !e.target.closest('.modal-layer,#settings')) {
+        this._beforeSidebar = this.chromeFocus(e.target);
+      }
+    });
+    d.outline.addEventListener('keydown', e => {
+      if (e.isComposing || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (global.innerWidth <= 900) this.toggleOutline();
+        if (this.sourcePane?.active) this.sourcePane.cm.focus();
+        else this.restoreChromeFocus(this._beforeSidebar);
+        this._beforeSidebar = null;
+        return;
+      }
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'Enter') return;
+      const up = e.key === 'ArrowUp';
+      if (e.target === d.outlineFilter) {
+        e.preventDefault();
+        const list = this._outlineView;
+        const i = up ? list.rows.length-1 : 0;
+        if (e.key === 'Enter' && list.rows[i]) this.focusOutlineHeading(list.rows[i].id);
+        else list.focusRow(i);
+      } else if (e.target === d.filesFilter) {
+        e.preventDefault();
+        const item = [...d.filesList.querySelectorAll('.file-item')].at(up ? -1 : 0);
+        if (e.key === 'Enter') item?.click();
+        else item?.focus();
+      }
+    });
     const grip = byId('sidebar-grip');
     let preferred = 264;
     try { preferred = Number(localStorage.getItem('timaeus.sidebarWidth')) || preferred; } catch (_) {}
@@ -429,6 +516,10 @@
   };
 
   App.prototype.focusOutlineHeading = function (id) {
+    if (this.dom.outline.contains(document.activeElement) && this._beforeSidebar?.caret) {
+      this.restoreChromeFocus(this._beforeSidebar);
+    }
+    this._beforeSidebar = null;
     // Committing a draft can move the target. Resolve its stable ID afterwards.
     const origin = this.beginNavigation('outline');
     if (!origin) return false;
@@ -467,7 +558,11 @@
     panel.classList.toggle('hidden', !show);
   };
 
-  App.prototype.showSidebarTab = function (tab) {
+  App.prototype.showSidebarTab = function (tab,focus) {
+    if (focus) {
+      this.closeSettings();
+      this.closeHelp();
+    }
     this.sidebarTab = tab === 'files' ? 'files' : 'outline';
     this.dom.outline.classList.remove('hidden');
     var isFiles = this.sidebarTab === 'files';
@@ -478,8 +573,15 @@
     this.dom.tabOutline.setAttribute('aria-selected', !isFiles ? 'true' : 'false');
     this.dom.tabFiles.classList.toggle('active', isFiles);
     this.dom.tabFiles.setAttribute('aria-selected', isFiles ? 'true' : 'false');
+    this.dom.tabOutline.tabIndex = isFiles ? -1 : 0;
+    this.dom.tabFiles.tabIndex = isFiles ? 0 : -1;
     if (!isFiles) this.renderOutline();
     else this.renderFilesList();
+    if (focus) {
+      const input = isFiles ? this.dom.filesFilter : this.dom.outlineFilter;
+      input.focus({preventScroll:true});
+      input.select();
+    }
     this.updateChrome();
     this.virt.invalidateAll();
   };
@@ -1231,6 +1333,7 @@
       tab.focus({ preventScroll: true });
     }
     updateOrientation();
+    tabKeys(tablist);
     horizontal.addEventListener('change', updateOrientation);
     layer.addEventListener('mousedown', function (e) { if (e.target === layer) e.preventDefault(); });
     layer.addEventListener('click', function (e) {
@@ -1248,28 +1351,7 @@
       if (e.key === 'Escape') {
         e.preventDefault(); e.stopPropagation(); self.closeSettings(); return;
       }
-      if (e.key === 'Tab') {
-        var controls = Array.from(layer.querySelectorAll('button:enabled,input:enabled')).filter(function (el) {
-          return el.tabIndex >= 0 && el.getClientRects().length && (el.type !== 'radio' || el.checked);
-        });
-        var edge = controls[e.shiftKey ? 0 : controls.length - 1];
-        if (document.activeElement === edge || !controls.includes(document.activeElement)) {
-          e.preventDefault();
-          controls[e.shiftKey ? controls.length - 1 : 0].focus();
-        }
-        return;
-      }
-      var index = tabs.indexOf(e.target);
-      if (index < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
-      var previous = horizontal.matches ? 'ArrowLeft' : 'ArrowUp';
-      var next = horizontal.matches ? 'ArrowRight' : 'ArrowDown';
-      if (e.key === 'Home') index = 0;
-      else if (e.key === 'End') index = tabs.length - 1;
-      else if (e.key === previous) index = (index + tabs.length - 1) % tabs.length;
-      else if (e.key === next) index = (index + 1) % tabs.length;
-      else return;
-      e.preventDefault();
-      selectTab(tabs[index]);
+      if (e.key === 'Tab') cycleModalFocus(layer,e);
     }, true);
     function bindSlider(id, label, key) {
       var input = byId(id);
@@ -1309,16 +1391,29 @@
     this.closeMenus();
     this.closeHelp();
     if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
-    this._settingsPrevious = document.activeElement;
+    this._settingsPrevious = this.chromeFocus();
     this.dom.settings.classList.remove('hidden');
     byId('app').inert = true;
     this.syncSettingsUI();
     this.dom.settings.querySelector('[role="tab"][aria-selected="true"]').focus({ preventScroll: true });
   };
+  // An input's select() can replace Chromium's selection in the underlying
+  // contenteditable. Reuse the history coordinates only on the same live draft.
+  App.prototype.chromeFocus = function (el = document.activeElement) {
+    const caret = this.editor.rich && el === this.editor.activeView() && this.editor.captureRichCaret(el);
+    return {el,caret};
+  };
   App.prototype.restoreChromeFocus = function (previous) {
-    if (previous && previous !== document.body && previous.getClientRects().length) {
-      previous.focus({ preventScroll: true });
-      if (document.activeElement === previous) return;
+    const el = previous?.el;
+    if (el && el !== document.body && el.getClientRects().length) {
+      el.focus({ preventScroll: true });
+      if (document.activeElement === el) {
+        if (previous.caret && this.editor.rich && el === this.editor.activeView()) {
+          this.editor.restoreRichCaret(el,previous.caret);
+          this.editor.updateContext();
+        }
+        return;
+      }
     }
     this.dom.scroller.focus({ preventScroll: true });
   };
@@ -1532,6 +1627,11 @@
   App.prototype.bindHelp = function () {
     var self = this, layer = this.dom.helpModal;
     if (!layer) return;
+    tabKeys(layer.querySelector('[role=tablist]'));
+    for (const tab of layer.querySelectorAll('[role=tab]')) {
+      tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
+      tab.setAttribute('aria-controls','help-body');
+    }
     layer.addEventListener('mousedown', function (e) { if (e.target === layer) self.closeHelp(); });
     layer.addEventListener('click', function (e) {
       var tab = e.target.closest('[data-help-cat]');
@@ -1540,6 +1640,7 @@
         var tabs = layer.querySelectorAll('.help-tab');
         for (var i = 0; i < tabs.length; i++) {
           var on = tabs[i] === tab;
+          tabs[i].tabIndex = on ? 0 : -1;
           tabs[i].classList.toggle('active', on);
           tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
         }
@@ -1547,6 +1648,8 @@
       }
     });
     layer.addEventListener('keydown', function (e) {
+      if (e.isComposing) return;
+      if (e.key === 'Tab') cycleModalFocus(layer,e);
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); self.closeHelp(); }
     });
     if (this.dom.helpFilter) {
@@ -1600,7 +1703,8 @@
     this.closeMenus();
     this.closeSettings();
     if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
-    this._helpPrevious = document.activeElement;
+    this._helpPrevious = this.chromeFocus();
+    byId('app').inert = true;
     layer.classList.remove('hidden');
     this.renderHelp();
     this.updateChrome();
@@ -1616,7 +1720,8 @@
     layer.classList.add('hidden');
     this.updateChrome();
     var prev = this._helpPrevious; this._helpPrevious = null;
-    if (prev && prev.isConnected && prev.focus) prev.focus({ preventScroll: true });
+    byId('app').inert = false;
+    this.restoreChromeFocus(prev);
     return true;
   };
   App.prototype.toggleHelp = function () {
@@ -1732,7 +1837,7 @@
     this.closeSettings();
     this.closeHelp();
     if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
-    if (isTheme) this._themePrevious = opener === this.dom.btnTheme ? opener : document.activeElement;
+    if (isTheme) this._themePrevious = this.chromeFocus(opener === this.dom.btnTheme ? opener : document.activeElement);
     menu.classList.remove('hidden');
     var items = menu.querySelectorAll('button');
     if (!isTheme) {

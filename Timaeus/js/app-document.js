@@ -114,6 +114,7 @@
       this.endRecovery?.();
       Object.assign(this.doc, candidate);
       this._trail.length = 0;
+      this._beforeSidebar = null;
       this.dom.back?.classList.add('hidden');
       this._docId++;
       this._savePromise = null;

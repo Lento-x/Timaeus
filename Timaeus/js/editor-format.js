@@ -473,17 +473,13 @@
     blocks[0].parentNode.insertBefore(list, blocks[0]);
     for (var i = 0; i < blocks.length; i++) {
       var item = document.createElement('li');
-      item.className = asTask ? 'mf-li mf-li-task' : 'mf-li';
-      if (asTask) {
-        var cb = document.createElement('input');
-        cb.type = 'checkbox'; cb.className = 'mf-task'; cb.setAttribute('data-task', '1');
-        item.appendChild(cb);
-      }
+      item.className = 'mf-li';
       var pWrap = document.createElement('p');
       pWrap.className = 'mf-p';
       while (blocks[i].firstChild) pWrap.appendChild(blocks[i].firstChild);
       if (!pWrap.firstChild) pWrap.appendChild(document.createElement('br'));
       item.appendChild(pWrap);
+      if (asTask) MF.editContent.makeTask(item);
       list.appendChild(item);
       blocks[i].remove();
     }

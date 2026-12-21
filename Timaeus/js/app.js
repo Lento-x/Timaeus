@@ -187,7 +187,7 @@
         getSettings: function () { return self.settings; },
         getBaseUrl: function () { return self.baseUrl; },
         isDocumentOpen: function () { return d.welcome.classList.contains('hidden'); },
-        isModalOpen: function () { return !!self._modalResolve; },
+        isModalOpen: function () { return !!self._modalResolve || self.isSettingsOpen() || !d.helpModal.classList.contains('hidden'); },
         isMenuOpen: function () { return !!self.openMenu; },
         toast: function (msg, type) { self.toast(msg, type); },
         promptInput: function (opts) { return self.promptInput(opts); },
@@ -422,8 +422,8 @@
       case 'findPrev': return this.findPrev();
       case 'findClose': return this.closeFind();
       case 'outline': case 'toggleOutline': return this.toggleOutline();
-      case 'outlineTab': return this.showSidebarTab('outline');
-      case 'filesTab': return this.showSidebarTab('files');
+      case 'outlineTab': return this.showSidebarTab('outline',document.activeElement !== this.dom.tabOutline);
+      case 'filesTab': return this.showSidebarTab('files',document.activeElement !== this.dom.tabFiles);
       case 'source': case 'toggleSource': return this.toggleSource();
       case 'toggleFocus': return this.toggleFocusMode();
       case 'toggleTypewriter': return this.toggleTypewriter();
@@ -480,7 +480,11 @@
       case 'helpClose': return this.closeHelp();
       default:
         if (act && act.indexOf('tbl:') === 0) return this.runTableAction(act.slice(4));
-        if (MF.Editor && MF.Editor.prototype.FORMAT_ACTION.test(act)) return this.fmt(act);
+        if (MF.Editor && MF.Editor.prototype.FORMAT_ACTION.test(act)) {
+          this.closeSettings();
+          this.closeHelp();
+          return this.fmt(act);
+        }
     }
   };
   App.prototype.dispatch = function (act, opts) {
@@ -551,8 +555,8 @@
       [function (e) { return e.altKey && e.shiftKey && e.code === 'Digit5'; }, fmt('strike')],
       [function (e) { return mod(e) && e.shiftKey && !e.altKey && e.code === 'Digit0'; }, fmt('paragraph')],
       [function (e) { return mod(e) && !e.shiftKey && /^Digit[1-6]$/.test(e.code); }, function (e) { self.dispatch('h' + e.code.slice(5)); }],
-      [byCode('Digit1', true), function () { self.showSidebarTab('outline'); }],
-      [byCode('Digit2', true), function () { self.showSidebarTab('files'); }],
+      [byCode('Digit1', true), function () { self.showSidebarTab('outline',true); }],
+      [byCode('Digit2', true), function () { self.showSidebarTab('files',true); }],
       [function (e) { return e.key === 'F3'; }, function (e) { if (e.shiftKey) self.findPrev(); else self.findNext(); }],
       [function (e) { return mod(e) && e.code === 'KeyG'; }, function (e) { if (e.shiftKey) self.findPrev(); else self.findNext(); }],
       [function (e) { return mod(e) && e.key === 'Home'; }, jump(0)],
@@ -578,8 +582,9 @@
       if (e.defaultPrevented || self._modalResolve || e.isComposing || e.keyCode === 229 ||
           self.editor?.composing || self.sourcePane?.composing) return;
       var target = e.target, tag = target && target.tagName;
+      if (e.key === 'Tab' && target === self.dom.scroller) return self.tabFromPage(e);
       var isEditorTextarea = target && target.classList && (target.classList.contains('mf-src') || target.classList.contains('mf-code-area') || target.classList.contains('mf-math-area'));
-      var formInput = /^(INPUT|SELECT|TEXTAREA)$/.test(tag) && !isEditorTextarea && !target.closest('#source-pane');
+      var formInput = /^(INPUT|SELECT|TEXTAREA)$/.test(tag) && !isEditorTextarea && !target.closest('#source-pane,.mf-task');
       var settingsOpen = self.isSettingsOpen();
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'ArrowLeft' &&
           !settingsOpen && !self.openMenu && self.dom.helpModal.classList.contains('hidden') &&
@@ -588,7 +593,7 @@
         self.returnToReading();
         return;
       }
-      if (formInput && !settingsOpen) {
+      if (formInput && !settingsOpen && !(e.ctrlKey && e.shiftKey && /^Digit[12]$/.test(e.code))) {
         var mod = e.ctrlKey || e.metaKey, key = (e.key || '').toLowerCase();
         if (!(e.key === 'F1' || e.key === 'F3' || e.key === 'Escape' ||
               (mod && (/^(f|h|g|o|s|,)$/.test(key) || (e.shiftKey && key === 'l'))))) return;
@@ -664,7 +669,8 @@
     global.addEventListener('unload', function () { self.destroy(); });
     global.addEventListener('beforeunload', function (e) { if (!PF.isElectron && self.dirty) { e.preventDefault(); e.returnValue = ''; } });
     this.dom.content.addEventListener('click', function (e) {
-      var a = e.target.closest && e.target.closest('a.mf-link'); if (!a || (!e.ctrlKey && !e.metaKey)) return;
+      var a = e.target.closest && e.target.closest('a.mf-link');
+      if (!a || (!e.ctrlKey && !e.metaKey && !(e.isTrusted && e.detail === 0 && a === document.activeElement))) return;
       var custom = a.getAttribute('data-mf-url');
       var href = custom !== null ? custom : (a.getAttribute('href') || '');
       if (!href) return;

@@ -117,9 +117,12 @@
       if (fragment.task) {
         var done = fragment.task.checked;
         var pos = mapped[fragment.task.line] + fragment.task.column;
+        const title = lines[fragment.task.line].slice(fragment.task.marker.length);
+        const name = inlineText(title,{...opts,katex:false,onFootnoteRef:null}).trim() || '任务';
+        const label = ' aria-label="' + esc(name) + '"';
         task = opts && (opts.forClipboard || opts.forExport)
-          ? '<input type="checkbox" disabled' + (done ? ' checked' : '') + '>'
-          : '<input type="checkbox" class="mf-task" data-task="1" data-task-at="' + pos + '"' + (done ? ' checked' : '') + '>';
+          ? '<input type="checkbox" disabled' + label + (done ? ' checked' : '') + '>'
+          : '<input type="checkbox" class="mf-task" data-task="1" data-task-at="' + pos + '"' + label + (done ? ' checked' : '') + '>';
       }
       var bodyHtml = renderLines(lines, opts, depth, false, mapped, false, fragment);
       if (opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText) {

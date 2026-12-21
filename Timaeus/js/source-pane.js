@@ -211,9 +211,10 @@
       const cm = this.cm, {top,height,clientHeight} = cm.getScrollInfo();
       const caret = cm.cursorCoords(null,'local');
       if (caret.bottom > top && caret.top < top + clientHeight) {
-        // When the entire source fits, its line height dictates the caret's
-        // screen position. Keep the live view still if the target is visible.
-        const y = height > clientHeight ? caret.top-top : undefined;
+        // The top margin of the first line and the position of a line in
+        // a short document are dictated by the source pane's own padding.
+        const fixed = height <= clientHeight || (this.reading && !top && !cm.getCursor().line);
+        const y = fixed ? undefined : caret.top-top;
         return {...bookmark(cm),y,reading:this.reading};
       }
       if (cm.somethingSelected()) return bookmark(cm);

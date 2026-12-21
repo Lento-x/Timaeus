@@ -384,7 +384,19 @@
     return out;
   }
 
-  MF.editContent = Object.freeze({charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,textAffinity,besidePoint,
+  function makeTask(li,checked = false) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'mf-task';
+    box.dataset.task = '1';
+    box.checked = checked;
+    const title = li.querySelector(':scope > p')?.textContent.replace(/\u200b/g,'').trim();
+    box.setAttribute('aria-label',title || '任务');
+    li.classList.add('mf-li-task');
+    li.prepend(box);
+  }
+
+  MF.editContent = Object.freeze({makeTask,charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,textAffinity,besidePoint,
     objectEdge,selectionPoint,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,restoreSelectionPoints,wrapInlineRunsInParagraphs,
