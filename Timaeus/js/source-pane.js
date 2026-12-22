@@ -457,7 +457,7 @@
       const carets = {before:bookmark(cm),after:{source:[{anchor:caret,head:caret}]}};
       let receipt;
       try {
-        receipt = app.doc.replaceWithBlock(first,last,parts,{carets});
+        receipt = app.doc.replaceWithBlocks(first,last,parts,{carets});
       } catch (error) {
         console.error('Cannot place object',error);
       }

@@ -664,29 +664,39 @@
     return this._placeBlock(idx,1,old+gap+body+tail,body,history);
   };
 
-  // Both a template and a conversion validate the actual inserted object
-  // before committing. A conversion may leave a paragraph on either side.
-  DocumentModel.prototype.replaceWithBlock = function (first,last,{prefix,suffix,value,nl,terminal,type},history) {
+  // Separators already in a cut belong to the author. Supply only the
+  // missing lines in the receiving paragraph's convention.
+  function blockGap(left,right,nl) {
+    if (!left || !right || /\n[ \t]*\r?\n$/.test(left) || /^(?:[ \t]*\r?\n){2}/.test(right)) return '';
+    const missing = 2 - Number(left.endsWith('\n')) - Number(/^[ \t]*\r?\n/.test(right));
+    return nl.repeat(missing);
+  }
+
+  DocumentModel.prototype.replaceWithBlocks = function (first,last,{prefix,suffix,value,nl,terminal,type},history) {
     const count = last-first+1;
     if (!validRange(this.blocks,first,count) || !value) return null;
-    const left = prefix && prefix+nl;
-    const right = suffix && suffix+terminal;
-    const body = value+(right ? nl : terminal);
-    const raw = (left ? left+nl : '') + body + (right ? nl+right : '');
-    return this._placeBlock(first,count,raw,body,history,{left,right,type});
+    const tail = suffix || !value.endsWith('\n') ? terminal : '';
+    const raw = prefix + blockGap(prefix,value,nl) + value + blockGap(value,suffix,nl) + suffix + tail;
+    const exact = type ? value + (suffix ? nl : terminal) : null;
+    return this._placeBlock(first,count,raw,exact,history,{prefix,suffix,type});
   };
 
-  DocumentModel.prototype._placeBlock = function (idx,count,raw,body,history,expected) {
+  // Validate the one contextual parse before committing. A paste may have
+  // many blocks but none may swallow either surviving edge or the next chapter.
+  DocumentModel.prototype._placeBlock = function (idx,count,raw,exact,history,expected) {
     const plan = this._parseReplacement(idx,count,raw);
     const parts = plan.blocks.filter(b => b.type !== 'blank' && !b.empty);
-    const target = parts.at(expected?.right ? -2 : -1);
-    if (!target || target.raw !== body) return null;
+    const target = parts.at(expected?.suffix ? -2 : -1);
+    if (!target || exact != null && target.raw !== exact) return null;
     if (expected) {
-      const {left,right,type} = expected;
-      const paragraph = (b,src) => !src || b.type === 'paragraph' && b.raw === src;
-      if (plan.idx !== idx || plan.count !== count || parts.length !== 1+!!left+!!right ||
-          !paragraph(parts[0],left) || !paragraph(parts.at(-1),right) || target.type !== type ||
-          (type === 'code' || type === 'math') && !target.closed) return null;
+      const {prefix,suffix,type} = expected;
+      const edge = (b,src,original) => !src ||
+        b.type === (type ? 'paragraph' : original.type) && MF.blockSyntax.body(b.raw) === src;
+      const neighbours = Number(!!prefix) + Number(!!suffix);
+      if (plan.idx !== idx || plan.count !== count || parts.length <= neighbours ||
+          !edge(parts[0],prefix,this.blocks[idx]) || !edge(parts.at(-1),suffix,this.blocks[idx+count-1])) return null;
+      if (type && (parts.length !== neighbours+1 || target.type !== type ||
+          (type === 'code' || type === 'math') && !target.closed)) return null;
     }
     const at = plan.blocks.indexOf(target);
     return this._replaceBlocks(plan.idx,plan.count,plan.blocks,false,null,receipt =>

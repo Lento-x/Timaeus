@@ -604,7 +604,7 @@
     const i = start.blockIdx, j = end.blockIdx;
     const left = this.doc.getBlockText(this.doc.getBlock(i));
     const right = i === j ? left : this.doc.getBlockText(this.doc.getBlock(j));
-    const nl = left.match(/\r?\n/)?.[0] || right.match(/\r?\n/)?.[0] || '\n';
+    const nl = left.match(/\r?\n/)?.[0] || right.match(/\r?\n/)?.[0] || this.doc.preferredEol(i);
     const tail = MF.blockSyntax.terminal(right) || (j+1 < this.doc.blockCount() ? nl : '');
     if (this.ui.getMode() === 'source') {
       const prefix = left.slice(0,sourceSliceOffset(left,start.charOffset));
@@ -646,9 +646,11 @@
     if (action.text || action.markdown || action.enter) {
       const gap = nl+nl;
       const value = action.markdown ?? MF.escapeMarkdownText(action.text || '',this.ui.getRenderOpts());
-      const insert = (action.blocks ? value.replace(/^[\r\n]+|[\r\n]+$/g,'') : value).replace(/\r\n?|\n/g,nl);
-      const before = prefix + (action.blocks && prefix ? gap : '') + insert + (action.enter ? gap : '');
-      const raw = before + (action.blocks && suffix ? gap : '') + suffix + tail;
+      const insert = action.keepEol && action.blocks ? value : value.replace(/\r\n?|\n/g,nl);
+      if (action.blocks && !source) return this.placeBlocks({first:start,last:end,bounds},
+        {prefix,suffix,nl,terminal:tail,value:insert});
+      const before = prefix + insert + (action.enter ? gap : '');
+      const raw = before + suffix + tail;
       const pos = new MF.LineIndex(before).position(before.length,this.doc.sourceLineOf(start)-1);
       return this.transact({first:start,last:end,raw,bounds},
         () => this.restoreSourcePosition({source:[{anchor:pos,head:pos}]}));

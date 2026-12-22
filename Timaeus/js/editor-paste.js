@@ -346,14 +346,14 @@
     const node = guarded.range.startContainer, el = node.nodeType === 1 ? node : node.parentElement;
     if (!markdown || el.closest('code:not([data-mf-raw-open]),pre')) editor.insertSmartPlainText(view,text);
     else if (el.closest('td,th') || !isBlockLevelMarkdown(text)) return editor.insertInlineMarkdown(view,text);
-    else editor.pasteMarkdownBlocks(text);
+    else editor.pasteMarkdownBlocks(text,false);
     return true;
   }
 
   Editor.prototype.pastePlainText = function (text) { return pasteText(this,text,false); };
   Editor.prototype.pasteMarkdownText = function (text) { return pasteText(this,text,true); };
 
-  function pasteRange(editor,{view,range,bounds},plain,markdown,html) {
+  function pasteRange(editor,{view,range,bounds,keepEol},plain,markdown,html) {
     if (range?.collapsed) return false;
     const info = range && editor.inspectRange(range);
     if (info?.sameLine && !markdown) return false;
@@ -367,7 +367,7 @@
       const pad = pasteSpaces(editor,editor.adjacentChars(view,range),plain,plain.includes('\n'));
       plain = pad.before + plain + pad.after;
     }
-    const action = markdown ? {markdown,blocks:isBlockLevelMarkdown(markdown)} : {text:plain,blocks:/\n\n/.test(plain)};
+    const action = markdown ? {markdown,blocks:isBlockLevelMarkdown(markdown),keepEol} : {text:plain,blocks:/\n\n/.test(plain)};
     return bounds ? editor.editDocumentRange(bounds,action) : editor.editSelectedRange(view,action,info);
   }
 
@@ -405,7 +405,7 @@
     if (!mfMd && !mfInlineMd && !plain && !html) { e.preventDefault(); return; }
     if (replacingDocSelection) {
       e.preventDefault();
-      return pasteRange(this,{bounds:replacingDocSelection},plain,mfMd || mfInlineMd,html);
+      return pasteRange(this,{bounds:replacingDocSelection,keepEol:!!mfMd},plain,mfMd || mfInlineMd,html);
     }
     if (this.editing < 0) return;
     const view = this.rich && this.activeView();
@@ -430,7 +430,7 @@
     if (!sel || !sel.rangeCount) return;
     var range = sel.getRangeAt(0);
 
-    if (pasteRange(this,{view,range},plain,mfMd || mfInlineMd,html)) {
+    if (pasteRange(this,{view,range,keepEol:!!mfMd},plain,mfMd || mfInlineMd,html)) {
       e.preventDefault();
       return;
     }
@@ -467,7 +467,7 @@
       if (isBlockHtml && (html.length > 65536 || pasteStartEl?.closest('li,blockquote,.mf-fn-body'))) {
         var blocks = document.createElement('div');
         blocks.innerHTML = cleanFrag;
-        this.pasteMarkdownBlocks(MF.viewToMarkdown(blocks, Object.assign(this.ui.getRenderOpts(), { hadNewline: false })) || plain);
+        this.pasteMarkdownBlocks(MF.viewToMarkdown(blocks, Object.assign(this.ui.getRenderOpts(), { hadNewline: false })) || plain,false);
         return;
       }
       if (cleanFrag) {
@@ -624,39 +624,34 @@
     return true;
   };
 
-  Editor.prototype.pasteMarkdownBlocks = function (mdText) {
-    var idx = this.editing;
-    if (idx < 0) return;
-    var view = this.activeView();
-    if (!view) return;
-    var sel = global.getSelection();
+  Editor.prototype.pasteMarkdownBlocks = function (text,keepEol = true) {
+    const first = this.editing, view = this.activeView();
+    if (first < 0 || !view) return false;
     this.syncMarkerState();
-    var opts = Object.assign(this.ui.getRenderOpts(), { hadNewline: false });
-    var range = sel && sel.rangeCount && sel.getRangeAt(0);
-    if (this.pasteNestedBlocks(view,range,mdText,false)) return true;
-    var before = '', after = '';
+    const range = this.currentRange();
+    if (this.pasteNestedBlocks(view,range,text,false)) return true;
+    const draft = this.snapshotEdit();
+    if (!draft) return false;
+    const opts = {...this.ui.getRenderOpts(),hadNewline:false};
+    const nl = draft.text.match(/\r?\n/)?.[0] || this.doc.preferredEol(first);
+    const terminal = MF.blockSyntax.terminal(draft.text) || (this.doc.getBlock(first+1) ? nl : '');
+    let prefix = MF.blockSyntax.body(draft.text), suffix = '';
     if (range && view.contains(range.commonAncestorContainer)) {
-      var left = document.createRange(), right = document.createRange();
-      left.selectNodeContents(view);
-      right.selectNodeContents(view);
-      left.setEnd(range.startContainer, range.startOffset);
-      right.setStart(range.endContainer, range.endOffset);
-      before = this.markdownFromSelectionRange(left, opts);
-      after = this.markdownFromSelectionRange(right, opts);
-    } else {
-      before = MF.viewToMarkdown(view, opts);
+      const slice = this.proseSlice(draft,range,opts);
+      if (slice) ({prefix,suffix} = slice);
+      else {
+        const left = document.createRange(), right = document.createRange();
+        left.selectNodeContents(view);
+        right.selectNodeContents(view);
+        left.setEnd(range.startContainer,range.startOffset);
+        right.setStart(range.endContainer,range.endOffset);
+        prefix = this.markdownFromSelectionRange(left,opts);
+        suffix = this.markdownFromSelectionRange(right,opts);
+      }
     }
-    var combined = mdText;
-    if (before) combined = before.replace(/\n+$/, '') + '\n\n' + combined.replace(/^\n+/, '');
-    const targetLine = this.doc.sourceLineOf(idx) + combined.trimEnd().split('\n').length - 1;
-    if (after) combined = combined.replace(/\n+$/, '') + '\n\n' + after.replace(/^\n+/, '');
-    if (combined && !/\n$/.test(combined) && (after || idx + 1 < this.doc.blockCount())) combined += '\n';
-    if (this.doc.getBlockText(idx).includes('\r\n')) combined = combined.replace(/\r?\n/g,'\r\n');
-    // A paste can restore the committed source over pending text. Keep its draft for Undo.
-    const same = combined === this.doc.getBlockText(idx);
-    if (same && !this.changed) return true;
-    return this.transact({first:idx,raw:combined,apply:!same},
-      () => this.enterKeepingScroll(this.doc.indexAtLine(targetLine),{atStart:false}));
+    const value = keepEol ? text : text.replace(/\r\n?|\n/g,nl);
+    if (!prefix && !suffix && !this.changed && value === draft.text) return true;
+    return this.placeBlocks({first,draft},{prefix,suffix,value,nl,terminal});
   };
 
   Editor.prototype.pasteImageFile = async function (file, bounds, sourceTarget) {

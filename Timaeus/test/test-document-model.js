@@ -199,11 +199,44 @@ test('redo across a rich session keeps the current text, revision, logical point
   assert.equal(doc.canRedo(),false);
 });
 
+test('pasted blocks keep existing line endings and focus the last real block', () => {
+  const source='原稿\n\n甲删乙\r\n\r\n## 下篇';
+  const content='新段  \r\n换行\n\n尾声。';
+  for (const nl of ['\r\n','\n']) {
+    for (const [lead,left] of [['',nl+nl],['\n',nl],['\r\n\r\n','']]) {
+      for (const [end,right] of [['',nl+nl],['\r\n',nl],['\n\r\n',''],['\n  \n',''],['\r\n\n\r\n','']]) {
+        const doc=load(source),value=lead+content+end;
+        const result=doc.replaceWithBlocks(2,2,{prefix:'甲',suffix:'乙',nl,terminal:'\r\n',value});
+        const expected=source.replace('删',left+value+right);
+        assert.equal(doc.serialize(),expected);
+        assert.equal(MF.blockSyntax.body(MF.blockText(doc.li,doc.blocks[result.focusIndex])),'尾声。');
+        assert.ok(doc.undo());
+        assert.equal(doc.serialize(),source);
+        assert.ok(doc.redo());
+        assert.equal(doc.serialize(),expected);
+        checkIndexes(doc);
+      }
+    }
+  }
+});
+
+test('a block paste in context cannot absorb the next chapter or change a retained paragraph into a list', () => {
+  for (const [suffix,value] of [['乙','~~~js\n甲'],['','~~~js\n甲'],['- [x] 乙','## 新段']]) {
+    const source='甲删'+suffix+'\n\n## 下篇\n\n作者注。';
+    const doc=load(source),revision=doc.revision;
+    assert.equal(doc.replaceWithBlocks(0,0,{prefix:'甲',suffix,nl:'\n',terminal:'\n',value}),null);
+    assert.equal(doc.serialize(),source);
+    assert.equal(doc.revision,revision);
+    assert.equal(doc.canUndo(),false);
+    checkIndexes(doc);
+  }
+});
+
 test('placing one object validates both fragments and the object in the document grammar', () => {
   const sample='前\n\n甲水位乙\r\n\r\n<!-- 旧  稿 -->  \n';
   const parts={prefix:'甲',suffix:'乙',type:'math',value:'$$\r\n水位\r\n$$',nl:'\r\n',terminal:'\r\n'};
   const doc=load(sample);
-  const op=doc.replaceWithBlock(2,2,parts);
+  const op=doc.replaceWithBlocks(2,2,parts);
   const expected=sample.replace('水位',()=>'\r\n\r\n'+parts.value+'\r\n\r\n');
   assert.equal(doc.serialize(),expected);
   assert.equal(doc.getBlock(op.focusIndex).type,'math');
@@ -219,14 +252,14 @@ test('placing one object validates both fragments and the object in the document
     {prefix:'# 新标题'}, {suffix:'> 新引用'}, {value:'$$\r\n吐出'}, {type:'code'},
     {type:'table',value:'| a |\r\n| --- |\r\n| b |'}, {value:parts.value+'\r\n\r\n旁支'}
   ]) {
-    assert.equal(denied.replaceWithBlock(2,2,{...parts,...bad}),null);
+    assert.equal(denied.replaceWithBlocks(2,2,{...parts,...bad}),null);
     assert.equal(denied.serialize(),sample);
     assert.equal(denied.revision,revision);
     assert.equal(denied.canUndo(),false);
   }
   const failure=new Error('injected object history error');
   denied._record=()=>{ throw failure; };
-  assertEditFailure(denied,failure,()=>denied.replaceWithBlock(2,2,parts));
+  assertEditFailure(denied,failure,()=>denied.replaceWithBlocks(2,2,parts));
 });
 
 test('history publication failure rolls back the entire pending structure edit', () => {

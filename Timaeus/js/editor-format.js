@@ -274,13 +274,8 @@
     const content = chunks.join('');
     const nl = content.match(/\r?\n/)?.[0] || tail || doc.preferredEol(first);
     const prefix = rawAt(first).slice(0,from), suffix = endText.slice(to,endText.length-tail.length);
-    return placeBlock(editor,{first,last,bounds},{prefix,suffix,value:MF.blockSyntax.buildCodeRaw(null,content,'',nl),
+    return editor.placeBlocks({first,last,bounds},{prefix,suffix,value:MF.blockSyntax.buildCodeRaw(null,content,'',nl),
       type:'code',nl,terminal:tail});
-  }
-
-  function placeBlock(editor,{first,last=first,draft,bounds},parts) {
-    return editor.transact({first,last,draft,bounds,write:history =>
-      editor.doc.replaceWithBlock(first,last,parts,history)},target => editor.enterObject(target,parts.type));
   }
 
   function proseObject(editor,view,range,kind) {
@@ -314,7 +309,7 @@
       parts = {prefix,suffix,type,value:value.replace(/\n/g,nl)};
     }
     editor.syncRichHistoryCaret(view);
-    return placeBlock(editor,{first,draft},{...parts,nl,terminal});
+    return editor.placeBlocks({first,draft},{...parts,nl,terminal});
   }
 
   Editor.prototype.formatSelection = function (kind) {

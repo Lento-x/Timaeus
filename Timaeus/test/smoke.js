@@ -560,6 +560,7 @@ async function runSmoke() {
   }
   async function crossCases() {
     await require('./boat-range')({run,rec,sendKey,sendChars,wait});
+    await require('./block-paste')({run,rec,sendKey,sendChars});
     await require('./range-owners')({run,rec,sendKey,sendChars,wait});
     await require('./batch-commands.js')({run,rec});
     await require('./batch-preview.js')({run,rec,wait,sendKey,sendChars,shot});

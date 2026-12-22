@@ -221,7 +221,7 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
     const doc=new MF.DocumentModel();
     doc.load(raw);
     const p=MF.sourceFormat.objectPlan(doc,a,z,kind,{});
-    const placed=p && doc.replaceWithBlock(p.first,p.last,p.parts);
+    const placed=p && doc.replaceWithBlocks(p.first,p.last,p.parts);
     eq('source object plan '+label,placed ? doc.serialize() : null,target);
     if (placed) doc.undo();
     eq('source object plan original '+label,doc.serialize(),raw);
@@ -240,7 +240,7 @@ function formatAll(raw, kind, settings = {}) {
     indexOfId: id => model.indexOfId(id),
     getBlockText: b => MF.blockText(model.li,b),
     preferredEol: i => model.preferredEol(i),
-    replaceWithBlock: (...args) => model.replaceWithBlock(...args)?.focusIndex,
+    replaceWithBlocks: (...args) => model.replaceWithBlocks(...args)?.focusIndex,
     mergeBlocks: (first,last,value) => model.mergeBlocks(first,last,value)?.idx
   };
   e.enterObject = () => {};

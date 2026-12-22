@@ -212,7 +212,7 @@
       console.error('History preparation failed',error);
     }
     if (!(target >= 0)) {
-      this.ui.toast('无法安全完成这次编辑，已保留原文和选区。');
+      this.ui.toast(plan.rejection || '无法安全完成这次编辑，已保留原文和选区。');
       return false;
     }
     if (active) release(this,active,true);
@@ -225,6 +225,13 @@
       this.ui.toast('修改已保留，无法恢复光标位置。请重新选择位置。','error');
     }
     return true;
+  };
+
+  Editor.prototype.placeBlocks = function ({first,last=first,draft,bounds},parts) {
+    const rejection = !parts.type && '无法确认粘贴后的段落边界，已保留原文和选区。请检查围栏和行首标记，或在源码中粘贴。';
+    const write = history => this.doc.replaceWithBlocks(first,last,parts,history);
+    return this.transact({first,last,draft,bounds,write,rejection},target => parts.type ?
+      this.enterObject(target,parts.type) : this.enterKeepingScroll(target,{atStart:false}));
   };
 
   Editor.prototype.structureDraft = function () {
