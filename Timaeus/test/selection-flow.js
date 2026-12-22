@@ -133,14 +133,14 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,win,wai
 
   const compose = async () => {
     const debug = win.webContents.debugger;
-    debug.attach('1.3');
+    const disconnect = require('./debug-session')(debug);
     try {
       for (const text of ['zh','zhong']) {
         await debug.sendCommand('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
       }
       rec('range defers undo during composition',await run('window.__app.editor.composing && !window.__app.undo()'));
       await debug.sendCommand('Input.insertText',{text:'中'});
-    } finally { debug.detach(); }
+    } finally { disconnect(); }
   };
   await variant('IME directly over reverse selection',raw,compose,replaced.replace('粗中','粗中¦')+note);
 

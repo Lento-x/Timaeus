@@ -44,7 +44,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
   },file,line);
   await sendKey('Backspace');
   const debug = win.webContents.debugger;
-  debug.attach('1.3');
+  const disconnect = require('./debug-session')(debug);
   try {
     for (const text of ['zh','zhong']) {
       await debug.sendCommand('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
@@ -54,7 +54,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
       return a.sourcePane.composing && !a.commitActiveEdit() && !a.undo() && !a.doc.canUndo();
     }));
     await debug.sendCommand('Input.insertText',{text:'中'});
-  } finally { debug.detach(); }
+  } finally { disconnect(); }
   await wait(1050);
   const idle = await state();
   const ok = await run('window.__app.save()');
@@ -230,10 +230,10 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     if (live) await sendKey('/',['control']);
     else await open('甲乙');
     await wait(250);
-    debug.attach('1.3');
+    const stopSession = require('./debug-session')(debug);
     try {
       await debug.sendCommand('HeapProfiler.collectGarbage');
-    } finally { debug.detach(); }
+    } finally { stopSession(); }
     const release = await call(() => {
       const a = window.__app;
       const retained = window.previousSource.deref()?.lineCount() || 0;

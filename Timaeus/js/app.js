@@ -263,7 +263,7 @@
           btnReplace: d.btnReplace, btnReplaceOne: d.btnReplaceOne, btnReplaceAll: d.btnReplaceAll
         },
         getMode: function () { return self.mode; },
-        prepareOpen: function () { self.closeMenus(); self.closeSettings(); },
+        prepareOpen: function () { self.closeMenus(); self.closeSettings(); self.closeOverlaySidebar(); },
         beginSearch: () => self.beginNavigation('search'),
         rememberOrigin: origin => self.rememberOrigin(origin),
         resumeSearch: origin => self.resumeReading(origin),

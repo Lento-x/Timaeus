@@ -434,13 +434,14 @@ async function runSmoke() {
   fs.mkdirSync(SHOTS, { recursive: true });
   // Tests await animation frames, including while temporary windows cover
   // this one. Keep the smoke renderer ticking independently of visibility.
-  const bounds = require('./window-origin')(app.getPath('userData'), 1200, 820);
+  const origin = require('./window-origin');
+  const bounds = origin(app.getPath('userData'), 1200, 820);
   win = new BrowserWindow({ ...bounds, show: bounds.x === undefined, webPreferences: {
     preload: path.join(__dirname, '..', 'electron', 'preload.js'),
     contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false
   } });
   if (bounds.x !== undefined) {
-    win.setBounds(bounds);
+    origin.place(win,bounds);
     win.show();
   }
   win.webContents.on('console-message', (e, level, message, line, sourceId) => console.log('  [renderer] ' + message + ' (' + sourceId + ':' + line + ')'));
@@ -452,6 +453,14 @@ async function runSmoke() {
   console.log('  [diag] ' + JSON.stringify(diag));
   rec('app booted', await run('!!(window.__app && window.__app.virt)'));
   await checkThemePersistence();
+  if (process.env.TIMAEUS_SMOKE_BACKGROUND === '1') {
+    // sendInputEvent can reach an inactive textarea while CodeMirror
+    // correctly ignores it. Keep DOM focus for this test window only.
+    const debug = win.webContents.debugger;
+    debug.attach('1.3');
+    await debug.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    console.log('Background smoke with Chromium focus emulation');
+  }
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
   async function articleCases() {
     await require('./language.js')({run,rec,sendKey,sendChars,wait,win});
@@ -470,12 +479,23 @@ async function runSmoke() {
     await require('./composition.js')({run,rec,sendKey,sendChars,win,wait});
     return finishSmoke();
   }
-  if (process.env.TIMAEUS_SMOKE_READING === '1') {
+  async function readingCases() {
     await require('./reading.js')({run,rec,sendKey,wait,win});
+    await searchCases();
+  }
+  async function searchCases() {
+    await require('./search-layout')({run,rec,sendKey,sendChars,wait,win,shot});
+  }
+  if (process.env.TIMAEUS_SMOKE_SEARCH === '1') {
+    await searchCases();
+    return finishSmoke();
+  }
+  if (process.env.TIMAEUS_SMOKE_READING === '1') {
+    await readingCases();
     return finishSmoke();
   }
   async function sourceCases() {
-    await require('./reading.js')({run,rec,sendKey,wait,win});
+    await readingCases();
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./source-history.js')({run,rec,sendKey,sendChars,win,wait});
     await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
@@ -1569,8 +1589,13 @@ async function runSmoke() {
       body.scrollWidth > body.clientWidth;
     return { width: innerWidth, height: innerHeight, inside, panel, overflow, rect, overlaps };
   }).toString() + ')()');
+  // Each physical edge can round outwards by a DIP on a fractional-DPI desktop.
+  compact.outer = win.getSize();
+  compact.scale = require('electron').screen.getDisplayMatching(win.getBounds()).scaleFactor;
+  const tolerance = Number.isInteger(compact.scale) ? 0 : 2;
+  const compactSize = [720, 640].every((n, i) => Math.abs(n - compact.outer[i]) <= tolerance);
   rec('compact window keeps every toolbar action and settings accessible',
-    win.getSize().join('x') === '720x640' && compact.inside && compact.panel && !compact.overflow, compact);
+    compactSize && compact.inside && compact.panel && !compact.overflow, compact);
   rec('resized content re-measures without overlapping blocks', compact.overlaps.length === 0, compact);
   await wait(150); await shot('16-compact-settings');
   await run('window.__app.closeSettings()');
@@ -2416,13 +2441,13 @@ async function runSmoke() {
   })()`);
   await sendChars('a');
   const debug = win.webContents.debugger;
-  debug.attach('1.3');
+  const disconnect = require('./debug-session')(debug);
   try {
     await debug.sendCommand('Input.imeSetComposition', { text: 'sh', selectionStart: 2, selectionEnd: 2 });
     await debug.sendCommand('Input.imeSetComposition', { text: 'shuju', selectionStart: 5, selectionEnd: 5 });
     await debug.sendCommand('Input.insertText', { text: '数据' });
   } finally {
-    debug.detach();
+    disconnect();
   }
   await sendChars('b');
   const imeTyped = await richHistoryState('p');

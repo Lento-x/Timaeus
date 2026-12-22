@@ -430,7 +430,11 @@
       }
     };
     resize(preferred);
-    window.addEventListener('resize', () => resize(preferred));
+    window.addEventListener('resize', () => {
+      resize(preferred);
+      // A docked outline becomes an overlay when the window narrows.
+      if (d.findbar.contains(document.activeElement)) this.closeOverlaySidebar();
+    });
     grip.onpointerdown = e => {
       if (e.button || !e.isPrimary || grip.classList.contains('dragging')) return;
       e.preventDefault();
@@ -533,7 +537,7 @@
       return false;
     }
     this.rememberOrigin(origin);
-    if (global.innerWidth <= 900 && !this.dom.outline.classList.contains('hidden')) this.toggleOutline();
+    this.closeOverlaySidebar();
     if (this.sourcePane?.active) {
       const line = this.doc.sourceLineOf(idx) - 1;
       const text = this.sourcePane.cm.getLine(line);
@@ -588,6 +592,10 @@
     }
     this.updateChrome();
     this.virt.invalidateAll();
+  };
+
+  App.prototype.closeOverlaySidebar = function () {
+    if (global.innerWidth <= 900 && !this.dom.outline.classList.contains('hidden')) this.toggleOutline();
   };
 
   App.prototype.toggleOutline = function () {

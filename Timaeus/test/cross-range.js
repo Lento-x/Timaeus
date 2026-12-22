@@ -136,7 +136,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
   }
 
   const ime = win.webContents.debugger;
-  ime.attach('1.3');
+  const disconnect = require('./debug-session')(ime);
   try {
     const compose = text => ime.sendCommand('Input.imeSetComposition',
       {text,selectionStart:text.length,selectionEnd:text.length});
@@ -164,7 +164,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
     rec('cross IME preedit, cancellation, confirmation and undo',locked && original(pending) &&
       original(cancelled) && committed.raw===replaced+note && typed.raw===replaced.replace('粗','粗中')+note &&
       original(back),{locked,states:brief(pending,cancelled,committed,typed,back)});
-  } finally { ime.detach(); }
+  } finally { disconnect(); }
 
   await start(sample(gap),true);
   const mapped=await call(async () => {

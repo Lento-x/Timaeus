@@ -466,6 +466,20 @@
     var rep = d.replaceInput;
     if (!bar || !inp) return;
 
+    // Re-apply the same visibility rule after wrapping or shrinking the
+    // reading area. Never pull a reader back after they left the search.
+    const scroller = this.viewport?.getScroller?.();
+    if (scroller && global.ResizeObserver) new ResizeObserver(() => {
+      const hit = self.matches[self.matchPos];
+      if (!hit || !bar.contains(document.activeElement)) return;
+      requestAnimationFrame(() => {
+        if (!bar.contains(document.activeElement) || hit !== self.matches[self.matchPos]) return;
+        const pane = self.editor?.source?.();
+        if (pane) pane.highlight(self,true);
+        else if (self.activeTarget?.match === hit) self.scrollTargetIntoView(self.activeTarget);
+      });
+    }).observe(scroller);
+
     // Keep text input focus when clicking findbar action buttons (prev/next/options/replace)
     bar.addEventListener('mousedown', function (e) {
       if (e.target.closest('button')) e.preventDefault();
@@ -962,10 +976,9 @@
     var matchCenterY = rect.top + rect.height / 2;
     var deltaY = matchCenterY - targetY;
 
-    // Scroll vertically whenever match is outside comfortable central zone or obstructed by findbar
-    var topSafe = sRect.top + 88;
-    var bottomSafe = sRect.bottom - 72;
-    if (rect.top < topSafe || rect.bottom > bottomSafe || Math.abs(deltaY) > sRect.height * 0.28) {
+    // The scroller excludes the search strip. Reserve context in proportion
+    // to the actual reading area, even at high zoom.
+    if (rect.top < sRect.top || rect.bottom > sRect.bottom || Math.abs(deltaY) > sRect.height * 0.28) {
       var before = viewport.getScrollTop ? viewport.getScrollTop() : scroller.scrollTop;
       if (Math.abs(Math.max(0, before + deltaY) - before) > 1 &&
           (viewport.scrollBy ? viewport.scrollBy(deltaY) : (scroller.scrollTop += deltaY) !== before)) {

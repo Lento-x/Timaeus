@@ -66,7 +66,7 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
     await session?.tail;
     return session?.id ? (await PF.recovery('read',{id:session.id})).text : null;
   });
-  debug.attach('1.3');
+  const disconnect = require('./debug-session')(debug);
   try {
     for (const [kind,body] of cases) {
       const raw = body + tail, result = raw.replace('轻舟','中');
@@ -166,7 +166,7 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
       branch.raw === raw.replace('轻舟','另') && !await run('window.__app.redo()'),
       {committed,undone,branch});
   } finally {
-    debug.detach();
+    disconnect();
     await enable(recovery);
     await call(() => window.__app.setMode('live'));
   }

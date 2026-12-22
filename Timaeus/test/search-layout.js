@@ -1,0 +1,155 @@
+'use strict';
+
+// A count of 1/1 does not imply the reader can see the word being replaced.
+module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
+  const call = (fn,...args) => run('('+fn.toString()+')(...'+JSON.stringify(args)+')');
+  const web = win.webContents, size = win.getContentSize(), zoom = web.getZoomFactor();
+  const key = (k,...mods) => sendKey(k,mods);
+  const title = '# 第十二章　沿着江堤，走到渡口，看见一叶轻舟';
+  const note = [title, '船离开北岸时，柳条还搭在船篷上。再回头，岸上的孩子已经跑到了桥边。',
+    '江面像纸一样平。船行到水中央，桥的影子慢慢地折了起来。'].join('\r\n\r\n')+'\r\n';
+  async function open(text,source=false) {
+    await call(async (text,source) => {
+      const a=__app;
+      if (a.finder.isOpen()) a.finder.close(false);
+      a.setMode('live');
+      await a.openText(text,'江上小记.md',null);
+      if (!a.dom.outline.classList.contains('hidden')) a.toggleOutline();
+      a.dom.findInput.value = a.dom.replaceInput.value = '';
+      a.finder.setReplaceRowVisible(false);
+      if (source) a.setMode('source');
+      else a.dom.scroller.focus();
+    },text,source);
+    await wait(80);
+  }
+  async function search(replace=true) {
+    await key(replace?'H':'F','control');
+    if (await call(()=>document.activeElement.id==='replace-input')) await key('Tab','shift');
+    await key('A','control');
+    await sendChars('轻舟');
+    for(let i=0;i<40&&!await call(()=>__app.finder.matches.length===1 && __app.finder.done);i++) await wait(25);
+    await wait(90);
+  }
+  const inspect = () => call(() => {
+    const a=__app,d=a.dom,bar=d.findbar.getBoundingClientRect();
+    const source=a.sourcePane?.active;
+    const view=(source?a.sourcePane.root:d.scroller).getBoundingClientRect();
+    const ranges=source?document.querySelectorAll('.source-current'):CSS.highlights.get('mf-find-active')||[];
+    const rects=Array.from(ranges).flatMap(range=>Array.from(range.getClientRects())).filter(r=>r.width&&r.height);
+    const visible=rects.length>0 && rects.every(r=>{
+      const front=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return r.top>=view.top-1 && r.bottom<=view.bottom+1 && r.left>=view.left-1 && r.right<=view.right+1 &&
+        (r.bottom<=bar.top||r.top>=bar.bottom||r.right<=bar.left||r.left>=bar.right) &&
+        front && !front.closest('#findbar,#outline');
+    });
+    const controls=Array.from(d.findbar.querySelectorAll('button,input')).every(el=>{
+      const r=el.getBoundingClientRect();
+      return !r.width || (r.left>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight);
+    });
+    return {width:innerWidth,height:innerHeight,bar:[bar.top,bar.bottom],hit:rects.map(r=>[r.x,r.y,r.width,r.height]),
+      count:d.findCount.textContent,visible,controls,focus:document.activeElement.id};
+  });
+  const snapshot = () => call(() => {
+    const a=__app, edit=a.editor.hasUncommittedChanges()?a.editor.snapshotEdit():null;
+    return {text:a.doc.serializeDraft(edit),input:a.dom.replaceInput.value,focus:document.activeElement.id,dirty:a.dirty};
+  });
+  try {
+    web.setZoomFactor(1);
+    await open(note);
+    await search(false);
+    const single=await inspect();
+    rec('Ctrl+F at the first heading leaves the entire current match visible',single.visible&&single.controls,single);
+    await key('Escape');
+    await search();
+    await key('Tab'); await sendChars('小舟');
+    // Wait out the settings reset toast before the comparison screenshots.
+    for (let i=0; i<28 && await call(()=>__app.dom.toast.classList.contains('show')); i++) await wait(100);
+    for(const [w,h,z=1] of [[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5]]) {
+      web.setZoomFactor(z);
+      win.setContentSize(w,h);
+      await wait(165);
+      const s=await inspect();
+      rec('Ctrl+H shows both heading characters and all controls at '+w+' / '+z,
+        s.visible&&s.controls&&s.count==='1 / 1',s);
+      if (w===960||z===1.5) await shot(z===1?'search-heading':'search-narrow');
+    }
+    await key('Escape');
+    web.setZoomFactor(1);
+    win.setContentSize(960,650);
+    await wait(180);
+    for (const exit of [false,true]) {
+      await open(note);
+      await search();
+      await key('Tab'); await sendChars('小舟'); await key('Enter'); await wait(90);
+      if (exit) await key('Escape');
+      await sendChars('中');
+      const after=await snapshot();
+      if (!exit) await key('Escape');
+      await key('Z','control');
+      const undo=await snapshot();
+      rec('replace once, '+(exit?'Esc returns to reading':'stay in replacement field')+', type 中, undo',
+        after.text===note.replace('轻舟','小舟') && after.input===(exit?'小舟':'小舟中') &&
+        after.focus===(exit?'scroller':'replace-input') && undo.text===note && !undo.dirty,{after,undo});
+    }
+    await open(note);
+    await search();
+    await key('Tab'); await sendChars('小舟'); await key('Enter'); await key('Escape');
+    await call(()=>__app.editor.enter(0,{placeCaret(view) {
+      if (!__app.editor.selectText(view,'小舟')) throw Error('replacement not found');
+      getSelection().collapseToStart();
+    }}));
+    await sendChars('中');
+    const resumed=await snapshot();
+    rec('explicitly placing the caret before 小舟 inserts 中 at that boundary',
+      resumed.text===note.replace('轻舟','中小舟'),resumed);
+    const body='江面像纸一样平。\n\n'.repeat(200);
+    for (const source of [false,true]) {
+      win.setContentSize(1180,790);
+      await wait(120);
+      await open(body+'轻舟靠岸。\n\n'+body,source);
+      await call(()=>__app.toggleOutline());
+      await search();
+      win.setContentSize(740,480);
+      await wait(240);
+      const small=await inspect();
+      rec('shrinking the window keeps the current '+(source?'source':'live')+' hit clear of the narrow sidebar',
+        small.visible&&small.focus==='find-input',small);
+      await key('Escape');
+    }
+    win.setContentSize(960,650);
+    await wait(140);
+    await open(note);
+    await search();
+    const obscured=[];
+    for(const theme of ['dark','sepia','paper','terminal','newsprint','pastel','nord','ink','light']){
+      await call(t=>__app.setTheme(t),theme);
+      await wait(90);
+      const s=await inspect();
+      if(!s.visible || !s.controls) obscured.push({theme,s});
+    }
+    rec('theme changes keep the heading readable and original text intact',
+      !obscured.length && (await snapshot()).text===note,obscured);
+    await key('Escape');
+    for (const [name,text,source] of [['middle',body+title+'\n\n'+body],['end',body+title],
+      ['table','| 船名 | 方向 |\n| --- | --- |\n| 轻舟 | 南 |'],
+      ['wide code','~~~\n'+'江'.repeat(180)+'轻舟\n~~~'],['source',note,true]]) {
+      await open(text,source);
+      await search();
+      const s=await inspect();
+      await key('Escape');
+      rec('find panel clears '+name+' match without editing',
+        s.visible&&s.controls&&await call(raw=>!__app.dirty && __app.doc.serialize()===raw,text),s);
+    }
+  } finally {
+    web.setZoomFactor(zoom);
+    win.setContentSize(...size);
+    await call(async()=>{
+      const a=__app;
+      if(a.finder.isOpen())a.finder.close(false);
+      a.dom.findInput.value=a.dom.replaceInput.value='';
+      a.finder.setReplaceRowVisible(false);
+      a.setMode('live');
+      await a.openText('','未命名.md',null);
+    });
+  }
+};

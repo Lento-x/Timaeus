@@ -240,6 +240,7 @@ function run(createWindow) {
 
   async function openWindow() {
     const win = createWindow();
+    require('./window-origin').place(win);
     const web = win.webContents;
     web.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       if (isMainFrame) finish(new Error('Load failed (' + code + ' ' + description + '): ' + url));

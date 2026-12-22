@@ -180,7 +180,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
     a.setMode('live');
   },raw);
   const debug = win.webContents.debugger;
-  debug.attach('1.3');
+  const disconnect = require('./debug-session')(debug);
   try {
     for (const text of ['zh','zhong']) {
       await debug.sendCommand('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
@@ -191,7 +191,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
       return a.editor.composing && a.mode === 'live' && !a.undo();
     }));
     await debug.sendCommand('Input.insertText',{text:'中'});
-  } finally { debug.detach(); }
+  } finally { disconnect(); }
   const draft = await run('window.__app.editor.snapshotEdit()?.text');
   await undo();
   const afterIme = await live();

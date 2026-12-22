@@ -75,16 +75,19 @@ module.exports = async function ({run,rec,sendKey,wait,win,dir}) {
       opened.name==='scroller' && await call(text => __app.doc.serialize()===text,text),opened);
 
     const cdp = web.debugger;
+    const disconnect = require('./debug-session')(cdp);
     let ax;
     try {
-      cdp.attach('1.3');
       await cdp.sendCommand('Accessibility.enable');
       const {nodes} = await cdp.sendCommand('Accessibility.getFullAXTree');
       ax = nodes.filter(n => !n.ignored).map(n => ({role:n.role?.value,name:n.name?.value,
         level:n.properties?.find(p => p.name === 'level')?.value.value,
         checked:n.properties?.find(p => p.name === 'checked')?.value.value}));
       if (dir) fs.writeFileSync(path.join(dir,'accessibility.json'),JSON.stringify(ax,null,2));
-    } finally { if (cdp.isAttached()) cdp.detach(); }
+    } finally {
+      try { await cdp.sendCommand('Accessibility.disable'); }
+      finally { disconnect(); }
+    }
     const has = (role,name) => ax.some(n => n.role===role && (!name || n.name?.includes(name)));
     const controls = ax.filter(n => ['checkbox','link','heading','columnheader','navigation'].includes(n.role));
     rec('accessible headings, prose links, named footnotes, table headers, checkboxes and toolbar actions',
