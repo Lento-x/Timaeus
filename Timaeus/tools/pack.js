@@ -258,6 +258,24 @@ async function acquirePublishLock(target) {
   }
 }
 
+// An antivirus or indexer can briefly hold a descendant after validation.
+// Retry only the failed rename under the publication lock. Never replace a
+// newly appeared destination or continue with a different source tree.
+async function moveDirectory(rename, from, to) {
+  const source = await fs.lstat(from,{bigint:true});
+  if (!source.isDirectory()) throw new Error(`Expected a directory at "${from}"`);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rename(from,to);
+    } catch (error) {
+      if (attempt >= 4 || !['EPERM','EBUSY','EACCES'].includes(error.code)) throw error;
+      await delay(40 * 2**attempt);
+      const current = await fs.lstat(from,{bigint:true});
+      if (current.dev !== source.dev || current.ino !== source.ino || await existingDirectory(to)) throw error;
+    }
+  }
+}
+
 async function publishCandidate(candidate, target, { rename = fs.rename } = {}) {
   target = path.join(await fs.realpath(path.dirname(target)), path.basename(target));
   candidate = path.resolve(candidate);
@@ -268,7 +286,7 @@ async function publishCandidate(candidate, target, { rename = fs.rename } = {}) 
   const unlock = await acquirePublishLock(target);
   try {
     if (!await existingDirectory(target)) {
-      await rename(candidate, target);
+      await moveDirectory(rename, candidate, target);
       return;
     }
 
@@ -279,20 +297,20 @@ async function publishCandidate(candidate, target, { rename = fs.rename } = {}) 
       const releaseOld = await holdWindowsTree(target);
       // NTFS may reject a directory rename while descendants have open handles.
       await releaseOld();
-      await rename(target, backup);
+      await moveDirectory(rename, target, backup);
       try {
         // Catch a handle opened between the first check and the old tree's move.
         // Keep delete-share enforcement active until the candidate is promoted.
         const releaseBackup = await holdWindowsTree(backup);
         try {
-          await rename(candidate, target);
+          await moveDirectory(rename, candidate, target);
           promoted = true;
         } finally {
           await releaseBackup();
         }
       } catch (promotionError) {
         try {
-          await rename(backup, target);
+          await moveDirectory(rename, backup, target);
         } catch (rollbackError) {
           throw new AggregateError([promotionError, rollbackError],
             `Package promotion failed (${promotionError.message}) and rollback failed (${rollbackError.message}). Previous package is at "${backup}"`);

@@ -124,7 +124,14 @@ async function testSwap(root) {
   const target = path.join(root, APP_DIR);
   const candidate = await makePackage(path.join(root, 'candidate'), 'first');
   const expected = await manifest(candidate);
-  await publishCandidate(candidate, target);
+  let attempts = 0;
+  await publishCandidate(candidate, target, {
+    rename: async (from, to) => {
+      if (++attempts === 1) throw Object.assign(new Error('temporary handle'), {code:'EPERM'});
+      await fs.rename(from,to);
+    }
+  });
+  assert.ok(attempts >= 2);
   assert.deepEqual(await manifest(target), expected);
 
   const replacement = await makePackage(path.join(root, 'replacement'), 'second');
@@ -159,6 +166,19 @@ async function testFailures(root) {
 
   const beforeCandidate = await manifest(candidate);
   const normalized = await publishPaths(candidate, target);
+  let attempts = 0;
+  await assert.rejects(publishCandidate(candidate, target, {
+    rename: async (from, to) => {
+      if (from === normalized.candidate) {
+        attempts++;
+        throw Object.assign(new Error('persistent lock'), {code:'EBUSY'});
+      }
+      await fs.rename(from,to);
+    }
+  }), /persistent lock/);
+  assert.equal(attempts,5);
+  assert.deepEqual(await manifest(target),before);
+  assert.deepEqual(await manifest(candidate),beforeCandidate);
   await assert.rejects(publishCandidate(candidate, target, {
     rename: async () => { throw new Error('injected move failure'); },
   }), /injected move failure/);
@@ -186,6 +206,38 @@ async function testFailures(root) {
   assert.equal(backups.length, 1);
   assert.deepEqual(await manifest(path.join(root, backups[0], 'previous')), before);
   assert.deepEqual(await manifest(candidate), beforeCandidate);
+}
+
+async function testTargetAppeared(root) {
+  const target = path.join(root, APP_DIR);
+  const candidate = await makePackage(path.join(root,'prepared'),'mine');
+  const before = await manifest(candidate);
+  let attempts = 0;
+  await assert.rejects(publishCandidate(candidate,target,{
+    rename: async (from,to) => {
+      attempts++;
+      await fs.mkdir(to);
+      await fs.writeFile(path.join(to,'foreign.md'),'someone else');
+      throw Object.assign(new Error('another owner'),{code:'EPERM'});
+    }
+  }), /another owner/);
+  assert.equal(attempts,1);
+  assert.equal(await fs.readFile(path.join(target,'foreign.md'),'utf8'),'someone else');
+  assert.deepEqual(await manifest(candidate),before);
+
+  attempts = 0;
+  const original = path.join(root,'original');
+  await assert.rejects(publishCandidate(candidate,path.join(root,'unused'),{
+    rename: async from => {
+      attempts++;
+      await fs.rename(from,original);
+      await fs.mkdir(from);
+      throw Object.assign(new Error('source changed'),{code:'EACCES'});
+    }
+  }), /source changed/);
+  assert.equal(attempts,1);
+  assert.deepEqual(await manifest(original),before);
+  assert.deepEqual(await fs.readdir(candidate),[]);
 }
 
 async function testMissingDependencies(root) {
@@ -347,6 +399,7 @@ async function main() {
   try {
     await testSwap(path.join(root, 'swap'));
     await testFailures(path.join(root, 'failures'));
+    await testTargetAppeared(path.join(root, 'appeared'));
     await testMissingDependencies(path.join(root, 'entry'));
     await testCleanChecks();
     if (process.platform === 'win32') await testWindowsLocks(path.join(root, 'windows-locks'));
