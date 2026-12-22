@@ -94,6 +94,7 @@
     d.tabOutline = byId('tab-btn-outline'); d.tabFiles = byId('tab-btn-files');
     d.folderName = byId('folder-name'); d.filesFilter = byId('files-filter'); d.filesList = byId('files-list');
     d.findbar = byId('findbar'); d.findInput = byId('find-input'); d.findCount = byId('find-count');
+    d.findGuide = byId('find-guide');
     d.replaceRow = byId('replace-row'); d.replaceInput = byId('replace-input');
     d.btnFindExpand = byId('btn-find-expand'); d.btnFindCase = byId('btn-find-case');
     d.btnFindWord = byId('btn-find-word'); d.btnFindRegex = byId('btn-find-regex');
@@ -269,7 +270,7 @@
       },
       ui: {
         dom: {
-          findbar: d.findbar, findInput: d.findInput, replaceRow: d.replaceRow, replaceInput: d.replaceInput,
+          findbar: d.findbar, findGuide: d.findGuide, findInput: d.findInput, replaceRow: d.replaceRow, replaceInput: d.replaceInput,
           findCount: d.findCount, findPrev: d.findPrev, findNext: d.findNext, btnFindCase: d.btnFindCase,
           btnFindWord: d.btnFindWord, btnFindRegex: d.btnFindRegex, btnFindExpand: d.btnFindExpand,
           btnReplace: d.btnReplace, btnReplaceOne: d.btnReplaceOne, btnReplaceAll: d.btnReplaceAll

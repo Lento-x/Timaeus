@@ -22,12 +22,12 @@ module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
     },text,source);
     await wait(80);
   }
-  async function search(replace=true) {
+  async function search(replace=true,count=1) {
     await key(replace?'H':'F','control');
     if (await call(()=>document.activeElement.id==='replace-input')) await key('Tab','shift');
     await key('A','control');
     await sendChars('轻舟');
-    for(let i=0;i<40&&!await call(()=>__app.finder.matches.length===1 && __app.finder.done);i++) await wait(25);
+    for(let i=0;i<40&&!await call(n=>__app.finder.matches.length===n && __app.finder.done,count);i++) await wait(25);
     await wait(90);
   }
   const inspect = () => call(() => {
@@ -140,6 +140,61 @@ module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
       rec('find panel clears '+name+' match without editing',
         s.visible&&s.controls&&await call(raw=>!__app.dirty && __app.doc.serialize()===raw,text),s);
     }
+    const debug=web.debugger,disconnect=require('./debug-session')(debug);
+    const contrast=on=>debug.sendCommand('Emulation.setEmulatedMedia',{
+      features:on?[{name:'forced-colors',value:'active'}]:[]
+    });
+    const sameLine='岸边的轻舟，水中的轻舟，画里的轻舟。';
+    const guide=()=>call(()=>{
+      const d=__app.dom, line=d.findGuide, focus=getComputedStyle(document.activeElement);
+      const r=__app.finder.activeTarget?.range?.getClientRects()[0], g=line.getBoundingClientRect();
+      return {at:__app.finder.matchPos,hidden:line.hidden,
+        separate:!d.content.contains(line)&&line.getAttribute('aria-hidden')==='true'&&getComputedStyle(line).pointerEvents==='none',
+        focused:document.activeElement===d.findInput&&focus.outlineStyle==='solid'&&focus.outlineWidth==='2px',
+        aligned:!!r&&g.height>=3&&Math.abs(r.left-g.left)<1&&Math.abs(r.right-g.right)<1&&
+          g.top>=r.bottom&&g.top<r.bottom+3};
+    });
+    try {
+      await open(sameLine);
+      await search(true,3);
+      const plain=await guide();
+      await contrast(true);await wait(90);
+      const first=await guide();
+      await key('Enter');await wait(100);
+      const next=await guide();
+      await key('Enter','shift');await wait(100);
+      const back=await guide();
+      rec('in forced colours the guide follows only the current match in either direction',
+        plain.hidden&&first.at===0&&next.at===1&&back.at===0&&[first,next,back].every(s=>s.focused&&s.aligned&&s.separate),
+        {plain,first,next,back});
+      win.setContentSize(740,480);await wait(180);
+      const small=await guide();
+      await contrast(false);await wait(90);
+      const normal=await guide();
+      await contrast(true);await wait(90);
+      rec('resizing or changing the colour preference keeps the guide attached only when needed',
+        small.aligned&&normal.hidden&&(await guide()).aligned,{small,normal});
+      await key('Escape');
+      rec('leaving find removes the guide and preserves the manuscript',
+        (await guide()).hidden&&(await snapshot()).text===sameLine);
+      await open('~~~\n'+'江'.repeat(180)+'轻舟\n~~~');
+      await search();
+      const right=await guide();
+      await call(()=>document.querySelector('.mf-pre').scrollLeft=0);
+      await wait(120);
+      const left=await guide();
+      rec('a match scrolled out of a wide code block leaves no floating line',right.aligned&&left.hidden,{right,left});
+      await open(sameLine,true);
+      await search(true,3);await key('Enter');await wait(100);
+      const source=await call(()=>{
+        const current=document.querySelector('.source-current'),hit=document.querySelector('.source-hit');
+        return {active:current?.textContent,outline:current&&getComputedStyle(current).outlineStyle,
+          others:document.querySelectorAll('.source-hit').length,decoration:hit&&getComputedStyle(hit).textDecorationLine};
+      });
+      rec('forced-colour source search separates the current word from the remaining hits',
+        source.active==='轻舟'&&source.outline==='solid'&&source.others===2&&source.decoration==='underline'&&
+        (await guide()).hidden&&(await snapshot()).text===sameLine,source);
+    } finally {await contrast(false);disconnect()}
   } finally {
     web.setZoomFactor(zoom);
     win.setContentSize(...size);

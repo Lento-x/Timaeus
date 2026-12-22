@@ -965,9 +965,11 @@ body:not(.source-mode) #st-position,body.source-mode #statusbar #st-scroll{displ
   #statusbar .tb-spacer{flex-basis:0}
 }
 @media(forced-colors:active){
-  :is(button,a,input,textarea,summary,[tabindex]):focus-visible{outline:2px solid Highlight;outline-offset:-2px}
+  :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible,#source-pane .CodeMirror-focused{outline:2px solid Highlight!important;outline-offset:-2px}
   #statusbar button.active,#toolbar button.active,.ol-item.active{border:1px solid Highlight}
-  ::highlight(mf-find-active){background-color:Highlight;color:HighlightText}
+  ::highlight(mf-find-active){background-color:Highlight!important;color:HighlightText!important}
+  .mf-find-el-active{outline-color:Highlight}
+  #find-guide{position:absolute;pointer-events:none;user-select:none;height:4px;border:2px solid Highlight;border-top:0;z-index:2}
   .file-alert{border:1px solid CanvasText}
 }
 
@@ -1004,3 +1006,7 @@ body.source-mode #scroller{visibility:hidden;pointer-events:none}
 #source-pane :is(.cm-variable-2,.cm-variable-3,.cm-keyword,.cm-builtin,.cm-atom){color:color-mix(in srgb,var(--fg) 48%,var(--accent))}
 #source-pane .source-hit{background:rgba(245,177,32,.26)}
 #source-pane .source-current{background:rgba(245,161,25,.53)}
+@media(forced-colors:active){
+  #source-pane .source-hit{background:transparent;text-decoration:underline dotted;text-underline-offset:.17em}
+  #source-pane .source-current{background:Highlight;color:HighlightText;outline:2px solid Highlight;outline-offset:1px}
+}

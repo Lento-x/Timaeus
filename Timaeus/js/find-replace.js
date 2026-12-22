@@ -459,6 +459,13 @@
     // Re-apply the same visibility rule after wrapping or shrinking the
     // reading area. Never pull a reader back after they left the search.
     const scroller = this.viewport?.getScroller?.();
+    if (scroller && d.findGuide && global.matchMedia) {
+      this.contrast = global.matchMedia('(forced-colors:active)');
+      this.contrast.addEventListener('change', () => self.syncGuide());
+      scroller.addEventListener('scroll', e => {
+        if (e.target !== scroller && self.contrast.matches) self.syncGuide();
+      }, true);
+    }
     if (scroller && global.ResizeObserver) new ResizeObserver(() => {
       const hit = self.matches[self.matchPos];
       if (!hit || !bar.contains(document.activeElement)) return;
@@ -589,7 +596,6 @@
     this.byBlock = new Map();
     this.matchPos = -1;
     this.done = true;
-    this.activeTarget = null;
     this.clearHighlights();
   };
 
@@ -712,7 +718,6 @@
     this.byBlock = new Map();
     this.matchPos = -1;
     this.done = true;
-    this.activeTarget = null;
     this.clearHighlights();
     this.syncReplaceToggle();
     if (this.ui.updateChrome) this.ui.updateChrome();
@@ -790,7 +795,7 @@
     this.matches = [];
     this.byBlock = new Map();
     this.matchPos = -1;
-    this.activeTarget = null;
+    this.setActiveTarget(null);
 
     if (matcher.empty || matcher.error) {
       this.clearHighlights();
@@ -949,17 +954,45 @@
     }
   };
 
+  function hitBox(target) {
+    const { range, element } = target;
+    const start = range?.startContainer || element;
+    const node = start?.nodeType === 1 ? start : start?.parentElement;
+    const rect = range?.getClientRects()[0] || (range || element)?.getBoundingClientRect();
+    return { rect, wrap: node?.closest('.mf-pre, .mf-table-wrap') };
+  }
+
+  FindReplace.prototype.setActiveTarget = function (target) {
+    this.activeTarget = target;
+    this.syncGuide();
+  };
+
+  // Chromium gives every CSS Highlight the system selection colours. Mark
+  // the active range outside #write, without wrapping or changing its text.
+  FindReplace.prototype.syncGuide = function () {
+    const line = this.dom.findGuide;
+    if (!line) return;
+    const target = this.activeTarget;
+    if (!this.contrast?.matches || !target?.range) {
+      if (!line.hidden) line.hidden = true;
+      return;
+    }
+    const { rect, wrap } = hitBox(target);
+    const view = this.viewport.getScroller(), box = view.getBoundingClientRect();
+    const clip = wrap ? wrap.getBoundingClientRect() : box;
+    const left = Math.max(rect.left, clip.left), right = Math.min(rect.right, clip.right);
+    line.hidden = right <= left || !rect.height;
+    if (line.hidden) return;
+    line.style.left = (left - box.left + view.scrollLeft) + 'px';
+    line.style.top = (rect.bottom - box.top + view.scrollTop + 1) + 'px';
+    line.style.width = (right - left) + 'px';
+  };
+
   FindReplace.prototype.scrollTargetIntoView = function (target) {
     var viewport = this.viewport;
     var scroller = viewport && viewport.getScroller();
     if (!scroller || !target) return;
-    var rect = null;
-    if (target.range) {
-      var rects = target.range.getClientRects();
-      rect = rects.length ? rects[0] : target.range.getBoundingClientRect();
-    } else if (target.element && target.element.getBoundingClientRect) {
-      rect = target.element.getBoundingClientRect();
-    }
+    const { rect, wrap: hWrap } = hitBox(target);
     if (!rect || (!rect.width && !rect.height)) return;
 
     var sRect = scroller.getBoundingClientRect();
@@ -979,10 +1012,6 @@
     }
 
     // Scroll horizontally inside wide code blocks / tables if needed
-    var node = target.range
-      ? (target.range.startContainer.nodeType === 1 ? target.range.startContainer : target.range.startContainer.parentElement)
-      : target.element;
-    var hWrap = node && node.closest ? node.closest('.mf-pre, .mf-table-wrap') : null;
     if (hWrap && hWrap.scrollWidth > hWrap.clientWidth) {
       var wRect = hWrap.getBoundingClientRect();
       if (rect.left < wRect.left + 16 || rect.right > wRect.right - 16) {
@@ -1014,6 +1043,7 @@
   };
 
   FindReplace.prototype.clearHighlights = function () {
+    this.setActiveTarget(null);
     this.collapseFindComment(null);
     this.editor?.source?.()?.clearHits();
     if (this._supportsHighlight) {
@@ -1031,12 +1061,14 @@
   FindReplace.prototype.paintHighlights = function () {
     if (!this.viewport || !this.isOpen() || !this.matches.length || !this.matcher || this.matcher.empty || this.matcher.error) {
       this.clearHighlights();
-      this.activeTarget = null;
       return;
     }
     var doc = this.doc, viewport = this.viewport, editor = this.editor;
     const pane = editor?.source?.();
-    if (pane) return pane.highlight(this,false);
+    if (pane) {
+      this.setActiveTarget(null);
+      return pane.highlight(this,false);
+    }
     var activeMatch = this.matchPos >= 0 ? this.matches[this.matchPos] : null;
     var passiveRanges = [];
     var activeRange = null;
@@ -1086,7 +1118,7 @@
       }
     });
 
-    this.activeTarget = activeTarget;
+    this.setActiveTarget(activeTarget);
 
     if (this._activeEl && this._activeEl !== activeEl) {
       this._activeEl.classList.remove('mf-find-el-active');
