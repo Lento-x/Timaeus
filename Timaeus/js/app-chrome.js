@@ -1586,10 +1586,10 @@
       (next || welcome.querySelector('[data-act="open"]')).focus();
     }
   };
-  App.prototype.revealInFolder = async function () {
-    if (!this.filePath) { this.toast('请先将文档保存到本地磁盘'); return false; }
+  App.prototype.revealInFolder = async function (path = this.filePath) {
+    if (!path) { this.toast('请先将文档保存到本地磁盘'); return false; }
     if (!PF.revealInFolder) return false;
-    var r = await PF.revealInFolder(this.filePath);
+    var r = await PF.revealInFolder(path);
     if (r && r.error) { this.toast(r.error, 'error'); return false; }
     return true;
   };

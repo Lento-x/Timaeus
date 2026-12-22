@@ -150,9 +150,10 @@
       <div class="menu-anchor">
         <button type="button" class="tb" id="btn-export" data-act="export" title="导出与打印" aria-label="导出与打印" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu"><svg class="ic" viewBox="0 0 24 24"><use href="#i-export"/></svg></button>
         <div id="export-menu" class="dropdown export-menu hidden" role="menu" aria-label="导出与打印">
-          <button type="button" class="menu-item" data-act="exportHtml"><svg class="ic" viewBox="0 0 24 24"><use href="#i-doc"/></svg><span>导出 HTML</span></button>
-          <button type="button" class="menu-item" data-act="exportPdf"><svg class="ic" viewBox="0 0 24 24"><use href="#i-doc"/></svg><span>导出 PDF</span></button>
+          <button type="button" class="menu-item" data-act="exportHtml"><svg class="ic" viewBox="0 0 24 24"><use href="#i-doc"/></svg><span>导出 HTML<small>图片保留路径，搬移时一并带走</small></span></button>
+          <button type="button" class="menu-item" data-act="exportPdf"><svg class="ic" viewBox="0 0 24 24"><use href="#i-doc"/></svg><span>导出 PDF<small>嵌入已加载的图片与公式</small></span></button>
           <button type="button" class="menu-item" data-act="print" title="打印 (Ctrl+P)"><svg class="ic" viewBox="0 0 24 24"><use href="#i-export"/></svg><span>打印</span><kbd>Ctrl P</kbd></button>
+          <button type="button" class="menu-item hidden" id="reveal-export" data-act="revealExport"><svg class="ic" viewBox="0 0 24 24"><use href="#i-open"/></svg><span>在文件夹中显示导出文件<small></small></span></button>
         </div>
       </div>
       <button type="button" class="tb" id="btn-settings" data-act="settings" title="偏好设置 (Ctrl+,)" aria-label="偏好设置" aria-haspopup="dialog" aria-controls="settings" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-settings"/></svg></button>

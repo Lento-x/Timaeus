@@ -144,7 +144,7 @@ mark{background:var(--mark)}
   async function publish(app,format) {
     const printing = format === 'print', action = printing ? '打印' : '导出';
     if (!app.blocks.length) { app.toast('没有可'+action+'的内容'); return false; }
-    const title = app.fileName, name = title.replace(/\.[^.]+$/, '') + '.' + format;
+    const docId = app._docId, title = app.fileName, name = title.replace(/\.[^.]+$/, '') + '.' + format;
     // Only relative resources receive this base. Absolute links, code,
     // and occurrences of a file name in prose are never searched/replaced.
     const key = crypto.randomUUID();
@@ -152,9 +152,29 @@ mark{background:var(--mark)}
       ? {url:app.baseUrl,marker:'timaeus-'+key+'/'} : null;
     const pending = [], refs = new Map();
     const later = fill => '<!--'+key+':'+(pending.push(fill)-1)+'-->';
-    let failed = 0;
+    const report = {images:[],warnings:[]};
+    const template = document.createElement('template');
+    let failed = 0, formulas = 0, incomplete = 0;
     let html = app.buildExportHtml({
       baseUrl:base?.marker || app.baseUrl,
+      isolateHtml(prefix) {
+        incomplete++;
+        // Close earlier open elements (e.g. details) inside their own block.
+        template.innerHTML = prefix;
+        return template.innerHTML;
+      },
+      // Read actual output attributes, including raw HTML and reference
+      // images. Inert fragments do not make another network request.
+      inspect(block) {
+        const images = format === 'html' && /<img[\s/>]/i.test(block);
+        if (!images && !block.includes('mf-math-error')) return;
+        template.innerHTML = block;
+        formulas += template.content.querySelectorAll('.mf-math-error').length;
+        if (images) for (const img of template.content.querySelectorAll('img')) {
+          const src = img.getAttribute('src') || '';
+          if (!/^data:/i.test(src)) report.images.push(src);
+        }
+      },
       footnoteRefs:refs,
       noteLinks:label => later(() => returnLinks(label,refs.get(label))),
       diagram:(source,fallback) => later(async () => {
@@ -168,17 +188,30 @@ mark{background:var(--mark)}
       for (let i = 0; i < pending.length; i++) pending[i] = await pending[i]();
       html = html.replace(new RegExp('<!--'+key+':(\\d+)-->','g'),(_,i) => pending[i]);
     }
-    const result = printing ? await PF.print(html,title) : format === 'pdf'
-      ? await PF.pdf(html,title,name)
-      : await PF.export(name,html,[{name:'HTML',extensions:['html']}],base);
+    if (failed) report.warnings.push(failed+' 个图表无法绘制，保留源码。');
+    if (formulas) report.warnings.push(formulas+' 处公式无法排版，保留源码。');
+    if (incomplete) report.warnings.push(incomplete+' 个 HTML 区块有未闭合标记，将省略从该标记到区块末尾的内容。原稿不变。');
+    const result = printing ? await PF.print(html,title,report) : format === 'pdf'
+      ? await PF.pdf(html,title,name,report)
+      : await PF.export(name,html,[{name:'HTML',extensions:['html']}],base,report);
     if (result?.error) { app.toast(action+'失败：'+result.error,'error'); return false; }
     if (!result || (printing && !result.printed)) return false;
-    const warnings = [result.warning,failed && failed+' 个图表无法渲染，已保留源码'].filter(Boolean);
+    if (result.path && app._docId === docId) app.setLastExport(result);
+    const warnings = [...report.warnings,result.warning].filter(Boolean);
     if (!printing || warnings.length) {
-      app.toast([printing ? '已发送到打印机' : '已导出 '+(result.name || name),...warnings].join('。'),warnings.length ? 'error' : '');
+      app.toast([printing ? '已发送到打印机' : '已导出 '+(result.name || name),...warnings].join('  '),warnings.length ? 'error' : '');
     }
     return true;
   }
+
+  App.prototype.setLastExport = function (result) {
+    const item = this.dom.revealExport;
+    this._lastExport = result?.path || '';
+    if (!item) return;
+    item.title = this._lastExport;
+    App._internal.labelEnds(item.querySelector('small'),result?.name || '');
+    item.classList.toggle('hidden',!this._lastExport);
+  };
 
   App.prototype.exportHtml = function () { return publish(this,'html'); };
   App.prototype.exportPdf = function () { return publish(this,'pdf'); };

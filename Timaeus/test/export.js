@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const {BrowserWindow} = require('electron');
+const {BrowserWindow,shell} = require('electron');
 
 // A published page has no preload or access to the application. Move the
 // folder before reopening it so an absolute path cannot make the test pass.
@@ -57,8 +57,14 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
   ].join('\n\n').replaceAll('\n','\r\n');
   fs.writeFileSync(doc,'\ufeff'+raw);
   const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
-  const previous = dialog.showSaveDialog;
+  const previous = dialog.showSaveDialog, message = dialog.showMessageBox, reveal=shell.showItemInFolder;
+  let choice = 0, review, revealed;
   try {
+    dialog.showMessageBox = async (_win,opts) => {
+      review=opts;
+      return {response:choice};
+    };
+    shell.showItemInFolder = file => { revealed=file; };
     dialog.showSaveDialog = async () => ({filePath:html,canceled:false});
     const copy = await call(async (file,src) => {
       const a = window.__app, e = a.editor;
@@ -91,12 +97,39 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
         a.dirty && !!a.undo() && a.serialize() === src && !a.dirty;
     },raw);
     rec('typing during diagram export keeps the new draft and undo independent',frozen);
+    const last=await call(async()=>{
+      const a=__app;
+      await a.dispatch('export');
+      const menu=document.getElementById('export-menu'),item=menu.querySelector('[data-act="revealExport"]');
+      const state={visible:!!item?.offsetWidth,path:item?.title,info:menu.innerText,source:a.filePath};
+      await a.dispatch('revealExport');a.closeMenus();return state;
+    });
+    rec('healthy export keeps resource terms visible and reveals only the exported file',
+      !review&&last.visible&&last.path===html&&last.info.includes('图片')&&revealed===html&&last.source===doc,last);
     const moved = path.join(work,'搬迁后');
     fs.renameSync(root,moved);
     const page = await readPage(path.join(moved,'预览','文章.html'));
     for (const [key,ok] of Object.entries(page)) rec('standalone HTML '+key,ok,page);
 
+    const missing=path.join(work,'缺图.html');
+    dialog.showSaveDialog = async () => ({filePath:missing,canceled:false});
+    const stopped=await call(()=>__app.exportHtml());
+    rec('HTML missing image review, cancel before creating the destination',
+      !stopped&&!fs.existsSync(missing)&&review?.defaultId===0&&review.cancelId===0&&
+      review.detail.includes(missing)&&review.detail.includes('2 张')&&review.detail.includes('水位 图#.png'),review);
+    dialog.showMessageBox = async (_win,opts) => {
+      fs.writeFileSync(missing,'外部新稿');return {response:1};
+    };
+    const raced=await call(()=>__app.exportHtml());
+    rec('destination written by someone else during review survives the confirmation',
+      !raced&&fs.readFileSync(missing,'utf8')==='外部新稿');
+    review=null;
+    dialog.showMessageBox = async (_win,opts) => {review=opts;return {response:choice}};
     dialog.showSaveDialog = async () => ({filePath:pdf,canceled:false});
+    const stoppedPdf=await call(()=>__app.exportPdf());
+    rec('PDF missing image review precedes publication',
+      !stoppedPdf&&!fs.existsSync(pdf)&&review?.detail.includes(pdf)&&review.detail.includes('2 张'),review);
+    choice=1;
     const warning = await call(async () => {
       const a = window.__app;
       const ok = await a.exportPdf();
@@ -107,18 +140,43 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
       fs.readFileSync(pdf).subarray(0,5).toString()==='%PDF-' &&
       fs.readFileSync(path.join(moved,path.relative(root,doc)),'utf8')==='\ufeff'+raw,warning);
     const bad = path.join(work,'草图.html');
+    review=null;
     dialog.showSaveDialog = async () => ({filePath:bad,canceled:false});
     const error = await call(async () => {
       const a = window.__app;
-      await a.openText('~~~mermaid\nunfinished <草图>\n~~~\n','草图.md',null);
+      await a.openText('~~~mermaid\nunfinished <草图>\n~~~\n\n未完成 $\\frac{x$。\n','草图.md',null);
+      const stale=!!document.querySelector('[data-act="revealExport"]')?.title;
       const ok = await a.exportHtml();
-      return {ok,message:a.dom.toast.textContent,dirty:a.dirty};
+      return {ok,message:a.dom.toast.textContent,dirty:a.dirty,stale};
     });
     rec('failed diagram preserves its literal source and explains the fallback',
-      error.ok && /保留源码/.test(error.message) && !error.dirty &&
-      fs.readFileSync(bad,'utf8').includes('unfinished &lt;草图&gt;'),error);
+      error.ok && /保留源码/.test(error.message) && !error.dirty && !error.stale &&
+      review?.detail.includes('图表')&&review.detail.includes('公式')&&
+      fs.readFileSync(bad,'utf8').includes('unfinished &lt;草图&gt;'),{error,review});
+    for (const [kind,partial] of [['comment','<div>\n轻舟<!-- 内部校记'],['attribute','<div\n title="轻舟'],
+      ['details','<details>\n<summary>轻舟</summary><!-- 内部校记']]) {
+      const name=path.join(work,kind+'.html');
+      const text=partial+'\n\n## 下一节\n\n江陵。\n';
+      dialog.showSaveDialog=async()=>({filePath:name,canceled:false});
+      review=null;
+      const result=await call(async text=>{
+        const a=__app;await a.openText(text,'未完.md',null);
+        const issue=a.dom.content.querySelector('.mf-html-source')?.dataset.mfError;
+        return {issue,ok:await a.exportHtml(),clean:!a.dirty&&a.doc.serialize()===text};
+      },text);
+      const visible=await call(html=>{
+        const body=new DOMParser().parseFromString(html,'text/html').body;
+        const title=body.querySelector('h2');
+        return {title:title?.textContent,hidden:!!title?.closest('details'),tail:body.textContent.includes('江陵'),leaked:body.textContent.includes('内部校记')};
+      },fs.readFileSync(name,'utf8'));
+      rec('unfinished HTML '+kind+' cannot swallow the following chapter',
+        result.ok&&result.clean&&result.issue?.includes('第 2 行')&&review?.detail.includes('HTML 区块')&&
+        visible.title==='下一节'&&!visible.hidden&&visible.tail&&!visible.leaked,{result,visible,review});
+    }
   } finally {
     dialog.showSaveDialog=previous;
+    dialog.showMessageBox=message;
+    shell.showItemInFolder=reveal;
     await run('window.finishExport?.()');
   }
 };

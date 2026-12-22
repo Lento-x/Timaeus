@@ -204,7 +204,10 @@ button:disabled{cursor:default}
 .theme-swatch::after{content:"";width:12px;height:2px;border-radius:2px;background:var(--accent)}
 .theme-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:560}
 .submenu-caption{margin-top:9px;padding-top:10px;border-top:var(--ui-border)}
-.export-menu{min-width:190px}
+.export-menu{width:min(242px,calc(100vw - 16px))}
+.export-menu .menu-item>span{min-width:0}
+.export-menu small{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#reveal-export small{display:flex}
 .dot{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--bg);display:none}
 .dot.on{display:block}
 
@@ -491,6 +494,7 @@ html:is([data-theme="light"],[data-theme="dark"]) .t-c{font-style:normal}
 .mf-html{margin:.65em 0 .75em}
 .mf-html-source{margin:.55em 0 .65em;padding:5px 10px;border:1px dashed color-mix(in srgb,var(--border) 82%,transparent);border-radius:var(--radius);background:color-mix(in srgb,var(--panel) 55%,transparent);cursor:text}
 .mf-html-source-code{margin:0;padding:0;background:transparent;border:0;font-family:var(--mono-font);font-size:.84em;line-height:1.5;color:var(--muted);opacity:.82;white-space:pre-wrap;overflow-wrap:anywhere}
+.mf-html-source[data-mf-error]::before{content:attr(data-mf-error);display:block;font:600 12px/1.6 var(--ui-font);margin-bottom:4px}
 .mf-html-raw,.mf-frontmatter-raw{font-family:var(--mono-font);font-size:.88em;color:var(--muted);background:var(--code-bg);border-radius:var(--radius);padding:.6em;white-space:pre-wrap}
 .mf-frontmatter{margin:.6em 0 1.2em;padding:6px 12px;border:1px solid color-mix(in srgb,var(--border) 72%,transparent);border-radius:var(--radius);background:color-mix(in srgb,var(--panel) 65%,transparent);color:var(--muted);font-size:.86em}
 .mf-frontmatter summary{cursor:pointer;font-weight:580;user-select:none}
@@ -922,8 +926,8 @@ html[data-theme="nord"] .btn.danger-ghost:hover{background:rgba(248,113,113,.14)
 #statusbar #st-info{flex:0 1 auto;min-width:0;max-width:min(54%,560px);gap:10px;color:var(--fg)}
 #st-file{min-width:0;overflow:hidden;font-weight:560;text-overflow:ellipsis}
 #st-file:has(span){display:flex}
-:is(#st-file,.ol-item) span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre}
-:is(#st-file,.ol-item) span:last-child{display:flex;justify-content:flex-end;flex:none;max-width:58%;overflow:hidden;white-space:pre}
+:is(#st-file,.ol-item,#reveal-export small) span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+:is(#st-file,.ol-item,#reveal-export small) span:last-child{display:flex;justify-content:flex-end;flex:none;max-width:58%;overflow:hidden;white-space:pre}
 #st-save{font-weight:500;color:var(--muted)}
 #st-save:empty{display:none}
 #statusbar #st-scroll{flex:0 1 auto;min-width:56px;max-width:min(27%,300px);text-align:right}

@@ -99,6 +99,7 @@
     d.btnFindWord = byId('btn-find-word'); d.btnFindRegex = byId('btn-find-regex');
     d.btnReplaceOne = byId('btn-replace-one'); d.btnReplaceAll = byId('btn-replace-all');
     d.settings = byId('settings'); d.toast = byId('toast');
+    d.revealExport = byId('reveal-export');
     d.floatBar = byId('float-bar'); d.ctxMenu = byId('ctx-menu'); d.statsPopover = byId('stats-popover');
     d.ctxTableSection = byId('ctx-table-section'); d.ctxBlockSection = byId('ctx-block-section');
     d.ctxListSection = byId('ctx-list-section'); d.ctxListDim = byId('ctx-list-dim');
@@ -369,7 +370,7 @@
     const box = el.querySelector('.mf-mermaid');
     if (!box || !global.mermaid) return;
     const body = draft?.body ?? MF.codeBody(this.li,b);
-    const id = box._renderId = 'mmd-'+b.id+'-'+(++this._mermaidSeq);
+    const id = box._renderId = (draft ? 'mmd-live-' : 'mmd-'+b.id+'-')+(++this._mermaidSeq);
     const current = () => box._renderId === id && el.contains(box) &&
       this.virt.getMountedElement(i) === el && el.dataset.id === String(b.id) &&
       (!draft || this.editor.isCurrentEdit(draft.version));
@@ -500,6 +501,7 @@
       case 'export': return this.toggleMenu('export-menu');
       case 'exportHtml': return this.exportHtml();
       case 'exportPdf': return this.exportPdf();
+      case 'revealExport': return this._lastExport && this.revealInFolder(this._lastExport);
       case 'print': return this.print();
       case 'new': return this.newFile();
       case 'zoomIn': return this.zoomText(1);

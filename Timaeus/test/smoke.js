@@ -628,7 +628,7 @@ async function runSmoke() {
   const welcomeBtns = await run('Array.from(document.querySelectorAll("#welcome [data-act]")).map(b=>b.getAttribute("data-act"))');
   rec('welcome has no stress button', welcomeBtns.indexOf('largeDemo') < 0, welcomeBtns);
   const chrome = await run('(function(){var uses=Array.from(document.querySelectorAll("#toolbar use"));var buttons=Array.from(document.querySelectorAll("#toolbar [data-act]"));return {actions:buttons.length,missing:uses.filter(function(u){return !document.querySelector(u.getAttribute("href"));}).length,strokes:buttons.filter(function(b){var i=b.querySelector("svg");return i&&getComputedStyle(i).strokeWidth!=="1.7px";}).length};})()');
-  rec('all toolbar actions and icon references preserved', chrome.actions === 50 && chrome.missing === 0, chrome);
+  rec('all toolbar actions and icon references preserved', chrome.actions === 51 && chrome.missing === 0, chrome);
   rec('toolbar icons use one stroke style', chrome.strokes === 0, chrome);
 
   const ioTests = {run,rec,sendChars,dialog,dir:SHOTS};

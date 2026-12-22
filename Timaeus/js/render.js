@@ -207,10 +207,17 @@
   var HTML_NONVISUAL_BLOCK = /<(style|script|template|head|noscript)(?:[\s>][^>]*)?>[\s\S]*?<\/\1\s*>/gi;
   var HTML_COMPLETE_TOKEN = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![A-Za-z][^>]*>|<\/?[a-zA-Z][a-zA-Z0-9-]*(?:"[^"]*"|'[^']*'|[^>"'])*>/g;
 
+  // Preserve offsets while skipping complete tokens, including quoted '>'.
+  // An open comment or attribute can absorb later blocks in a single HTML page.
+  function unfinishedHtml(raw) {
+    const at = raw.replace(HTML_COMPLETE_TOKEN,t=>' '.repeat(t.length)).search(/<[a-zA-Z/!?]/);
+    if (at < 0) return null;
+    const line = raw.slice(0,at).split('\n').length;
+    const last = raw.trimEnd().split('\n').length;
+    return {at,where:'第 '+line+' 行'+(last>line?'至第 '+last+' 行':'')};
+  }
+
   function isZeroVisualHtml(rendered) {
-    var withoutComplete = rendered.replace(HTML_COMPLETE_TOKEN, '');
-    // Unclosed comment/tag/PI/declaration token would be silently swallowed by the browser HTML parser.
-    if (/<(?:[a-zA-Z/!?])/.test(withoutComplete)) return true;
     if (HTML_VISUAL_TAG.test(rendered)) return false;
     var visibleText = rendered
       .replace(HTML_NONVISUAL_BLOCK, '')
@@ -236,12 +243,20 @@
       }
       return opts && opts.sanitize === false ? raw : MF.sanitizeFragment(raw);
     }
+    const issue = unfinishedHtml(raw);
+    if (issue && (opts?.forExport || opts?.forClipboard)) {
+      // Never turn a private comment into visible prose. Omit just the
+      // unfinished tail of this block, and keep the Markdown intact.
+      raw = raw.slice(0,issue.at);
+    }
     var rendered = MF.sanitizeFragment(raw,opts);
+    if (issue && opts?.isolateHtml) rendered = opts.isolateHtml(rendered);
     var liveRich = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText);
     var sanitizedOnly = (!opts || opts.sanitize !== false) &&
       /^ {0,3}<(?:script|style|textarea)(?:[\s>]|$)/i.test(raw) && !/<[a-zA-Z]/.test(rendered);
-    if (liveRich && (sanitizedOnly || isZeroVisualHtml(rendered))) {
-      return '<div class="mf-html mf-html-source" data-mf-html-fallback="1"><pre class="mf-html-source-code">' +
+    if (liveRich && (issue || sanitizedOnly || isZeroVisualHtml(rendered))) {
+      const warning = issue ? ' data-mf-error="HTML 区块'+issue.where+'有未闭合的标签或注释"' : '';
+      return '<div class="mf-html mf-html-source" data-mf-html-fallback="1"'+warning+'><pre class="mf-html-source-code">' +
              esc(raw.replace(/\r?\n$/, '')) + '</pre></div>';
     }
     return '<div class="mf-html">' + rendered + '</div>';
@@ -654,6 +669,7 @@
     for (var i = 0; i < blocks.length; i++) {
       if (blocks[i].type === 'blank') continue;
       var html = renderBlock(li, blocks[i], opts, 0);
+      if (html && opts.inspect) opts.inspect(html);
       if (html) out.push(html);
     }
     return out.join('\n');

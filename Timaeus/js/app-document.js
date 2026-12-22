@@ -144,6 +144,7 @@
       this._beforeSidebar = null;
       this.dom.back?.classList.add('hidden');
       this._docId++;
+      this.setLastExport(null);
       this.resetSaveQueue();
       this.filePath = filePath; this.fileName = doc.name || '未命名.md'; this.fileMtime = doc.mtime == null ? null : doc.mtime;
       this.fileVersion = doc.version || null;
