@@ -38,6 +38,32 @@
     {"width":494,"warning":"保存冲突，自动保存已暂停","bar":494,"file":[136,13,149],"message":[155,132,287],"progress":[452,30,482],"btn":[34,16,50]},
     {"width":494,"warning":"请核对磁盘副本，自动保存已暂停","bar":502,"file":[136,0,136],"message":[142,165,307],"progress":[472,30,502],"btn":[34,16,50]}
   ],
+  "afterReplace": {
+    "live": [
+      {"label":"ready","focus":"replace-input","field":"小舟","bar":true,"same":true,"onlySwap":false,"dirty":false},
+      {"label":"enter","focus":"replace-input","field":"小舟","bar":true,"same":false,"onlySwap":true,"dirty":true},
+      {"label":"type","focus":"replace-input","field":"小舟中","bar":true,"same":false,"onlySwap":true,"dirty":true}
+    ],
+    "escape": [
+      {"label":"ready","focus":"replace-input","field":"小舟","bar":true,"same":true,"onlySwap":false,"dirty":false},
+      {"label":"enter","focus":"replace-input","field":"小舟","bar":true,"same":false,"onlySwap":true,"dirty":true},
+      {"label":"escape","focus":"scroller","field":"小舟","bar":false,"same":false,"onlySwap":true,"dirty":true},
+      {"label":"type","focus":"scroller","field":"小舟","bar":false,"same":false,"onlySwap":true,"dirty":true}
+    ],
+    "writing": [
+      {"label":"writing","focus":"DIV","field":"","bar":false,"same":true,"onlySwap":false,"dirty":false,"editing":true},
+      {"label":"ready","focus":"replace-input","field":"小舟","bar":true,"same":true,"onlySwap":false,"dirty":false,"editing":false},
+      {"label":"enter","focus":"replace-input","field":"小舟","bar":true,"same":false,"onlySwap":true,"dirty":true,"editing":false},
+      {"label":"escape","focus":"scroller","field":"小舟","bar":false,"same":false,"onlySwap":true,"dirty":true,"editing":false},
+      {"label":"type","focus":"scroller","field":"小舟","bar":false,"same":false,"onlySwap":true,"dirty":true,"editing":false}
+    ],
+    "undo": [
+      {"label":"ready","focus":"replace-input","field":"小舟","bar":true,"same":true,"onlySwap":false,"dirty":false},
+      {"label":"enter","focus":"replace-input","field":"小舟","bar":true,"same":false,"onlySwap":true,"dirty":true},
+      {"label":"escape","focus":"scroller","field":"小舟","bar":false,"same":false,"onlySwap":true,"dirty":true},
+      {"label":"ctrl-z","focus":"scroller","field":"小舟","bar":false,"same":true,"onlySwap":false,"dirty":false}
+    ]
+  },
   "computedColors": {
     "light": [
       ["#st-path",[255,255,255],[144,151,167],"11px","0.72",false,2.929],
