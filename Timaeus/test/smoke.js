@@ -538,6 +538,8 @@ async function runSmoke() {
     await require('./editing-phases.js')({run, sendKey, rec});
     await require('./content-boundaries.js')({run, sendKey, rec});
     await require('./table-format.js')({run,rec,sendKey,sendMouseClick,sendMouseDrag,dialog,shots:SHOTS});
+    await require('./table-target.js')({run,rec,sendKey,sendChars,wait,shot});
+    await require('./float-placement.js')({run,rec,sendKey,sendChars,wait,shot});
     await sourceCases();
     await require('./writing-flow.js')({run, sendKey, rec});
     await require('./mixed-editing.js')({run, sendKey, rec});

@@ -4,9 +4,10 @@
   const MF = global.MF, Editor = MF.Editor;
   const {rawBody,parseCodeRaw,buildCodeRaw} = MF.blockSyntax;
 
-  function tableToolsMarkup(dims) {
+  function tableToolsMarkup() {
     return (
-      '<span class="mf-tbl-dim">' + dims + '</span>' +
+      '<span class="mf-tbl-dim" title="表格大小，行数包含表头"></span>' +
+      '<span class="mf-tbl-pos"></span>' +
       '<span class="mf-tbl-sep"></span>' +
       '<button type="button" class="mf-tbl-btn" data-tbl-act="alignLeft" title="左对齐">居左</button>' +
       '<button type="button" class="mf-tbl-btn" data-tbl-act="alignCenter" title="居中对齐">居中</button>' +
@@ -30,9 +31,7 @@
         var bar = document.createElement('div');
         bar.className = 'mf-table-tools';
         bar.contentEditable = 'false';
-        var tbl = wrap.querySelector('table');
-        var dims = tbl ? (tbl.rows.length + ' × ' + (tbl.rows[0] ? tbl.rows[0].cells.length : 0)) : '';
-        bar.innerHTML = tableToolsMarkup(dims);
+        bar.innerHTML = tableToolsMarkup();
         wrap.insertBefore(bar, wrap.firstChild);
       }
       this.syncTableToolState(wrap);
@@ -40,32 +39,64 @@
     this.updateFloatingTableTools();
   };
 
-  Editor.prototype.syncTableToolState = function (wrap) {
-    if (!wrap) return;
-    var tbl = wrap.querySelector('table');
-    if (!tbl || !tbl.rows.length) return;
-    var dims = tbl.rows.length + ' × ' + (tbl.rows[0] ? tbl.rows[0].cells.length : 0);
-    var cell = this._activeCell && tbl.contains(this._activeCell) ? this._activeCell : tbl.rows[0].cells[0];
-    var align = '';
-    if (cell) {
-      align = cell.style.textAlign || (tbl.rows[0].cells[cell.cellIndex] && tbl.rows[0].cells[cell.cellIndex].style.textAlign) || '';
-    }
-    var bars = [];
-    var inlineBar = wrap.querySelector(':scope > .mf-table-tools');
-    if (inlineBar) bars.push(inlineBar);
-    if (this._floatingTableBar && this._floatingTableWrap === wrap) bars.push(this._floatingTableBar);
-    for (var i = 0; i < bars.length; i++) {
-      var b = bars[i];
-      var dimEl = b.querySelector('.mf-tbl-dim');
-      if (dimEl) dimEl.textContent = dims;
-      var btns = b.querySelectorAll('[data-tbl-act^="align"]');
-      for (var j = 0; j < btns.length; j++) {
-        var act = btns[j].getAttribute('data-tbl-act');
-        var match = (act === 'alignLeft' && align === 'left') || (act === 'alignCenter' && align === 'center') || (act === 'alignRight' && align === 'right');
-        btns[j].classList.toggle('active', match);
-        btns[j].setAttribute('aria-pressed', match ? 'true' : 'false');
+  // The clicked cell sets alignment and the insertion point. A range
+  // inside this table owns the full interval of rows or columns.
+  function tableTarget(table,active) {
+    const header = table?.rows[0];
+    if (!header?.cells.length) return null;
+    const cell = selectedTableCell(active,table) || header.cells[0];
+    const sel = global.getSelection();
+    const a = !sel?.isCollapsed && selectedTableCell(sel?.anchorNode,table);
+    const b = a && selectedTableCell(sel.focusNode,table);
+    const first = b ? a : cell, last = b || cell;
+    const row = c => c.parentElement.rowIndex;
+    const firstRow = Math.min(row(first),row(last)), lastRow = Math.max(row(first),row(last));
+    const firstCol = Math.min(first.cellIndex,last.cellIndex), lastCol = Math.max(first.cellIndex,last.cellIndex);
+    const cols = header.cells.length, rows = table.rows.length;
+    return {cell,header,rIdx:row(cell),cIdx:cell.cellIndex,cols,rows,firstRow,lastRow,firstCol,lastCol,
+      whole:firstCol === 0 && lastCol === cols-1, headerOnly:rows === 1 && !b};
+  }
+
+  function showTableTarget(bar,area) {
+    if (!bar || !area) return;
+    const {header,cell,cols,rows,rIdx,cIdx,firstRow,lastRow,firstCol,lastCol,whole,headerOnly} = area;
+    const label = (el,text) => { if (el && el.textContent !== text) el.textContent = text; };
+    const span = (a,b) => a === b ? a+1 : (a+1)+'–'+(b+1);
+    label(bar.querySelector('.mf-tbl-dim'),rows+' × '+cols);
+    label(bar.querySelector('.mf-tbl-pos'),(rIdx ? '第 '+(rIdx+1)+' 行' : '表头')+' · 第 '+(cIdx+1)+' 列');
+    const align = cell.style.textAlign || header.cells[cIdx]?.style.textAlign;
+    for (const button of bar.querySelectorAll('[data-tbl-act],[data-ctx-tbl]')) {
+      const act = button.dataset.tblAct || button.dataset.ctxTbl;
+      if (act.startsWith('align')) {
+        const pressed = act.slice(5).toLowerCase() === align;
+        button.classList.toggle('active',pressed);
+        if (button.ariaPressed !== String(pressed)) button.ariaPressed = String(pressed);
+      } else if (act === 'rowDel' || act === 'colDel') {
+        const row = act === 'rowDel', allRows = !headerOnly && !firstRow && lastRow === rows-1;
+        const what = row ? '第 '+span(firstRow,lastRow)+' 行' : whole ? '整表' : '第 '+span(firstCol,lastCol)+' 列';
+        const text = row && allRows ? '清空各行' : (button.dataset.ctxTbl ? '删除' : '删')+what;
+        label(button.querySelector('span') || button,text);
+        // selectionchange can arrive after click. Always recheck the live
+        // range in handleTableAction rather than dropping the event.
+        const disabled = row && headerOnly;
+        if (button.ariaDisabled !== String(disabled)) button.ariaDisabled = String(disabled);
+        const title = disabled ? '仅有表头，可选中文字后清空，或删除整表' :
+          row && !firstRow && !allRows ? text+'，下一行将成为表头' : text;
+        if (button.title !== title) button.title = title;
       }
     }
+  }
+
+  Editor.prototype.syncTableMenu = function (menu,tbl,cell) {
+    showTableTarget(menu,tableTarget(tbl,cell));
+  };
+
+  Editor.prototype.syncTableToolState = function (wrap) {
+    if (!wrap) return;
+    const area = tableTarget(wrap.querySelector('table'),this._activeCell);
+    showTableTarget(wrap.querySelector(':scope > .mf-table-tools'),area);
+    if (this._floatingTableWrap === wrap) showTableTarget(this._floatingTableBar,area);
+    return area;
   };
 
   Editor.prototype.hideFloatingTableTools = function () {
@@ -126,26 +157,25 @@
       var oldInline = this._floatingTableWrap.querySelector(':scope > .mf-table-tools');
       if (oldInline) oldInline.classList.remove('mf-table-tools-ghost');
     }
-    if (this._floatingTableWrap !== wrap || !floatBar.firstElementChild) {
-      var tbl = wrap.querySelector('table');
-      var dims = tbl ? (tbl.rows.length + ' × ' + (tbl.rows[0] ? tbl.rows[0].cells.length : 0)) : '';
-      floatBar.innerHTML = tableToolsMarkup(dims);
-    }
+    if (!floatBar.firstElementChild) floatBar.innerHTML = tableToolsMarkup();
     this._floatingTableWrap = wrap;
     inlineBar.classList.add('mf-table-tools-ghost');
     floatBar.classList.remove('hidden');
-    this.syncTableToolState(wrap);
+    const area = this.syncTableToolState(wrap);
 
     var left = Math.max(8, Math.round(wrapRect.left - edRect.left));
     var rightLimit = Math.max(208, Math.round(edRect.width - 18));
     var right = Math.min(Math.round(wrapRect.right - edRect.left), rightLimit);
     var width = Math.max(200, right - left);
     if (left + width > rightLimit) left = Math.max(8, rightLimit - width);
-    var barH = floatBar.offsetHeight || barRect.height || 31;
-    var top = Math.min(6, Math.round(wrapRect.bottom - edRect.top - barH - 4));
     floatBar.style.left = left + 'px';
     floatBar.style.width = width + 'px';
-    floatBar.style.top = top + 'px';
+    const height = floatBar.offsetHeight, cell = area?.cell.getBoundingClientRect();
+    const top = scRect.top+6, bottom = Math.min(wrapRect.bottom,scRect.bottom)-height-6;
+    const below = cell && cell.bottom > top && cell.top < top+height;
+    if (bottom < top || (below && bottom < cell.bottom+4)) return this.hideFloatingTableTools();
+    floatBar.classList.toggle('at-bottom',!!below);
+    floatBar.style.top = Math.round((below ? bottom : top)-edRect.top) + 'px';
   };
 
   Editor.prototype.removeTableTools = function (view) {
@@ -165,7 +195,10 @@
     var s = global.getSelection();
     s.removeAllRanges(); s.addRange(r);
     var wrap = cell.closest && cell.closest('.mf-table-wrap');
-    if (wrap) this.syncTableToolState(wrap);
+    if (wrap) {
+      this.syncTableToolState(wrap);
+      cell.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
   };
 
   function selectedTableCell(node, table) {
@@ -177,25 +210,10 @@
   Editor.prototype.handleTableAction = function (act, wrap) {
     if (!wrap) return;
     var tbl = wrap.querySelector('table');
-    if (!tbl || !tbl.rows.length) return;
-    var header = tbl.rows[0];
-    var cell = selectedTableCell(this._activeCell, tbl) || header.cells[0];
-    if (!cell) return;
-    var rIdx = cell.parentElement.rowIndex;
-    var cIdx = cell.cellIndex;
-    var firstRow = rIdx, lastRow = rIdx, firstCol = cIdx, lastCol = cIdx;
-    var sel = global.getSelection();
-    var selecting = sel && !sel.isCollapsed;
-    var anchorCell = selecting && selectedTableCell(sel.anchorNode, tbl);
-    var focusCell = selecting && selectedTableCell(sel.focusNode, tbl);
-    if (anchorCell && focusCell) {
-      firstRow = Math.min(anchorCell.parentElement.rowIndex, focusCell.parentElement.rowIndex);
-      lastRow = Math.max(anchorCell.parentElement.rowIndex, focusCell.parentElement.rowIndex);
-      firstCol = Math.min(anchorCell.cellIndex, focusCell.cellIndex);
-      lastCol = Math.max(anchorCell.cellIndex, focusCell.cellIndex);
-    }
+    const area = tableTarget(tbl,this._activeCell);
+    if (!area || (act === 'rowDel' && area.headerOnly)) return;
+    const {header,cell,rIdx,cIdx,cols:colCount,firstRow,lastRow,firstCol,lastCol} = area;
     this.syncRichHistoryCaret(wrap.closest('.mf-view'));
-    var colCount = header.cells.length;
     var tbody = tbl.tBodies[0] || tbl.appendChild(document.createElement('tbody'));
 
     function makeCell(tag, align) {
@@ -228,7 +246,6 @@
       }
       this.focusCell(newTr.cells[Math.min(cIdx, newTr.cells.length - 1)], true);
     } else if (act === 'rowDel') {
-      if (firstRow === 0 && !tbody.rows.length && !(anchorCell && focusCell)) return;
       var promoted = tbl.rows[lastRow + 1];
       if (firstRow === 0 && promoted && promoted.dataset.mfRow &&
           MF.splitTableRow(JSON.parse(promoted.dataset.mfRow)[0]).cells.length > colCount) {
@@ -263,9 +280,7 @@
       }
       this.focusCell(insertedCell, false);
     } else if (act === 'colDel') {
-      if (colCount <= 1 || (firstCol === 0 && lastCol >= colCount - 1)) {
-        return this.removeTable(wrap);
-      }
+      if (area.whole) return this.removeTable(wrap);
       for (var rd = 0; rd < tbl.rows.length; rd++) {
         var cells = tbl.rows[rd].cells;
         for (var cd = Math.min(lastCol, cells.length - 1); cd >= firstCol; cd--) cells[cd].remove();

@@ -409,16 +409,22 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 /* ---------- tables & Typora interactive table toolbar ---------- */
 .mf-table-wrap{position:relative;overflow-x:auto;margin:.75em 0 .9em;border:var(--border-w) var(--border-style) var(--border);border-radius:var(--radius)}
 .mf-table{border-collapse:collapse;width:100%;font-size:.95em}
-.mf-table th,.mf-table td{border:var(--table-border-w) var(--border-style) var(--border);padding:8px 13px;vertical-align:top;min-width:3em;height:calc(1lh + 16px + var(--table-border-w))}
+.mf-table th,.mf-table td{border:var(--table-border-w) var(--border-style) var(--border);padding:8px 13px;vertical-align:top;min-width:calc(4em + 28px);height:calc(1lh + 16px + var(--table-border-w))}
 .mf-table thead tr{background:var(--table-head-bg,color-mix(in srgb,var(--fg) 7.5%,transparent))}
 .mf-table th{background:transparent;font-weight:650}
 .mf-table tbody tr:nth-child(odd){background:transparent}
 .mf-table tbody tr:nth-child(even){background:var(--table-stripe,color-mix(in srgb,var(--fg) 5.5%,transparent))}
 .mf-table td:focus,.mf-table th:focus{outline:none}
 .mf-table-tools{display:flex;align-items:center;flex-wrap:wrap;gap:3px;padding:4px 8px;background:var(--panel);border-bottom:1px solid var(--border);font-family:var(--ui-font);font-size:11px;user-select:none}
+.mf-table-wrap>.mf-table-tools{position:sticky;left:0}
 .mf-table-tools-ghost{visibility:hidden;pointer-events:none}
+.mf-table-tools-float.at-bottom{anchor-name:--table-tools}
+#editor-wrap:has(#table-tools-float.at-bottom:not(.hidden)) + #toast{bottom:calc(anchor(--table-tools top,44px) + 8px)}
 .mf-table-tools-float{position:absolute;top:8px;z-index:25;background:color-mix(in srgb,var(--panel) 94%,var(--bg));backdrop-filter:blur(12px);border:var(--ui-border);border-radius:var(--radius);box-shadow:var(--shadow)}
-.mf-tbl-dim{color:var(--muted);font-family:var(--mono-font);font-size:10.5px;padding:0 4px}
+.mf-tbl-dim{color:var(--muted);font-family:var(--mono-font);font-size:11px;padding:0 4px;white-space:nowrap}
+.mf-tbl-pos{white-space:nowrap;font-size:12px;color:var(--fg);font-variant-numeric:tabular-nums}
+.mf-table-tools button{white-space:nowrap}
+.mf-table-tools button[aria-disabled="true"]{opacity:.55;cursor:default}
 .mf-tbl-sep{width:1px;height:13px;background:var(--border);margin:0 3px}
 .mf-tbl-btn{border:1px solid transparent;background:transparent;color:var(--fg);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;transition:background-color .12s,color .12s,border-color .12s}
 .mf-tbl-btn:hover{background:var(--hover-bg);color:var(--accent)}
@@ -561,7 +567,7 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 .mf-block.mf-editing{z-index:5}
 /* Seamless Typora prose editing: zero border, zero box-shadow! */
 .mf-view[contenteditable="true"]{outline:none;cursor:text;caret-color:var(--accent)}
-.mf-view[contenteditable="true"] td,.mf-view[contenteditable="true"] th{min-width:3em}
+.mf-view[contenteditable="true"] table:not(.mf-table) :is(td,th){min-width:3em}
 .mf-view[contenteditable="true"] .katex,.mf-view[contenteditable="true"] .mf-math-block{cursor:pointer}
 .mf-view[contenteditable="true"] .katex.mf-inline-context{background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:3px}
 

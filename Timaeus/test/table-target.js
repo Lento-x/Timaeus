@@ -1,0 +1,148 @@
+'use strict';
+
+// The same row and column interval must be shown by all three controls
+// (inline, sticky, context menu), then be the one actually modified.
+module.exports=async function({run,rec,sendChars,sendKey,shot,wait}){
+  const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
+  const open=async(raw,r,c)=>{
+    await call(async(raw,r,c)=>{
+      const a=__app,e=a.editor;
+      a.setMode('live');
+      await a.openText(raw,'桥上水位.md',null);
+      const i=a.blocks.findIndex(b=>b.type==='table');
+      a.virt.scrollToIndex(i,'start');
+      e.enter(i);
+      e.focusCell(e.activeView().querySelector('table').rows[r].cells[c],false);
+    },raw,r,c);
+    await wait(120);
+  };
+  const state=()=>call(()=>{
+    const a=__app,e=a.editor,v=e.activeView(),s=getSelection();
+    const p=s.focusNode,cell=(p?.parentElement?.closest('td,th')||p?.closest?.('td,th'));
+    return {raw:a.doc.serializeDraft(e.snapshotEdit()),active:!!v&&document.activeElement===v,
+      pos:cell?[cell.parentElement.rowIndex,cell.cellIndex]:null,
+      reversed:!!(s.rangeCount&&!s.isCollapsed&&s.anchorNode===s.getRangeAt(0).endContainer),
+      hist:[a.doc.undoStack.length,e._draftHistory?.pos]};
+  });
+  const read=()=>call(()=>{
+    const a=__app,root=a.editor.activeView(),b=root.querySelector('.mf-table-tools'),f=document.getElementById('table-tools-float');
+    function labels(el,attr){
+      const select=name=>el.querySelector('['+attr+'="'+name+'"]')?.textContent.trim();
+      return {row:select('rowDel'),col:select('colDel'),place:el.querySelector('.mf-tbl-pos')?.textContent};
+    }
+    const r=f.getBoundingClientRect(),cell=a.editor._activeCell.getBoundingClientRect();
+    return {inline:labels(b,'data-tbl-act'),floating:labels(f,'data-tbl-act'),
+      menu:labels(a.dom.ctxTableSection,'data-ctx-tbl'),float:!f.classList.contains('hidden'),
+      overlap:Math.max(0,Math.min(r.bottom,cell.bottom)-Math.max(r.top,cell.top)),
+      toastBottom:Math.round(a.dom.toast.getBoundingClientRect().bottom),
+      box:[r.top,r.bottom,cell.top,cell.bottom].map(Math.round)};
+  });
+  const menu=()=>call(()=>{
+    const e=__app.editor,cell=e._activeCell,r=cell.getBoundingClientRect();
+    cell.dispatchEvent(new MouseEvent('contextmenu',{clientX:r.left+8,clientY:r.top+6,bubbles:true,cancelable:true}));
+  });
+  const del=async(menu=false)=>{
+    await call(menu=>{
+      const a=__app;
+      const b=menu?a.dom.ctxTableSection.querySelector('[data-ctx-tbl="colDel"]'):
+        a.editor.activeView().querySelector('.mf-table-tools [data-tbl-act="colDel"]');
+      b.click();
+    },menu);await wait(65);
+  };
+  const undo=()=>sendKey('Z',['control']);
+  const one=['| 渡口 |','| --- |','| 石桥 |'];
+  for(const [name,nl,first,last] of [['only','\n','',''],['between','\r\n','上文。\r\n\r\n','\r\n\r\n下文。  \n'],['last','\n','上文。\n\n','']]){
+    const raw=first+one.join(nl)+last;
+    await open(raw,1,0);await menu();await wait(65);
+    const labels=await read();
+    if(name==='between'&&shot)await shot('table-delete');
+    rec('table single column is explicitly labelled before removal '+name,
+      labels.inline.col==='删整表'&&labels.menu.col?.includes('整表')&&labels.inline.place?.includes('第 2 行'),labels);
+    await del(true);const empty=await state();
+    await sendChars('中');const more=await state();
+    await undo();const oneStep=await state();
+    await undo();const back=await state();
+    rec('table removal leaves a writable paragraph at the former table '+name,
+      empty.active&&!empty.raw.includes('石桥')&&more.raw===first+'中'+last&&
+      oneStep.raw===empty.raw&&back.raw===raw&&String(back.pos)==='1,0',{empty,more,oneStep,back});
+  }
+
+  await open('| 名称 | 水位 |\n| --- | --- |',0,1);
+  const instant=await call(()=>{
+    const t=__app.editor.activeView().querySelector('table'),cells=t.rows[0].cells;
+    const remove=t.closest('.mf-table-wrap').querySelector('[data-tbl-act="rowDel"]');
+    remove.click();
+    const untouched=t.rows.length===1&&cells[0].textContent==='名称';
+    getSelection().setBaseAndExtent(cells[1],0,cells[0],0);
+    remove.click(); // no selectionchange has fired yet
+    return {untouched,empty:t.rows.length===2&&![...t.rows].some(r=>r.textContent.replace(/\u200b/g,'').trim())};
+  });
+  rec('header click uses the current selection even before selectionchange',instant.untouched&&instant.empty,instant);
+
+  const wide=['江面','---','西桥'].map(text=>'| '+(text+' | ').repeat(32)).join('\n');
+  await open(wide,1,30);
+  const horizontal=await call(()=>{
+    const wrap=__app.editor.activeView().querySelector('.mf-table-wrap');
+    wrap.scrollLeft=wrap.scrollWidth;
+    const rect=wrap.getBoundingClientRect(),buttons=wrap.querySelectorAll('[data-tbl-act]');
+    const shown=[...buttons].filter(b=>{
+      const r=b.getBoundingClientRect();
+      return r.left>=rect.left-1&&r.right<=rect.right+1;
+    });
+    return {scroll:wrap.scrollLeft,shown:shown.length};
+  });
+  rec('wide table keeps all nine actions visible at the far edge',horizontal.scroll>0&&horizontal.shown===9,horizontal);
+
+  const sheet=['水位变化','---','第一次观测','第二次观测'].map(t=>'| '+(t+' | ').repeat(14)).join('\n');
+  await open(sheet,1,13);
+  await call(()=>{
+    const wrap=__app.editor.activeView().querySelector('.mf-table-wrap');
+    wrap.scrollLeft=wrap.scrollWidth;
+  });
+  const location=()=>call(()=>{
+    const cell=__app.editor._activeCell,wrap=cell.closest('.mf-table-wrap');
+    const r=cell.getBoundingClientRect(),box=wrap.getBoundingClientRect();
+    const t=document.createRange();t.selectNodeContents(cell.closest('table').rows[0].cells[0]);
+    const lines=new Set([...t.getClientRects()].filter(q=>q.width).map(q=>Math.round(q.top))).size;
+    return {visible:r.left>=box.left-1&&r.right<=box.right+1,line:cell.parentElement.rowIndex,
+      col:cell.cellIndex,headerLines:lines,scroll:Math.round(wrap.scrollLeft)};
+  });
+  const first=await location();
+  await sendKey('Tab');await wait(66);const next=await location();
+  await sendKey('Tab',['shift']);await wait(66);const prev=await location();
+  rec('wide table Tab and Shift+Tab follow the cell across row boundaries without stacking a short header',
+    first.headerLines===1&&first.visible&&next.visible&&next.line===2&&next.col===0&&prev.visible&&prev.col===13&&prev.line===1,
+    {first,next,prev});
+
+  const line='| 江面 | 水深 | 天气 | 潮汐 |';
+  const raw=[line,'| --- | ---: | --- | --- |',...Array.from({length:46},(_,i)=>'| 西桥'+i+' | 两尺 | 阴 | 涨 |')].join('\n')+'\n';
+  await open(raw,3,2);
+  await call(()=>{
+    const v=__app.editor.activeView(),t=v.querySelector('table');
+    getSelection().setBaseAndExtent(t.rows[3].cells[2].firstChild,1,t.rows[1].cells[1].firstChild,0);
+  });
+  await wait(96);await menu();await wait(65);
+  const selected=await read();
+  rec('table reverse selection exposes the full row and column interval in both menus',
+    [selected.inline.row,selected.menu.row].every(v=>v?.includes('2–4'))&&
+    [selected.inline.col,selected.menu.col].every(v=>v?.includes('2–3')),selected);
+  await del(true);const cut=await state();
+  await sendChars('中');const updated=await state();
+  await undo();await undo();const restored=await state();
+  rec('table deletion matches the column interval, then inserts 中 and restores the reverse range',
+    cut.raw.includes('潮汐')&&!cut.raw.includes('天气')&&!cut.raw.includes('两尺')&&
+    updated.raw===cut.raw.replace('西桥2 | 涨','西桥2 | 涨中')&&restored.raw===raw&&restored.reversed,
+    {cut:cut.raw.slice(0,110),more:updated.raw.slice(0,110),back:restored.pos,rev:restored.reversed});
+  await open(raw,18,1);
+  await call(()=>{
+    const a=__app,e=a.editor,s=a.dom.scroller,t=e._activeCell;
+    s.scrollTop+=t.getBoundingClientRect().top-s.getBoundingClientRect().top-8;
+    a.toast('还在校对第 19 行。');
+  });
+  await wait(230);
+  const sticky=await read();
+  if(shot)await shot('table-sticky');
+  rec('table pinned tools leave the active cell unobstructed and identify its coordinates',
+    sticky.float&&!sticky.overlap&&sticky.toastBottom<sticky.box[0]&&sticky.floating.place?.includes('第 19 行')&&
+      sticky.floating.place.includes('第 2 列'),sticky);
+};

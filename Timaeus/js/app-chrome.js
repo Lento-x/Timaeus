@@ -752,42 +752,39 @@
   };
 
   App.prototype.updateFloatingBar = function (sel, view) {
-    var bar = this.dom.floatBar;
+    const bar = this.dom.floatBar;
     if (!bar) return;
-    if (!sel || sel.isCollapsed || !view || this.mode === 'source' ||
-        (this.editor && this.editor.mouseSelecting)) {
-      bar.classList.add('hidden');
-      return;
-    }
-    var ancNode = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
-    if (ancNode && ancNode.closest && ancNode.closest('.mf-fnref')) {
-      bar.classList.add('hidden');
-      return;
-    }
-    var range = sel.getRangeAt(0);
-    if (!range.toString().trim()) {
-      bar.classList.add('hidden');
-      return;
-    }
-    var rect = range.getBoundingClientRect();
-    var wrapRect = byId('editor-wrap').getBoundingClientRect();
-    if (!rect.width && !rect.height) { bar.classList.add('hidden'); return; }
+    if (!sel?.rangeCount || sel.isCollapsed || !view || this.mode === 'source' ||
+        this.editor?.mouseSelecting || this.editor?.composing) return this.hideFloatingBar();
+    const anchor = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    const range = sel.getRangeAt(0);
+    if (anchor?.closest('.mf-fnref') || !range.toString().trim()) return this.hideFloatingBar();
+    const rect = range.getBoundingClientRect();
+    const frame = byId('editor-wrap').getBoundingClientRect();
+    const paper = this.dom.scroller.getBoundingClientRect();
+    if (rect.bottom <= paper.top || rect.top >= paper.bottom || !rect.height) return this.hideFloatingBar();
     bar.classList.remove('hidden');
-    var barW = bar.offsetWidth || 290;
-    var left = Math.max(12, Math.min(wrapRect.width - barW - 12, (rect.left - wrapRect.left) + rect.width / 2 - barW / 2));
-    var top = rect.top - wrapRect.top - 44;
-    if (top < 8) top = rect.bottom - wrapRect.top + 8;
-    if (this.editor && this.editor.selectionIndex() === -2) {
-      // Keep Shift+click targets in the preceding and following paragraphs clear.
-      left = rect.right - wrapRect.left + 12;
-      top = Math.max(8, rect.top - wrapRect.top);
-      if (left + barW + 12 > wrapRect.width || top + bar.offsetHeight > wrapRect.height) {
-        bar.classList.add('hidden');
-        return;
-      }
+    const w = bar.offsetWidth, h = bar.offsetHeight;
+    const min = paper.left+10, max = paper.right-w-10;
+    if (max < min) return this.hideFloatingBar();
+    let left = Math.max(min,Math.min(max,rect.left+(rect.width-w)/2));
+    let top = rect.top-h-8;
+    if (this.editor?.selectionIndex() === -2) {
+      // Leave Shift+click targets in adjacent paragraphs clear.
+      left = rect.right+12;
+      top = Math.max(paper.top+8,rect.top);
+    } else if (top < paper.top+6) {
+      // On the first visible line the following line is still context.
+      const end = range.endContainer;
+      const element = end.nodeType === 1 ? end : end.parentElement;
+      const leading = parseFloat(getComputedStyle(element).lineHeight) || rect.height;
+      top = rect.bottom+leading+8;
+      // Keep the start of the third line readable as well when there is space.
+      left = Math.max(left,paper.left+(paper.width-w)/2);
     }
-    bar.style.left = Math.round(left) + 'px';
-    bar.style.top = Math.round(top) + 'px';
+    if (left < min || left > max || top+h > paper.bottom-6) return this.hideFloatingBar();
+    bar.style.left = Math.round(left-frame.left)+'px';
+    bar.style.top = Math.round(top-frame.top)+'px';
   };
   App.prototype.hideFloatingBar = function () {
     if (this.dom.floatBar) this.dom.floatBar.classList.add('hidden');
@@ -890,17 +887,7 @@
               cell: cell,
               wrap: wrap
             };
-            if (self.dom.ctxTblDim) {
-              self.dom.ctxTblDim.textContent = tbl.rows.length + ' × ' + (tbl.rows[0] ? tbl.rows[0].cells.length : 0);
-            }
-            var align = cell.style.textAlign || (tbl.rows[0].cells[cell.cellIndex] && tbl.rows[0].cells[cell.cellIndex].style.textAlign) || '';
-            var chips = menu.querySelectorAll('.ctx-tbl-chip[data-ctx-tbl]');
-            for (var c = 0; c < chips.length; c++) {
-              var act = chips[c].getAttribute('data-ctx-tbl');
-              var active = (act === 'alignLeft' && align === 'left') || (act === 'alignCenter' && align === 'center') || (act === 'alignRight' && align === 'right');
-              chips[c].classList.toggle('active', active);
-              chips[c].setAttribute('aria-pressed', active ? 'true' : 'false');
-            }
+            self.editor.syncTableMenu(self.dom.ctxTableSection,tbl,cell);
           }
         }
       }

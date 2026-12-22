@@ -500,7 +500,7 @@
     if (!view?.contains(wrap) || this.composing) return;
     if (wrap.parentNode === view && view.children.length === 1 &&
         this.doc.getBlock(this.editing)?.type === 'table') {
-      return this.transact({first:this.editing,raw:'',apply:true});
+      return this.clearEmptyWidget();
     }
     // One quote, list or footnote can own a table and other paragraphs.
     // Leave a real insertion point at the table's former nesting depth.

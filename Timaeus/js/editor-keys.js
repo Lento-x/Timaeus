@@ -287,17 +287,14 @@
       var tbl = inCell.closest('table');
       if (e.key === 'Tab') {
         e.preventDefault();
-        var allCells = Array.from(tbl.querySelectorAll('th,td'));
-        var ci = allCells.indexOf(inCell);
-        if (!e.shiftKey) {
-          if (ci + 1 < allCells.length) this.focusCell(allCells[ci + 1], false);
-          else {
-            this.handleTableAction('rowBelow', inCell.closest('.mf-table-wrap'));
-            var updatedCells = tbl.rows[tbl.rows.length - 1].cells;
-            if (updatedCells[0]) this.focusCell(updatedCells[0], true);
-          }
-        } else if (ci > 0) {
-          this.focusCell(allCells[ci - 1], false);
+        const row = inCell.parentElement.rowIndex;
+        const next = e.shiftKey
+          ? inCell.previousElementSibling || tbl.rows[row-1]?.lastElementChild
+          : inCell.nextElementSibling || tbl.rows[row+1]?.firstElementChild;
+        if (next) this.focusCell(next,false);
+        else if (!e.shiftKey) {
+          this.handleTableAction('rowBelow',inCell.closest('.mf-table-wrap'));
+          this.focusCell(tbl.rows[tbl.rows.length-1]?.cells[0],true);
         }
         return;
       }

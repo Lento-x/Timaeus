@@ -100,7 +100,7 @@
     d.btnReplaceOne = byId('btn-replace-one'); d.btnReplaceAll = byId('btn-replace-all');
     d.settings = byId('settings'); d.toast = byId('toast');
     d.floatBar = byId('float-bar'); d.ctxMenu = byId('ctx-menu'); d.statsPopover = byId('stats-popover');
-    d.ctxTableSection = byId('ctx-table-section'); d.ctxBlockSection = byId('ctx-block-section'); d.ctxTblDim = byId('ctx-tbl-dim');
+    d.ctxTableSection = byId('ctx-table-section'); d.ctxBlockSection = byId('ctx-block-section');
     d.ctxListSection = byId('ctx-list-section'); d.ctxListDim = byId('ctx-list-dim');
     d.helpModal = byId('help-modal'); d.helpFilter = byId('help-filter'); d.helpBody = byId('help-body');
     d.stFile = byId('st-file'); d.stPath = byId('st-path'); d.stMode = byId('st-mode');

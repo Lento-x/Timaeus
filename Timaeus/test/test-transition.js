@@ -372,7 +372,7 @@ test('rejected widget drafts prevent whole-table deletion and trailing paragraph
     commit() { attempts++; return false; },
     doc: {
       blockCount: () => 1, getBlock:() => ({type:'table'}),
-      applyEdit() { attempts++; return false; },
+      convertBlockToEmptyParagraph() { attempts++; return false; },
       appendEmptyParagraphAfter: () => assert.fail('paragraph inserted')
     }
   });
