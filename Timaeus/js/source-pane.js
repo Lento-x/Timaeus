@@ -265,7 +265,7 @@
     }
     updatePosition() {
       const pos = this.cm.getCursor();
-      this.app.dom.stBlocks.textContent = '行 ' + (pos.line+1) + '，列 ' + (pos.ch+1);
+      this.app.dom.stPosition.textContent = '行 ' + (pos.line+1) + '，列 ' + (pos.ch+1);
     }
     restorePosition({source,primary,y}) {
       const cm = this.cm;

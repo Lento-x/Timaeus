@@ -56,13 +56,6 @@
   App.prototype._setSavePause = function (message) {
     this._savePause = message;
     if (message) this.cancelAutoSave();
-    var file = this.dom && this.dom.stFile;
-    if (!this._saveWarning && message && file && file.parentNode) {
-      this._saveWarning = document.createElement('span');
-      this._saveWarning.className = 'st-item';
-      this._saveWarning.setAttribute('role', 'status');
-      file.after(this._saveWarning);
-    }
     if (this._saveWarning) {
       this._saveWarning.textContent = message;
       this._saveWarning.hidden = !message;

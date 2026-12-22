@@ -683,77 +683,12 @@
   };
 
 
-  /* ---------------- counts / status / stats popover ---------------- */
-  App.prototype.scheduleCounts = function () { var self = this; clearTimeout(this._cntT); this._cntT = setTimeout(function () { self.computeCounts(); }, 300); };
-  App.prototype.computeCounts = function () {
-    var blocks = this.doc.blocks, li = this.li;
-    var docId = this._docId, revision = this._revision, epoch = this.doc.partitionEpoch, token = ++this._countsToken;
-    var chars = 0, n = blocks.length, i;
-    for (i = 0; i < n; i++) if (!blocks[i].empty) chars += MF.blockCharLen(li, blocks[i]);
-    this.doc.publishCounts(revision, epoch, chars);
-    var self = this, idx = 0, words = 0;
-    (function step() {
-      if (self._countsToken !== token || self._docId !== docId || self._revision !== revision || self.doc.partitionEpoch !== epoch) return;
-      var end = Math.min(n, idx + 5000);
-      for (; idx < end; idx++) {
-        var b = blocks[idx];
-        if (b && b.type !== 'blank' && !b.empty && !(b.type === 'refdef' && b.isDataImg)) {
-          words += MF.countWords(MF.blockText(li, b));
-        }
-      }
-      if (idx < n) setTimeout(step, 0);
-      else if (self.doc.publishCounts(revision, epoch, chars, words)) self.updateStatus();
-    })();
+  App.prototype.updateTitle = function () {
+    this.updateFileStatus();
+    PF.setTitle((this.dirty ? '• ' : '') + this.fileName + ' — Timaeus');
+    this.syncWindowMeta();
+    this.updateChrome();
   };
-
-  App.prototype.updateStatus = function (full) {
-    var d = this.dom;
-    var readMin = this._wordCount ? Math.max(1, Math.round(this._wordCount / 300)) : 0;
-    const label = this.fileName + (this.dirty ? ' •' : '');
-    if (d.stFile.textContent !== label) d.stFile.textContent = label;
-    var visiblePath = PF.isElectron && this.filePath || '';
-    d.stPath.textContent = visiblePath;
-    d.stPath.title = visiblePath ? (visiblePath + '（点击在文件夹中显示）') : '';
-    if (this.sourcePane?.active) this.sourcePane.updatePosition();
-    else d.stBlocks.textContent = this.blocks.length.toLocaleString() + ' 块';
-    d.stChars.textContent = (this._charCount || 0).toLocaleString() + ' 字符';
-    d.stWords.textContent = (this._wordCount || 0).toLocaleString() + ' 词';
-    d.stRead.textContent = readMin + ' 分钟';
-    d.dirtyDot.classList.toggle('on', this.dirty);
-    if (d.statsPopover && !d.statsPopover.classList.contains('hidden')) this.syncStatsPopover();
-    if (full) this.computeCounts();
-  };
-
-  App.prototype.syncStatsPopover = function () {
-    var readMin = this._wordCount ? Math.max(1, Math.round(this._wordCount / 300)) : 0;
-    byId('pop-read').textContent = '约 ' + readMin + ' 分钟';
-    byId('pop-words').textContent = (this._wordCount || 0).toLocaleString() + ' 词';
-    byId('pop-chars').textContent = (this._charCount || 0).toLocaleString();
-    var lineCount = this.blocks.length ? this.doc.totalSourceLines() : 0;
-    byId('pop-lines').textContent = lineCount.toLocaleString();
-    byId('pop-blocks').textContent = this.blocks.length.toLocaleString();
-    byId('pop-open').textContent = Math.round(this._lastOpenMs) + ' ms';
-    byId('pop-dom').textContent = (this.virt ? this.virt.domNodes() : 0) + ' 个区块节点';
-  };
-
-  App.prototype.toggleStatsPopover = function () {
-    var pop = this.dom.statsPopover;
-    if (!pop) return;
-    var open = pop.classList.contains('hidden');
-    this.closeMenus();
-    pop.classList.toggle('hidden', !open);
-    if (open) this.syncStatsPopover();
-  };
-
-  App.prototype.updateScrollStatus = function () {
-    const label = Math.round((this.sourcePane?.active ? this.sourcePane.progress() : this.virt.progress()) * 100) + '%';
-    this.updateOutlineActive();
-    if (this.dom.stScroll.textContent !== label) this.dom.stScroll.textContent = label;
-    if (this.dom.statsPopover && !this.dom.statsPopover.classList.contains('hidden')) {
-      byId('pop-dom').textContent = (this.virt ? this.virt.domNodes() : 0) + ' 个区块节点';
-    }
-  };
-  App.prototype.updateTitle = function () { PF.setTitle((this.dirty ? '• ' : '') + this.fileName + ' — Timaeus'); this.syncWindowMeta(); this.updateChrome(); };
 
   App.prototype.updateFormatButtons = function (context) {
     this.formatContext = context || {};
@@ -1006,9 +941,6 @@
         menu.classList.add('hidden');
         self._ctxTable = null;
         self._ctxList = null;
-      }
-      if (self.dom.statsPopover && !self.dom.statsPopover.classList.contains('hidden') && !e.target.closest('#stats-popover,#st-stats-btn')) {
-        self.dom.statsPopover.classList.add('hidden');
       }
     });
   };
@@ -1573,7 +1505,11 @@
   App.prototype.toast = function (msg, type) {
     var t = this.dom.toast; t.textContent = msg; t.classList.toggle('error', type === 'error'); t.setAttribute('role', type === 'error' ? 'alert' : 'status');
     t.classList.remove('hidden'); t.classList.add('show');
-    clearTimeout(this._toastT); this._toastT = setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.classList.add('hidden'); }, 220); }, type === 'error' ? 4800 : 2400);
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => {
+      t.classList.remove('show');
+      this._toastT = setTimeout(() => t.classList.add('hidden'), 220);
+    }, type === 'error' ? 4800 : 2400);
   };
   App.prototype.refreshRecent = async function () {
     if (!PF.isElectron) { this.dom.recentWrap.classList.add('hidden'); return; }
@@ -1823,7 +1759,7 @@
         }
         return;
       }
-      if (e.target.closest('#toolbar [data-act="theme"],#toolbar [data-act="export"]')) return;
+      if (e.target.closest('#toolbar [data-act="theme"],#toolbar [data-act="export"],[popovertarget]')) return;
       if (e.target.closest('.dropdown [data-act]')) { self.closeMenus(); return; }
       if (!e.target.closest('.dropdown')) self.closeMenus();
     });
@@ -1851,6 +1787,7 @@
     if (focus) { var selected = menu.querySelector('.active') || items[0]; if (selected) selected.focus(); }
   };
   App.prototype.closeMenus = function (restoreFocus) {
+    if (this.dom.statsPopover?.matches(':popover-open')) this.dom.statsPopover.hidePopover();
     var active = document.activeElement, oldId = this.openMenu;
     var menus = document.querySelectorAll('.dropdown');
     for (var i = 0; i < menus.length; i++) menus[i].classList.add('hidden');

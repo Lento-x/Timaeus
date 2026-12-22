@@ -104,8 +104,9 @@
     d.ctxListSection = byId('ctx-list-section'); d.ctxListDim = byId('ctx-list-dim');
     d.helpModal = byId('help-modal'); d.helpFilter = byId('help-filter'); d.helpBody = byId('help-body');
     d.stFile = byId('st-file'); d.stPath = byId('st-path'); d.stMode = byId('st-mode');
-    d.stBlocks = byId('st-blocks'); d.stChars = byId('st-chars'); d.stWords = byId('st-words');
-    d.stRead = byId('st-read'); d.stScroll = byId('st-scroll'); d.dirtyDot = byId('dirty-dot');
+    d.stPosition = byId('st-position'); d.stWords = byId('st-words');
+    d.stSave = byId('st-save'); d.stScroll = byId('st-scroll'); d.dirtyDot = byId('dirty-dot');
+    this._saveWarning = byId('save-warning');
     d.btnSource = byId('btn-source'); d.recentWrap = byId('recent-wrap'); d.recentList = byId('recent-list');
     d.btnUndo = byId('btn-undo'); d.btnRedo = byId('btn-redo'); d.btnFind = byId('btn-find'); d.btnReplace = byId('btn-replace');
     d.btnOutline = byId('btn-outline'); d.btnTheme = byId('btn-theme'); d.btnSettings = byId('btn-settings');
@@ -301,9 +302,7 @@
       var li = e.target.closest('li[data-path]');
       if (li) { e.preventDefault(); self.newWindow(li.getAttribute('data-path')); }
     });
-    if (d.stPath) {
-      d.stPath.addEventListener('click', function () { if (self.filePath) self.revealInFolder(); });
-    }
+    this.bindStatus();
 
     this.buildThemeMenu();
     this.syncSettingsUI();
@@ -441,7 +440,7 @@
       case 'toggleFocus': return this.toggleFocusMode();
       case 'toggleTypewriter': return this.toggleTypewriter();
       case 'toggleToolbar': return this.toggleToolbar();
-      case 'toggleStats': return this.toggleStatsPopover();
+      case 'toggleStats': return this.dom.statsPopover.togglePopover();
       case 'theme': return this.toggleTheme(this.dom.btnTheme);
       case 'toggleTheme': return this.toggleTheme();
       case 'settings': return this.toggleSettings();
@@ -586,7 +585,7 @@
         if (self.openMenu) self.closeMenus(true);
         else if (self.dom.helpModal && !self.dom.helpModal.classList.contains('hidden')) self.closeHelp();
         else if (self.dom.ctxMenu && !self.dom.ctxMenu.classList.contains('hidden')) { self.dom.ctxMenu.classList.add('hidden'); self._ctxTable = null; self._ctxList = null; }
-        else if (self.dom.statsPopover && !self.dom.statsPopover.classList.contains('hidden')) self.dom.statsPopover.classList.add('hidden');
+        else if (self.dom.statsPopover.matches(':popover-open')) self.dom.statsPopover.hidePopover();
         else if (!self.dom.findbar.classList.contains('hidden')) self.closeFind();
         else self.closeSettings();
       }, true]
@@ -743,6 +742,7 @@
     require('./app-recovery.js');
     require('./outline.js');
     require('./app-export.js');
+    require('./app-status.js');
     require('./app-chrome.js');
   }
 })(typeof window !== 'undefined' ? window : globalThis);

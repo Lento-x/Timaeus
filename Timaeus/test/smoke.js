@@ -484,9 +484,15 @@ async function runSmoke() {
     await toolbarCases();
     return finishSmoke();
   }
+  const statusCases = () => require('./status-layout')({run,rec,sendKey,wait,win,shot});
+  if (process.env.TIMAEUS_SMOKE_STATUS === '1') {
+    await statusCases();
+    return finishSmoke();
+  }
   async function readingCases() {
     await require('./reading.js')({run,rec,sendKey,wait,win});
     await toolbarCases();
+    await statusCases();
     await searchCases();
   }
   async function searchCases() {
