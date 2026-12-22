@@ -467,6 +467,7 @@ async function runSmoke() {
   async function articleCases() {
     await require('./command-syntax')({run,rec,sendKey,sendChars,wait,win});
     await require('./formula-safety')({run,rec,sendKey,sendChars,wait,win,dir:SHOTS});
+    await require('./formula-history')({run,rec,sendKey,sendChars});
     await require('./language.js')({run,rec,sendKey,sendChars,wait,win});
     await require('./field-positions.js')({run,rec,sendKey,sendChars,wait});
     await require('./templates.js')({run,rec,sendKey,sendChars});

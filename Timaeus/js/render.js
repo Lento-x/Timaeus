@@ -30,7 +30,7 @@
     for (var i = 0; i < bs.length; i++) {
       var b = bs[i];
       if (b.raw == null) b.raw = sub.sliceLines(b.start, b.end);
-      const tight = b.tight && inline.isLiveRich(opts) ? ' data-mf-quote-tight="1"' : '';
+      const tight = b.quoteTight && inline.isLiveRich(opts) ? ' data-mf-quote-tight="1"' : '';
       if (b.type === 'blank') {
         if (preserveBlanks || (b.placeholder && opts?.live && !opts.forExport && !opts.forClipboard && !opts.forPlainText)) {
           const attr = b.explicit && inline.isLiveRich(opts) ? ' data-mf-quote-empty="1"' : '';
@@ -182,12 +182,18 @@
 
   /* -------------------------------- math -------------------------------- */
 
-  function renderMath(li, b, opts) {
-    return renderMathBody(mathBody(li,b),opts);
+  function renderMath(li,b,opts) {
+    const parts = MF.blockSyntax.parseMathRaw(MF.blockSyntax.rawBody(MF.blockText(li,b)));
+    return renderMathBody(parts.body,opts,parts);
   }
 
-  function renderMathBody(raw,opts) {
-    const attr = opts?.forExport || opts?.forClipboard ? '' : ' data-mf-tex="'+esc(raw)+'"';
+  function renderMathBody(raw,opts,parts) {
+    let attr = '';
+    if (!opts?.forExport && !opts?.forClipboard) {
+      attr = ' data-mf-tex="'+esc(raw)+'"';
+      if (parts && parts.open !== '$$\n') attr += ' data-mf-open="'+esc(parts.open)+'"';
+      if (parts && parts.close !== '\n$$') attr += ' data-mf-close="'+esc(parts.close)+'"';
+    }
     const {html,error} = inline.typeset(raw,opts,true);
     if (html) return '<div class="mf-math-block"' + attr + '>' + html + '</div>';
     if (error) return '<div class="mf-math-block mf-math-raw mf-math-error"' + attr +

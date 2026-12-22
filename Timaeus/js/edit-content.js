@@ -41,6 +41,12 @@
     return el.matches('p:has(> br:only-child)') && !hasContent(el);
   }
 
+  // Only a position for the next keystroke. Once it has content, the
+  // paragraph participates in source mapping and serialization as usual.
+  function emptyMathExit(el) {
+    return el?.dataset?.mfMathExit != null && !hasContent(el);
+  }
+
   // A plain final BR supplied by contenteditable only holds the caret.
   function terminalBreak(br) {
     for (let n = br; n && n.parentElement; n = n.parentElement) {
@@ -417,7 +423,7 @@
 
   MF.editContent = Object.freeze({makeTask,charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,textAffinity,besidePoint,
     objectEdge,selectionPoint,
-    cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,explicitBreak,terminalBreak,fragmentVisibleText,
+    cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,emptyMathExit,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,restoreSelectionPoints,wrapInlineRunsInParagraphs,
     visibleTextLength,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
 })(typeof window !== 'undefined' ? window : globalThis);

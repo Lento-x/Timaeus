@@ -1738,10 +1738,10 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
         const raw = parts.map(s => marker+s).join(sep), tight = sep === '\n';
         const rows = [];
         MF.visitQuote(raw.split('\n'),{},null,b => rows.push(b));
-        eq('quote tight boundaries '+JSON.stringify(raw),JSON.stringify(rows.map(b => !!b.tight)),
+        eq('quote tight boundaries '+JSON.stringify(raw),JSON.stringify(rows.map(b => !!b.quoteTight)),
           JSON.stringify(parts.map((_,i) => i > 0 && tight)));
         let children = parts.map((s,i) => Object.assign(s ? makeQuoteP(s,marker) : makeEmptyQuoteP(marker),
-          {dataset:{mfQuoteEmpty:s ? undefined : '1', mfQuoteTight:rows[i].tight ? '1' : undefined}}));
+          {dataset:{mfQuoteEmpty:s ? undefined : '1', mfQuoteTight:rows[i].quoteTight ? '1' : undefined}}));
         for (let d = 0; d < depth; d++) children = [makeBq(children)];
         eq('quote continuation round trip '+JSON.stringify(raw),
           MF.viewToMarkdown({childNodes:children},{hadNewline:false}),raw);

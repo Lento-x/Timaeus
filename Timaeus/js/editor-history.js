@@ -27,8 +27,10 @@
   // A layout is shared across consecutive edits until an element, attribute
   // or text boundary changes. Never keep DOM nodes or a chain of patches.
   const supported = /^(?:P|H[1-6]|DIV|BLOCKQUOTE|UL|OL|LI|INPUT|BR|HR|SPAN|A|IMG|STRONG|B|EM|I|S|DEL|STRIKE|U|MARK|CODE|SUP|SUB|PRE|TABLE|THEAD|TBODY|TR|TH|TD)$/;
+  const opaque = '[data-mf-raw-open],[data-mf-raw-html],.mf-html';
+  const typeset = ':is(.katex,.mf-math-block:not(.mf-math-raw))';
   function captureLayout(root,previous) {
-    if (root.querySelector('.katex,[data-mf-raw-open],[data-mf-raw-html],.mf-html,.mf-comment')) return;
+    if (root.querySelector(opaque)) return;
     const children = [], values = [];
     let markup = 0;
     function walk(parent,at) {
@@ -70,11 +72,16 @@
         records.some(r => r.type !== 'characterData' || !visibleTextLength(r.target.data))) return;
     // Checkbox state is a property. Changing it need not enqueue a mutation.
     if (view.querySelector('input.mf-task')) return;
-    const hasMarkers = view.querySelector(RICH_HISTORY_SKIP);
-    const values = [], walker = document.createTreeWalker(view,NodeFilter.SHOW_TEXT);
+    const skip = RICH_HISTORY_SKIP + ',' + typeset;
+    // Reject preview subtrees at their roots. Their text nodes have no
+    // slots in the history, regardless of how much markup KaTeX generates.
+    const {SHOW_TEXT,SHOW_ELEMENT,FILTER_ACCEPT,FILTER_SKIP,FILTER_REJECT} = NodeFilter;
+    const walker = view.querySelector(skip) ? document.createTreeWalker(view,SHOW_TEXT|SHOW_ELEMENT,{
+      acceptNode: n => n.nodeType === 3 ? FILTER_ACCEPT : n.matches(skip) ? FILTER_REJECT : FILTER_SKIP
+    }) : document.createTreeWalker(view,SHOW_TEXT);
+    const values = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (hasMarkers && node.parentElement.closest(RICH_HISTORY_SKIP)) continue;
       const text = node.data.replace(/\u200b/g,'');
       if (text) values.push(text);
     }
@@ -219,10 +226,26 @@
     return path && node;
   }
 
+  // The hundreds of descendants KaTeX creates are a preview, not editable
+  // slots. Copy just the TeX and the outer attributes (including delimiters).
+  // The serializer already understands this representation without typesetting.
+  function historyCopy(node) {
+    if (node.matches?.(typeset) && !node.closest(opaque) &&
+        node.querySelector('annotation[encoding="application/x-tex"]')) {
+      const atom = node.cloneNode(false);
+      atom.dataset.mfTex = MF.editContent.extractMathTex(node);
+      return atom;
+    }
+    if (!node.firstElementChild || !node.querySelector('.katex')) return node.cloneNode(true);
+    const copy = node.cloneNode(false);
+    for (const child of node.childNodes) copy.appendChild(historyCopy(child));
+    return copy;
+  }
+
   function captureContent(view,previous) {
     const plain = plainText(view);
     if (plain !== undefined) return {plain:true,text:plain,structure:'-1:P'};
-    var clone = view.cloneNode(true);
+    var clone = historyCopy(view);
     clone.querySelectorAll(RICH_HISTORY_SKIP).forEach(function (el) { el.remove(); });
     var structure = [], indices = new Map([[clone, -1]]);
     clone.querySelectorAll('*').forEach(function (el, i) {
@@ -557,10 +580,19 @@
       this.removeTableTools(view);
       this._activeCell = null;
       restoreEntry(view,hist,entry);
-      MF.inline.refreshUrls(view,this.ui.getRenderOpts());
+      const opts = this.ui.getRenderOpts();
+      for (const atom of view.querySelectorAll(typeset+'[data-mf-tex]:empty')) {
+        if (atom.closest(opaque)) continue;
+        const render = atom.classList.contains('mf-math-block') ? MF.renderMathBody : MF.inline.renderMath;
+        const box = document.createElement('template');
+        box.innerHTML = render(atom.dataset.mfTex,opts);
+        const formula = box.content.firstElementChild;
+        for (const a of atom.attributes) if (!formula.hasAttribute(a.name)) formula.setAttribute(a.name,a.value);
+        atom.replaceWith(formula);
+      }
+      MF.inline.refreshUrls(view,opts);
       view.querySelectorAll(RICH_FIXED_CONTENT).forEach(function (el) { el.contentEditable = 'false'; });
       this.normalizeRichView(view); // Rebuilds footnote anchors, comment collapse state, and table tools.
-      if (this.prepareComments) this.prepareComments(view);
       this.prepareQuoteMarkers(view);
       this.syncEmptyBlockState(idx, view);
       if (focus) {

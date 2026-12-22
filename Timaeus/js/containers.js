@@ -52,7 +52,7 @@
     for (let i = 1; i < children.length; i++) {
       const prev = children[i-1], cur = children[i];
       if (prev.end === cur.start && (prev.explicit || prev.type === 'paragraph') &&
-          (cur.explicit || cur.type === 'paragraph')) cur.tight = true;
+          (cur.explicit || cur.type === 'paragraph')) cur.quoteTight = true;
     }
     return {li:fragment.li, blocks:children, lines};
   }
@@ -64,33 +64,34 @@
     const {lines,blocks} = parseQuote(source,opts);
     // Typing the first or deleting the last glyph of a continuation can
     // change its paragraph count. Only remap inside a single tight run.
+    const children = parent && Array.from(parent.children).filter(n => !MF.editContent.emptyMathExit(n));
     let rows = blocks;
-    if (parent && parent.children.length !== blocks.length) {
+    if (children && children.length !== blocks.length) {
       rows = [];
       for (let i = 0; i < blocks.length; i++) {
-        const b = blocks[i], p = parent.children[rows.length];
+        const b = blocks[i], p = children[rows.length];
         if (!p) return false;
-        if (!blocks[i+1]?.tight && !p.nextElementSibling?.dataset.mfQuoteTight) {
+        if (!blocks[i+1]?.quoteTight && !children[rows.length+1]?.dataset.mfQuoteTight) {
           rows.push(b);
           continue;
         }
         if (b.type !== 'paragraph' && !b.explicit) return false;
-        while (blocks[i+1]?.tight) i++;
+        while (blocks[i+1]?.quoteTight) i++;
         let start = b.start;
         do {
-          const node = parent.children[rows.length];
+          const node = children[rows.length];
           if (node?.tagName !== 'P') return false;
           const text = MF.inlineMarkdown(node,opts);
           const end = start + text.split('\n').length;
           rows.push({type:text ? 'paragraph' : 'blank',explicit:!text,start,end});
           start = end;
-        } while (parent.children[rows.length]?.dataset.mfQuoteTight);
+        } while (children[rows.length]?.dataset.mfQuoteTight);
         if (start !== blocks[i].end) return false;
       }
-      if (rows.length !== parent.children.length) return false;
+      if (rows.length !== children.length) return false;
     }
     return rows.every((b,i) => {
-      const node = parent?.children[i], start = base + b.start;
+      const node = children?.[i], start = base + b.start;
       if (b.type === 'quote' && depth < MAX_DEPTH) {
         return visitQuote(lines.slice(b.start,b.end),opts,node,visit,start,depth+1);
       }

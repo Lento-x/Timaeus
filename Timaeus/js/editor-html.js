@@ -19,6 +19,8 @@
   function syncCommentMeta(c,body) {
     if (!c) return;
     for (const [name,value] of Object.entries(MF.inline.commentMeta(String(body ?? '')))) {
+      // Even an identical attribute write invalidates the draft layout.
+      if (c.getAttribute(name) === (value || null)) continue;
       if (value) c.setAttribute(name,value);
       else c.removeAttribute(name);
     }
@@ -302,7 +304,7 @@
       } else {
         var tog = c.querySelector(':scope > .mf-comment-toggle');
         if (tog) tog.remove();
-        c.contentEditable = 'false';
+        if (c.contentEditable !== 'false') c.contentEditable = 'false';
       }
     }
   };

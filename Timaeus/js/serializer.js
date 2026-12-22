@@ -430,6 +430,7 @@
         var sub = quoteSegment(child, ctx, depth + 1);
         if (sub) segs.push({ text: sub.text, firstDepth: sub.firstDepth, lastDepth: sub.lastDepth, empty: false });
       } else if (child.nodeType === 1 && child.tagName === 'P') {
+        if (MF.editContent.emptyMathExit(child)) continue;
         var pDepth = quoteDepthOf(child.querySelector(':scope > .mf-quote-marker'), depth);
         // A real trailing newline in a paragraph survives deletion of the
         // last character on its continuation. Only a placeholder BR is empty.
@@ -438,7 +439,7 @@
         const pText = bodyText && prefixedText(bodyText,prefix,child,true);
         const tight = child.dataset?.mfQuoteTight;
         if (pText) {
-          segs.push({ text: pText, firstDepth: pDepth, lastDepth: pDepth, empty: false, tight });
+          segs.push({node:child, text:pText, firstDepth:pDepth, lastDepth:pDepth, empty:false, tight});
         } else if (pDepth > 0) {
           const explicit = child.dataset?.mfQuoteEmpty;
           segs.push({text:explicit ? prefix : prefix.trim(), firstDepth:pDepth, lastDepth:pDepth, empty:!explicit, tight});
@@ -447,7 +448,7 @@
         var body = block(child, ctx);
         if (child.dataset && body === child.dataset.mfQuoteBaseline) body = child.dataset.mfQuoteSource;
         var bText = quoteLines(body, quotePrefixForDepth(depth),child);
-        if (bText) segs.push({ text: bText, firstDepth: depth, lastDepth: depth, empty: false });
+        if (bText) segs.push({node:child, text:bText, firstDepth:depth, lastDepth:depth, empty:false});
       }
     }
     flushInline();
@@ -460,7 +461,14 @@
         const shared = Math.min(depth, prev.lastDepth, cur.firstDepth);
         // A legacy run of bare blank markers shares one paragraph separator.
         const separate = !cur.tight && !prev.empty && i <= lastText;
-        parts.push(!shared ? '\n\n' : separate ? '\n' + quotePrefixForDepth(shared).trim() + '\n' : '\n');
+        if (!shared) parts.push('\n\n');
+        else if (!separate) parts.push('\n');
+        else {
+          const before = cur.node?.dataset?.mfQuoteBefore;
+          const original = shared === depth && before && before === prev.node?.dataset?.mfQuoteAfter &&
+            /^\d+(\n(?:[ \t>]+\n)?)$/.exec(before);
+          parts.push(original ? original[1] : '\n' + quotePrefixForDepth(shared).trim() + '\n');
+        }
       }
       parts.push(cur.text);
     }
@@ -479,12 +487,23 @@
   // Only exceptional prefixes need storing. Fences and tables may also have
   // extra source syntax that a rendered object cannot reconstruct.
   MF.snapshotQuoteParts = function (quote, lines, ctx) {
+    let previous;
     MF.visitQuote(lines,ctx,quote,(b,node,depth,start,end,inner) => {
       if (!node) return;
       // A text paragraph still owns a line if its last glyph is deleted.
       // Only legacy bare markers may collapse into the separator next door.
       if (b.type === 'paragraph') node.dataset.mfQuoteEmpty = '1';
       const normal = quotePrefixForDepth(depth);
+      // Reuse an exceptional separator only while its two owners are still
+      // neighbours. Newly inserted paragraphs get their own separator.
+      if (previous && previous.node.parentNode === node.parentNode &&
+          !b.quoteTight && b.type !== 'blank' && previous.type !== 'blank') {
+        const gap = ['',...lines.slice(previous.end,start),''].join('\n');
+        if (gap !== '\n'+normal.trim()+'\n') {
+          node.dataset.mfQuoteBefore = previous.node.dataset.mfQuoteAfter = start + gap;
+        }
+      }
+      previous = {node,end,type:b.type};
       const prefixes = lines.slice(start,end).map((line,i) => line.slice(0,line.length-inner[b.start+i].length));
       if (prefixes.some(p => p && p !== normal)) node.dataset.mfQuotePrefixes = prefixes.join('\n');
       if ((b.type !== 'code' && b.type !== 'table') ||
@@ -726,7 +745,7 @@
         return tbl ? table(tbl, ctx) : '';
       }
       if (el.classList.contains('mf-math-block') || el.hasAttribute('data-mf-math')) {
-        return '$$\n' + mathText(el) + '\n$$\n\n';
+        return (el.dataset.mfOpen ?? '$$\n') + mathText(el) + (el.dataset.mfClose ?? '\n$$') + '\n\n';
       }
       if (el.classList.contains('mf-html')) return (el.classList.contains('mf-html-source') ? el.textContent : el.innerHTML) + '\n\n';
       var hasBlock = false;
