@@ -134,7 +134,7 @@
     this.applyTheme(this.settings.theme);
 
     this.virt = new MF.Virtualizer({
-      scroller: d.scroller, content: d.content, blockView: MF.readDocumentData,
+      scroller: d.scroller, content: d.content, blockView: blocks => this.readDocumentData(blocks),
       estimate: b => this.estimate(b),
       create: function (b, i, el) { self.createBlock(b, i, el); },
       onRange: function () { if (self.mode !== 'source') self.updateScrollStatus(); },
@@ -148,24 +148,15 @@
       },
       overscanTop: 8, overscanBottom: 12
     });
+    const queries = MF.documentQueries(this);
     this.editor = new MF.Editor({
       doc: {
-        getDocId: function () { return self._docId; },
-        getRevision: function () { return self.doc.revision; },
+        ...queries,
         getChangeSeq: function () { return self.doc.changeSeq; },
         getLi: function () { return self.li; },
-        getPartitionEpoch: function () { return self.doc.partitionEpoch; },
-        sourceLineOf: function (idx) { return self.doc.sourceLineOf(idx); },
         clipboardSteps: (from,to,opts,edges) => MF.clipboardSteps(self.doc,from,to,opts,edges),
         preferredEol: idx => self.doc.preferredEol(idx),
         indexAtLine: function (line) { return self.doc.sourceLines.indexAt(Math.max(0,line-1)); },
-        blockCount: function () { return self.doc.blockCount(); },
-        getBlock: function (idx) { return MF.readDocumentData(self.doc.getBlock(idx)); },
-        getBlockText: function (blockOrIdx) {
-          var block = typeof blockOrIdx === 'number' ? self.doc.getBlock(blockOrIdx) : blockOrIdx;
-          return MF.blockText(self.doc.li, block);
-        },
-        indexOfId: function (id) { return self.doc.indexOfId(id); },
         applyEdit: function (idx, newRaw, history) { return self.applyEdit(idx, newRaw, history); },
         replaceWithBlocks(first,last,parts,history) {
           return self._applyTarget(self.doc.replaceWithBlocks(first,last,parts,history));
@@ -228,19 +219,9 @@
     });
     this.finder = new MF.FindReplace({
       doc: {
-        getDocId: function () { return self._docId; },
-        getRevision: function () { return self.doc.revision; },
-        getPartitionEpoch: function () { return self.doc.partitionEpoch; },
-        blockCount: function () { return self.doc.blockCount(); },
-        getBlock: function (idx) { return MF.readDocumentData(self.doc.getBlock(idx)); },
-        getBlockText: function (blockOrIdx) {
-          var block = typeof blockOrIdx === 'number' ? self.doc.getBlock(blockOrIdx) : blockOrIdx;
-          return MF.blockText(self.doc.li, block);
-        },
+        ...queries,
         searchTextAt: idx => self.doc.searchTextAt(idx),
-        sourceLineOf: idx => self.doc.sourceLineOf(idx),
         getBlockCharLen: function (block) { return MF.blockCharLen(self.doc.li, block); },
-        indexOfId: function (id) { return self.doc.indexOfId(id); },
         applyEdit: function (idx, newRaw) { return self.applyEdit(idx, newRaw); },
         applyBatchReplace: (replaceBlock,job) => self.applyBatchReplace(replaceBlock,job)
       },

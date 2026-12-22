@@ -1991,6 +1991,32 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       a.blocks !== old && old[0].id === id && a.li.text === 'replacement' && !a.redoStack.length);
   }
 
+  {
+    const assert = require('node:assert/strict');
+    const a = engine('甲\r\n\r\n- 乙\r\n- 丙');
+    const read = a.readDocumentData, queries = shell.MF.documentQueries(a);
+    const old = a.blocks, list = old[2], item = list.items[0], id = list.id;
+    assert.equal(queries.getBlock(2), list);
+    assert.equal(read(a.doc.blocks), old);
+    assert.equal(queries.getBlockText(list), queries.getBlockText(2));
+    assert.ok(a.applyEdit(0, '丁\r\n'));
+    ok('editor, finder and viewport share read-only block identities throughout an edit',
+      queries.sourceLineOf(2) === 3 && queries.indexOfId(id) === 2 &&
+      a.readDocumentData === read && queries.getBlock(2) === list && list.items[0] === item);
+    const next = shell.MF.lex('下一本书');
+    // A raw numeric identity alone must never revive a view from the old partition.
+    next.blocks[0].id = id;
+    a.doc.loadLexed(next.li, next.blocks, next.li.text);
+    ok('stored queries resolve the new source while old views remain attached to their own records',
+      a.readDocumentData !== read && queries.getBlock(0) === a.blocks[0] &&
+      queries.getBlock(0) !== list && queries.indexOfId(id) === 0 &&
+      queries.blockCount() === 1 && queries.getBlockText(0) === '下一本书' &&
+      old !== a.blocks && old[2] === list && list.items[0] === item);
+    assert.throws(() => { queries.getBlock(0).raw = 'poison'; }, /read-only/);
+    assert.throws(() => { item.start = -1; }, /read-only/);
+    assert.equal(a.serialize(), '下一本书');
+  }
+
   async function checkSaveRequests() {
     const assert = require('node:assert/strict');
     const app = engine('Original\n');

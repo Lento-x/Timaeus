@@ -137,6 +137,7 @@ HTML、PDF 和打印取用执行命令时已确认的稿件。此后继续写下
 | 大纲 | `outline.js` 按区块身份定位，负责可见行、折叠与焦点。`app-chrome.js` 负责切换侧栏、过滤和跳转。 |
 | 提交与保存 | `app-document.js` 只接收模型已经确认的修改，分别刷新正文、恢复当前视图位置并通知窗口。`app-save.js` 管理每个窗口的保存队列、写入快照、自动保存和未保存标记。`app-recovery.js` 单独保留恢复副本。 |
 | 导出、打印 | `app-export.js` 固定一份稿件交给 `renderDocument`，补齐脚注回链和图表。桌面版的 `electron/export.js` 核对资源及输出位置，通过 `document-store.js` 的同一目标写入队列核验并发布文件。 |
+| 只读视图 | `document-view.js` 给查找和编辑提供同一组文稿查询。每份源码行索引有自己的只读视图缓存。换稿后查询指向新稿，旧区块仍能读，但不能写。 |
 | 大文档索引 | `height-map.js` 提供区块身份索引和分页前缀和。大文档的源码行数与视口高度共享分页算法。插入和删除时重建受影响的页和页目录，失败回滚时连同相邻分隔行一起恢复。 |
 
 跨模块函数按职责从 `MF.blockSyntax`、`MF.editContent`、`MF.inline` 等接口取得。修改入口脚本时，同时检查 `index.html`、Node 加载路径和 `test/test-pack.js`。
@@ -166,6 +167,8 @@ Windows 版为当前 Electron 开启 [Chromium 原生 UI Automation 接口](http
 连续源码的按键回归见 `test/source-history.js` 和 `test/mode-positions.js`。在 PowerShell 中设置 `$env:TIMAEUS_SMOKE_SOURCE='1'` 后运行 `npm.cmd run smoke`，可单独复测源码和大纲。可选的 `TIMAEUS_SMOKE_BOOK` 接受本地 UTF-8 长文路径，测试在临时副本中间插入一段引用，检查组字、保存、反向选区、继续输入、重开和翻页。用 `TIMAEUS_SMOKE_SHOTS` 指向独立目录可以保留已有截图。完整回归前清除 `TIMAEUS_SMOKE_SOURCE`。
 
 修改大文档行为后，运行 `npm run check:middle` 核对全文和索引，再运行 `npm run check:reachability` 检查视口定位。`npm run bench:edit` 分别测量不同位置的模型、视口、两帧和全文序列化耗时。设置环境变量 `TIMAEUS_BENCH_ZOOM=100` 可用正常缩放进行对比。
+
+默认按顺序遍历只读区块来定位目标，保留对缓存的压力。设置 `TIMAEUS_BENCH_LOOKUP=source` 后按源码行索引定位同一段落。结果中的 `lookup` 分别为 `walk` 和 `source`。比较版本时请用同一档。
 
 ## 常用快捷键
 

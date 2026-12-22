@@ -8,6 +8,8 @@ const { app, contentTracing } = require('electron');
 const WARMUPS = 1;
 const SAMPLES = Number(process.env.TIMAEUS_BENCH_SAMPLES || 9);
 if (!Number.isInteger(SAMPLES) || SAMPLES < 1 || SAMPLES > 100) throw Error('Use 1–100 samples per position');
+const LOOKUP = process.env.TIMAEUS_BENCH_LOOKUP || 'walk';
+if (!['walk', 'source'].includes(LOOKUP)) throw Error('Use walk or source for TIMAEUS_BENCH_LOOKUP');
 const TRACE = process.env.TIMAEUS_BENCH_TRACE;
 const PROFILE = process.env.TIMAEUS_BENCH_PROFILE === '1' || !!TRACE;
 const METRICS = ['modelMs', 'viewportMs', 'frameMs', 'serializeMs'];
@@ -15,7 +17,7 @@ const METRICS = ['modelMs', 'viewportMs', 'frameMs', 'serializeMs'];
 const ZOOM_FACTOR = process.env.TIMAEUS_BENCH_ZOOM === '100' ? 1 : 0.625;
 
 // Runs in the real renderer via executeJavaScript. Keep dependencies inside this function.
-async function benchmarkRenderer({ warmups, samples, profile, trace }) {
+async function benchmarkRenderer({ warmups, samples, profile, trace, lookup }) {
   function check(condition, message) {
     if (!condition) throw new Error(message);
   }
@@ -70,10 +72,12 @@ async function benchmarkRenderer({ warmups, samples, profile, trace }) {
 
   function targetFor(text, unitIndex, label) {
     const line = unitIndex * linesPerUnit + 2;
-    // Retain the original full walk. It deliberately exercises the read-only
-    // views before typing, including any later cost of growing their cache.
-    const index = a.blocks.findIndex(b => b.start === line && b.type === 'paragraph');
-    check(index >= 0 && window.MF.blockText(a.li, a.blocks[index]) === originalRaw,
+    // The historical walk deliberately stresses read-only views. Line lookup
+    // measures the same operation without first wrapping every preceding block.
+    const matches = b => b.start === line && b.type === 'paragraph';
+    const index = lookup === 'source' ? a._sourceLines.indexAt(line) : a.blocks.findIndex(matches);
+    const block = a.blocks[index];
+    check(block && matches(block) && window.MF.blockText(a.li, block) === originalRaw,
       label + ': target paragraph does not match fixture');
     // The entire fixture is ASCII, so the string index is also the UTF-8 byte offset.
     const byteOffset = unitIndex * unit.length + unit.indexOf(paragraph);
@@ -275,7 +279,7 @@ function summarize(samples) {
 
 function formatReport(report) {
   const lines = [
-    `Timaeus edit benchmark (${report.warmups} warmup + ${report.samples} samples per operation; milliseconds)`,
+    `Timaeus edit benchmark (${report.warmups} warmup + ${report.samples} samples per operation, ${report.lookup} lookup, milliseconds)`,
     '         Bytes  Position     Block  Operation           Model P50/P95   Viewport P50/P95      Frame P50/P95  Serialize P50/P95'
   ];
   const pair = ({ p50, p95 }) => (p50.toFixed(2) + ' / ' + p95.toFixed(2)).padStart(18);
@@ -323,7 +327,7 @@ function run(createWindow) {
       included_categories:['devtools.timeline','blink.user_timing','v8','disabled-by-default-v8.gc',
         'disabled-by-default-v8.cpu_profiler']
     });
-    const params = { warmups: WARMUPS, samples: SAMPLES, profile: PROFILE, trace:!!TRACE };
+    const params = { warmups: WARMUPS, samples: SAMPLES, lookup: LOOKUP, profile: PROFILE, trace:!!TRACE };
     const { documents, ...renderer } = await web.executeJavaScript(`(${benchmarkRenderer})(${JSON.stringify(params)})`);
     if (TRACE) await contentTracing.stopRecording(require('node:path').resolve(TRACE));
     if (finished) return;

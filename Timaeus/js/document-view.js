@@ -4,35 +4,38 @@
 (function (global) {
   'use strict';
   const MF = global.MF;
-  // A long scan can leave hundreds of thousands of live proxies. Growing
-  // one WeakMap then stalls the next unrelated keystroke. Spread stable
-  // block IDs over small tables without changing object identity or lifetime.
-  const blockViews = Array.from({length:64}, () => new WeakMap());
-  const nestedViews = new WeakMap();
-
   function deny() { throw new TypeError('Document view is read-only'); }
-  const readOnly = {
-    set: deny, deleteProperty: deny, defineProperty: deny,
-    setPrototypeOf: deny, preventExtensions: deny,
-    get(target, key, receiver) {
-      return view(Reflect.get(target, key, receiver));
-    },
-    getOwnPropertyDescriptor(target, key) {
-      const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
-      if (descriptor && 'value' in descriptor) descriptor.value = view(descriptor.value);
-      return descriptor;
-    }
-  };
 
-  function view(value) {
-    if (!value || typeof value !== 'object') return value;
-    const views = typeof value.id === 'number' ? blockViews[value.id & (blockViews.length-1)] : nestedViews;
-    let result = views.get(value);
-    if (!result) {
-      result = new Proxy(value, readOnly);
-      views.set(value, result);
+  // Scope proxy identity to a single source index. A full traversal of a
+  // previous book can then disappear with that book, tables and all.
+  function createReader() {
+    // Shard long scans by stable block ID to bound the cost of growing a table.
+    const blockViews = [], nestedViews = new WeakMap();
+    const readOnly = {
+      set: deny, deleteProperty: deny, defineProperty: deny,
+      setPrototypeOf: deny, preventExtensions: deny,
+      get(target, key, receiver) {
+        return view(Reflect.get(target, key, receiver));
+      },
+      getOwnPropertyDescriptor(target, key) {
+        const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+        if (descriptor && 'value' in descriptor) descriptor.value = view(descriptor.value);
+        return descriptor;
+      }
+    };
+
+    function view(value) {
+      if (!value || typeof value !== 'object') return value;
+      const views = typeof value.id === 'number'
+        ? (blockViews[value.id & 63] ??= new WeakMap()) : nestedViews;
+      let result = views.get(value);
+      if (!result) {
+        result = new Proxy(value, readOnly);
+        views.set(value, result);
+      }
+      return result;
     }
-    return result;
+    return view;
   }
 
   function lines(index) {
@@ -67,13 +70,15 @@
     Object.defineProperty(MF.App.prototype, name, {
       get() {
         const value = this.doc[field];
-        if (!make || !value) return view(value);
+        if (!value) return value;
+        if (!make) return this.readDocumentData(value);
         if (!cache.has(value)) cache.set(value, Object.freeze(make(value)));
         return cache.get(value);
       }
     });
   }
 
+  expose('readDocumentData', 'li', createReader);
   expose('blocks', 'blocks');
   expose('refs', 'refs');
   expose('li', 'li', lines);
@@ -81,5 +86,19 @@
   expose('_sourceLines', 'sourceLines', sourceLines);
   expose('undoStack', 'undoStack', history);
   expose('redoStack', 'redoStack', history);
-  MF.readDocumentData = view;
+
+  // The editor and finder keep these functions across loads. Resolve the
+  // current partition on every call, including after rollback or a new book.
+  MF.documentQueries = app => ({
+    getDocId: () => app._docId,
+    getRevision: () => app.doc.revision,
+    getPartitionEpoch: () => app.doc.partitionEpoch,
+    blockCount: () => app.doc.blockCount(),
+    getBlock: idx => app.readDocumentData(app.doc.getBlock(idx)),
+    getBlockText(block) {
+      return MF.blockText(app.doc.li, typeof block === 'number' ? app.doc.getBlock(block) : block);
+    },
+    sourceLineOf: idx => app.doc.sourceLineOf(idx),
+    indexOfId: id => app.doc.indexOfId(id)
+  });
 })(typeof window !== 'undefined' ? window : globalThis);
