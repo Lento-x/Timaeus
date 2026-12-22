@@ -668,17 +668,21 @@
     fold.title = collapse ? '全部收起' : '全部展开';
     fold.setAttribute('aria-label',fold.title);
     fold.querySelector('path').setAttribute('d',collapse ? 'm7 4 5 5 5-5M7 20l5-5 5 5' : 'm7 9 5-5 5 5M7 15l5 5 5-5');
-    this._outlineView.reset(this.outline,this.outlineQuery,this._folded);
-    if (this.virt) this.updateOutlineActive(null,keepScroll);
+    const heading = this.virt && this.syncChapter();
+    this._outlineView.reset(this.outline,this.outlineQuery,this._folded,heading,keepScroll);
   };
 
   Object.defineProperty(App.prototype,'_activeOutlineBtn',{get() { return this._outlineView?.current || null; }});
-  App.prototype.updateOutlineActive = function (first, keepScroll) {
+  App.prototype.syncChapter = function (first) {
     // A folded or filtered outline can point at an ancestor. The status
     // bar always identifies the actual section under the reading line.
     const heading = this.outline.length ?
       MF.outline.at(this.outline,first ?? this.sourcePane?.firstBlock() ?? this.virt.readingBlock()) : null;
     this.updateChapter(heading?.text || '');
+    return heading;
+  };
+  App.prototype.updateOutlineActive = function (first, keepScroll) {
+    const heading = this.syncChapter(first);
     if (this.dom.outline && (this.dom.outline.classList.contains('hidden') || this.sidebarTab !== 'outline')) return;
     this._outlineView?.select(heading,keepScroll);
   };
@@ -1219,7 +1223,7 @@
     // The live page is styled by CSS. Only Mermaid bakes colours into its SVG.
     if (theme) this.virt.forEachMounted((el,i) => {
       const b = this.doc.getBlock(i);
-      if (i !== this.editor.editing && b?.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el,b,i);
+      if (i !== this.editor.editing && b?.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el,b);
     });
     this.virt.invalidateAll();
   };

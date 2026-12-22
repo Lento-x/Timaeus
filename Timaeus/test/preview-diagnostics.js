@@ -79,5 +79,33 @@ module.exports=async function({run,rec,sendKey,sendChars,wait,shot}){
     const read=await settle(s=>s.error);
     rec('read mode names the same diagram source line and leaves original bytes alone',
       /第 2 行/.test(read.error)&&read.text===raw.replace('陵]','陵')&&read.clean,read);
+    const skipped=await call(async raw=>{
+      const a=__app,render=MF.renderDiagram;
+      let count=0;
+      MF.renderDiagram=(...args)=>{count++;return render(...args)};
+      try{
+        await a.openText(raw,'离开的图.md');
+        await a.openText('后来打开的书。','新稿.md');
+        await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,45)));
+        return !count&&!a.dirty&&a.serialize()==='后来打开的书。';
+      }finally{MF.renderDiagram=render}
+    },raw);
+    rec('leaving a diagram before first paint cancels its layout',skipped);
+    await call(async raw=>{
+      const a=__app;
+      window.deferDiagram=true;
+      await a.openText('归舟\r\n\r\n'+raw,'图前加段.md');
+      a.editor.enter(0,{atEnd:true});
+    },raw);
+    for(let i=0;i<42&&!await run('!!window.oldDiagram');i++)await wait(30);
+    const row=()=>run('Number(__app.dom.content.querySelector(".mf-mermaid").closest("[data-idx]").dataset.idx)');
+    const before=await row();
+    await sendKey('Enter');
+    await sendChars('中');
+    const after=await row();
+    await run('window.oldDiagram?.();delete window.oldDiagram');
+    const moved=await settle(s=>s.svg);
+    rec('an unchanged diagram follows its block when a paragraph is added above it',
+      after>before&&moved.svg?.includes('旧预览')&&moved.text==='归舟\r\n\r\n中\r\n\r\n'+raw,{before,after,moved});
   }finally{await run('window.oldDiagram?.();delete window.oldDiagram;delete window.deferDiagram;window.restoreDiagram?.()')}
 };

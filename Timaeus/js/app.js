@@ -351,7 +351,7 @@
         htmlBox.appendChild(pre);
       }
     }
-    if (b.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el, b, i);
+    if (b.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el, b);
   };
 
   // The diagram library leaves a temporary error drawing in the document
@@ -366,15 +366,22 @@
 
   // The same preview and error location apply while reading and typing.
   // A late success must never replace the explanation for a newer draft.
-  App.prototype.renderMermaid = async function (el,b,i,draft) {
+  App.prototype.renderMermaid = async function (el,b,draft) {
     const box = el.querySelector('.mf-mermaid');
     if (!box || !global.mermaid) return;
     const body = draft?.body ?? MF.codeBody(this.li,b);
     const id = box._renderId = (draft ? 'mmd-live-' : 'mmd-'+b.id+'-')+(++this._mermaidSeq);
+    // Inserting a paragraph above a diagram moves the same mounted block.
+    const index = () => Number(el.dataset.idx);
     const current = () => box._renderId === id && el.contains(box) &&
-      this.virt.getMountedElement(i) === el && el.dataset.id === String(b.id) &&
+      this.virt.getMountedElement(index()) === el && el.dataset.id === String(b.id) &&
       (!draft || this.editor.isCurrentEdit(draft.version));
     try {
+      if (!draft) {
+        // Let the text paint before running a diagram's synchronous layout.
+        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve,0)));
+        if (!current()) return;
+      }
       const svg = await MF.renderDiagram(id,body);
       if (!current()) return;
       box.innerHTML = svg;
@@ -393,7 +400,7 @@
       if (source) box.prepend(source);
     }
     this.editor.describeDiagram(el);
-    this.virt.invalidate(i);
+    this.virt.invalidate(index());
   };
 
   App.prototype.estimate = function (b, li = this.li) {

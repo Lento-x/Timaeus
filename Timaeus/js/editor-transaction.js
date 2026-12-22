@@ -159,7 +159,7 @@
       if (view) {
         view.innerHTML = b.empty ? '<p class="mf-p"><br></p>' : MF.renderBlock(editor.doc.getLi(),b,editor.ui.getRenderOpts(),0);
         if (edit.emptyRich) el.classList.add('mf-empty-block');
-        if (!rich && b.type === 'code' && b.lang === 'mermaid') editor.viewport.renderMermaid(el,b,idx);
+        if (!rich && b.type === 'code' && b.lang === 'mermaid') editor.viewport.renderMermaid(el,b);
       }
       editor.viewport.invalidate(idx);
     });

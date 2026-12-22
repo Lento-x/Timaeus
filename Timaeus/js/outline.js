@@ -47,8 +47,9 @@
     return out;
   }
 
-  // .ol-item and .ol-turn have the same fixed height in every theme.
-  const ROW = 23, OVERSCAN = 12;
+  // Row height matches .ol-row in every theme. Keep six extra chapters
+  // on either side for the next wheel gesture or keyboard step.
+  const ROW = 23, OVERSCAN = 6;
   class OutlineList {
     constructor(el,labelEnds,caption) {
       this.el = el;
@@ -60,7 +61,6 @@
         const button = event.target.closest('.ol-item');
         this.caption.textContent = button?.childElementCount ? button.title : '';
         this.paint();
-        this.tabStop();
         // A longer keyboard caption can shrink the visible list after the
         // virtual row has already been mounted and focused.
         button?.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -68,7 +68,7 @@
       el.addEventListener('keydown',event => this.onKey(event));
       new ResizeObserver(() => this.paint()).observe(el);
     }
-    reset(out,query,folded) {
+    reset(out,query,folded,heading,keepScroll) {
       this.active = null;
       this.stop = null;
       this.buttons.clear();
@@ -87,11 +87,14 @@
         holder.className = 'ol-empty';
         holder.textContent = query ? '无匹配标题' : '无标题';
       } else {
+        holder.setAttribute('role','list');
         holder.style.position = 'relative';
         holder.style.height = this.rows.length * ROW + 'px';
       }
       this.el.replaceChildren(holder);
-      this.paint();
+      // Choose the destination before laying out any labels. Opening in
+      // the middle of a book should not first paint chapter one.
+      this.select(heading,keepScroll);
     }
     rename(out,doc,change) {
       if (this.query || change.fullRefresh || change.removedCount !== 1 || change.insertedCount !== 1) return false;
@@ -114,9 +117,11 @@
     paint() {
       if (!this.rows?.length) return;
       const {el,holder,rows,buttons} = this;
-      const first = rows.length > 512 ? Math.max(0,Math.floor(el.scrollTop / ROW)-OVERSCAN) : 0;
-      const end = rows.length > 512 ? Math.min(rows.length,Math.ceil((el.scrollTop+el.clientHeight)/ROW)+OVERSCAN) : rows.length;
-      if (first === this.start && end === this.end) return;
+      const top = el.scrollTop;
+      this.visible = Math.floor(top/ROW);
+      const first = Math.max(0,this.visible-OVERSCAN);
+      const end = Math.min(rows.length,Math.ceil((top+el.clientHeight)/ROW)+OVERSCAN);
+      if (first === this.start && end === this.end) return this.tabStop();
       this.start = first;
       this.end = end;
       for (const [id,button] of buttons) {
@@ -135,6 +140,9 @@
         const row = document.createElement('div');
         row.className = 'ol-row';
         row.dataset.row = i;
+        row.setAttribute('role','listitem');
+        row.setAttribute('aria-posinset',i+1);
+        row.setAttribute('aria-setsize',rows.length);
         row.style.cssText = 'position:absolute;left:0;right:0;top:'+i*ROW+'px;--indent:'+o.depth*13+'px';
         const expandable = o.branch && !this.query;
         const turn = document.createElement(expandable ? 'button' : 'span');
@@ -165,13 +173,13 @@
     // even when the next destination hasn't been mounted yet.
     tabStop() {
       const active = this.el.contains(document.activeElement) && document.activeElement.closest('.ol-item');
-      const visible = this.rows?.[Math.floor(this.el.scrollTop / ROW)];
+      const visible = this.rows?.[this.visible];
       const next = active || this.current || this.buttons.get(visible?.id) || this.buttons.values().next().value;
       if (next !== this.stop) {
         if (this.stop) this.stop.tabIndex = -1;
         this.stop = next;
       }
-      if (next) next.tabIndex = 0;
+      if (next && next.tabIndex !== 0) next.tabIndex = 0;
     }
     focusRow(i) {
       if (!this.rows?.length) return;
@@ -208,19 +216,17 @@
     get current() { return this.buttons.get(this.active?.id) || null; }
     select(item,keepScroll) {
       if (!this.query && item?.hiddenBy) item = item.hiddenBy;
-      if (item === this.active) return;
+      if (item === this.active && this.start >= 0) return;
       const old = this.current;
       old?.classList.remove('active');
       old?.removeAttribute('aria-current');
       this.active = item;
-      this.tabStop();
-      if (!(item?.row >= 0)) return;
-      if (!keepScroll) {
+      if (!keepScroll && item?.row >= 0) {
         const top = item.row*ROW+4, el = this.el;
         if (top < el.scrollTop) el.scrollTop = top-4;
         else if (top+ROW > el.scrollTop+el.clientHeight) el.scrollTop = top+ROW-el.clientHeight;
-        this.paint();
       }
+      this.paint();
       if (this.current) this.highlight(this.current);
     }
   }

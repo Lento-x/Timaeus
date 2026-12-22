@@ -281,7 +281,7 @@
   function* countSteps(li,blocks) {
     let chars = 0, words = 0;
     for (let i = 0; i < blocks.length; i++) {
-      if (i && i % 2048 === 0) yield;
+      if (i && i % 256 === 0) yield;
       const b = blocks[i];
       if (!b || b.empty) continue;
       chars += MF.blockCharLen(li,b);

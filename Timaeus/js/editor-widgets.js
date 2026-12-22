@@ -489,7 +489,7 @@
     const version = this.editVersion();
     this._mermaidTimer = setTimeout(() => {
       if (this.isCurrentEdit(version) && this.viewport.getMountedElement(idx) === el) {
-        this.viewport.renderMermaid(el,b,idx,{body,version});
+        this.viewport.renderMermaid(el,b,{body,version});
       }
     },220);
   };
