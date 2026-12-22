@@ -1421,6 +1421,14 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   mockVirt.setScrollTop(mockVirt.heights.total + 48 - 400 + 220);
   eq('non-paged setScrollTop preserves bottom breathing-padding scroll positions',
     mockScroller.scrollTop, mockVirt.heights.total + 48 - 400 + 220);
+  mockScroller.scrollHeight = 1468;
+  const endAt = st => mockVirt._measureAnchor(st,48,true).end;
+  ok('late media keeps a rounded bottom and releases it when the reader moves up',
+    endAt(1066.857) && !endAt(1059) && !endAt(0));
+  mockVirt._endScroll = 1066.857;
+  mockScroller.scrollHeight += 180;
+  ok('temporary overflow cannot erase the previously sampled bottom',
+    endAt(1066.857) && !endAt(1059));
 
   const longContent = { offsetTop: 48, style: {} };
   let physicalTop = 0;

@@ -510,7 +510,7 @@
       if (sel?.rangeCount && sample(sel.focusNode,sel.focusOffset)) return;
       // At the physical end, the space after the last sentence is padding.
       // Its position is more meaningful than a point above a loading image.
-      if (!this._paged && st >= this._maxPhysicalScrollTop(this.scroller.clientHeight)-1) {
+      if (!this._paged && this._atPhysicalEnd(st)) {
         this._endScroll = st;
         return;
       }
@@ -531,14 +531,23 @@
     return line?.st === st && line.block.contains(line.node) && line.offset <= line.node.length ? line : null;
   };
 
+  // Both CSSOM heights are rounded, scrollTop is fractional. At 175% DPI
+  // an actual bottom can differ from their difference by more than 1 px.
+  Virtualizer.prototype._atPhysicalEnd = function (st) {
+    return st > 0 && st >= this._maxPhysicalScrollTop(this.scroller.clientHeight) - SCROLL_TOLERANCE;
+  };
+
   // Both a new window of blocks and a late resource can change heights in
   // one frame. Carry the same anchor across both measurement passes.
   Virtualizer.prototype._measureAnchor = function (st,off,followLine) {
     const paged = this._paged, total = this.heights.total;
-    const end = paged ? st === this.maxScrollTop() : this._endScroll === st;
     let idx = this.heights.indexAt(Math.max(0,st-off));
     let delta = st - this.heights.prefix(idx);
     const line = followLine && this.currentLine(st);
+    // A resize can arrive before the next line sample. Retain the sampled
+    // end across temporary image overflow, but never override a live caret.
+    const end = paged ? st === this.maxScrollTop() :
+      !line && (this._endScroll === st || (followLine && this._atPhysicalEnd(st)));
     if (line) {
       const rect = textRect(line.node,line.offset);
       if (rect.height) {

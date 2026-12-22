@@ -166,6 +166,41 @@ module.exports = async function ({run,rec,wait,win}) {
   rec('the final line remains visible after an image at the bottom loads',
     close(last,loadedLast,2),{last,loadedLast});
 
+  // CSSOM scrollHeight and clientHeight are integers. At fractional DPI
+  // their difference can exceed the actual bottom by more than one pixel.
+  // Reproduce the intermediate size of an image before it decodes.
+  const adjust = (gap, immediate) => call((gap,immediate) => {
+    const a=__app, s=a.dom.scroller, v=a.virt;
+    s.scrollTop=s.scrollHeight-s.clientHeight-gap;
+    v.rememberLine();
+    const y=window.readTest.locate().parentElement.getBoundingClientRect().top;
+    if (immediate) {
+      document.querySelector('#write .mf-img').style.height='288px';
+      v.invalidateAll();
+    }
+    return {y,gap:s.scrollHeight-s.clientHeight-s.scrollTop,scroll:v.getScrollTop()};
+  },gap,immediate);
+  const edge=await adjust(1.5,false);
+  const nearEnd=await frame();
+  await call(()=>{ document.querySelector('#write .mf-img').style.height='196px'; });
+  const resized=await frame();
+  rec('rounded bottom keeps the last sentence across a second image resize',
+    edge.gap<=2 && close(nearEnd,resized,2),{edge,nearEnd,resized});
+  const up=await adjust(50,false);
+  await frame();
+  const awayFromEnd=await call(()=>{
+    document.querySelector('#write .mf-img').style.height='220px';
+    __app.virt.invalidateAll();
+    return __app.virt.getScrollTop();
+  });
+  rec('scrolling away from the bottom releases the last sentence',
+    Math.abs(up.scroll-awayFromEnd)<=2,{up,awayFromEnd});
+  await frame();
+  const immediate=await adjust(0,true);
+  const settled=await frame();
+  const nextY=await call(()=>window.readTest.locate().parentElement.getBoundingClientRect().top);
+  rec('End immediately followed by an image resize keeps the final sentence',
+    settled.clean && Math.abs(nextY-immediate.y)<=2,{immediate,nextY});
   const old = await open(body,true);
   await call(() => { __app.setTheme('dark'); __app.zoomText(3); });
   const changed = await frame();
