@@ -417,6 +417,26 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.deepEqual(recentLabels(applicationMenu),['轻舟 && 月.md']);
   });
 
+  await t.test('a read in preparation grants no write or recent entry before that exact book is activated', async () => {
+    const window = manager.createWindow();
+    const [cancelled,opened] = ['cancelled.md','opened.md'].map(name => path.join(dir,name));
+    try {
+      for (const file of [cancelled, opened]) {
+        await fsp.writeFile(file,'before');
+        assert.equal((await invoke('doc:read',{path:file,opening:true},window)).text,'before');
+        assert.equal((await invoke('doc:save',{path:file,text:'late'},window)).code,'target-denied');
+        assert.equal((await invoke('recent:get')).some(item => item.path === file),false);
+      }
+      await invoke('win:setFile',{path:opened},window);
+      const recent = await invoke('recent:get');
+      assert.equal(recent[0].path,opened);
+      assert.equal(recent.some(item => item.path === cancelled),false);
+      assert.equal((await invoke('doc:save',{path:cancelled,text:'late'},window)).code,'target-denied');
+      assert.equal((await invoke('doc:save',{path:opened,text:'saved'},window)).ok,true);
+      assert.equal(await fsp.readFile(cancelled,'utf8'),'before');
+    } finally { window.destroy(); }
+  });
+
   await t.test('file writes require the opening window, its current main frame and a live target', async t => {
     const file = path.join(dir, 'ownership.md');
     await fsp.writeFile(file, 'before');

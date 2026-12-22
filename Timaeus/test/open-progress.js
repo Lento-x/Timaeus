@@ -1,0 +1,108 @@
+'use strict';
+const fs = require('node:fs'), path = require('node:path');
+module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,shot,dir}) {
+  const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
+  const start = async () => call(async () => {
+    const a = __app;
+    await a.openText('江边的**轻舟**。\r\n\r\n桥上。','前稿.md');
+    const e = a.editor;
+    e.selectDocument();
+    const {start,end} = e.getDocSelectionBounds();
+    e.showSelection(start,end,true);
+    const raw = '## 渡口\n\n风从南岸来，**轻舟**靠岸。  \n\n'.repeat(36000);
+    window.opening = {raw,doc:a._docId,source:a.doc.serialize(),blocks:a.doc.blocks};
+    opening.promise = a.openText(raw,'大稿.md');
+    return {loading:!a.dom.loading.classList.contains('hidden'),action:!!document.querySelector('#load-cancel')?.getClientRects().length};
+  });
+  const result = () => call(async () => {
+    const a = __app, ok = await opening.promise;
+    return {ok,same:opening.doc===a._docId&&opening.blocks===a.doc.blocks&&opening.source===a.doc.serialize(),
+      reversed:a.editor.getDocSelectionBounds()?.reversed,clean:!a.dirty&&!a.doc.undoStack.length,
+      waiting:!a.dom.loading.classList.contains('hidden'),name:a.fileName};
+  });
+  const first=await start();
+  await sendKey('Escape');
+  const after=await result();
+  rec('Escape stops loading without replacing the original document, reverse range or history',
+    first.loading&&first.action&&!after.ok&&after.same&&after.reversed&&after.clean&&!after.waiting,{first,after});
+  if (after.same) {
+    await sendChars('中');
+    await wait(80);
+    const typed=await call(()=>__app.serialize());
+    await sendKey('Z',['control']);
+    const undo=await result();
+    rec('typing immediately after cancelling replaces the original range and one undo restores it',
+      typed.trim()==='中'&&undo.same&&undo.reversed&&undo.clean,{typed,undo});
+  }
+  const later=await call(async () => {
+    const a=__app,raw=opening.raw,progress=a.setLoadProgress;
+    await a.openText('旧稿。','旧稿.md');
+    let at=0;
+    a.setLoadProgress=function(p) {
+      progress.call(this,p);
+      if(!at&&p>.71&&p<1) {
+        at=p;
+        document.getElementById('load-cancel')?.click();
+      }
+    };
+    try {
+      const ok=await a.openText(raw,'新稿.md');
+      return {at,ok,raw:a.doc.serialize().slice(0,15),name:a.fileName,waiting:!a.dom.loading.classList.contains('hidden')};
+    } finally {delete a.setLoadProgress}
+  });
+  rec('cancelling a late preparation leaves the already-open manuscript installed',
+    later.at>.71&&!later.ok&&later.raw==='旧稿。'&&later.name==='旧稿.md'&&!later.waiting,later);
+  const replaced=await call(async () => {
+    const a=__app, loading=a.openText(opening.raw,'慢稿.md');
+    const newest=await a.openText('不受影响。','下一本.md');
+    const stale=await loading;
+    delete window.opening;
+    return {newest,stale,text:a.serialize().slice(0,16),name:a.fileName,clean:!a.dirty};
+  });
+  rec('a superseded indexer cannot publish into the next book',
+    replaced.newest&&!replaced.stale&&replaced.text==='不受影响。'&&replaced.name==='下一本.md'&&replaced.clean,replaced);
+
+  const file=path.join(dir,'开卷 # '+Date.now()+'.md');
+  const original='## 源流\r\n\r\n***轻舟***。  \n';
+  fs.writeFileSync(file,original);
+  const button=await call(async p=>{
+    const a=__app,e=a.editor;
+    e.selectDocument();
+    const {start,end}=e.getDocSelectionBounds();
+    e.showSelection(start,end,true);
+    let ready;
+    const reading=new Promise(resolve=>{ready=resolve});
+    const read=PF.read;
+    PF.read=async(...args)=>{
+      PF.read=read;
+      const doc=await read(...args);
+      await new Promise(resolve=>{window.finishRead=resolve;ready()});
+      return doc;
+    };
+    window.pendingRead=a.openPath(p,{skipFocusOther:true});
+    await reading;
+    const rect=document.getElementById('load-cancel').getBoundingClientRect();
+    return {x:Math.floor(rect.left+rect.width/2),y:Math.floor(rect.top+rect.height/2)};
+  },file);
+  await wait(100);
+  await shot('book-cancel');
+  await sendMouseClick(button.x,button.y);
+  await wait(80);
+  const outcome=await call(async p=>{
+    const a=__app,before={free:!a._transitioning,reversed:a.editor.getDocSelectionBounds()?.reversed,
+      visible:!a.dom.loading.classList.contains('hidden'),recent:(await PF.recent()).some(f=>f.path===p)};
+    window.finishRead();
+    const ok=await pendingRead;
+    delete window.finishRead;delete window.pendingRead;
+    return {...before,ok,raw:a.serialize(),name:a.fileName,clean:!a.dirty};
+  },file);
+  rec('clicking Cancel releases a delayed read and keeps the original selection',
+    outcome.free&&outcome.reversed&&!outcome.visible&&!outcome.ok&&outcome.raw==='不受影响。'&&
+    outcome.name==='下一本.md'&&outcome.clean,outcome);
+  const opened=await call(async p=>{
+    const a=__app,ok=await a.openPath(p,{skipFocusOther:true});
+    return {ok,raw:a.serialize(),name:a.filePath===p};
+  },file);
+  rec('reopening after cancellation activates the exact file',
+    opened.ok&&opened.raw===original&&opened.name&&fs.readFileSync(file,'utf8')===original,opened);
+};

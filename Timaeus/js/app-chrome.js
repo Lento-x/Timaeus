@@ -1542,14 +1542,23 @@
     if (previous && previous.isConnected && previous.focus) previous.focus({ preventScroll: true });
     this._resumeAutoSave();
   };
-  App.prototype.showLoading = function (text, p) {
+  App.prototype.showLoading = function (text, p, onCancel) {
+    byId('load-cancel').onclick = () => {
+      ++this._openToken;
+      this.hideLoading();
+      onCancel?.();
+      this.focusReader();
+    };
     this.dom.loadText.textContent = text; this.setLoadProgress(p || 0); this.dom.loading.classList.remove('hidden');
   };
   App.prototype.setLoadProgress = function (p) {
     var value = Math.round(Math.max(0, Math.min(1, p || 0)) * 100);
     this.dom.loadBar.style.width = value + '%'; byId('load-progress').setAttribute('aria-valuenow', String(value));
   };
-  App.prototype.hideLoading = function () { this.dom.loading.classList.add('hidden'); };
+  App.prototype.hideLoading = function () {
+    byId('load-cancel').onclick = null;
+    this.dom.loading.classList.add('hidden');
+  };
   App.prototype.toast = function (msg, type) {
     var t = this.dom.toast; t.textContent = msg; t.classList.toggle('error', type === 'error'); t.setAttribute('role', type === 'error' ? 'alert' : 'status');
     t.classList.remove('hidden'); t.classList.add('show');

@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('markflow', {
   isElectron: true,
   open: (defaultPath, opts) => ipcRenderer.invoke('doc:open', opts ? Object.assign({ defaultPath }, opts) : defaultPath),
   documentDiagnostics: () => ipcRenderer.invoke('doc:diagnostics'),
-  read: (p, options) => ipcRenderer.invoke('doc:read', options?.preview ? { path: p, preview: true } : p),
+  read: (p, options) => ipcRenderer.invoke('doc:read', options?.preview ? { path:p, preview:true } : { path:p, opening:true }),
   save: (p, text, expectedMtime, force, options) => ipcRenderer.invoke('doc:save', { ...options, path: p, text, expectedMtime, force }),
   saveAs: (defaultName, text, defaultPath, options) => ipcRenderer.invoke('doc:saveAs', { ...options, defaultName, text, defaultPath }),
   export: (defaultName, text, filters, base, report) => ipcRenderer.invoke('doc:export', { defaultName, text, filters, base, report }),

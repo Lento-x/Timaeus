@@ -98,15 +98,21 @@
   };
 
   DocumentModel.prototype.loadLexed = function (li, blocks, text, opts) {
+    MF.work.finish(this.loadSteps(li,blocks,text,opts));
+  };
+
+  // Only a private candidate can pause during construction. Each yielded
+  // batch has its final source positions and can be measured independently.
+  DocumentModel.prototype.loadSteps = function* (li, blocks, text, opts) {
     if (opts) this.syntax = syntaxOptions(opts);
     this.syntaxChanged = false;
-    this._installPartition(li, blocks, text);
+    yield* this._installPartition(li, blocks, text);
     this.undoStack = [];
     this.redoStack = [];
     this.revision = this.changeSeq = 0;
   };
 
-  DocumentModel.prototype._installPartition = function (li, blocks, text) {
+  DocumentModel.prototype._installPartition = function* (li, blocks, text) {
     if (!text) {
       if (!blocks.length) blocks = [createEmptyParagraph(0)];
       else {
@@ -122,7 +128,7 @@
     this.li = li;
     this.blocks = blocks;
     this._emptyStates = new WeakMap();
-    this.rebuildIndexes();
+    yield* indexSteps(this);
     this.clearCounts();
   };
 
@@ -130,8 +136,7 @@
     var oldLi = this.li, blocks = this.blocks, old = 0;
     var lexed = MF.lex(text, this.syntax);
     var oldLines = this.totalSourceLines(), previousLines = this.sourceLines;
-    this.sourceLines = new MF.HeightMap(0);
-    this._installPartition(lexed.li, lexed.blocks, text);
+    MF.work.finish(this._installPartition(lexed.li, lexed.blocks, text));
     var oldLine = 0, nextLine = 0;
     for (var i = 0; i < this.blocks.length && old < blocks.length; i++) {
       // Match surviving blocks at the same source line. Placeholder and blank
@@ -168,12 +173,23 @@
     return true;
   };
 
+  function* indexSteps(doc) {
+    const {li,blocks} = doc, size = 16384;
+    const lines = (b,i) => dormantSeparator(blocks,i) ? 0 : newlineCount(li,b);
+    doc.idIndex = new MF.BlockIndex();
+    doc.sourceLines = blocks.length >= 8192 ? new MF.PagedMetrics() : new MF.HeightMap(0);
+    for (let i = 0; i < blocks.length; i += size) {
+      const batch = blocks.length <= size ? blocks : blocks.slice(i,i+size);
+      doc.idIndex.splice(blocks,i,[],batch.length);
+      for (const block of batch) rememberEmpty(doc._emptyStates,block);
+      if (i === 0) doc.sourceLines.rebuild(batch,lines,true);
+      else doc.sourceLines.splice(i,0,batch,lines,true);
+      yield batch;
+    }
+  }
+
   DocumentModel.prototype.rebuildIndexes = function () {
-    this.idIndex = new MF.BlockIndex();
-    this.idIndex.rebuild(this.blocks);
-    for (const block of this.blocks) rememberEmpty(this._emptyStates,block);
-    if (this.blocks.length >= 8192) this.sourceLines = new MF.PagedMetrics();
-    this.sourceLines.rebuild(this.blocks, (b, idx) => dormantSeparator(this.blocks, idx) ? 0 : newlineCount(this.li, b), true);
+    MF.work.finish(indexSteps(this));
   };
 
   DocumentModel.prototype.indexOfId = function (id) { var i = this.idIndex.get(id); return i === undefined ? -1 : i; };
@@ -260,15 +276,24 @@
 
   function isRefDef(b) { return b.type === 'refdef'; }
 
-  DocumentModel.prototype._measureDeltaStats = function (slice) {
-    var chars = 0, words = 0;
-    for (var i = 0; i < slice.length; i++) {
-      var b = slice[i];
+  // Opening a book and updating a paragraph count the same text. Large
+  // recounts yield without making any partial totals visible.
+  function* countSteps(li,blocks) {
+    let chars = 0, words = 0;
+    for (let i = 0; i < blocks.length; i++) {
+      if (i && i % 2048 === 0) yield;
+      const b = blocks[i];
       if (!b || b.empty) continue;
-      chars += MF.blockCharLen(this.li, b);
-      if (b.type !== 'blank' && !(isRefDef(b) && b.isDataImg)) words += MF.countWords(MF.blockText(this.li, b));
+      chars += MF.blockCharLen(li,b);
+      if (b.type !== 'blank' && !(isRefDef(b) && b.isDataImg)) words += MF.countWords(MF.blockText(li,b));
     }
-    return { chars: chars, words: words };
+    return {chars,words};
+  }
+
+  DocumentModel.prototype.countSteps = function () { return countSteps(this.li,this.blocks); };
+
+  DocumentModel.prototype._measureDeltaStats = function (slice) {
+    return MF.work.finish(countSteps(this.li,slice));
   };
 
   function validRange(blocks, idx, count) {

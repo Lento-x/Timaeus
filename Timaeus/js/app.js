@@ -133,7 +133,7 @@
 
     this.virt = new MF.Virtualizer({
       scroller: d.scroller, content: d.content, blockView: MF.readDocumentData,
-      estimate: function (b, k) { return self.estimate(b, k); },
+      estimate: b => this.estimate(b),
       create: function (b, i, el) { self.createBlock(b, i, el); },
       onRange: function () { if (self.mode !== 'source') self.updateScrollStatus(); },
       hasDocSelection: function () { return self.editor && self.editor.hasDocSelection(); },
@@ -396,17 +396,17 @@
     this.virt.invalidate(i);
   };
 
-  App.prototype.estimate = function (b) {
+  App.prototype.estimate = function (b, li = this.li) {
     if (b.type === 'blank') return 0;
     if (b.empty) return this.settings.fontSize * 1.75 + 16;
     var fs = this.settings.fontSize, lh = fs * 1.75;
     var cpl = Math.max(20, Math.floor(Math.max(200, this.settings.lineWidth) / (fs * 0.52)));
-    var len = MF.blockCharLen(this.li, b);
+    var len = MF.blockCharLen(li, b);
     var lines = Math.max(1, Math.ceil(len / cpl));
     switch (b.type) {
       case 'refdef': return b.isDataImg ? 38 : 30;
       case 'paragraph':
-        if (len > 4000 && /data:image\//i.test(MF.blockText(this.li, b))) return 280;
+        if (len > 4000 && /data:image\//i.test(MF.blockText(li, b))) return 280;
         return lines * lh + fs;
       case 'heading': {
         var lvl = b.level || 1;
@@ -619,6 +619,16 @@
 
   App.prototype.bindKeys = function () {
     var self = this, map = this.keymap();
+    const stop = byId('load-cancel');
+    stop.addEventListener('mousedown',e => e.preventDefault());
+    // Escape must reach the loader before the underlying editing surface.
+    window.addEventListener('keydown',e => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || this._modalResolve ||
+          this.editor?.composing || this.sourcePane?.composing || this.dom.loading.classList.contains('hidden')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      stop.click();
+    },true);
     document.addEventListener('keydown', function (e) {
       if (e.defaultPrevented || self._modalResolve || e.isComposing || e.keyCode === 229 ||
           self.editor?.composing || self.sourcePane?.composing) return;

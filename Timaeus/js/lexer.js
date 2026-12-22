@@ -781,32 +781,23 @@
     return refs;
   }
 
-  /**
-   * Cooperative lex that yields to the event loop every chunkLines lines, so the
-   * UI keeps painting and stays responsive even on tens of megabytes.
-   */
+  // Scan through the end of the current block, even at a slice boundary.
   function lexChunked(text, onProgress, chunkLines, shouldAbort, opts) {
-    chunkLines = chunkLines || 25000;
-    if (shouldAbort && shouldAbort()) return Promise.resolve(null);
-    var li = new LineIndex(text);
-    var blocks = [];
-    var i = 0;
-
-    return new Promise(function (resolve, reject) {
-      function step() {
-        try {
-          if (shouldAbort && shouldAbort()) { resolve(null); return; }
-          var before = blocks.length;
-          scan(li, i, Math.min(li.count, i + chunkLines), blocks, 0, opts);
-          i = blocks.length > before ? blocks[blocks.length - 1].end : li.count;
-          if (shouldAbort && shouldAbort()) { resolve(null); return; }
-          if (i >= li.count) { if (onProgress) onProgress(1, li.count, li.count); resolve({ li: li, blocks: blocks }); return; }
-          if (onProgress) onProgress(i / li.count, i, li.count);
-          setTimeout(step, 0);
-        } catch (err) { reject(err); }
+    const current = () => !shouldAbort?.();
+    function* chunks() {
+      const li = new LineIndex(text), blocks = [];
+      yield;
+      for (let i = 0; i < li.count;) {
+        const before = blocks.length;
+        scan(li,i,Math.min(li.count,i+(chunkLines || 25000)),blocks,0,opts);
+        i = blocks.length > before ? blocks.at(-1).end : li.count;
+        if (!current()) return null;
+        onProgress?.(i / li.count,i,li.count);
+        if (i < li.count) yield;
       }
-      step();
-    });
+      return {li,blocks};
+    }
+    return MF.work.inSlices(chunks(),current);
   }
 
   /**

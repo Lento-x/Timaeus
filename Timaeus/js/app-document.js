@@ -84,6 +84,19 @@
     return null;
   }
 
+  function* prepareDocument(app,syntax,{li,blocks},text) {
+    const candidate = new MF.DocumentModel(syntax);
+    const {fontSize,lineWidth} = app.settings;
+    const heights = new MF.PagedMetrics(), estimate = block => app.estimate(block,li);
+    for (const batch of candidate.loadSteps(li,blocks,text)) {
+      heights.splice(heights.size,0,batch,estimate,true);
+      yield heights.size / candidate.blockCount();
+    }
+    // A setting may have changed while the detached book was being built.
+    const valid = fontSize === app.settings.fontSize && lineWidth === app.settings.lineWidth;
+    return {candidate,heights:valid ? heights : null};
+  }
+
   App.prototype._openCandidate = async function (doc, pathToRead) {
     if (!pathToRead && !doc) return false;
     if (doc && doc.error) { this.toast('打开失败：' + doc.error, 'error'); return false; }
@@ -97,8 +110,10 @@
     var reading = !!pathToRead;
     try {
       if (reading) {
-        this.showLoading('正在打开…', 0);
-        doc = await PF.read(pathToRead);
+        // Reading may continue in the main process. Cancel releases this
+        // window immediately and the late result has no publication path.
+        const cancelled = new Promise(resolve => this.showLoading('正在打开…',0,resolve));
+        doc = await Promise.race([PF.read(pathToRead),cancelled]);
         if (ticket !== this._openToken) return false;
         if (doc?.code === 'missing' && PF.isElectron) {
           doc = await missingRecent(this,pathToRead,doc,() => ticket === this._openToken && checkOpenSource(this,source));
@@ -114,21 +129,24 @@
       var text = doc.text || '';
       this.showLoading('正在打开 ' + (doc.name || '') + ' …', 0);
       var t0 = performance.now();
-      var res, syntax;
-      do {
-        syntax = this.doc.syntax;
-        if (text.length > 500000) {
-          res = await MF.lexChunked(text, function (p) { if (ticket === self._openToken) self.setLoadProgress(p); }, 20000,
-            function () { return ticket !== self._openToken || syntax !== self.doc.syntax; }, syntax);
-        } else {
-          res = MF.lex(text, syntax);
+      const large = text.length > 500000;
+      let prepared;
+      for (;;) {
+        prepared = null;
+        const syntax = this.doc.syntax;
+        const current = () => ticket === this._openToken && syntax === this.doc.syntax && isSourceCurrent(this,source);
+        const result = large ? await MF.lexChunked(text,p => this.setLoadProgress(p*.68),8192,() => !current(),syntax)
+          : MF.lex(text,syntax);
+        if (result && current()) {
+          const steps = prepareDocument(this,syntax,result,text);
+          prepared = large ? await MF.work.inSlices(steps,current,p => this.setLoadProgress(.68+.32*p))
+            : MF.work.finish(steps);
         }
-        if (ticket !== this._openToken) return false;
-        if (!checkOpenSource(this, source)) return false;
-      } while (syntax !== this.doc.syntax);
-      if (!res) return false;
-      var candidate = new MF.DocumentModel(syntax);
-      candidate.loadLexed(res.li, res.blocks, text);
+        if (ticket !== this._openToken || !checkOpenSource(this,source)) return false;
+        if (syntax === this.doc.syntax) break;
+      }
+      if (!prepared) return false;
+      const {candidate,heights} = prepared;
       var filePath = doc.path || null;
       var baseUrl = this.computeBaseUrl(filePath);
       if (!this.commitActiveEdit() || !checkOpenSource(this, source)) return false;
@@ -168,7 +186,7 @@
       const headings = this.dom.outline && MF.outline.headings(this.doc);
       if (headings) this.openDocumentSidebar(headings);
       this.virt.setScrollTop(0);
-      this.virt.setDocument(this.li, this.doc.blocks, true);
+      this.virt.setDocument(this.li, this.doc.blocks, true,heights);
       this.reopenPage();
       this.dom.welcome.classList.add('hidden');
       if (text) this.focusReader();

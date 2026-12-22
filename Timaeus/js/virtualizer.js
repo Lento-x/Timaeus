@@ -74,12 +74,13 @@
     el.style.transform = 'translateY(' + key + 'px)';
   }
 
-  Virtualizer.prototype.setDocument = function (li, blocks, resetHeights) {
+  Virtualizer.prototype.setDocument = function (li, blocks, resetHeights, prepared) {
     var savedSt = this.getScrollTop();
     this.li = li;
     this.blocks = this.blockView(blocks);
     this.releaseAll();
-    this.heights.rebuild(blocks, this.estimate, !!resetHeights);
+    if (prepared) this.heights = prepared;
+    else this.heights.rebuild(blocks, this.estimate, !!resetHeights);
     this._resetScrollPage(savedSt);
     this.first = 0; this.last = -1;
     this.render(true);

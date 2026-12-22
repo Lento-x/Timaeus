@@ -95,7 +95,7 @@
   App.prototype.updateStatus = function (full) {
     this.updateFileStatus();
     if (this.sourcePane?.active) this.sourcePane.updatePosition();
-    this.dom.stWords.textContent = (this._wordCount || 0).toLocaleString() + ' 词';
+    this.dom.stWords.textContent = this.blocks.length && !this._countsReady ? '统计中…' : this._wordCount.toLocaleString() + ' 词';
     if (this.dom.statsPopover.matches(':popover-open')) this.syncStatsPopover();
     if (full) this.computeCounts();
   };
@@ -107,9 +107,9 @@
     this.dom.stPath.hidden = !path;
     diskDetails(this,path);
     var readMin = this._wordCount ? Math.max(1, Math.round(this._wordCount / 300)) : 0;
-    byId('pop-read').textContent = '约 ' + readMin + ' 分钟';
-    byId('pop-words').textContent = (this._wordCount || 0).toLocaleString() + ' 词';
-    byId('pop-chars').textContent = (this._charCount || 0).toLocaleString();
+    byId('pop-read').textContent = this._countsReady ? '约 ' + readMin + ' 分钟' : '—';
+    byId('pop-words').textContent = this.dom.stWords.textContent;
+    byId('pop-chars').textContent = this._countsReady ? this._charCount.toLocaleString() : '—';
     var lineCount = this.blocks.length ? this.doc.totalSourceLines() : 0;
     byId('pop-lines').textContent = lineCount.toLocaleString();
     byId('pop-blocks').textContent = this.blocks.length.toLocaleString();
@@ -139,23 +139,12 @@
 
   App.prototype.scheduleCounts = function () { var self = this; clearTimeout(this._cntT); this._cntT = setTimeout(function () { self.computeCounts(); }, 300); };
   App.prototype.computeCounts = function () {
-    var blocks = this.doc.blocks, li = this.li;
-    var docId = this._docId, revision = this._revision, epoch = this.doc.partitionEpoch, token = ++this._countsToken;
-    var chars = 0, n = blocks.length, i;
-    for (i = 0; i < n; i++) if (!blocks[i].empty) chars += MF.blockCharLen(li, blocks[i]);
-    this.doc.publishCounts(revision, epoch, chars);
-    var self = this, idx = 0, words = 0;
-    (function step() {
-      if (self._countsToken !== token || self._docId !== docId || self._revision !== revision || self.doc.partitionEpoch !== epoch) return;
-      var end = Math.min(n, idx + 5000);
-      for (; idx < end; idx++) {
-        var b = blocks[idx];
-        if (b && b.type !== 'blank' && !b.empty && !(b.type === 'refdef' && b.isDataImg)) {
-          words += MF.countWords(MF.blockText(li, b));
-        }
-      }
-      if (idx < n) setTimeout(step, 0);
-      else if (self.doc.publishCounts(revision, epoch, chars, words)) self.updateStatus();
-    })();
+    clearTimeout(this._cntT);
+    const {revision,partitionEpoch} = this.doc, id = this._docId, token = ++this._countsToken;
+    const current = () => this._countsToken === token && this._docId === id &&
+      this._revision === revision && this.doc.partitionEpoch === partitionEpoch;
+    return MF.work.inSlices(this.doc.countSteps(),current,null,({chars,words}) => {
+      if (this.doc.publishCounts(revision,partitionEpoch,chars,words)) this.updateStatus();
+    });
   };
 })(typeof window !== 'undefined' ? window : globalThis);

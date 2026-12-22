@@ -657,10 +657,12 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 
 /* ---------- loading ---------- */
 #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(3px);z-index:40}
-.load-card{text-align:center;padding:28px 34px;background:var(--bg);border:var(--ui-border);border-radius:var(--panel-radius);box-shadow:var(--shadow);min-width:280px}
+.load-card{text-align:center;padding:24px 32px;background:var(--bg);border:var(--ui-border);border-radius:var(--panel-radius);box-shadow:var(--shadow);width:min(340px,94%)}
 .spinner{width:30px;height:30px;margin:0 auto 14px;border:2.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-#load-text{font-size:13.5px;margin-bottom:12px}
+#load-text{font-size:13.5px;margin-bottom:12px;overflow-wrap:anywhere}
+#load-cancel{margin-top:18px;min-height:32px;padding:4px 14px}
+#load-cancel kbd{font-size:11px;font-weight:400;color:var(--muted)}
 .progress{height:4px;background:var(--border);border-radius:3px;overflow:hidden}
 #load-bar{height:100%;width:0;background:var(--accent);transition:width .12s}
 

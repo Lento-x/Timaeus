@@ -19,29 +19,34 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       sender.mainFrame === frame && windowManager.rendererEpoch(owner) === epoch;
     let state = grants.get(sender);
     if (!state || state.epoch !== epoch || state.frame !== frame) {
-      state = { epoch, frame, targets: new Set() };
+      state = { epoch, frame, targets: new Map() };
       if (state && recovery) recovery(state, 'release');
       grants.set(sender, state);
     }
     return {
       owner, valid, session: state,
-      approve(file) {
+      approve(file, purpose = 'write') {
         if (!valid()) return;
         const key = pathKey(file);
         state.targets.delete(key);
-        state.targets.add(key);
+        state.targets.set(key, purpose);
         // Pending reads and cancelled copy dialogs must not grow without bound.
-        if (state.targets.size > 8) state.targets.delete(state.targets.values().next().value);
+        if (state.targets.size > 8) state.targets.delete(state.targets.keys().next().value);
       },
       activate(file) {
         const key = file && pathKey(file);
-        if (state.active !== key) {
-          state.active = key && state.targets.has(key) ? key : null;
-          if (state.active || !key) state.targets.clear();
-          if (state.active) state.targets.add(state.active);
-        }
+        if (state.active === key) return;
+        const purpose = state.targets.get(key);
+        state.active = purpose ? key : null;
+        if (purpose || !key) state.targets.clear();
+        if (state.active) state.targets.set(key,'write');
+        // Reading a file can still be followed by Cancel or a parse error.
+        if (purpose === 'open') addRecent(file);
       },
-      mayWrite(file) { return valid() && (state.active === pathKey(file) || state.targets.has(pathKey(file))); }
+      mayWrite(file) {
+        const key = pathKey(file);
+        return valid() && (state.active === key || state.targets.get(key) === 'write');
+      }
     };
   }
   const expired = { code: 'window-expired', error: '文档窗口已失效，请重新打开文件。' };
@@ -104,20 +109,22 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     }
     const doc = await readDoc(r.filePaths[0]);
     if (!request.valid()) return expired;
-    request.approve(doc.path);
-    addRecent(doc.path);
+    request.approve(doc.path, 'open');
     return doc;
   });
   documentHandle('doc:read', async (arg, request, entry) => {
-    const preview = arg?.preview === true;
-    const file = preview ? arg.path : arg;
+    const preview = arg?.preview === true, opening = arg?.opening === true;
+    const file = preview || opening ? arg.path : arg;
     if (!validPath(file)) return invalid;
     entry.stage = 'read';
     const doc = await readDoc(file);
     if (!request.valid()) return expired;
     if (!preview) {
-      request.approve(file);
-      addRecent(file);
+      if (opening) request.approve(file, 'open');
+      else {
+        request.approve(file);
+        addRecent(file);
+      }
     }
     return doc;
   });

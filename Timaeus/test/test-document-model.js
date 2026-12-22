@@ -360,6 +360,37 @@ test('loads ordinary, empty, terminal LF and CRLF Markdown without a DOM', () =>
   assert.equal(doc.canRedo(), false);
 });
 
+test('cooperative construction indexes each batch once before publication and counts the same text as a local edit', async () => {
+  const text = ('## 轻舟\r\n\r\n> 甲\n>\n> - **乙**\n\n\n风起。  \r\n\r\n').repeat(5000) + '末行';
+  const doc = new MF.DocumentModel();
+  const parsed = await MF.lexChunked(text,null,4096);
+  let num=0, seen=0, line=1;
+  for (const batch of doc.loadSteps(parsed.li,parsed.blocks,text)) {
+    num++;
+    for (const b of batch) {
+      assert.equal(doc.getBlock(seen),b);
+      assert.equal(doc.indexOfId(b.id),seen);
+      assert.equal(doc.sourceLineOf(seen),line);
+      line += MF.blockText(doc.li,b).split('\n').length-1;
+      seen++;
+    }
+  }
+  assert.ok(num > 1);
+  assert.equal(seen,doc.blockCount());
+  assert.equal(line,text.split('\n').length);
+  assert.equal(doc.serialize(),text);
+  const {chars,words} = await MF.work.inSlices(doc.countSteps(),()=>true);
+  assert.equal(chars,text.length);
+  assert.equal(words,MF.countWords(text));
+  doc.setCounts(chars,words);
+  const middle = doc.blocks.findIndex((b,i)=>i>seen/2 && b.type==='heading');
+  assert.ok(doc.applyEdit(middle,'## 轻舟中\r\n'));
+  assert.deepEqual([doc.wordCount,doc.charCount],[words+1,chars+1]);
+  doc.undo();
+  assert.equal(doc.serialize(),text);
+  assert.deepEqual([doc.wordCount,doc.charCount],[words,chars]);
+});
+
 test('edits with stable anchors, shifts source lines and maintains ready counts', () => {
   const original = 'one\r\n\r\nlast';
   const doc = load(original);
