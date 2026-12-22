@@ -463,6 +463,8 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-code-area{position:relative;display:block;background:transparent;color:transparent;caret-color:var(--fg);resize:none;outline:none;overflow:hidden}
 .mf-code-area:focus-visible{box-shadow:none}
 .mf-code-area::selection{background:color-mix(in srgb,var(--accent) 26%,transparent);color:transparent}
+.mf-code-canvas.mf-preedit .mf-code-mirror{visibility:hidden}
+.mf-preedit .mf-code-area,.mf-preedit .mf-code-area::selection{color:var(--fg)}
 
 .t-k{color:var(--tok-k);font-weight:600}.t-s{color:var(--tok-s)}.t-c{color:var(--tok-c);font-style:italic}.t-n{color:var(--tok-n)}
 .t-f{color:var(--tok-f)}.t-t{color:var(--tok-t)}.t-b{color:var(--tok-b)}.t-a{color:var(--tok-a)}.t-v{color:var(--tok-v)}.t-d{color:var(--tok-d)}.t-h{color:var(--tok-h);font-weight:600}

@@ -36,6 +36,8 @@
   function setComposing(editor,active) {
     if (editor.composing === active) return;
     editor.composing = active;
+    // The highlighter still shows the last confirmed text. Let the native field paint preedit.
+    editor._preedit?.target.closest('.mf-code-canvas')?.classList.toggle('mf-preedit',active);
     if (active) {
       editor.ui.hideFloatingBar();
       editor.ui.updateFormatButtons();

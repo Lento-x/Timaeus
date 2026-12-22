@@ -33,6 +33,13 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
       e.updateContext();
     }
   },kind);
+  const codeLayers = () => call(() => {
+    const field = document.activeElement;
+    const mirror = field.closest('.mf-code-canvas').querySelector('.mf-code-mirror');
+    const style = getComputedStyle(field);
+    return {value:field.value,syntax:mirror.textContent,visible:mirror.checkVisibility({visibilityProperty:true}),
+      native:style.color === style.caretColor && style.color !== 'rgba(0, 0, 0, 0)'};
+  });
   const state = () => call(() => {
     const a = window.__app, e = a.editor, t = document.activeElement, s = getSelection();
     const cm = a.mode === 'source' && a.sourcePane.cm;
@@ -74,6 +81,7 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
       await reverse(kind);
       await compose('zh');
       await compose('zhong');
+      const preedit = kind === 'code' && await codeLayers();
       const guarded = await call(() => {
         const a = window.__app;
         return !!(a.sourcePane?.composing || a.editor.composing) && !a.dirty &&
@@ -82,6 +90,7 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
       await compose('');
       await wait(40);
       const restored = await state();
+      const cancelled = kind === 'code' && await codeLayers();
       const intact = x => x.raw === raw && !x.dirty && x.selected === '轻舟' && x.reverse &&
         (!x.shown || x.shown === raw.replace(/\r\n/g,'\n'));
       rec(kind+' IME escape restores untouched source and backward selection',guarded && intact(restored),
@@ -90,6 +99,13 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
       await debug.sendCommand('Input.insertText',{text:'中'});
       await wait(40);
       const written = await state();
+      if (kind === 'code') {
+        const confirmed = await codeLayers();
+        rec('only the native code field paints the candidate, cancel and commit restore syntax',
+          preedit.native && !preedit.visible && preedit.value === 'zhong + 2' && preedit.syntax === '轻舟 + 2' &&
+          cancelled.visible && cancelled.syntax === cancelled.value && confirmed.visible &&
+          confirmed.syntax === confirmed.value && confirmed.value === '中 + 2',{preedit,cancelled,confirmed});
+      }
       await undo();
       const back = await state();
       await compose('x');
