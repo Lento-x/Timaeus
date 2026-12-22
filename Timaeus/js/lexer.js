@@ -250,20 +250,21 @@
    * ====================================================================== */
   var uid = 1;
 
+  // A null raw value refers to the original lines. Only headings need
+  // level and text. Rendered nodes and measured heights live in the viewport.
   function mkBlock(type, start, end, extra) {
-    var b = {
-      id: uid++,
-      type: type,
-      start: start,
-      end: end,
-      raw: null,     // null => derive from the owning LineIndex
-      html: null,    // lazily rendered
-      height: -1,    // -1 => not yet measured
-      level: 0,
-      text: null
-    };
-    if (extra) { for (var k in extra) { if (Object.prototype.hasOwnProperty.call(extra, k)) b[k] = extra[k]; } }
-    return b;
+    const block = { id: uid++, type, start, end, raw: null };
+    return extra ? Object.assign(block, extra) : block;
+  }
+
+  function createEmptyParagraph(line, hadNl) {
+    line = line || 0;
+    return mkBlock('paragraph', line, line + 1, { raw: '', empty: true, hadNl: !!hadNl });
+  }
+
+  function makeBlankBlock(line, raw) {
+    line = line || 0;
+    return mkBlock('blank', line, line + 1, { raw });
   }
 
   /** Source text of a block, materialised on first use. */
@@ -838,19 +839,6 @@
     var n = blocks.length;
     var out = null;
 
-    function mkEmptyP(line) {
-      return {
-        id: uid++, type: 'paragraph', start: line, end: line + 1,
-        raw: '', empty: true, hadNl: true, html: null, height: -1, level: 0, text: null
-      };
-    }
-    function mkSingleBlank(line, chunk) {
-      return {
-        id: uid++, type: 'blank', start: line, end: line + 1,
-        raw: chunk, html: null, height: -1, level: 0, text: null
-      };
-    }
-
     for (var i = 0; i < n; i++) {
       var b = blocks[i];
       if (b.type === 'blank') {
@@ -875,10 +863,10 @@
         if (needsExpand) {
           if (!out) out = blocks.slice(0, i);
           var ln = b.start || 0;
-          if (!hasPrev) out.push(mkEmptyP(ln));
+          if (!hasPrev) out.push(createEmptyParagraph(ln, true));
           for (var c = 0; c < len; c++) {
-            out.push(mkSingleBlank(ln + c, chunks[c]));
-            if (c + 1 < len || !hasNext) out.push(mkEmptyP(ln + c + 1));
+            out.push(makeBlankBlock(ln + c, chunks[c]));
+            if (c + 1 < len || !hasNext) out.push(createEmptyParagraph(ln + c + 1, true));
           }
           continue;
         }
@@ -896,6 +884,8 @@
   MF.lexChunked = lexChunked;
   MF.relex = relex;
   MF.expandBlankBlocks = expandBlankBlocks;
+  MF.createEmptyParagraph = createEmptyParagraph;
+  MF.makeBlankBlock = makeBlankBlock;
   MF.scan = scan;
   MF.splitTableRow = splitTableRow;
   MF.tableCellSpans = tableCellSpans;

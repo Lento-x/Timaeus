@@ -467,6 +467,30 @@ test('edits with stable anchors, shifts source lines and maintains ready counts'
   assert.equal(doc.countsReady, false);
 });
 
+test('an empty paragraph from Enter and one from reopening accept the same next character', () => {
+  const visible = doc => doc.blocks.map((b,i) =>
+    [b.type, !!b.empty, !!b.hadNl, doc.sourceLineOf(i), MF.blockText(doc.li,b)]);
+  for (const nl of ['\n','\r\n']) {
+    const original = '甲乙'+nl, split = '甲'+nl.repeat(3)+'乙'+nl;
+    const doc = load(original);
+    const {focusIndex} = doc.splitBlockIntoTwo(0,'甲','乙',{emptyBeforeRight:true});
+    assert.equal(doc.serialize(),split);
+    assert.equal(focusIndex,2);
+    const reopened = load(doc.serialize());
+    assert.deepEqual(visible(doc),visible(reopened));
+    for (const draft of [doc,reopened]) {
+      assert.equal(draft.getBlock(focusIndex).empty,true);
+      assert.equal(draft.sourceLineOf(focusIndex),3);
+      draft.applyEdit(focusIndex,'中'+nl);
+      assert.equal(draft.serialize(),['甲','','中','','乙',''].join(nl));
+      draft.undo();
+      assert.equal(draft.serialize(),split);
+    }
+    doc.undo();
+    assert.equal(doc.serialize(),original);
+  }
+});
+
 test('split can open an empty paragraph before the right-hand content in one undo step', () => {
   const doc = load('one two');
   const original = state(doc);
