@@ -34,8 +34,8 @@ module.exports = async function ({run,sendKey,rec}) {
     ['- 甲\n- 乙\n- 丙','甲','丙','indent','- 甲\n- 乙\n- 丙'],
     ['- 甲\n- 乙\n  - 子\n- 丙','乙','丙','indent','- 甲\n  - 乙\n    - 子\n  - 丙'],
     ['- 甲\n  - 乙\n  - 丙\n  - 丁','乙','丙','outdent','- 甲\n- 乙\n- 丙\n  - 丁'],
-    ['- 甲\n- 乙\n- [x] 丙','乙',null,'olist','- 甲\n\n1. 乙\n\n- [x] 丙'],
-    ['* 甲\n* 乙\n* [X] 丙\n* 丁','乙','丙','olist','* 甲\n\n1. 乙\n2. [X] 丙\n\n* 丁'],
+    ['- 甲\n- 乙\n- [x] 丙','乙',null,'olist','- 甲\n1. 乙\n- [x] 丙'],
+    ['* 甲\n* 乙\n* [X] 丙\n* 丁','乙','丙','olist','* 甲\n1. 乙\n2. [X] 丙\n* 丁'],
     ['- 前\n\n  - 子\n\n  后','前',null,'outdent','前\n\n- 子\n\n后']
   ]) {
     await open(raw,first,last,true);
@@ -44,8 +44,9 @@ module.exports = async function ({run,sendKey,rec}) {
     const dir = await call(() => {const s=getSelection();return s.isCollapsed || s.anchorNode===s.getRangeAt(0).endContainer;});
     let undo=raw,redo=actual;
     if (actual!==raw) {await command('undo');undo=await read();await command('redo');redo=await read();}
-    rec('scoped '+act+' '+JSON.stringify(raw),actual===expected && undo===raw && redo===expected && dir,
-      {actual,undo,redo,dir});
+    const kinds=act==='olist'&&await call(()=>__app.blocks.map(b=>b.type==='list'?(b.ordered?'ol':'ul')+b.items.length:b.type));
+    rec('scoped '+act+' '+JSON.stringify(raw),actual===expected && undo===raw && redo===expected && dir &&
+      (!kinds || String(kinds)===(last?'ul1,ol2,ul1':'ul1,ol1,ul1')),{actual,undo,redo,dir,kinds});
   }
   await open('0) 甲\n1) 乙','乙');
   await sendKey('Enter');

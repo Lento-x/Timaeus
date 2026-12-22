@@ -19,7 +19,7 @@ const ENTRY_SCRIPTS = [
   'node_modules/katex/dist/katex.min.js',
   'js/lexer.js', 'js/inline.js', 'js/highlighter.js', 'js/containers.js', 'js/block-syntax.js', 'js/render.js',
   'js/height-map.js', 'js/virtualizer.js', 'js/document-model.js', 'js/edit-content.js', 'js/serializer.js',
-  'js/editor.js', 'js/editor-caret.js', 'js/editor-events.js', 'js/editor-markers.js', 'js/editor-delimiters.js', 'js/editor-input.js',
+  'js/editor.js', 'js/editor-transaction.js', 'js/editor-caret.js', 'js/editor-events.js', 'js/editor-markers.js', 'js/editor-delimiters.js', 'js/editor-input.js',
   'js/editor-html.js', 'js/editor-context.js', 'js/editor-keys.js', 'js/editor-range.js',
   'js/editor-structure.js', 'js/editor-quote.js', 'js/editor-footnotes.js', 'js/editor-source.js', 'js/editor-widgets.js',
   'js/editor-history.js', 'js/editor-selection.js', 'js/editor-positions.js', 'js/editor-clipboard.js', 'js/editor-paste.js', 'js/format-inline.js', 'js/editor-format.js', 'js/source-format.js',

@@ -520,6 +520,7 @@ async function runSmoke() {
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./source-history.js')({run,rec,sendKey,sendChars,win,wait});
     await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
+    await require('./transaction-faults.js')({run,rec,sendKey,sendChars,wait});
     await require('./save-continuation.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./file-truth')({run,rec,sendKey,sendChars,wait,shot,dir:SHOTS});
     await require('./conflict-choice')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});

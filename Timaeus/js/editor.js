@@ -72,7 +72,7 @@
     require('./block-syntax.js');
     require('./edit-content.js');
   }
-  const {rawBody,restoreRawSeparators,isContainedRawType,analyzeRawBlockBoundary} = MF.blockSyntax;
+  const {rawBody,isContainedRawType,analyzeRawBlockBoundary} = MF.blockSyntax;
 
   /* ====================================================================== *
    * Enter & Commit Block Lifecycle
@@ -224,7 +224,7 @@
     this.scheduleContext();
   };
 
-  Editor.prototype.endEditSession = function (deferNotification) {
+  Editor.prototype.endEditSession = function (release) {
     var wasChanged = this.changed;
     this.editing = -1;
     this.rich = false;
@@ -237,9 +237,18 @@
     this._pendingInputType = null;
     this._pendingInputData = null;
     clearTimeout(this._mermaidTimer);
-    if (!deferNotification) {
-      if (wasChanged) this.window.onDirtyChange();
-      this.window.resumeAutoSave();
+    try { release?.(); }
+    catch (error) {
+      console.error('Draft cleanup failed',error);
+      try { this.viewport.rebuild(); }
+      catch (rebuildError) { this.ui.toast('视图刷新失败，请另存副本后重新打开。','error'); }
+    }
+    try { if (wasChanged) this.window.onDirtyChange(); }
+    catch (error) { console.error('Draft notification failed',error); }
+    try { this.window.resumeAutoSave(); }
+    catch (error) {
+      console.error('Auto-save resume failed',error);
+      this.ui.toast('自动保存未能恢复，请手动保存。','error');
     }
   };
 
@@ -254,156 +263,6 @@
     if (refSyn) {
       refSyn.removeAttribute('contenteditable');
       delete refSyn._refdefState;
-    }
-  };
-
-  Editor.prototype.readRichDraft = function (idx,b,view,oldRaw = this.doc.getBlockText(b)) {
-    let emptyRich;
-    var hadNl = !!b.hadNl || /\n$/.test(oldRaw) || (idx + 1 < this.doc.blockCount());
-    const opts = {...this.ui.getRenderOpts(),hadNewline:hadNl};
-    let newRaw = MF.viewToMarkdown(view, opts);
-    if (/\r\n/.test(oldRaw)) newRaw = restoreRawSeparators(oldRaw, rawBody(newRaw));
-    else if (!oldRaw.includes('\n')) {
-      var eol = this._editEol;
-      if (!eol && b.empty) {
-        var near = idx + 1 < this.doc.blockCount() ? idx + 1 : idx - 1;
-        if (near >= 0) eol = this.doc.getBlockText(near).match(/\r?\n/)?.[0];
-      }
-      if (eol === '\r\n') newRaw = newRaw.replace(/\n/g, '\r\n');
-    }
-    if (newRaw !== oldRaw && (newRaw === '' || newRaw === '\n' || newRaw === '\r\n')) {
-      emptyRich = b.empty;
-      newRaw = '';
-    }
-    if (newRaw && idx + 1 < this.doc.blockCount()) {
-      var nextAfterEdit = this.doc.getBlock(idx + 1);
-      if (nextAfterEdit && nextAfterEdit.type !== 'blank') {
-        var bodyCheck = newRaw.replace(/\r?\n$/, '');
-        var needTightSep = false;
-        if (b.type === 'html' && b.isComment) {
-          var stillClosedComment = /^ {0,3}<!--[\s\S]*?-->[ \t]*$/.test(bodyCheck) &&
-            bodyCheck.indexOf('-->', bodyCheck.indexOf('<!--') + 2) === bodyCheck.lastIndexOf('-->');
-          if (!stillClosedComment) needTightSep = true;
-        } else if (b.type === 'paragraph') {
-          var firstLineCheck = bodyCheck.split(/\r?\n/)[0] || '';
-          if ((MF.startsHtmlBlock && MF.startsHtmlBlock(firstLineCheck)) ||
-              (MF.RE && (MF.RE.fence.test(firstLineCheck) || MF.RE.mathFence.test(firstLineCheck)))) {
-            needTightSep = true;
-          }
-        }
-        if (needTightSep) {
-          var sepEol = /\r\n/.test(newRaw) ? '\r\n' : '\n';
-          newRaw += sepEol;
-        }
-      }
-    }
-    return {newRaw,emptyRich};
-  };
-
-  Editor.prototype.readEdit = function (idx, b, view, ta, cancel, snapshot) {
-    var wasRich = this.rich;
-    var emptyRich, oldRaw = this.doc.getBlockText(b);
-    var newRaw = oldRaw;
-    if (!cancel && this.changed && (wasRich ? !view : !ta)) return false;
-    if (!cancel && wasRich && this.changed) {
-      if (!snapshot) this.syncMarkerState();
-      ({newRaw,emptyRich} = this.readRichDraft(idx,b,view,oldRaw));
-    } else if (!cancel && ta) {
-      if ((!this.ui || !this.ui.getMode || this.ui.getMode() !== 'source') && this.containRawEdit &&
-          isContainedRawType(b.type)) {
-        newRaw = this.containRawEdit(idx, b, oldRaw, ta.value, !!ta._mfHadTrailingSameLine);
-      } else {
-        newRaw = restoreRawSeparators(oldRaw, ta.value);
-      }
-      if (!oldRaw && newRaw && b.empty && b.hadNl && idx + 1 < this.doc.blockCount()) {
-        // An empty paragraph between blocks still occupies a source line.
-        var nextRaw = this.doc.getBlockText(idx + 1);
-        newRaw += (nextRaw.match(/\r\n|\r|\n/) || ['\n'])[0];
-      }
-    }
-    return { oldRaw: oldRaw, newRaw: newRaw, emptyRich: emptyRich };
-  };
-
-  // Snapshot, commit and structural writes must all point to the block
-  // that is still mounted, even when the virtualizer recycles a view.
-  Editor.prototype.editTarget = function () {
-    const idx = this.editing;
-    if (idx < 0) return null;
-    const el = this.viewport.getMountedElement(idx), b = this.doc.getBlock(idx);
-    if (!b || el?.getAttribute('data-id') !== String(b.id)) return null;
-    return {idx,b,el,view:el.querySelector('.mf-view'),ta:this.rich ? null : el.querySelector('.mf-src')};
-  };
-
-  // The same token guards synchronous writes and deferred UI results.
-  Editor.prototype.editVersion = function () {
-    const doc = this.doc, idx = this.editing;
-    return {idx,id:doc.getBlock(idx)?.id,session:this._editSession,draft:this._draftRevision,docId:doc.getDocId?.(),
-      revision:doc.getRevision?.(),epoch:doc.getPartitionEpoch?.(),sequence:doc.getChangeSeq?.()};
-  };
-
-  Editor.prototype.isCurrentEdit = function (saved) {
-    const live = this.editVersion();
-    return Object.keys(live).every(key => live[key] === saved[key]);
-  };
-
-  Editor.prototype.snapshotEdit = function () {
-    const target = !this.composing && this.editTarget();
-    if (!target) return null;
-    const {idx,b,view,ta} = target;
-    const edit = this.readEdit(idx,b,view,ta,false,true);
-    return edit ? {...this.editVersion(),text:edit.emptyRich ? edit.oldRaw : edit.newRaw} : null;
-  };
-
-  Editor.prototype.commit = function (cancel) {
-    if (this.editing < 0) return true;
-    const target = (cancel || !this.composing) && this.editTarget();
-    if (!target) return false;
-    const {idx,b,el,view,ta} = target, wasRich = this.rich;
-    let oldRaw, applied, emptyRich;
-    try {
-      const edit = this.readEdit(idx,b,view,ta,cancel,false);
-      if (!edit) return false;
-      ({oldRaw,emptyRich} = edit);
-      const {newRaw} = edit;
-      if (!cancel && !this.changed) this.retainDraftRedo();
-      if (newRaw !== oldRaw && !emptyRich) {
-        applied = this.writeEditPlan({first:idx,raw:newRaw,apply:true},this.historyBeforeWrite(false)) >= 0;
-        if (!applied) return false;
-      }
-    } catch (e) {
-      this.ui.toast('暂时无法回写此区块，请继续编辑或使用源码模式。');
-      return false;
-    }
-
-    // The model may refresh and recycle the mounted node before returning.
-    this.hideCommentTip();
-    this.endEditSession(true);
-    try {
-      this.clearDocSelection(true);
-      this.scheduleContext();
-      if (applied && (this.viewport.getMountedElement(idx) !== el || !el.classList.contains('mf-editing'))) return true;
-      this.cleanupWidgets(el);
-      if (wasRich) {
-        if (!view) return true;
-        this.removeTableTools(view);
-        if (this.collapseAllComments) this.collapseAllComments(view);
-        view.removeAttribute('contenteditable');
-        if (!applied) {
-          view.innerHTML = b.empty ? '<p class="mf-p"><br></p>' : MF.renderBlock(this.doc.getLi(), b, this.ui.getRenderOpts(), 0);
-          if (emptyRich) el.classList.add('mf-empty-block');
-        }
-      } else if (ta && !applied) {
-        if (cancel) ta.value = rawBody(oldRaw);
-        if (view) {
-          view.innerHTML = MF.renderBlock(this.doc.getLi(), b, this.ui.getRenderOpts(), 0);
-          if (b.type === 'code' && b.lang === 'mermaid') this.viewport.renderMermaid(el, b, idx);
-        }
-      }
-      if (!applied) this.viewport.invalidate(idx);
-      return true;
-    } finally {
-      this.window.onDirtyChange();
-      this.window.resumeAutoSave();
     }
   };
 
@@ -483,6 +342,7 @@
   if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
     require('./source-format.js');
     require('./inline.js');
+    require('./editor-transaction.js');
     require('./editor-caret.js');
     require('./editor-events.js');
     require('./editor-markers.js');

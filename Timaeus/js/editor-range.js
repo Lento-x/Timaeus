@@ -313,7 +313,12 @@
     const wrap = MF.sourceFormat.listKinds.test(kind) &&
       startLine?.matches('blockquote > p,.mf-fn-body > p') && startLine.parentElement === endLine?.parentElement;
     const type = this.doc.getBlock(this.editing)?.type;
-    if (!wrap && (sel.isCollapsed || !/^(paragraph|heading|quote|list|footnote)$/.test(type))) return false;
+    const list = startLine?.closest('ul,ol');
+    // A marker belongs to its item, whether the text is selected or the
+    // caret is inside it. Lifting and reparenting keep their separate rules.
+    const inList = list && list === endLine?.closest('ul,ol');
+    const changeMarker = inList && (kind === 'olist' ? list.tagName === 'UL' : kind === 'list' && list.tagName === 'OL');
+    if (!wrap && ((sel.isCollapsed && !changeMarker) || !/^(paragraph|heading|quote|list|footnote)$/.test(type))) return false;
     if (partial || crossCell) {
       if (kind) return false;
       this.ui.toast('请在同一单元格或完整的行内对象内编辑。');
@@ -323,11 +328,8 @@
       if (kind || (!MF.editContent.objectEdge(view,range.startContainer,range.startOffset) &&
           !MF.editContent.objectEdge(view,range.endContainer,range.endOffset))) return false;
     }
-    const list = startLine?.closest('ul,ol');
-    if (!wrap && kind && !MF.inline.formats[kind] && list && list === endLine?.closest('ul,ol')) {
-      // Toggling a list lifts an item. A marker change only rewrites source.
-      const convert = kind === 'olist' ? list.tagName === 'UL' : kind === 'list' && list.tagName === 'OL';
-      if (!convert || !startLine.matches('li > p:first-of-type') || endLine.nextElementSibling) return false;
+    if (!wrap && kind && !MF.inline.formats[kind] && inList) {
+      if (!changeMarker || !startLine.matches('li > p:first-of-type') || endLine.nextElementSibling) return false;
     } else if (!wrap && sameLine) {
       // Within one inline owner keep its native editing context. Crossing
       // sibling styles needs the same two cuts as a paragraph join.

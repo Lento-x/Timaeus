@@ -437,12 +437,7 @@
         }
       }
     } else if (receipt.caret) {
-      try { app.editor.restoreStructuralCaret(receipt.caret); }
-      catch (error) {
-        // Retry only a position that failed before creating a new draft.
-        if (app.editor.isEditing()) throw error;
-        app.editor.restoreStructuralCaret(receipt.caret);
-      }
+      app.editor.restoreAfterWrite(() => app.editor.restoreStructuralCaret(receipt.caret));
     }
   }
 
@@ -450,7 +445,12 @@
     if (!receipt?.ok) return false;
     ++this._countsToken;
     // From here on the model is committed. A view error must not retry the edit.
-    this.syncDirty();
+    try { this.syncDirty(); }
+    catch (error) {
+      this.dirty = true;
+      console.error('Dirty state update failed',error);
+      this.toast('修改已保留，保存状态更新失败。请手动保存。','error');
+    }
     try {
       if (this.editor && this.editor.hasDocSelection()) this.editor.clearDocSelection(false);
       this._refreshEditedRange(receipt,scrollTop);

@@ -188,6 +188,7 @@
         forEachMounted: function (fn) { self.virt.forEachMounted(fn); },
         invalidate: function (idx) { self.virt.invalidate(idx); },
         invalidateAll: function () { self.virt.invalidateAll(); },
+        rebuild: () => self.virt.setDocument(self.li,self.doc.blocks,true),
         scrollToIndex: function (idx, align) { return self.virt.scrollToIndex(idx, align); },
         render: function (force, skipReanchor) { self.virt.render(force, skipReanchor); },
         isRendering: function () { return self.virt.isRendering(); },
