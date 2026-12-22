@@ -248,7 +248,7 @@
         } else {
           spans.push({raw,start:n.start,end:n.start,depth,edge:1,parent});
           const inner = raw + n.open.length;
-          const owner = {node:n,parent};
+          const owner = {node:n,parent,from:inner,to:end-n.close.length,literal:n.type === 'code'};
           if (n.children) visit(n.children,inner,depth + (n.type === 'both' ? 2 : 1),owner);
           else if (n.open) spans.push({raw:inner,start:n.start,end:n.end,depth:depth+1,parent:owner});
           spans.push({raw:end,start:n.end,end:n.end,depth,edge:-1,parent});
@@ -263,17 +263,40 @@
         (depth == null || s.depth === depth) &&
         !(bias > 0 && pos === s.end) && !(bias < 0 && pos === s.start));
     }
+    // A partial selection can edit the body of one wrapper in place.
+    // Use source containment, never equality of styles or destinations.
+    // A fully selected child travels with the selection.
+    function enclosure(a,b,markdown) {
+      if (a.pos >= b.pos) return null;
+      const left = locate(a.pos,a.affinity), right = locate(b.pos,b.affinity);
+      if (!left || !right) return null;
+      const end = right.raw + b.pos - right.start;
+      let shared = null;
+      for (let p = left.parent; p; p = p.parent) {
+        const n = p.node;
+        if (n.type === 'rawHtml' || n.type === 'atom') return null;
+        // An incoming link or note cannot live inside an existing label.
+        if (n.type === 'link' && markdown && !shared?.literal &&
+            MF.renderInline(markdown,opts) !== MF.renderInline(markdown,{...opts,inLink:true})) return null;
+        if (!shared && end <= p.to && (a.pos > n.start || b.pos < n.end)) shared = p;
+      }
+      return shared;
+    }
     // A structural cut keeps complete tokens. At the insertion end only,
     // a caret explicitly inside the last character retains its closing
     // markers (including a link destination) to the right of new text.
-    function cut(pos,affinity) {
+    function cut(pos,affinity,scope) {
+      if (scope && (pos === scope.node.start || pos === scope.node.end)) {
+        const raw = pos === scope.node.start ? scope.from : scope.to;
+        return {raw,open:'',close:'',literal:scope.literal};
+      }
       const stop = (affinity?.bias < 0 || affinity?.depth > 0) && locate(pos,affinity);
       const owner = stop?.parent?.node;
       const span = owner && owner.end === pos && owner.type !== 'atom' && owner.type !== 'rawHtml'
         ? stop : spans.find(s => s.start <= pos && pos <= s.end && s.parent?.node.end !== pos);
       if (!span) return null;
       let open = '', close = '';
-      for (let p = span.parent; p; p = p.parent) {
+      for (let p = span.parent; p && p !== scope; p = p.parent) {
         const n = p.node;
         // Code fences and link destinations travel with the surviving text.
         // The splice planner re-parses both fragments before committing.
@@ -288,7 +311,7 @@
     const length = nodes.at(-1)?.end ?? 0;
     return {
       length,
-      cut,
+      cut,enclosure,
       boundary(pos) {
         return pos === 0 || pos === length || MF.inline.graphemes.segment(plainText(nodes)).containing(pos)?.index === pos;
       },

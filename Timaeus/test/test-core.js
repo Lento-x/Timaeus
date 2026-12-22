@@ -139,6 +139,28 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
     eq('left cut retains its original destination or fence '+src,src.slice(0,cut?.raw)+cut?.close,left);
     eq('right cut retains its original destination or fence '+src,cut?.open+src.slice(cut?.raw),right);
   }
+  // Two cuts in one label share its original envelope. Equal URLs do
+  // not make separate source objects interchangeable.
+  for (const [src,start,end,body,inside] of [
+    ['甲[乙丙丁](a.md "题")戊',1,2,'乙丙丁'],
+    ['甲[乙丙丁](a.md "题")戊',1,2,null,false],
+    ['甲[乙丙丁](a.md "题")戊',1,4,null],
+    ['甲[乙丙丁](a.md "题")戊',3,4,'乙丙丁'],
+    ['[甲乙](a.md)丙[丁戊](a.md)',1,4,null],
+    ['[**甲乙**丙*丁戊*](a.md)',1,4,'**甲乙**丙*丁戊*'],
+    ['[**甲乙**丙*丁戊*](a.md)',0,2,'**甲乙**丙*丁戊*'],
+    ['[**甲乙**丙*丁戊*](a.md)',0,1,'甲乙'],
+    ['[<kbd>**甲乙**</kbd>丙](a.md)',0,1,null],
+    [BT+BT+'甲'+BT+'乙丙'+BT+BT,0,2,'甲'+BT+'乙丙']
+  ]) {
+    const m = MF.inlinePositions(src,opts);
+    const scope = m.enclosure({pos:start,affinity:{bias:inside === false ? -1 : 1}},{pos:end,affinity:{bias:-1}});
+    eq('shared body '+src+' '+start+'..'+end+' '+inside,scope ? src.slice(scope.from,scope.to) : null,body);
+    if (scope) {
+      const x = m.cut(start,undefined,scope), y = m.cut(end,undefined,scope);
+      eq('both source cuts lie inside the retained body '+src,scope.from <= x.raw && x.raw < y.raw && y.raw <= scope.to,true);
+    }
+  }
   eq('a link label cannot be substituted for the linked object',MF.inlinePositions('[甲乙](a.md)',opts).literal(0,1),null);
   eq('cut inside a note identifier is refused',MF.inlinePositions('[^甲乙]',{...opts,footnotes:true}).cut(1),null);
   eq('nested wrappers close inside out',MF.inlinePositions('**甲_乙丙_丁**',opts).cut(2).close,'_**');

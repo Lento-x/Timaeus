@@ -45,9 +45,9 @@
     return MF.sourceFormat.transformRuns(map,a.run,b.run,kind,opts);
   }
 
-  function sourceCut(point,insertion = false) {
+  function sourceCut(point,insertion = false,scope) {
     if (!point || !point.inline.boundary(point.pos)) return null;
-    const cut = point.inline.cut(point.pos,insertion ? point.affinity : undefined);
+    const cut = point.inline.cut(point.pos,insertion ? point.affinity : undefined,scope);
     const at = cut && point.run.toRaw(cut.raw);
     return at == null ? null : {...cut,at};
   }
@@ -119,13 +119,15 @@
   };
 
   function replaceRange({map,a,b,opts},action) {
-    const x = sourceCut(a,true), y = sourceCut(b);
+    const md = action.markdown, literal = action.text || '';
+    const single = !action.enter && !action.blocks && !/[\r\n]/.test(md ?? literal);
+    const scope = single && a.inline === b.inline ? a.inline.enclosure(a,b,md) : null;
+    const x = sourceCut(a,true,scope), y = sourceCut(b,false,scope);
     if (!x || !y) return null;
-    const left = a.run.src.slice(0,x.raw), right = y.open + b.run.src.slice(y.raw);
-    const md = action.markdown;
-    const literal = action.text || '';
-    const insert = md ?? (x.literal && !/[\r\n]/.test(literal) ? literal :
-      MF.escapeMarkdownText(literal,{...opts,notLineStart:!!left}));
+    const left = a.run.src.slice(scope?.from ?? 0,x.raw), suffix = b.run.src.slice(y.raw,scope?.to);
+    const right = y.open + suffix;
+    const insert = md ?? (x.literal && single ? literal :
+      MF.escapeMarkdownText(literal,{...opts,notLineStart:!!scope || !!left}));
     if (map === b.map && x.at > y.at) return null;
     const keep = MF.containers.sourceRange(map,x.at,map === b.map ? y.at : map.lines.text.length);
     const rest = map === b.map ? keep : MF.containers.sourceRange(b.map,0,y.at);
@@ -162,16 +164,17 @@
     }
     // Typed text inherits the retained style. Pasted Markdown brings its
     // own wrappers. Refuse joins which silently create another inline token.
-    const prefix = md == null ? left + insert + x.close : joinText(left+x.close,insert,false,opts);
+    const inherit = md == null || scope?.literal;
+    const prefix = inherit ? left + insert + x.close : joinText(left+x.close,insert,false,opts);
     if (prefix == null) return null;
-    const joined = joinText(prefix,right,false,opts);
+    const joined = scope?.literal ? prefix+right : joinText(prefix,right,false,opts);
     if (joined == null) return null;
-    const suffix = b.run.src.slice(y.raw);
     if (!joined.startsWith(left) || !joined.endsWith(suffix) || joined.length < left.length+suffix.length) return null;
     const middle = joined.slice(left.length,joined.length-suffix.length);
-    const caret = head.length + (md == null ? insert.length : Math.min(middle.length,prefix.length-left.length));
+    const caret = head.length + (inherit ? insert.length : Math.min(middle.length,prefix.length-left.length));
     const text = head + middle + tail + closing;
-    return {text,caret,expected:[joined],objects:objects.concat(rest.after)};
+    const expected = scope ? a.run.src.slice(0,scope.from) + joined + b.run.src.slice(scope.to) : joined;
+    return {text,caret,expected:[expected],objects:objects.concat(rest.after)};
   }
 
   // Enter can create a paragraph, and changing a marker can divide a list.
@@ -335,12 +338,15 @@
     if (!wrap && kind && !MF.inline.formats[kind] && inList) {
       if (!changeMarker || !startLine.matches('li > p:first-of-type') || endLine.nextElementSibling) return false;
     } else if (!wrap && sameLine) {
-      // Within one inline owner keep its native editing context. Crossing
-      // sibling styles needs the same two cuts as a paragraph join.
-      if ((kind && !MF.inline.formats[kind]) || range.commonAncestorContainer !== sameLine || action.blocks || info.cell ||
+      // A selection across sibling styles needs two source cuts even
+      // when the siblings are both in one link or underlined phrase.
+      const parent = range.commonAncestorContainer;
+      const siblings = !kind && (MF.inline.isWrapper(parent.tagName) ||
+        action.markdown && MF.inline.isWrapper(parent.parentElement?.tagName));
+      if ((kind && !MF.inline.formats[kind]) || (parent !== sameLine && !siblings) || action.blocks || info.cell ||
           info.protectedSource || info.literal || info.leftAtom || info.rightAtom) return false;
     }
-    const reverse = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
+    const reverse = MF.editContent.selectionReversed(sel,range);
     return readRange(this,{view,info,range,reverse});
   };
 
