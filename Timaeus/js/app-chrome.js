@@ -215,19 +215,62 @@
     }
   };
 
-  App.prototype.setMode = function (m) {
-    if (this.mode === m) return;
+  App.prototype.setMode = async function (m) {
+    if (this.mode === m || !this.dom.loading.classList.contains('hidden')) return;
     if (m === 'source' && !this.blocks.length) {
-      return this.newFile().then(ok => { if (ok && this.blocks.length) this.setMode(m); });
+      if (!await this.newFile() || !this.blocks.length) return;
     }
     const source = m === 'source';
-    const position = source ? this.editor.livePosition() : this.sourcePane.livePosition();
-    const anchor = this.editor.isEditing() ? this.editor.editing : this.virt.visibleRange().first;
-    if (!this.commitActiveEdit()) return;
-    this._displayMode(m,position,anchor);
+    let ticket, prepared, position;
+    try {
+      if (source) this.sourcePane ||= new MF.SourcePane(this);
+      if (source && MF.SourcePane.large(this.doc.totalSourceLines())) {
+        if (!this.commitActiveEdit({keepEditing:true})) return;
+        const session = MF.DocumentSession, version = session.sourceVersion(this);
+        ticket = ++this._openToken;
+        this.sourcePane.preparing = ticket;
+        const current = () => ticket === this._openToken && session.isSourceCurrent(this,version);
+        this.showLoading('正在准备源码…',0);
+        const steps = this.sourcePane.prepare(this.doc.serialize(),this.doc.li,true);
+        prepared = await MF.work.inSlices(steps,current,p => this.setLoadProgress(p));
+        if (!prepared || !current()) return;
+      }
+      // Capture the most recent selection only once the new view is ready.
+      position = source ? this.editor.livePosition() : this.sourcePane.livePosition();
+      const anchor = this.editor.isEditing() ? this.editor.editing : this.virt.visibleRange().first;
+      if (!this.commitActiveEdit()) return;
+      this._displayMode(m,position,anchor,prepared);
+    } catch (error) {
+      if (!source) throw error;
+      this._sourceFailed(error,position);
+    } finally {
+      if (ticket && ticket === this._openToken) this.hideLoading();
+      if (ticket && this.sourcePane?.preparing === ticket) {
+        if (this.mode === 'live') this._hideSource();
+        else this.sourcePane.preparing = null;
+      }
+    }
   };
 
-  App.prototype._displayMode = function (m,position,anchor) {
+  App.prototype._hideSource = function () {
+    this.sourcePane.preparing = null;
+    try { this.sourcePane.hide(); }
+    catch (error) {
+      // A failed swap can also prevent resetting to a blank document.
+      console.error('Could not reset source pane',error);
+      this.sourcePane = null;
+    }
+  };
+
+  // The model is authoritative after a commit, a book change or a replay.
+  // A broken view must never accept input for the previous version.
+  App.prototype._sourceFailed = function (error,position) {
+    console.error('Could not display source',error);
+    if (this.mode === 'source') this._displayMode('live',position);
+    this.toast('源码无法显示，文稿已保留，已返回正文。','error');
+  };
+
+  App.prototype._displayMode = function (m,position,anchor,prepared) {
     const source = m === 'source';
     this.editor.clearDocSelection(false);
     this.hideFloatingBar();
@@ -235,11 +278,10 @@
     document.body.classList.toggle('source-mode', source);
     this.dom.stMode.textContent = source ? '源码' : '实时';
     if (source) {
-      this.sourcePane ||= new MF.SourcePane(this);
-      this.sourcePane.load(this.doc.sourceLineOf(Math.max(0,anchor))-1,true,this.editor.sourcePosition(position));
+      this.sourcePane.load(this.doc.sourceLineOf(Math.max(0,anchor))-1,true,this.editor.sourcePosition(position),prepared);
       this.updateFormatButtons({});
     } else {
-      this.sourcePane.hide();
+      this._hideSource();
       // Source receipts have already updated the hidden live view. Keep
       // measured heights and mounted blocks when returning to the page.
       this.virt.render(true);
@@ -254,7 +296,7 @@
   App.prototype.toggleSource = function () {
     this.closeSettings();
     this.closeHelp();
-    this.setMode(this.mode === 'live' ? 'source' : 'live');
+    return this.setMode(this.mode === 'live' ? 'source' : 'live');
   };
 
   App.prototype.toggleFocusMode = function () {

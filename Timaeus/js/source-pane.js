@@ -57,7 +57,26 @@
     return parts.join('');
   }
 
+  const BATCH_LINES = 16384;
+  // Split on original LF boundaries (including CRLF). CodeMirror also
+  // recognises lone CRs, so check wrapping on the lines it will display.
+  function* splitSource(raw, index) {
+    const batches = [];
+    let wrap = true, bareCR = false;
+    const count = index?.count || 1;
+    for (let i = 0; i < count; i += BATCH_LINES) {
+      const part = index ? index.sliceLines(i,i+BATCH_LINES) : raw;
+      const lines = CodeMirror.splitLines(part);
+      batches.push(lines);
+      if (wrap && lines.some(line => line.length > 16000)) wrap = false;
+      bareCR ||= /\r(?!\n)/.test(part);
+      yield .25 * Math.min(i+BATCH_LINES,count)/count;
+    }
+    return {batches,wrap,bareCR,eol:raw.match(/\r\n?|\n/)?.[0] || '\n'};
+  }
+
   class SourcePane {
+    static large(lines) { return lines >= 2*BATCH_LINES; }
     constructor(app) {
       this.app = app;
       const root = document.getElementById('source-pane');
@@ -65,7 +84,7 @@
       this.marks = [];
       this.cm = CodeMirror(null, {
         dragDrop:false, mode:'markdown', lineNumbers:true, lineWrapping:true, styleActiveLine:true,
-        indentUnit:2, tabSize:4, viewportMargin:8, maxHighlightLength:5000,
+        indentUnit:2, tabSize:4, viewportMargin:8, maxHighlightLength:5000, workTime:8, workDelay:18,
         screenReaderLabel:'Markdown 源码', extraKeys:{
           Tab: cm => cm.somethingSelected() ? cm.indentSelection('add') : cm.replaceSelection('  '),
           'Ctrl-]': cm => cm.indentSelection('add'),
@@ -141,9 +160,13 @@
         }
         cm.changeGeneration(true);
       });
-      new ResizeObserver(() => {
-        if (this.active && (root.clientWidth !== this.width || root.clientHeight !== this.height)) this.layout();
-      }).observe(root);
+      this.resizeObserver = new ResizeObserver(() => {
+        if (this.active && this.resized) this.layout();
+      });
+    }
+
+    get resized() {
+      return this.root.clientWidth !== this.width || this.root.clientHeight !== this.height;
     }
 
     layout(opening = false) {
@@ -225,36 +248,77 @@
         cm.cursorCoords(null,'local');
       });
     }
-    load(line = 0, focus = false, position) {
+    attach(wrap) {
+      const wrapper = this.cm.getWrapperElement();
+      if (wrapper.isConnected) this.releaseDocument();
+      else this.root.append(wrapper);
+      this.root.classList.remove('hidden');
+      this.cm.setOption('lineWrapping',wrap);
+      this.layout(true);
+      this.resizeObserver.observe(this.root);
+    }
+    // The live page owns focus until the last batch. Reuse its idle source
+    // pane to measure each batch once. When another book is already being
+    // edited in source, leave that pane alone and build a detached Doc.
+    *prepare(raw, index, attached = false) {
+      yield 0;
+      if (index && index.text !== raw) index = new MF.LineIndex(raw);
+      const {batches,...info} = yield* splitSource(raw,index);
+      if (!index) return {...info,doc:new CodeMirror.Doc(batches[0],'markdown')};
       const cm = this.cm;
+      if (attached) {
+        this.root.style.visibility = 'hidden';
+        this.attach(info.wrap);
+      }
+      const doc = attached ? cm.getDoc() : new CodeMirror.Doc('','markdown');
+      for (let i = 0; i < batches.length; i++) {
+        const append = () => {
+          // A non-final batch owns its newline and ends with an empty line.
+          doc.replaceRange(batches[i],{line:doc.lastLine(),ch:0});
+          doc.setCursor(0,0,{scroll:false});
+          doc.clearHistory();
+        };
+        if (attached) cm.operation(append);
+        else append();
+        batches[i] = null;
+        yield .25 + .75 * (i+1)/batches.length;
+      }
+      return {...info,doc};
+    }
+    load(line = 0, focus = false, position, prepared) {
+      const cm = this.cm;
+      const ready = prepared?.doc === cm.getDoc();
       this.loading = true;
       try {
-        const raw = this.app.doc.serialize();
-        this.eol = raw.match(/\r\n?|\n/)?.[0] || '\n';
-        this.bareCR = /\r(?!\n)/.test(raw);
-        // Check for very long lines (e.g. data URIs) on the same lines that
-        // CodeMirror will display. Don't split a whole book twice.
-        const lines = CodeMirror.splitLines(raw);
-        const wrapper = cm.getWrapperElement();
-        if (wrapper.isConnected) this.releaseDocument();
-        else this.root.append(wrapper);
-        this.root.classList.remove('hidden');
-        cm.setOption('lineWrapping', !lines.some(line => line.length > 16000));
-        cm.swapDoc(new CodeMirror.Doc(lines, 'markdown'));
-        this.reset();
+        const data = prepared || MF.work.finish(this.prepare(this.app.doc.serialize()));
+        this.eol = data.eol;
+        this.bareCR = data.bareCR;
+        if (!ready) this.attach(data.wrap);
+        else if (this.resized) this.layout(true);
+        if (this.bareCR) position = null;
+        this.root.style.visibility = '';
+        // A first layout at the head of a book is wasted when the reader
+        // is halfway through it. Give CodeMirror both changes together.
+        cm.operation(() => {
+          if (!ready) cm.swapDoc(data.doc);
+          this.reset();
+          if (position) this.restorePosition({...position,y:null});
+          else this.goto(line,false);
+        });
       } finally { this.loading = false; }
-      this.layout(true);
-      if (position && !this.bareCR) {
-        this.restorePosition(position);
-        if (focus) cm.focus();
-      } else this.goto(line,focus);
-      this.reading = !position || this.bareCR || !!position.reading;
+      if (position?.y != null) this.align(cm.getCursor(),position.y);
+      if (focus) cm.focus();
+      this.reading = !position || !!position.reading;
     }
     hide() {
-      this.releaseDocument();
-      this.root.classList.add('hidden');
-      // Detaching the input also releases Chromium's native editing history.
-      this.cm.getWrapperElement().remove();
+      this.resizeObserver.disconnect();
+      try { this.releaseDocument(); }
+      finally {
+        this.root.style.visibility = '';
+        this.root.classList.add('hidden');
+        // Detaching the input also releases Chromium's native editing history.
+        this.cm.getWrapperElement().remove();
+      }
     }
     goto(line, focus = true, ch = 0) {
       const cm = this.cm;
@@ -280,7 +344,8 @@
       if (caret.bottom > top && caret.top < top + clientHeight) {
         // The top margin of the first line and the position of a line in
         // a short document are dictated by the source pane's own padding.
-        const fixed = height <= clientHeight || (this.reading && !top && !cm.getCursor().line);
+        const fixed = height <= clientHeight ||
+          (!top && !cm.getCursor().line && Math.abs(caret.top-cm.heightAtLine(0,'local')) < 1);
         const y = fixed ? undefined : caret.top-top;
         return {...bookmark(cm),y,reading:this.reading};
       }

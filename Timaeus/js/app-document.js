@@ -139,8 +139,13 @@
           : MF.lex(text,syntax);
         if (result && current()) {
           const steps = prepareDocument(this,syntax,result,text);
-          prepared = large ? await MF.work.inSlices(steps,current,p => this.setLoadProgress(.68+.32*p))
+          const pane = this.sourcePane?.active && MF.SourcePane.large(result.li.count) && this.sourcePane;
+          prepared = large || pane ? await MF.work.inSlices(steps,current,p => this.setLoadProgress(.68+(pane ? .16 : .32)*p))
             : MF.work.finish(steps);
+          if (prepared && pane) {
+            prepared.source = await MF.work.inSlices(pane.prepare(text,result.li),current,p => this.setLoadProgress(.84+.16*p));
+            if (!prepared.source) prepared = null;
+          }
         }
         if (ticket !== this._openToken || !checkOpenSource(this,source)) return false;
         if (syntax === this.doc.syntax) break;
@@ -174,11 +179,9 @@
       if (doc.assetBase) this._imageBases.add(doc.assetBase);
       this.baseUrl = baseUrl;
       this._savedRevision = this.doc.revision;
-      if (this.sourcePane?.active) this.sourcePane.load(0,true);
       this.syncDirty();
       if (this.finder) this.finder.onDocumentReset();
       this.editor.lastIndex = -1;
-      this._lastOpenMs = performance.now() - t0;
       this._folded?.clear();
       this.outlineQuery = '';
       if (this.dom.outlineFilter) this.dom.outlineFilter.value = '';
@@ -187,10 +190,15 @@
       if (headings) this.openDocumentSidebar(headings);
       this.virt.setScrollTop(0);
       this.virt.setDocument(this.li, this.doc.blocks, true,heights);
+      if (this.sourcePane?.active) {
+        try { this.sourcePane.load(0,true,null,prepared.source); }
+        catch (error) { this._sourceFailed(error); }
+      }
       this.reopenPage();
       this.dom.welcome.classList.add('hidden');
       if (text) this.focusReader();
       this.buildOutline(headings);
+      this._lastOpenMs = performance.now() - t0;
       this.updateStatus(true);
       this.updateTitle();
       this.refreshRecent();
@@ -448,12 +456,7 @@
       catch (error) {
         console.error('Source synchronization failed',error);
         try { pane.load(0,true,app.editor.sourcePosition(receipt.caret)); }
-        catch (reloadError) {
-          // Never ask an out-of-date pane for the current text or cursor.
-          console.error('Source reload failed',reloadError);
-          app._displayMode('live',receipt.caret);
-          app.toast('修改已保留，源码无法刷新，已返回正文。','error');
-        }
+        catch (reloadError) { app._sourceFailed(reloadError,receipt.caret); }
       }
     } else if (receipt.caret) {
       app.editor.restoreAfterWrite(() => app.editor.restoreStructuralCaret(receipt.caret));
