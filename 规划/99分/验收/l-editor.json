@@ -1,0 +1,1519 @@
+{
+ "note": "Windows, 120 Hz at 200%, 1207 x 763 CSS. Both released and extracted executables, fresh private process and original test modules. Identical CDP key and mouse events. Input.imeSetComposition used in the IME-specific group, not physical input. Reported checks include UI, structure, source, disk and history. Overlap with the main smoke suite. Numbers are paired cases, not defect rates.",
+ "adaptation": "The original firstChild in the plain edge case was size 1 for v3.6.0. Its exception is not a failed assertion. Replayed this group on both with a text node lookup by complete line before setBaseAndExtent, keeping all original check conditions. Both original runs reported separately.",
+ "groups": {
+  "paragraph-keys": {
+   "total": 138,
+   "before": 138,
+   "after": 138,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  },
+  "format-boundaries": {
+   "total": 23,
+   "before": 23,
+   "after": 23,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  },
+  "boat-range": {
+   "total": 65,
+   "before": 61,
+   "after": 65,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  },
+  "cross-range": {
+   "total": 42,
+   "before": 42,
+   "after": 42,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  },
+  "source-history": {
+   "total": 15,
+   "before": 15,
+   "after": 15,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  },
+  "ime-ranges": {
+   "total": 35,
+   "before": 16,
+   "after": 35,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  },
+  "formula-safety": {
+   "total": 8,
+   "before": 0,
+   "after": 8,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  },
+  "code-spans": {
+   "total": 33,
+   "before": 1,
+   "after": 33,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  },
+  "inline-range": {
+   "total": 93,
+   "before": 93,
+   "after": 93,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  },
+  "commit-boundaries": {
+   "total": 9,
+   "before": 9,
+   "after": 9,
+   "regressed": 0,
+   "initial": {
+    "active": true,
+    "size": [
+     1207,
+     763
+    ],
+    "dpr": 2
+   }
+  }
+ },
+ "differences": [
+  [
+   "boat-range",
+   "boat line block + 中, reverse undo and redo",
+   false,
+   true
+  ],
+  [
+   "boat-range",
+   "boat line block single undo and new branch",
+   false,
+   true
+  ],
+  [
+   "boat-range",
+   "boat line olist + 中, reverse undo and redo",
+   false,
+   true
+  ],
+  [
+   "boat-range",
+   "boat line olist single undo and new branch",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "IME suspends formatting without moving the selection, start=true",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "changing a plain text edge to an IME selection, start=true",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "IME suspends formatting without moving the selection, start=false",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "changing a plain text edge to an IME selection, start=false",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "IME starts on stable inline text **轻舟** @0",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "IME starts on stable inline text **轻舟** @1",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "IME starts on stable inline text [轻舟](./江.md \"记\") @2",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "IME starts on stable inline text [**轻舟**](./江.md) @0",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "IME starts on stable inline text **[轻舟](./江.md)** @2",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "IME starts on stable inline text ***轻舟*** @0",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "checked rejected IME leaves no partial DOM or new history",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "two cells rejected IME leaves no partial DOM or new history",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "link selected direct input respects source limits",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "link IME and next character use the same cut, then undo and redo",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "whole bold selected direct input respects source limits",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "whole bold IME and next character use the same cut, then undo and redo",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "two styles selected direct input respects source limits",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "two styles IME and next character use the same cut, then undo and redo",
+   false,
+   true
+  ],
+  [
+   "ime-ranges",
+   "nested lists rejected IME leaves no partial DOM or new history",
+   false,
+   true
+  ],
+  [
+   "formula-safety",
+   "formula unfinished survives editing a neighbour, undo, redo, BOM save and reopen",
+   false,
+   true
+  ],
+  [
+   "formula-safety",
+   "formula dollars survives editing a neighbour, undo, redo, BOM save and reopen",
+   false,
+   true
+  ],
+  [
+   "formula-safety",
+   "formula escaped survives editing a neighbour, undo, redo, BOM save and reopen",
+   false,
+   true
+  ],
+  [
+   "formula-safety",
+   "formula nested survives editing a neighbour, undo, redo, BOM save and reopen",
+   false,
+   true
+  ],
+  [
+   "formula-safety",
+   "formula table survives editing a neighbour, undo, redo, BOM save and reopen",
+   false,
+   true
+  ],
+  [
+   "formula-safety",
+   "inline error shows its position, repairs as one formula and resumes after it",
+   false,
+   true
+  ],
+  [
+   "formula-safety",
+   "block error points to the second line, updates while typing and cancels without a rewrite",
+   false,
+   true
+  ],
+  [
+   "formula-safety",
+   "find visits each formula in reading order and returns to ordinary prose",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code pad",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code pad",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code left",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code left",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code right",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code right",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code ticks",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code ticks",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code long",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code long",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code tab",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code tab",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code fold",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code fold",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "explicitly delete the folded break fold Delete",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "explicitly delete the folded break fold Backspace",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code indent",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code indent",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "explicitly delete the folded break indent Delete",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "explicitly delete the folded break indent Backspace",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code quote",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code quote",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "explicitly delete the folded break quote Delete",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "explicitly delete the folded break quote Backspace",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code mixed",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code mixed",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code edges",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code edges",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "a neighbouring edit preserves inline code link",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "two edits and exact BOM save/reopen in code link",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "explicitly delete the folded break link Delete",
+   false,
+   true
+  ],
+  [
+   "code-spans",
+   "explicitly delete the folded break link Backspace",
+   false,
+   true
+  ]
+ ],
+ "before": 398,
+ "after": 461,
+ "denominator": 461,
+ "boat": [
+  {
+   "name": "boat copied inline payload",
+   "ok": true
+  },
+  {
+   "name": "boat line type + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat line type single undo and new branch",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat line Delete + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat line Delete single undo and new branch",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat line Backspace + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat line Backspace single undo and new branch",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat line Enter + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat line Enter single undo and new branch",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat line paste + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat line paste single undo and new branch",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat line block + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat line block single undo and new branch",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat line olist + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat line olist single undo and new branch",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat line source + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat line source single undo and new branch",
+   "ok": true,
+   "range": [
+    0,
+    34,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat quote type + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat quote type single undo and new branch",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat quote Delete + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat quote Delete single undo and new branch",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat quote Backspace + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat quote Backspace single undo and new branch",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat quote Enter + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat quote Enter single undo and new branch",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat quote paste + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat quote paste single undo and new branch",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat quote block + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat quote block single undo and new branch",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat quote olist + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat quote olist single undo and new branch",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat quote source + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat quote source single undo and new branch",
+   "ok": true,
+   "range": [
+    3,
+    9,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat chapter type + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat chapter type single undo and new branch",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat chapter Delete + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat chapter Delete single undo and new branch",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat chapter Backspace + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat chapter Backspace single undo and new branch",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat chapter Enter + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat chapter Enter single undo and new branch",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat chapter paste + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat chapter paste single undo and new branch",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat chapter block + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat chapter block single undo and new branch",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat chapter olist + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat chapter olist single undo and new branch",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat chapter source + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    true,
+    true
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat chapter source single undo and new branch",
+   "ok": true,
+   "range": [
+    5,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat far type + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    false,
+    false
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat far type single undo and new branch",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat far Delete + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    false,
+    false
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat far Delete single undo and new branch",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat far Backspace + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    false,
+    false
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat far Backspace single undo and new branch",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat far Enter + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    false,
+    false
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat far Enter single undo and new branch",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat far paste + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    false,
+    false
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat far paste single undo and new branch",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat far block + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    false,
+    false
+   ],
+   "focus": "P",
+   "grouped": false
+  },
+  {
+   "name": "boat far block single undo and new branch",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat far olist + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    false,
+    false
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat far olist single undo and new branch",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ]
+  },
+  {
+   "name": "boat far source + 中, reverse undo and redo",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ],
+   "mounted": [
+    false,
+    false
+   ],
+   "focus": "STRONG",
+   "grouped": false
+  },
+  {
+   "name": "boat far source single undo and new branch",
+   "ok": true,
+   "range": [
+    337,
+    7,
+    0,
+    11
+   ]
+  }
+ ],
+ "originalIme": {
+  "before": "IndexSizeError: Failed to execute 'setBaseAndExtent' on 'Selection': The offset 4 is larger than the node's length (1).",
+  "after": 35
+ },
+ "formulas": [
+  [
+   [
+    "formula unfinished survives editing a neighbour, undo, redo, BOM save and reopen",
+    false
+   ],
+   [
+    "formula dollars survives editing a neighbour, undo, redo, BOM save and reopen",
+    false
+   ],
+   [
+    "formula escaped survives editing a neighbour, undo, redo, BOM save and reopen",
+    true
+   ],
+   [
+    "formula nested survives editing a neighbour, undo, redo, BOM save and reopen",
+    false
+   ],
+   [
+    "formula table survives editing a neighbour, undo, redo, BOM save and reopen",
+    false
+   ]
+  ],
+  [
+   [
+    "formula unfinished survives editing a neighbour, undo, redo, BOM save and reopen",
+    true
+   ],
+   [
+    "formula dollars survives editing a neighbour, undo, redo, BOM save and reopen",
+    true
+   ],
+   [
+    "formula escaped survives editing a neighbour, undo, redo, BOM save and reopen",
+    true
+   ],
+   [
+    "formula nested survives editing a neighbour, undo, redo, BOM save and reopen",
+    true
+   ],
+   [
+    "formula table survives editing a neighbour, undo, redo, BOM save and reopen",
+    true
+   ]
+  ]
+ ],
+ "codeBytes": [
+  [
+   [
+    "two edits and exact BOM save/reopen in code pad",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code left",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code right",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code ticks",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code long",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code tab",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code fold",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code indent",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code quote",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code mixed",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code edges",
+    false
+   ],
+   [
+    "two edits and exact BOM save/reopen in code link",
+    false
+   ]
+  ],
+  [
+   [
+    "two edits and exact BOM save/reopen in code pad",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code left",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code right",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code ticks",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code long",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code tab",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code fold",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code indent",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code quote",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code mixed",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code edges",
+    true
+   ],
+   [
+    "two edits and exact BOM save/reopen in code link",
+    true
+   ]
+  ]
+ ]
+}
