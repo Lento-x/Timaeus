@@ -17,6 +17,7 @@
   'use strict';
 
   var MF = global.MF || (global.MF = {});
+  if (typeof module !== 'undefined' && module.exports) require('./work.js');
 
   /* ====================================================================== *
    * Line index - offset table instead of an array of line strings

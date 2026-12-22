@@ -1014,7 +1014,10 @@
   App.prototype.copySelectionText = async function (format) {
     const markdown = format === 'markdown';
     const cm = this.sourcePane?.active && this.sourcePane.cm, editor = this.editor;
-    if (cm || !editor.copyDocSelectionDirect(false,format)) {
+    const copying = !cm && editor.copyDocSelectionDirect(false,format);
+    if (copying) {
+      if (!await copying) return false;
+    } else {
       const text = cm ? cm.getSelection() || (markdown ? cm.getLine(cm.getCursor().line) : null)
         : editor.textForCopy(format);
       if (text == null) { this.toast('请先选中要复制的文字'); return false; }

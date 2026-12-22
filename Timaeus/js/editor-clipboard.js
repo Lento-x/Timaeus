@@ -182,6 +182,10 @@
   };
 
   Editor.prototype.extractDocSelectionPayload = function (bounds, format) {
+    return MF.work.finish(selectionPayload.call(this,bounds,format));
+  };
+
+  function* selectionPayload(bounds, format) {
     bounds = bounds || this.getDocSelectionBounds();
     if (!bounds) return null;
     const first = bounds.start.blockIdx, last = bounds.end.blockIdx;
@@ -199,7 +203,7 @@
     // contained in one block has at most one such fragment.
     const size = i => MF.blockCharLen(li,this.doc.getBlock(i));
     const edges = (left ? size(first) : 0) + (right ? size(last) : 0);
-    const full = this.doc.clipboardBlocks(from,to,clip,edges);
+    const full = yield* this.doc.clipboardSteps(from,to,clip,edges);
     const edge = idx => {
       const b = this.doc.getBlock(idx), raw = MF.blockText(li,b);
       let start = idx === first ? bounds.start.charOffset : 0;
@@ -246,11 +250,11 @@
     const markdown = md.join('');
     const whitespace = wantText && !text.length && !markdown.trim();
     return {text:source || whitespace ? markdown : text.join('\n\n'),html:html.join('\n'),markdown};
-  };
+  }
 
-  Editor.prototype.writeDocClipboard = function (e, bounds, format) {
+  Editor.prototype.writeDocClipboard = function (e, bounds, format, prepared) {
     if (!e.clipboardData || !bounds) return false;
-    const payload = this.extractDocSelectionPayload(bounds,format);
+    const payload = prepared || this.extractDocSelectionPayload(bounds,format);
     if (format) return writePayload(e,{text:payload[format]});
     const {start,end} = bounds;
     const block = start.blockIdx !== end.blockIdx || (start.charOffset === 0 && end.charOffset === Infinity &&
@@ -273,8 +277,9 @@
     }
     var copied = false;
     function copy(e) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
       copied = write(e);
-      if (copied) e.stopImmediatePropagation();
     }
     document.addEventListener('copy', copy, true);
     try {
@@ -290,13 +295,86 @@
     return copied;
   }
 
+  function largeCopy(bounds,format) {
+    return format !== 'markdown' && bounds && bounds.end.blockIdx-bounds.start.blockIdx >= 8192;
+  }
+
+  // The clipboard event itself is synchronous. Prepare large copies without
+  // touching it, then write every format together in one native copy. A cut
+  // always writes and deletes in the original event, never in a continuation.
+  async function prepareCopy(editor,bounds,format,send) {
+    const {ui,_docSel:selection} = editor, version = editor.editVersion();
+    editor._copyJob?.abort();
+    const controller = editor._copyJob = new AbortController(), {signal} = controller;
+    const cancel = () => controller.abort();
+    const current = () => !signal.aborted && !editor.composing && editor._docSel === selection &&
+      editor.isCurrentEdit(version) && editor.canUseDocSelection() && editor.sameDocSelection(bounds);
+    const steps = selectionPayload.call(editor,bounds,format);
+    let copied = false;
+    const fail = () => {
+      cancel();
+      ui.toast('未能复制，请检查剪贴板后重试。','error');
+    };
+    const publish = payload => {
+      if (!current()) return;
+      cancel();
+      copied = send(payload);
+      if (!copied) fail();
+      else if (!format) ui.toast('已复制');
+    };
+    // A following shortcut can consume the clipboard immediately. Finish the
+    // same iterator before Chromium dispatches the default action.
+    function nextInput(e) {
+      if (!current() || e.isComposing) return;
+      if (e.key === 'Escape') {
+        cancel();
+        ui.toast('复制已取消');
+      } else {
+        const command = e.ctrlKey || e.metaKey;
+        if (command && /^[cx]$/i.test(e.key)) return cancel();
+        try { publish(MF.work.finish(steps)); }
+        catch (_) { fail(); }
+        const paste = (command && e.key?.toLowerCase() === 'v') || (e.shiftKey && e.key === 'Insert');
+        if (copied || !paste) return;
+      }
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }
+    try {
+      const capture = {signal,capture:true};
+      window.addEventListener('keydown',nextInput,capture);
+      window.addEventListener('pointerdown',nextInput,capture);
+      window.addEventListener('blur',cancel,{signal});
+      window.addEventListener('copy',cancel,capture);
+      window.addEventListener('cut',cancel,capture);
+      window.addEventListener('paste',e => {
+        // A native paste without a preceding key already has the old data.
+        if (!current()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        ui.toast('复制尚未完成，请稍后粘贴。');
+      },capture);
+      ui.toast('正在复制所选文字，按 Esc 取消。');
+      await MF.work.inSlices(steps,current,null,publish);
+    } catch (_) {
+      fail();
+    } finally {
+      cancel();
+      if (editor._copyJob === controller) editor._copyJob = null;
+    }
+    return copied;
+  }
+
   Editor.prototype.copyDocSelectionDirect = function (cut, format) {
     const bounds = this.activeDocSelectionBounds();
     if (!bounds) return false;
-    const hidden = global.getSelection().isCollapsed;
-    const copied = copyDirect(e => this.writeDocClipboard(e,bounds,format));
-    if (hidden) this.syncDocSelectionVisual();
-    return copied && (!cut || this.deleteContentSelection());
+    const send = payload => {
+      const hidden = global.getSelection().isCollapsed;
+      const copied = copyDirect(e => this.writeDocClipboard(e,bounds,format,payload));
+      if (hidden) this.syncDocSelectionVisual();
+      return copied && (!cut || this.deleteContentSelection());
+    };
+    return !cut && largeCopy(bounds,format) ? prepareCopy(this,bounds,format,send) : send();
   };
 
   // Explicit text copies must not expose HTML or our internal paste formats.
@@ -336,7 +414,12 @@
   };
 
   Editor.prototype.onCopy = function (e) {
-    if (this.writeDocClipboard(e, this.activeDocSelectionBounds())) return;
+    const bounds = this.activeDocSelectionBounds();
+    if (largeCopy(bounds)) {
+      e.preventDefault();
+      return this.copyDocSelectionDirect(false);
+    }
+    if (this.writeDocClipboard(e,bounds)) return;
     var range = this.activeClipboardRange();
     if (range) this.writeCleanClipboard(e, range);
   };

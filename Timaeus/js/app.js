@@ -154,7 +154,7 @@
         getLi: function () { return self.li; },
         getPartitionEpoch: function () { return self.doc.partitionEpoch; },
         sourceLineOf: function (idx) { return self.doc.sourceLineOf(idx); },
-        clipboardBlocks: (from,to,opts,edges) => MF.clipboardBlocks(self.doc,from,to,opts,edges),
+        clipboardSteps: (from,to,opts,edges) => MF.clipboardSteps(self.doc,from,to,opts,edges),
         preferredEol: idx => self.doc.preferredEol(idx),
         indexAtLine: function (line) { return self.doc.sourceLines.indexAt(Math.max(0,line-1)); },
         blockCount: function () { return self.doc.blockCount(); },
@@ -482,7 +482,9 @@
       case 'ctxCopy':
         var cut = act === 'ctxCut';
         if (this.mode === 'source') this.sourcePane.cm.focus();
-        if (this.editor.activeDocSelectionBounds() && global.getSelection().isCollapsed) return this.editor.copyDocSelectionDirect(cut);
+        if (this.editor.activeDocSelectionBounds() && (!cut || global.getSelection().isCollapsed)) {
+          return this.editor.copyDocSelectionDirect(cut);
+        }
         document.execCommand(cut ? 'cut' : 'copy');
         return true;
       case 'ctxPaste':

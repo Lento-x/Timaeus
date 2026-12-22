@@ -17,7 +17,7 @@ const LOCKED_FILE = 'resources/app/nested/deep/状态.dat';
 // Keep the entry fixture independent from the packager's required-file list.
 const ENTRY_SCRIPTS = [
   'node_modules/katex/dist/katex.min.js',
-  'js/lexer.js', 'js/inline.js', 'js/highlighter.js', 'js/containers.js', 'js/block-syntax.js', 'js/render.js',
+  'js/work.js', 'js/lexer.js', 'js/inline.js', 'js/highlighter.js', 'js/containers.js', 'js/block-syntax.js', 'js/render.js',
   'js/height-map.js', 'js/virtualizer.js', 'js/document-model.js', 'js/edit-content.js', 'js/serializer.js',
   'js/editor.js', 'js/editor-transaction.js', 'js/editor-caret.js', 'js/editor-events.js', 'js/editor-markers.js', 'js/editor-delimiters.js', 'js/editor-input.js',
   'js/editor-html.js', 'js/editor-context.js', 'js/editor-keys.js', 'js/editor-range.js',

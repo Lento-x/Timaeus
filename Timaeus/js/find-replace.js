@@ -21,26 +21,6 @@
   var SYNC_BLOCK_LIMIT = 2500;
   const CHUNK_BLOCKS = 512;
 
-  // Publish the first slice promptly, then do as much work as fits in
-  // about one frame at 120 Hz. Let input and painting run between slices.
-  async function inSlices(steps, current, progress, finish) {
-    let first = true;
-    while (current()) {
-      const until = performance.now() + 7;
-      let step;
-      do {
-        step = steps.next();
-        if (step.done) return finish(step.value);
-      } while (!first && performance.now() < until);
-      first = false;
-      progress(step.value);
-      // A chain of priority continuations can starve input and rendering
-      // in Electron even when no individual task exceeds our budget.
-      await new Promise(resolve => setTimeout(resolve,0));
-    }
-    return null;
-  }
-
   function isSameDocument(doc, docId, epoch) {
     return doc.getDocId() === docId && doc.getPartitionEpoch() === epoch;
   }
@@ -884,7 +864,7 @@
         if (i+CHUNK_BLOCKS < size) yield;
       }
     }
-    this._search.pending = inSlices(scan(), () => isCurrent() && (!self.dom.findInput || self.dom.findInput.value === query), () => {
+    this._search.pending = MF.work.inSlices(scan(), () => isCurrent() && (!self.dom.findInput || self.dom.findInput.value === query), () => {
       self.updateUI(false);
       self.paintHighlights();
     },finish);
@@ -1367,7 +1347,6 @@
     }
   };
 
-  FindReplace.inSlices = inSlices;
   // Expose pure helpers for unit testing
   FindReplace.compileMatcher = compileMatcher;
   FindReplace.findInText = findInText;

@@ -536,7 +536,7 @@
     const source = sourceVersion(this), {mode,_openToken:open} = this;
     const current = () => job.current() && this.mode === mode && this._openToken === open &&
       !this._transitioning && !this._modalResolve && !this.editor.isEditing() && isSourceCurrent(this,source);
-    return MF.FindReplace.inSlices(this.doc.batchReplaceSteps(replace),current,job.progress,finish);
+    return MF.work.inSlices(this.doc.batchReplaceSteps(replace),current,job.progress,finish);
   };
 
 

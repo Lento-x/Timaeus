@@ -393,6 +393,13 @@
     }
 
     const mfMd = cd.getData(TIMAEUS_MARKDOWN) || '', mfInlineMd = cd.getData(TIMAEUS_INLINE_MARKDOWN) || '';
+    // Windows can advertise a format but return no data while another
+    // reader has the clipboard open. Our own source entries are never empty.
+    if (!mfMd && !mfInlineMd && (cd.types?.includes(TIMAEUS_MARKDOWN) || cd.types?.includes(TIMAEUS_INLINE_MARKDOWN))) {
+      e.preventDefault();
+      this.ui.toast('未读到剪贴板里的 Markdown，原文已保留。请再粘贴一次。','error');
+      return;
+    }
     const plain = (cd.getData('text/plain') || '').replace(/\r\n?/g,'\n');
     const html = cd.getData('text/html') || '';
     if (!mfMd && !mfInlineMd && !plain && !html) { e.preventDefault(); return; }

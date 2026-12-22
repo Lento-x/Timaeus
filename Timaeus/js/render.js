@@ -634,7 +634,7 @@
 
   // Whole blocks already have exact source ranges. Keep the walk inside
   // the renderer so a single copy doesn't create a proxy for every object.
-  function clipboardBlocks(doc, from, to, opts, edges) {
+  function* clipboardSteps(doc, from, to, opts, edges) {
     const markdown = doc.serialize(from,Math.max(0,to-from));
     if (!opts) return {markdown};
     const withHtml = !opts.forPlainText && markdown.length + edges <= 4 * 1024 * 1024;
@@ -644,6 +644,7 @@
     // sections. Keep only the last example per kind during this one copy.
     const recent = withHtml ? null : Object.create(null);
     for (let idx = from; idx < to; idx++) {
+      if (idx > from && (idx-from)%256 === 0) yield (idx-from)/(to-from);
       const b = doc.getBlock(idx);
       if (b.empty || b.type === 'blank' || b.type === 'refdef') continue;
       const raw = recent && MF.blockText(doc.li,b);
@@ -679,7 +680,8 @@
   MF.codeBody = codeBody;
   MF.renderBlock = renderBlock;
   MF.blockToPlainText = blockToPlainText;
-  MF.clipboardBlocks = clipboardBlocks;
+  MF.clipboardSteps = clipboardSteps;
+  MF.clipboardBlocks = (...args) => MF.work.finish(clipboardSteps(...args));
   MF.renderDocument = renderDocument;
   MF.renderLines = renderLines;
   MF.formatDataSize = dataSize;
