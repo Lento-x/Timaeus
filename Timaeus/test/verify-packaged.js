@@ -114,23 +114,26 @@ async function runChecks(send, shot, document) {
   fs.writeFileSync(shot, image);
   console.log('SHOT_BYTES ' + image.length);
   const sourceCheck = await send('Runtime.evaluate', {
-    expression: '(' + (() => {
+    expression: '(' + (async () => {
       const a = window.__app, start = performance.now();
-      a.setMode('source');
+      await a.setMode('source');
+      if (a.mode !== 'source') throw Error('Source preparation failed');
       const cm = a.sourcePane.cm, lines = cm.lineCount(), mid = Math.floor(lines/2);
       const openMs = Math.round(performance.now() - start);
       a.sourcePane.goto(mid);
       const at = cm.indexFromPos({line:mid,ch:0}), before = cm.getValue();
+      if (before !== a.originalText.replace(/\r\n?/g,'\n')) throw Error('Source is incomplete before editing');
       cm.replaceSelection('检查\n\n');
       const raw = a.serialize().replace(/\r\n/g,'\n');
       const changed = raw === before.slice(0,at) + '检查\n\n' + before.slice(at);
       const nodes = cm.getWrapperElement().querySelectorAll('.CodeMirror-line').length;
       a.undo();
       const restored = cm.getValue() === before;
-      a.setMode('live');
-      return {openMs,lines,nodes,changed,restored,roundTrip:a.serialize() === a.originalText};
-    }).toString() + ')()', returnByValue:true
+      await a.setMode('live');
+      return {openMs,lines,nodes,changed,restored,roundTrip:a.mode === 'live' && a.serialize() === a.originalText};
+    }).toString() + ')()', awaitPromise:true, returnByValue:true
   });
+  if (sourceCheck.exceptionDetails) throw Error(sourceCheck.exceptionDetails.exception?.description || 'Source check failed');
   const source = sourceCheck.result.value;
   console.log('PACKAGED_SOURCE ' + JSON.stringify(source));
   if (!source || !source.changed || !source.restored || !source.roundTrip || !source.nodes || source.nodes >= 200) return 12;
@@ -210,12 +213,13 @@ async function runChecks(send, shot, document) {
       if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || expression);
       return result.result.value;
     },
+    sendChars: text => send('Input.insertText',{text}),
     async sendKey(key, mods = []) {
-      const code = {Enter:13,End:35,Home:36,Delete:46,Backspace:8,Z:90}[key];
+      const code = {Enter:13,End:35,Home:36,Delete:46,Backspace:8,Y:89,Z:90}[key];
       const modifiers = (mods.includes('control') ? 2 : 0) | (mods.includes('shift') ? 8 : 0);
       for (const type of ['keyDown','keyUp']) {
         await send('Input.dispatchKeyEvent', {
-          type,key,code:key === 'Z' ? 'KeyZ' : key,modifiers,
+          type,key,code:key.length === 1 ? 'Key' + key : key,modifiers,
           windowsVirtualKeyCode:code,nativeVirtualKeyCode:code,
           ...(type === 'keyDown' && key === 'Enter' ? {text:'\r'} : {})
         });
@@ -262,14 +266,14 @@ async function runChecks(send, shot, document) {
     const liveCaret = clean?.textContent.replace(/\u200b/g, '') === '乙' && view === document.activeElement &&
       view.contains(sel.anchorNode) && sel.isCollapsed && sel.anchorOffset === 0 &&
       !(sel.anchorNode.parentElement && sel.anchorNode.parentElement.closest('.mf-delimiter'));
-    a.setMode('source');
+    await a.setMode('source');
     const cm = a.sourcePane.cm;
     clickHeading();
     const sourceCaret = cm.hasFocus() && cm.getCursor().line === 2 && cm.getCursor().ch === 3;
     const styled = getComputedStyle(cm.getWrapperElement()).position === 'relative' && cm.hasFocus();
     cm.setSelection({line:0,ch:3},{line:4,ch:0});
     cm.replaceSelection('\n\n');
-    a.setMode('live');
+    await a.setMode('live');
     return {folded,liveCaret,sourceCaret,styled,raw:a.serialize()};
   }).toString() + ')()');
   flow.rec('continuous source editor and outline', pane.folded === 1 && pane.liveCaret && pane.sourceCaret && pane.styled && pane.raw === '# 甲\n\n正文',pane);
@@ -279,6 +283,8 @@ async function runChecks(send, shot, document) {
   await require('./code-editing')(flow);
   await require('./content-boundaries')(flow);
   await require('./editing-phases')(flow);
+  await require('./block-paste')(flow);
+  await require('./save-transfer')(flow);
   for (const [source, pos, expected] of [
     ['~~~\nabc\n~~~', 0, '~~~\n\nXabc\n~~~'],
     ['~~~\nabc\n~~~', 1, '~~~\na\nXbc\n~~~'],
