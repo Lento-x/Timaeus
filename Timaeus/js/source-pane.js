@@ -131,6 +131,10 @@
         this.pasteImage(image);
       });
       const input = cm.getInputField();
+      // CodeMirror puts a zero-height wrapper at the top of the visible line.
+      // Keep Chromium from scrolling the IME anchor up inside that wrapper.
+      input.parentElement.style.overflow = 'clip';
+      input.style.bottom = '-1lh';
       input.addEventListener('compositionstart', () => {
         if (this.composing || !this.active) return;
         cm.changeGeneration(true);

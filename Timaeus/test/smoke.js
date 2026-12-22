@@ -530,6 +530,7 @@ async function runSmoke() {
     await readingCases();
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./source-history.js')({run,rec,sendKey,sendChars,win,wait});
+    await require('./source-ime.js')({run,rec,sendKey,win,wait});
     await require('./source-prepare.js')({run,rec,sendKey,sendChars,win,wait,dir:SHOTS});
     await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./transaction-faults.js')({run,rec,sendKey,sendChars,wait});
