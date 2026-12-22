@@ -250,10 +250,11 @@
    * ====================================================================== */
   var uid = 1;
 
-  // A null raw value refers to the original lines. Only headings need
-  // level and text. Rendered nodes and measured heights live in the viewport.
+  // A null raw value refers to the original lines. Keep the same record for
+  // headings, paragraphs and separators. Adding level and text only to headings
+  // slowed full serialization after an edit (see bench:edit, serializeMs).
   function mkBlock(type, start, end, extra) {
-    const block = { id: uid++, type, start, end, raw: null };
+    const block = { id: uid++, type, start, end, raw: null, level: 0, text: null };
     return extra ? Object.assign(block, extra) : block;
   }
 
