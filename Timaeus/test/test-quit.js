@@ -25,10 +25,14 @@ function page(sender, ipcMain) {
   return require('./desktop-page')({ document, window, events, clearTimeout() {} }, sender, ipcMain.emit.bind(ipcMain));
 }
 
-async function boot(t) {
+async function boot(t, switches = new Map()) {
   const ipcMain = new EventEmitter();
   let manager, focused, exited = 0;
   const app = Object.assign(new EventEmitter(), {
+    commandLine: {
+      getSwitchValue: key => switches.get(key) || '',
+      appendSwitch: (key, value) => switches.set(key, value)
+    },
     isReady: () => true, whenReady: async () => {}, requestSingleInstanceLock: () => true,
     getPath: () => '.', quit() {
       let prevented = false;
@@ -109,6 +113,17 @@ async function boot(t) {
     }
   };
 }
+
+test('Windows UI Automation retains other browser options and honours explicit choices', async t => {
+  for (const [enabled, disabled] of [['', ''], ['Another', 'Other'], ['UiaProvider,Another', ''], ['Another', 'Other,UiaProvider']]) {
+    const flags = new Map([['enable-features', enabled], ['disable-features', disabled]]);
+    await boot(t, flags);
+    const offer = process.platform === 'win32' && !enabled.includes('UiaProvider') && !disabled.includes('UiaProvider');
+    assert.equal(flags.get('enable-features'), offer ? [enabled, 'UiaProvider'].filter(Boolean).join(',') : enabled);
+    assert.equal(flags.get('disable-features'), disabled);
+    assert.equal(flags.has('force-renderer-accessibility'), false);
+  }
+});
 
 function renderer(dirty = false) {
   const prompt = deferred();

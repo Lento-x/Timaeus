@@ -476,6 +476,10 @@ async function runSmoke() {
     await require('./source-objects.js')({run,rec,sendKey,sendChars});
     await require('./authoring.js')({run,rec,sendKey,sendChars,win,wait,dir:SHOTS});
   }
+  if (process.env.TIMAEUS_SMOKE_UIA === '1') {
+    await require('./windows-access')({run,rec,sendKey,win});
+    return finishSmoke();
+  }
   if (process.env.TIMAEUS_SMOKE_ARTICLE === '1') {
     await articleCases();
     return finishSmoke();

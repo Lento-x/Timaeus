@@ -83,6 +83,7 @@ class MockWindow extends EventEmitter {
 const screen = { getDisplayMatching: () => null };
 function bootMain(userData, menu) {
   app.getPath = () => userData;
+  app.commandLine = { getSwitchValue: () => '', appendSwitch() {} };
   const electron = {
     app, dialog, BrowserWindow: MockWindow,
     ipcMain: {

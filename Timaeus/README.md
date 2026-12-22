@@ -143,6 +143,10 @@ HTML、PDF 和打印取用执行命令时已确认的稿件。此后继续写下
 
 修改键盘行为后，在 `test/paragraph-keys.js` 中同时验证源码、撤销、重做和后续输入的位置。开发版和打包版共用这组用例。
 
+在可见的 Windows 桌面上，把 `$env:TIMAEUS_SMOKE_UIA='1'` 设好再运行 `npm.cmd run smoke`，结束后用 `Remove-Item Env:TIMAEUS_SMOKE_UIA` 清除。测试从当前进程的窗口句柄和临时文稿标题核对身份，用系统的 UI Automation 控件查找“轻舟”、换到第二处、替换和撤销。无需开启朗读。这个检查只覆盖系统能取得的名称、位置和操作。实际读屏仍需另验。
+
+Windows 版为当前 Electron 开启 [Chromium 原生 UI Automation 接口](https://chromium.googlesource.com/chromium/src/+/main/docs/accessibility/browser/uiautomation.md)。保留系统按需启用辅助功能的机制。遇到旧辅助工具的兼容问题，可先退出程序，再用 `Timaeus.exe --disable-features=UiaProvider` 对照，重新正常启动即可恢复。升级 Electron 时应重跑本项和输入法检查，核对能否移除这个启动选项。
+
 测试输入法时，`TIMAEUS_SMOKE_COMPOSITION=1` 可复查候选开始之后的编辑规则。首键还需实际输入法复核。新建临时稿“一叶轻舟过江南。”，从阅读状态向左拖选“轻舟”，立即用微软拼音输入 `zhong`，选择“中”。正文应为“一叶中过江南。”。撤销后选区仍由右向左。另从原稿重做一次，反选后先按 `Ctrl+/`，组字时检查候选中的首字母，确认后保存并重开。不要在第一次确认前先练习取消，因为第二次输入可能表现不同。
 
 再用新窗口打开含 `> - 江心的**轻舟**靠岸。` 的临时稿，第一下就点在“轻”和“舟”之间。用微软拼音输入 `zhong` 选“中”，再写“文”。保存的原文应为 `> - 江心的**轻中文舟**靠岸。`，不能漏掉首字母或只留下空格。把粗体换成 `[轻舟](./江.md "记")`，点在“舟”的右半边重试，确认两个新字都在方括号里，地址和标题仍原样。

@@ -16,6 +16,17 @@ const { registerHandlers, getRecent, clearRecent, writeProfileJson } = require('
 const commands = require('../js/commands');
 const { createQuitCoordinator } = require('./quit-coordinator');
 
+// Give Windows UI Automation clients a native provider when requested.
+// Leave accessibility tree activation and explicit feature choices to Chromium.
+if (process.platform === 'win32') {
+  const flags = app.commandLine;
+  const enabled = flags.getSwitchValue('enable-features');
+  const disabled = flags.getSwitchValue('disable-features');
+  if (![enabled, disabled].some(list => /(?:^|,)UiaProvider(?:$|[,<:])/.test(list))) {
+    flags.appendSwitch('enable-features', enabled ? enabled + ',UiaProvider' : 'UiaProvider');
+  }
+}
+
 const windows = new Set();
 const desktop = require('./desktop-ipc').createDesktopIPC(ipcMain, w => getMeta(w).rendererEpoch);
 const windowMeta = new WeakMap();
