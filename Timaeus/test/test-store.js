@@ -6,7 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createDocumentStore } = require('../electron/document-store');
 const publication = require('../electron/publication');
-const { decodeText, encodeText, inspectText } = require('../electron/text-codec');
+const { decodeText, encodeText, inspectText, describeEol } = require('../electron/text-codec');
 
 async function fixture(t, data) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'timaeus-store-'));
@@ -21,6 +21,16 @@ test('save checks the same encoding and invalid bytes as preview without returni
     const bytes = Buffer.from(hex, 'hex');
     const { encoding, bom, lossy } = decodeText(bytes).format;
     assert.deepEqual(inspectText(bytes), { encoding, bom, lossy });
+  }
+});
+
+test('line endings are counted as whole pairs with ties settled by the first occurrence', () => {
+  for (const [sample,dominantEol,mixedEol] of [
+    ['',null,false],['甲\u2028乙',null,false],['\r\n\r\n','\r\n',false],['甲\r乙\r','\r',false],['\n\n','\n',false],
+    ['\r\r\n','\r',true],['\r\n\r','\r\n',true],['\n\r\n','\n',true],['\r\n\n','\r\n',true],
+    ['甲\n乙\r丙\r','\r',true],['甲\r\n乙\n丙\n','\n',true],['甲\r\n'.repeat(90000)+'\n','\r\n',true]
+  ]) {
+    assert.deepEqual(describeEol(sample),{dominantEol,mixedEol});
   }
 });
 

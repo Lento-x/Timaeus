@@ -9,6 +9,12 @@ const boms = {
 };
 
 function describeEol(text) {
+  // Uniform manuscripts need no match allocation or counters per line.
+  // A bare CR or LF among CRLF pairs still requires the full histogram.
+  if (!text.includes('\r')) return { dominantEol: text.includes('\n') ? '\n' : null, mixedEol: false };
+  if (!text.includes('\n')) return { dominantEol: '\r', mixedEol: false };
+  if (!/\r(?!\n)|(?<!\r)\n/.test(text)) return { dominantEol: '\r\n', mixedEol: false };
+
   const counts = new Map();
   const breaks = /\r\n|\n|\r/g;
   let match;
