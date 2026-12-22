@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
-  const {DOC_SELECTION_SKIP,SELECTION_ATOM,restoreSelectionPoints,objectEdge,selectionPoint} = MF.editContent;
+  const {DOC_SELECTION_SKIP,SELECTION_ATOM,selectionReversed,restoreSelectionPoints,objectEdge,selectionPoint} = MF.editContent;
   const {RICH_FIXED_CONTENT} = MF.editSession;
   const {sourceSliceOffset} = MF.blockSyntax;
 
@@ -100,7 +100,7 @@
     const start = this.docPointFromDom(r.startContainer, r.startOffset);
     const end = r.collapsed ? start : this.docPointFromDom(r.endContainer, r.endOffset);
     if (!start || !end) return null;
-    return {start,end,reversed:!r.collapsed && sel.anchorNode === r.endContainer && sel.anchorOffset === r.endOffset};
+    return {start,end,reversed:selectionReversed(sel,r)};
   };
 
   Editor.prototype.resolveDocPoint = function (x, y) {
@@ -577,7 +577,7 @@
       }
       const point = charOffset => ({blockId:b.id,blockIdx:h.idx,charOffset});
       const whole = {start:point(0),end:point(Infinity),
-        reversed:sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset};
+        reversed:selectionReversed(sel,range)};
       return this.transact({first:h.idx,bounds:whole,
         write:history => this.doc.convertBlockToEmptyParagraph(h.idx,history) ? h.idx : -1},
         idx => this.enter(idx,{atStart:true}));
@@ -596,7 +596,7 @@
       return {blockIdx:hit.idx,blockId:block.id,charOffset:start ? 0 : Infinity};
     };
     const start = point(hits[0],true), end = point(hits.at(-1),false);
-    const reversed = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset;
+    const reversed = selectionReversed(sel,range);
     return !!(start && end && this.editDocumentRange({start,end,reversed},{}));
   };
 
@@ -725,7 +725,6 @@
       var self = this;
       setTimeout(function () { self._shiftClicked = false; }, 0);
     }
-    this.suppressMarkers = false;
     this._dragOrigin = null;
     this._dragLastPoint = null;
     this.stopDragScroll();
@@ -750,16 +749,7 @@
       if (sel && sel.rangeCount && !sel.isCollapsed) {
         var hits = this.contentSelectionBlocks(sel.getRangeAt(0));
         if (hits.length === 1 && this.isRichBlock(this.doc.getBlock(hits[0].idx))) {
-          var hit = hits[0];
-          var aNode = sel.anchorNode, aOff = sel.anchorOffset, fNode = sel.focusNode, fOff = sel.focusOffset;
-          var savedR = hit.range.cloneRange();
-          this.suppressMarkers = true;
-          this.enter(hit.idx, { range: savedR });
-          var liveView = this.activeView();
-          if (liveView && sel.setBaseAndExtent && aNode && fNode && liveView.contains(aNode) && liveView.contains(fNode)) {
-            try { sel.setBaseAndExtent(aNode, aOff, fNode, fOff); } catch (_) {}
-          }
-          this.suppressMarkers = false;
+          this.enter(hits[0].idx, {range:hits[0].range});
         }
       }
     }

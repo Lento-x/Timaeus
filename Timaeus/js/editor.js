@@ -31,7 +31,6 @@
     this.downY = 0;
     this.dragged = false;
     this.mouseSelecting = false;
-    this.suppressMarkers = false;
     this._activeCell = null;
     this._floatingTableBar = null;
     this._floatingTableWrap = null;
@@ -110,11 +109,10 @@
     this.lastIndex = idx;
     this.rich = this.isRichBlock(b);
 
+    const view = this.rich && el.querySelector('.mf-view');
     if (this.rich) {
-      var view = el.querySelector('.mf-view');
       if (!view) { this.endEditSession(); return; }
       el.classList.add('mf-editing', 'mf-rich-editing');
-      view.contentEditable = 'true';
       view.spellcheck = false;
       if (b.type === 'list') this.prepareListGaps(view);
       var fixed = view.querySelectorAll(RICH_FIXED_CONTENT);
@@ -134,18 +132,9 @@
       this.prepareQuoteMarkers(view);
       if (view.querySelector('table')) this.prepareTableTools(view);
       MF.snapshotRichSource(view,b,this.doc.getLi(),this.ui.getRenderOpts());
-      if (opts.focus !== false) {
-        try { view.focus({ preventScroll: true }); } catch (e) { view.focus(); }
-        if (opts.placeCaret) {
-          opts.placeCaret(view);
-        } else if (opts.caretOffset != null) {
-          this.placeCaretAtTextOffset(view, opts.caretOffset);
-        } else if (!this.restoreRange(view, range)) {
-          this.placeCaret(view, !!opts.atStart);
-        }
-      }
+      if (opts.focus !== false) this.placeInitialSelection(view,range,opts);
+      view.contentEditable = 'true';
       this.syncEmptyBlockState(idx, view);
-      this.startRichHistory(idx,view);
     } else {
       var raw = this.doc.getBlockText(b);
       var ta = el.querySelector('.mf-src');
@@ -191,8 +180,12 @@
       if (!el.classList.contains('mf-refdef-widget-editing')) this.startFieldHistory(idx,el,ta);
     }
     this.viewport.invalidate(idx);
-    this.ui.updateChrome();
     this.updateContext();
+    if (view) {
+      if (opts.focus !== false) this.focusRichView(view);
+      this.startRichHistory(idx,view);
+    }
+    this.ui.updateChrome();
     this.updateFloatingTableTools();
   };
 

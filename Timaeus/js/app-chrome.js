@@ -744,7 +744,7 @@
     this.updateChrome();
   };
 
-  App.prototype.updateFormatButtons = function (context) {
+  App.prototype.updateFormatButtons = function (context = this.formatContext) {
     this.formatContext = context || {};
     const opts = this.renderOpts();
     const state = {canIndent:false,canOutdent:false,...this.formatContext};

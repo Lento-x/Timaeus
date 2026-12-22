@@ -156,6 +156,27 @@
     }
   };
 
+  // Place the reading selection while the view cannot take focus. A
+  // programmatic selection inside an editable host would focus it early.
+  Editor.prototype.placeInitialSelection = function (view, range, opts) {
+    if (opts.placeCaret) opts.placeCaret(view);
+    else if (opts.caretOffset != null) this.placeCaretAtTextOffset(view,opts.caretOffset);
+    else if (!this.restoreRange(view,range)) this.placeCaret(view,!!opts.atStart);
+  };
+
+  // Windows IME reads the surrounding text on focus. Reveal markers first,
+  // then hand it a clean host and restore the exact endpoints and direction.
+  Editor.prototype.focusRichView = function (view) {
+    const sel = global.getSelection();
+    const {anchorNode,anchorOffset,focusNode,focusOffset} = sel;
+    const inside = view.contains(anchorNode) && view.contains(focusNode);
+    const caret = inside && sel.isCollapsed ? MF.editContent.linkCaretOffset(anchorNode,anchorOffset) : null;
+    if (inside) sel.removeAllRanges();
+    try { view.focus({preventScroll:true}); } catch (_) { view.focus(); }
+    if (caret != null) sel.collapse(anchorNode,caret);
+    else if (inside) MF.editContent.restoreSelectionPoints(sel,anchorNode,anchorOffset,focusNode,focusOffset);
+  };
+
   Editor.prototype.restoreRange = function (view, range) {
     if (!range || !view.contains(range.commonAncestorContainer)) return false;
     if (range.collapsed && range.startContainer.nodeType === 1 && range.startOffset === 0) {
@@ -180,7 +201,11 @@
       }
     }
     var sel = global.getSelection();
-    sel.removeAllRanges(); sel.addRange(range);
+    if (MF.editContent.selectionReversed(sel,range) && sel.setBaseAndExtent) {
+      sel.setBaseAndExtent(range.endContainer,range.endOffset,range.startContainer,range.startOffset);
+    } else {
+      sel.removeAllRanges(); sel.addRange(range);
+    }
     return true;
   };
 
@@ -216,9 +241,10 @@
   };
 
   // The caret belongs after editor chrome and before any placeholder BR.
-  // Reuse a body text node for paragraph edits. Navigation from a wrapper
-  // keeps a neutral insertion point outside any styled inline element.
-  function placeAtEdge(target,atStart,reuseText) {
+  // A real text edge needs no extra node. A temporary pad next to it
+  // can leave the IME on the wrong text when the selection moves.
+  // Empty blocks and styled edges still need a neutral insertion point.
+  function placeAtEdge(target,atStart,afterPad) {
     const sel = global.getSelection();
     if (!sel || !target) return;
     let ref = null;
@@ -240,13 +266,13 @@
         ref = target.lastChild;
       }
       const text = atStart ? ref : target.lastChild;
-      if (reuseText && text?.nodeType === 3) {
+      if (text?.nodeType === 3) {
         sel.collapse(text,atStart ? 0 : text.length);
         return;
       }
     }
     const caret = target.insertBefore(document.createTextNode('\u200b'),ref);
-    sel.collapse(caret,reuseText || !empty && !atStart ? 1 : 0);
+    sel.collapse(caret,afterPad || !empty && !atStart ? 1 : 0);
   }
 
   function createQuoteMarker(text) {

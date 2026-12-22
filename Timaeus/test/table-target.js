@@ -50,6 +50,22 @@ module.exports=async function({run,rec,sendChars,sendKey,shot,wait}){
     },menu);await wait(65);
   };
   const undo=()=>sendKey('Z',['control']);
+  await open('| 地点 | 尺读数 |\n| --- | ---: |\n| 西桥 | 二尺 |',0,1);
+  const position=await call(()=>{
+    const e=__app.editor,view=e.activeView(),cell=view.querySelector('td'),bar=view.querySelector('.mf-table-tools');
+    const prefix=()=>{
+      const r=new Range();
+      r.selectNodeContents(view);
+      r.setEndBefore(cell);
+      return r.toString();
+    };
+    const before=prefix();
+    e.focusCell(cell,true);
+    return {before,after:prefix(),where:bar.querySelector('.mf-tbl-pos').textContent,
+      above:bar.getBoundingClientRect().bottom<=view.querySelector('table').getBoundingClientRect().top+1};
+  });
+  rec('changing the table tool labels leaves the IME text before the cell stable',
+    position.before===position.after&&position.where==='第 2 行 · 第 1 列'&&position.above,position);
   const one=['| 渡口 |','| --- |','| 石桥 |'];
   for(const [name,nl,first,last] of [['only','\n','',''],['between','\r\n','上文。\r\n\r\n','\r\n\r\n下文。  \n'],['last','\n','上文。\n\n','']]){
     const raw=first+one.join(nl)+last;

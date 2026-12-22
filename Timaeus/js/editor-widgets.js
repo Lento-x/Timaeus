@@ -32,7 +32,9 @@
         bar.className = 'mf-table-tools';
         bar.contentEditable = 'false';
         bar.innerHTML = tableToolsMarkup();
-        wrap.insertBefore(bar, wrap.firstChild);
+        // Keep changing row and column labels out of the text before
+        // the active cell. Windows IMEs use that text to locate a range.
+        wrap.append(bar);
       }
       this.syncTableToolState(wrap);
     }

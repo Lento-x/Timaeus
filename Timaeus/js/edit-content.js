@@ -90,14 +90,23 @@
     return node.nodeType === 1 || (node.nodeType === 3 && node.nodeValue.replace(/\u200b/g, '').trim() !== '');
   }
 
-  function restoreSelectionPoints(sel, aNode, aOff, fNode, fOff) {
-    // Chromium types outside an anchor at its last DOM position. A
-    // non-serialized caret pad keeps a restored insertion inside the label.
-    if (aNode === fNode && aOff === fOff && aNode.nodeType === 3 && aOff === aNode.length &&
-        !aNode.nextSibling && aNode.parentElement?.closest('a.mf-link')?.isContentEditable) {
-      if (aNode.data === '\u200b') aOff = fOff = 0;
-      else aNode.after(document.createTextNode('\u200b'));
+  function selectionReversed(sel, range) {
+    return !sel.isCollapsed && !range.collapsed && sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset;
+  }
+
+  // Chromium types outside an anchor at its last DOM position. Keep
+  // insertion inside the label for both restored and freshly clicked carets.
+  function linkCaretOffset(node,offset) {
+    if (node.nodeType === 3 && offset === node.length && !node.nextSibling &&
+        node.parentElement?.closest('a.mf-link')?.isContentEditable) {
+      if (node.data === '\u200b') return 0;
+      node.after(document.createTextNode('\u200b'));
     }
+    return offset;
+  }
+
+  function restoreSelectionPoints(sel, aNode, aOff, fNode, fOff) {
+    if (aNode === fNode && aOff === fOff) aOff = fOff = linkCaretOffset(aNode,aOff);
     if (sel.setBaseAndExtent) {
       sel.setBaseAndExtent(aNode, aOff, fNode, fOff);
       return;
@@ -424,6 +433,6 @@
   MF.editContent = Object.freeze({makeTask,charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,textAffinity,besidePoint,
     objectEdge,selectionPoint,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,emptyMathExit,explicitBreak,terminalBreak,fragmentVisibleText,
-    RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,restoreSelectionPoints,wrapInlineRunsInParagraphs,
+    RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,selectionReversed,linkCaretOffset,restoreSelectionPoints,wrapInlineRunsInParagraphs,
     visibleTextLength,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
 })(typeof window !== 'undefined' ? window : globalThis);

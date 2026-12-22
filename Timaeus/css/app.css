@@ -419,7 +419,8 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-table tbody tr:nth-child(even){background:var(--table-stripe,color-mix(in srgb,var(--fg) 5.5%,transparent))}
 .mf-table td:focus,.mf-table th:focus{outline:none}
 .mf-table-tools{display:flex;align-items:center;flex-wrap:wrap;gap:3px;padding:4px 8px;background:var(--panel);border-bottom:1px solid var(--border);font-family:var(--ui-font);font-size:11px;user-select:none}
-.mf-table-wrap>.mf-table-tools{position:sticky;left:0}
+.mf-table-wrap:has(>.mf-table-tools){display:flex;flex-direction:column}
+.mf-table-wrap>.mf-table-tools{order:-1;position:sticky;left:0}
 .mf-table-tools-ghost{visibility:hidden;pointer-events:none}
 .mf-table-tools-float.at-bottom{anchor-name:--table-tools}
 #editor-wrap:has(#table-tools-float.at-bottom:not(.hidden)) + #toast{bottom:calc(anchor(--table-tools top,44px) + 8px)}

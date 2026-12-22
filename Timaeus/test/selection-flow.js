@@ -144,6 +144,39 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,win,wai
   };
   await variant('IME directly over reverse selection',raw,compose,replaced.replace('粗中','粗中¦')+note);
 
+  // A native IME reads the selection at focus, before the first keydown.
+  // CDP composition alone cannot reproduce the loss of "z" in "zhong".
+  for (const reverse of [false,true]) {
+    const line = '一叶轻舟过江南。';
+    const [left,right,y] = await call(async line => {
+      const a = __app;
+      await a.openText(line,'江面.md',null);
+      await new Promise(requestAnimationFrame);
+      const view = a.virt.getMountedElement(0).querySelector('.mf-view');
+      view.addEventListener('focus',()=>{view.dataset.focusRange = getSelection().toString()},{once:true});
+      const r = new Range(), n = view.querySelector('p').firstChild;
+      r.setStart(n,2);r.setEnd(n,4);
+      const rect = r.getBoundingClientRect();
+      return [rect.left,rect.right,rect.top+rect.height/2].map(Math.round);
+    },line);
+    await sendMouseDrag(reverse?right:left,y,reverse?left:right,y,true);
+    const before = await state();
+    const atFocus = await call(()=>__app.editor.activeView()?.dataset.focusRange);
+    await compose();
+    const after = await state();
+    await sendChars('文');
+    const next = await state();
+    await undo();await undo();
+    const back = await state();
+    await redo();
+    const again = await state();
+    const original = x => x.focus && x.reverse === reverse && x.selection === '轻舟' && x.md === line;
+    rec('reading drag hands a fresh selection to IME and undo, reverse='+reverse,
+      atFocus === '' && original(before) && after.md === '一叶中过江南。' && after.i === 3 &&
+      next.md === '一叶中文过江南。' && original(back) && again.md === after.md,
+      {atFocus,before,after,next,back,again});
+  }
+
   for (const [name,middle] of [
     ['checked task','> - [X] 第二项'],['table','>\n> | 列 |\n> | --- |\n> | 值 |'],
     ['fence','>\n> ~~~js\n> let a = 1\n> ~~~']

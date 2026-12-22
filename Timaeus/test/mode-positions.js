@@ -21,6 +21,11 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
       }
       getSelection().setBaseAndExtent(r,1,l,2);
     }});
+    document.addEventListener('focus',function observe(event){
+      if(!event.target.closest('#source-pane'))return;
+      document.removeEventListener('focus',observe,true);
+      event.target.dataset.inputAtFocus=a.sourcePane.cm.getSelection();
+    },true);
     return {text:getSelection().toString(),y:getSelection().getRangeAt(0).getBoundingClientRect().top};
   },file);
   const live = () => call(() => {
@@ -31,7 +36,9 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
   await toggle();
   const before = await call(() => {
     const cm = window.__app.sourcePane.cm;
-    const result = {anchor:cm.getCursor('anchor'),head:cm.getCursor('head'),text:cm.getSelection()};
+    const input=cm.getInputField();
+    const result = {anchor:cm.getCursor('anchor'),head:cm.getCursor('head'),text:cm.getSelection(),
+      focused:cm.hasFocus(),atFocus:input.dataset.inputAtFocus,selected:input.value.slice(input.selectionStart,input.selectionEnd)};
     const i = cm.getLine(2).indexOf('**');
     cm.operation(() => {
       for (const ch of [i+4,i]) cm.replaceRange('~~',{line:2,ch},{line:2,ch:ch+2});
@@ -40,6 +47,8 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
     return result;
   });
   const changed = selected.replaceAll('**','~~');
+  rec('Ctrl+/ focuses the source input before transferring the reverse selection to the IME',
+    before.focused && before.atFocus==='' && before.selected===selected,before);
   rec('reverse quote list range enters source at both endpoints',before.text === selected &&
     before.anchor.line === 2 && before.anchor.ch === 6+selected.length &&
     before.head.line === 2 && before.head.ch === 6 && before.after === changed,{start,before});

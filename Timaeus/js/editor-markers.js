@@ -772,10 +772,11 @@
 
   Editor.prototype.updateInlineMarkers = function (view,marked) {
     this.syncMarkerState();
+    const active = view && this.rich && this.activeView() === view;
     const keep = [];
     for (const group of this._inlineMarkerGroups || []) {
       const {owner} = group;
-      if (view?.contentEditable === 'true' && marked.includes(owner)) {
+      if (active && marked.includes(owner)) {
         keep.push(group);
         continue;
       }
@@ -792,7 +793,7 @@
       }
       for (const el of root.querySelectorAll('.mf-delimiter')) if (!alive.has(el)) el.remove();
     }
-    if (view?.contentEditable !== 'true') return;
+    if (!active) return;
     for (const owner of marked) if (!this.inlineMarkerGroupFor(owner)) this.createInlineMarkers(owner);
   };
 

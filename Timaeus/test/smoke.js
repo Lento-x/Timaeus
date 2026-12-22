@@ -480,9 +480,12 @@ async function runSmoke() {
     await articleCases();
     return finishSmoke();
   }
-  if (process.env.TIMAEUS_SMOKE_COMPOSITION === '1') {
+  async function compositionCases() {
     await require('./composition.js')({run,rec,sendKey,sendChars,win,wait});
     await require('./ime-ranges.js')({run,rec,sendKey,sendChars,win,wait});
+  }
+  if (process.env.TIMAEUS_SMOKE_COMPOSITION === '1') {
+    await compositionCases();
     return finishSmoke();
   }
   const toolbarCases = () => require('./toolbar-layout')({run,rec,sendKey,sendChars,sendMouseClick,wait,win,shot});
@@ -534,7 +537,7 @@ async function runSmoke() {
   }
   async function editingCases() {
     await articleCases();
-    await require('./composition.js')({run,rec,sendKey,sendChars,win,wait});
+    await compositionCases();
     await inlineCases();
     await objectCases();
     await crossCases();

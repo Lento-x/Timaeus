@@ -14,13 +14,41 @@
     return e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
   }
 
+  // At the start of a style Blink inserts into the preceding text node.
+  // The first keystroke can precede the selectionchange animation frame.
+  // Expose the same opening marker the editor would have shown on that frame.
+  function prepareRichInput(editor,view,type) {
+    const sel = global.getSelection(), node = sel?.focusNode;
+    if (sel?.isCollapsed && view.contains(node) && (!type || type.startsWith('insert'))) {
+      if (!sel.focusOffset) {
+        const owner = node.nodeType === 1 ? node : node.parentElement;
+        if (MF.inline.isWrapper(owner.tagName) && !owner.classList.contains('mf-has-markers')) editor.updateContext();
+      } else {
+        const offset = MF.editContent.linkCaretOffset(node,sel.focusOffset);
+        if (offset !== sel.focusOffset) sel.collapse(node,offset);
+      }
+    }
+    editor.syncRichHistoryCaret(view);
+  }
+
+  // Keep the document stable while either a DOM field or EditContext owns
+  // a candidate. Only the controls need to react to the temporary lock.
+  function setComposing(editor,active) {
+    if (editor.composing === active) return;
+    editor.composing = active;
+    if (active) {
+      editor.ui.hideFloatingBar();
+      editor.ui.updateFormatButtons();
+    } else editor.scheduleContext();
+  }
+
   Editor.prototype.startComposition = function (target) {
     const active = this.editTarget();
     if (this.composing || !active?.el.contains(target)) return;
     const state = {target};
     if (this.rich) {
       const {view} = active, hist = this._draftHistory;
-      this.syncRichHistoryCaret(view);
+      prepareRichInput(this,view);
       // Reuse what is already in history. Only an unrecorded DOM change
       // requires a private snapshot, never a second history entry.
       state.entry = hist && !hist.dirty ? hist.entries[hist.pos] : this.captureRichSnapshot(view);
@@ -36,13 +64,13 @@
     this._draftRevision++;
     if (state.entry && !global.getSelection()?.isCollapsed) state.range = this.selectedRangeInput(active.view);
     this._preedit = state;
-    this.composing = true;
+    setComposing(this,true);
   };
 
   Editor.prototype.finishComposition = function (target,data) {
     const state = this._preedit;
     if (!state || state.target !== target) return;
-    this.composing = false;
+    setComposing(this,false);
     this._preedit = this._pendingInputType = this._pendingInputData = null;
     const active = this.editTarget();
     if (!active?.el.contains(target)) return;
@@ -78,7 +106,7 @@
     const host = this.viewport.getScroller();
     if (!bounds || this.editing >= 0 || this.ui.getMode() !== 'live') {
       if (host.editContext) {
-        this.composing = false;
+        setComposing(this,false);
         host.editContext = null;
       }
       return;
@@ -94,8 +122,9 @@
       if (target && this.sameDocSelection(target)) this.editDocumentRange(target,{text});
     };
     context.addEventListener('compositionstart',() => {
+      if (host.editContext !== context) return;
       pending = this.activeDocSelectionBounds();
-      this.composing = true;
+      setComposing(this,true);
       const selection = global.getSelection();
       if (selection.rangeCount) {
         const caret = selection.getRangeAt(0).cloneRange();
@@ -106,7 +135,7 @@
     context.addEventListener('textupdate',() => { if (!this.composing) commit(); });
     context.addEventListener('compositionend',() => {
       if (host.editContext !== context) return;
-      this.composing = false;
+      setComposing(this,false);
       commit();
       pending = null;
     });
@@ -122,7 +151,6 @@
     scroller.addEventListener('mousedown', function (e) {
       if (self.isScrollbarEvent(e) || e.button !== 0) return;
       self.downX = e.clientX; self.downY = e.clientY; self.dragged = false;
-      self.suppressMarkers = false;
       self._dragOrigin = null;
       self._dragLastPoint = null;
       self._deferFocusOutCommit = false;
@@ -232,7 +260,7 @@
       if (e.cancelable && self.routeBeforeInput(e,view)) return;
       self._pendingInputType = e.inputType;
       self._pendingInputData = typeof e.data === 'string' ? e.data : null;
-      if (!self.composing) self.syncRichHistoryCaret(view);
+      prepareRichInput(self,view,e.inputType);
     });
 
     c.addEventListener('input', function (e) {

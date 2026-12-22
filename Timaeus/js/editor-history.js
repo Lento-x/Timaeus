@@ -597,7 +597,6 @@
       this.syncEmptyBlockState(idx, view);
       if (focus) {
         view.focus({ preventScroll: true });
-        this.suppressMarkers = false;
         this.restoreRichCaret(view, entry.caret);
         this.updateContext();
       }

@@ -302,12 +302,14 @@
         cm.operation(() => {
           if (!ready) cm.swapDoc(data.doc);
           this.reset();
+          // As in the live editor, focus an empty selection first. Publish
+          // the restored selection to the IME once, at the end of the operation.
+          if (focus) cm.focus();
           if (position) this.restorePosition({...position,y:null});
           else this.goto(line,false);
         });
       } finally { this.loading = false; }
       if (position?.y != null) this.align(cm.getCursor(),position.y);
-      if (focus) cm.focus();
       this.reading = !position || !!position.reading;
     }
     hide() {

@@ -79,7 +79,7 @@
       if (global.MF.editContent.hasSide(info.leftAtom,range.startContainer,range.startOffset,true) ||
           global.MF.editContent.hasSide(info.rightAtom,range.endContainer,range.endOffset,false)) return false;
     }
-    const reversed = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset;
+    const reversed = MF.editContent.selectionReversed(sel,range);
     this.syncRichHistoryCaret(view);
     range = this.stripDelimitersPreservingSelection(view);
     if (!range || range.collapsed || !view.contains(range.commonAncestorContainer)) return true;
@@ -129,6 +129,9 @@
   };
 
   Editor.prototype.updateContext = function () {
+    // A live IME range can point into an opening marker. Moving that
+    // marker between candidate updates would leave preedit text behind.
+    if (this.composing) return;
     var formats = {};
     var previousIdx = this._marked && this._marked.length ? this.blockIndexFrom(this._marked[0]) : -1;
     if (this._marked) {
@@ -231,8 +234,8 @@
       else if (innerList && innerList.tagName === 'UL') formats.innerListKind = 'list';
       Object.assign(formats,this.listCommandState(view,sel));
     }
-    if (this.mouseSelecting && !sel.isCollapsed) this.suppressMarkers = true;
-    this.updateInlineMarkers(this.suppressMarkers ? null : view, marked);
+    const dragging = this.mouseSelecting && (this.dragged || !sel.isCollapsed);
+    this.updateInlineMarkers(dragging ? null : view, marked);
     for (var i = 0; i < marked.length; i++) {
       if (!/^H[1-6]$/.test(marked[i].tagName)) marked[i].classList.add('mf-inline-context');
     }
