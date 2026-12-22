@@ -1,0 +1,110 @@
+'use strict';
+
+module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,win,shot}) {
+  const call = (fn,...args) => run('('+fn.toString()+')(...'+JSON.stringify(args)+')');
+  const web = win.webContents, size = win.getContentSize(), zoom = web.getZoomFactor();
+  const raw = '江边的轻舟靠岸。\r\n';
+  const resize = async (w,h,z=1) => {
+    web.setZoomFactor(z);
+    win.setContentSize(w,h);
+    await wait(115);
+  };
+  const click = async selector => {
+    const [x,y]=await call(sel=>{
+      const r=document.querySelector(sel).getBoundingClientRect();
+      return [r.x+r.width/2,r.y+r.height/2];
+    },selector);
+    const scale=web.getZoomFactor();
+    await sendMouseClick(Math.round(x*scale),Math.round(y*scale));
+  };
+  const measure = () => call(() => {
+    const tb=__app.dom.toolbar, more=document.getElementById('btn-tools');
+    const buttons=Array.from(tb.querySelectorAll('button')).filter(b=>!b.closest('.dropdown')&&b!==more);
+    const visible=buttons.filter(b=>b.getClientRects().length);
+    const problems=[];
+    for (const el of [...visible,...(more?.getClientRects().length?[more]:[])]) {
+      const r=el.getBoundingClientRect(), top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+      if (!el.contains(top)||r.width<31.9||r.height<31.9||r.right>innerWidth+1||r.left<0||r.bottom>innerHeight)
+        problems.push(el.id||el.dataset.act);
+    }
+    const pinned=['outline','save','find','source'].every(name=>visible.some(b=>b.dataset.act===name))
+      && ['btn-block-format','btn-insert'].every(id=>visible.includes(document.getElementById(id)));
+    return {width:innerWidth,height:tb.offsetHeight,total:buttons.length,visible:visible.length,pinned,problems,
+      toggle:!!more?.getClientRects().length,expanded:more?.ariaExpanded,x:more?.getBoundingClientRect().x};
+  });
+  try {
+    await call(async raw=>{
+      const a=__app;
+      a.setMode('live');
+      await a.openText(raw,'江畔.md',null);
+      if(!a.settings.showToolbar)a.toggleToolbar();
+      if(!a.dom.outline.classList.contains('hidden'))a.toggleOutline();
+    },raw);
+    for(const dims of [[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5]]) {
+      await resize(...dims);
+      const initial=await measure();
+      let full=initial;
+      if(initial.toggle) {
+        await click('#btn-tools'); full=await measure();
+        if(dims[2]===1.5)await shot('toolbar-more');
+        await click('#btn-tools');
+      }
+      rec('one row and every command reachable at '+dims,initial.height<=45 && initial.pinned &&
+        !initial.problems.length && full.visible===full.total && !full.problems.length &&
+        (!initial.toggle || (full.expanded==='true'&&Math.abs(initial.x-full.x)<1)),{initial,full});
+    }
+    if(!await call(()=>!!document.getElementById('btn-tools'))) return;
+    await call(()=>document.getElementById('btn-insert').focus());
+    await sendKey('Down');
+    await sendKey('End');
+    const menu=await call(()=>{
+      const el=document.activeElement,r=el.getBoundingClientRect(),box=el.closest('.dropdown')?.getBoundingClientRect();
+      return {id:el.dataset.act,visible:!!box&&box.left>=0&&box.right<=innerWidth+1&&box.bottom<=innerHeight+1&&
+        r.bottom<=box.bottom+1&&r.top>=box.top-1};
+    });
+    await sendKey('Escape');
+    rec('a narrow insert menu exposes its last action and Escape restores its button',menu.id==='frontmatter'&&
+      menu.visible&&await call(()=>document.activeElement.id==='btn-insert'),menu);
+    await call(()=>document.getElementById('btn-tools').focus());
+    await sendKey('Space');
+    const expanded=await measure();
+    await sendKey('Escape');
+    rec('the complete toolbar opens and closes with the keyboard',expanded.visible===expanded.total&&
+      await call(()=>document.activeElement.id==='btn-tools'&&document.activeElement.ariaExpanded==='false'),expanded);
+    await call(()=>__app.toggleToolbar());
+    const restore=await call(()=>!!document.getElementById('st-btn-tb').getClientRects().length);
+    if(restore)await click('#st-btn-tb');
+    rec('a hidden toolbar can be brought back in a narrow window',restore&&(await measure()).height===44);
+    if(!restore)await call(()=>__app.toggleToolbar());
+    await resize(740,530);
+    await call(()=>__app.editor.enter(0,{placeCaret(view){
+      __app.editor.selectText(view,'轻舟');
+      const s=getSelection();
+      s.setBaseAndExtent(s.focusNode,s.focusOffset,s.anchorNode,s.anchorOffset);
+    }}));
+    await click('#btn-tools');
+    const reverse=await call(()=>{
+      const s=getSelection();
+      return s.toString()==='轻舟'&&s.anchorOffset>s.focusOffset;
+    });
+    await click('.tb-inline [data-act="bold"]');
+    const snapshot=()=>call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    const bold=await snapshot();
+    await sendChars('中');
+    const typed=await snapshot();
+    await sendKey('Z',['control']); await sendKey('Z',['control']);
+    const undo=await snapshot();
+    rec('show all tools preserves reverse selection, bold, immediate 中 and two undos',
+      reverse&&bold===raw.replace('轻舟','**轻舟**')&&typed===raw.replace('轻舟','**中**')&&undo===raw,
+      {reverse,bold,typed,undo});
+  } finally {
+    await call(async()=>{
+      const a=__app,more=document.getElementById('btn-tools');
+      a.closeMenus();
+      if(more?.ariaExpanded==='true')more.click();
+      if(!a.settings.showToolbar)a.toggleToolbar();
+      await a.openText('','未命名.md',null);
+    });
+    await resize(...size,zoom);
+  }
+};

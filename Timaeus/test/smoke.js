@@ -479,8 +479,14 @@ async function runSmoke() {
     await require('./composition.js')({run,rec,sendKey,sendChars,win,wait});
     return finishSmoke();
   }
+  const toolbarCases = () => require('./toolbar-layout')({run,rec,sendKey,sendChars,sendMouseClick,wait,win,shot});
+  if (process.env.TIMAEUS_SMOKE_TOOLBAR === '1') {
+    await toolbarCases();
+    return finishSmoke();
+  }
   async function readingCases() {
     await require('./reading.js')({run,rec,sendKey,wait,win});
+    await toolbarCases();
     await searchCases();
   }
   async function searchCases() {

@@ -894,7 +894,7 @@
     var themeLabel = '主题：' + this.themeName(this.themeForDisplay());
     d.btnTheme.setAttribute('aria-label', themeLabel);
     d.btnTheme.title = themeLabel + ' · 点击选择 (Ctrl+Shift+L)';
-    if (this.openMenu === 'theme-menu') this.positionThemeMenu();
+    if (this.openMenu) this.positionMenu();
   };
 
   /* ---------------- find & replace (delegated to MF.FindReplace) ---------------- */
@@ -1300,7 +1300,7 @@
     document.body.classList.toggle('focus-mode', !!this.settings.focusMode);
     document.body.classList.toggle('typewriter-mode', !!this.settings.typewriter);
     if (this.dom.toolbar) this.dom.toolbar.classList.toggle('hidden', this.settings.showToolbar === false);
-    if (this.openMenu === 'theme-menu') this.positionThemeMenu();
+    if (this.openMenu) this.positionMenu();
   };
   App.prototype.syncSettingsUI = function () {
     byId('set-font').value = this.settings.fontSize; byId('fs-val').textContent = this.settings.fontSize + 'px';
@@ -1724,6 +1724,28 @@
     document.addEventListener('click', function (e) { var btn = e.target.closest('[data-act]'); if (btn && !btn.disabled) self.dispatch(btn.getAttribute('data-act')); });
 
     var tb = this.dom.toolbar;
+    const more = byId('btn-tools');
+    const expanded = () => more.getAttribute('aria-expanded') === 'true';
+    function showTools(show) {
+      more.setAttribute('aria-expanded', String(show));
+      more.querySelector('span').textContent = show ? '收起' : '更多';
+    }
+    more.addEventListener('click', () => showTools(!expanded()));
+    tb.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !e.isComposing && !self.openMenu && expanded() && more.getClientRects().length) {
+        e.preventDefault();
+        e.stopPropagation();
+        more.focus({preventScroll:true});
+        showTools(false);
+      }
+    });
+    // When a resize hides the focused button keep a visible toolbar stop.
+    tb.addEventListener('focusout', e => {
+      if (!e.relatedTarget && !e.target.getClientRects().length && tb.getClientRects().length) {
+        const next = more.getClientRects().length ? more : byId('btn-outline');
+        next.focus({preventScroll:true});
+      }
+    });
     if (tb && !('focusGroup' in HTMLElement.prototype)) {
       var directButtons = function () {
         return Array.prototype.filter.call(tb.querySelectorAll('button'), function (b) {
@@ -1760,7 +1782,7 @@
   App.prototype.bindMenus = function () {
     var self = this;
     global.addEventListener('resize', function () {
-      if (self.openMenu === 'theme-menu') self.positionThemeMenu();
+      if (self.openMenu) self.positionMenu();
     });
     global.addEventListener('keydown', function (e) {
       // The editor may still own an active draft when the theme menu opens.
@@ -1770,12 +1792,9 @@
     }, true);
     document.addEventListener('keydown', function (e) {
       if (self._modalResolve) return;
-      if (e.target === self.dom.btnTheme && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-        e.preventDefault(); self.toggleTheme(self.dom.btnTheme); return;
-      }
-      var trigger = e.target.closest && e.target.closest('[data-menu]');
+      var trigger = e.target.closest?.('#toolbar [aria-haspopup="menu"]');
       if (trigger && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-        e.preventDefault(); self.toggleMenu(trigger.getAttribute('data-menu'), true); return;
+        e.preventDefault(); self.toggleMenu(trigger.getAttribute('aria-controls'), true, trigger); return;
       }
       var menu = e.target.closest && e.target.closest('.dropdown'); if (!menu) return;
       var items = Array.prototype.filter.call(menu.querySelectorAll('button:not(:disabled)'), function (b) {
@@ -1794,8 +1813,8 @@
       }
     });
     document.addEventListener('click', function (e) {
-      var trigger = e.target.closest('[data-menu]');
-      if (trigger) { e.preventDefault(); self.toggleMenu(trigger.getAttribute('data-menu')); return; }
+      var trigger = e.target.closest('#toolbar [aria-haspopup="menu"]:not([data-act])');
+      if (trigger) { e.preventDefault(); self.toggleMenu(trigger.getAttribute('aria-controls'), !e.detail, trigger); return; }
       var theme = e.target.closest('#theme-menu [data-theme-value]');
       if (theme) {
         if (self.setTheme(theme.getAttribute('data-theme-value'))) {
@@ -1826,9 +1845,9 @@
       for (var i = 0; i < items.length; i++) items[i].setAttribute('role', 'menuitem');
     }
     this.openMenu = id;
-    var trigger = document.querySelector('[data-menu="' + id + '"],#toolbar [data-act="' + (id === 'theme-menu' ? 'theme' : 'export') + '"]');
+    var trigger = this.menuTrigger = document.querySelector('#toolbar [aria-controls="' + id + '"]');
     if (trigger) { trigger.setAttribute('aria-expanded', 'true'); trigger.classList.add('menu-open'); }
-    if (isTheme) this.positionThemeMenu();
+    this.positionMenu();
     if (focus) { var selected = menu.querySelector('.active') || items[0]; if (selected) selected.focus(); }
   };
   App.prototype.closeMenus = function (restoreFocus) {
@@ -1836,8 +1855,9 @@
     var menus = document.querySelectorAll('.dropdown');
     for (var i = 0; i < menus.length; i++) menus[i].classList.add('hidden');
     if (this.dom.ctxMenu) this.dom.ctxMenu.classList.add('hidden');
-    var triggers = document.querySelectorAll('[data-menu],#toolbar [data-act="theme"],#toolbar [data-act="export"]');
-    for (var j = 0; j < triggers.length; j++) { triggers[j].setAttribute('aria-expanded', 'false'); triggers[j].classList.remove('menu-open'); }
+    var trigger = this.menuTrigger;
+    if (trigger) { trigger.setAttribute('aria-expanded', 'false'); trigger.classList.remove('menu-open'); }
+    this.menuTrigger = null;
     this.openMenu = null;
     if (oldId === 'theme-menu') {
       var previous = this._themePrevious;
@@ -1846,15 +1866,17 @@
       return;
     }
     if ((restoreFocus || (active && active.closest && active.closest('.dropdown'))) && oldId) {
-      var trigger = document.querySelector('[data-menu="' + oldId + '"],#toolbar [data-act="' + (oldId === 'theme-menu' ? 'theme' : 'export') + '"]');
+      if (!trigger?.getClientRects().length) trigger = byId('btn-tools');
       if (trigger) trigger.focus({ preventScroll: true });
     }
   };
-  App.prototype.positionThemeMenu = function () {
-    var menu = byId('theme-menu'), trigger = this.dom.btnTheme;
-    var anchor = trigger.getClientRects().length ? trigger.getBoundingClientRect() : null;
-    var margin = 10, gap = 7, width = menu.offsetWidth;
-    var left = anchor ? anchor.right - width : (global.innerWidth - width) / 2;
+  App.prototype.positionMenu = function () {
+    const menu = byId(this.openMenu);
+    const trigger = this.menuTrigger?.getClientRects().length ? this.menuTrigger : byId('btn-tools');
+    const anchor = trigger.getClientRects().length ? trigger.getBoundingClientRect() : null;
+    const margin = 10, gap = 7, width = menu.offsetWidth;
+    const left = !anchor ? (global.innerWidth - width) / 2 :
+      trigger.closest('.tb-view') ? anchor.right - width : anchor.left;
     var top = anchor ? Math.min(anchor.bottom + gap, global.innerHeight - margin) : margin;
     var below = global.innerHeight - top - margin;
     var above = anchor ? anchor.top - gap - margin : 0;
@@ -1900,7 +1922,7 @@
     byId('typora-theme-section').classList.toggle('hidden', !keys.length);
     this.syncThemeMenu();
     if (this.openMenu === 'theme-menu') {
-      this.positionThemeMenu();
+      this.positionMenu();
       if (focusedImport || focusedFallback) {
         var restored = Array.from(tg.children).find(function (btn) { return btn.getAttribute('data-theme-value') === focusedImport; });
         (restored || menu.querySelector('.active') || grid.firstElementChild).focus();

@@ -80,7 +80,7 @@
     <div class="tb-sep" role="separator" aria-orientation="vertical"></div>
     <div class="tb-group tb-blocks" role="group" aria-label="段落与列表">
       <div class="menu-anchor">
-        <button type="button" class="tb tb-menu" id="btn-block-format" data-menu="block-menu" title="正文格式与列表" aria-label="正文格式与列表" aria-haspopup="menu" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-heading"/></svg><span class="tb-label" id="block-format-label">正文</span><svg class="ic caret" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></button>
+        <button type="button" class="tb tb-menu" id="btn-block-format" title="正文格式与列表" aria-label="正文格式与列表" aria-haspopup="menu" aria-expanded="false" aria-controls="block-menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-heading"/></svg><span class="tb-label" id="block-format-label">正文</span><svg class="ic caret" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></button>
         <div id="block-menu" class="dropdown format-menu hidden" role="menu" aria-label="正文格式与列表">
           <div class="menu-caption">段落结构</div>
           <button type="button" class="menu-item" data-act="paragraph" title="正文 (Ctrl+Shift+0)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paragraph"/></svg><span>正文</span><kbd>Ctrl Shift 0</kbd></button>
@@ -120,7 +120,7 @@
     <div class="tb-sep" role="separator" aria-orientation="vertical"></div>
     <div class="tb-group tb-insert-wrap" role="group" aria-label="插入">
       <div class="menu-anchor">
-        <button type="button" class="tb tb-menu" id="btn-insert" data-menu="insert-menu" title="插入元素与扩展语法" aria-label="插入内容" aria-haspopup="menu" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg><span class="tb-label">插入</span><svg class="ic caret" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></button>
+        <button type="button" class="tb tb-menu" id="btn-insert" title="插入元素与扩展语法" aria-label="插入内容" aria-haspopup="menu" aria-expanded="false" aria-controls="insert-menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg><span class="tb-label">插入</span><svg class="ic caret" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></button>
         <div id="insert-menu" class="dropdown insert-menu hidden" role="menu" aria-label="插入内容">
           <div class="menu-caption">插入元素</div>
           <button type="button" class="menu-item" data-act="table" title="表格 (Ctrl+T)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-table"/></svg><span>表格</span><kbd>Ctrl T</kbd></button>
@@ -148,7 +148,7 @@
         <button type="button" class="tb tb-menu" id="btn-theme" data-act="theme" title="选择主题 (Ctrl+Shift+L)" aria-label="选择主题" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu"><svg class="ic" viewBox="0 0 24 24"><use href="#i-theme"/></svg><span class="tb-label" id="theme-current">浅色</span><svg class="ic caret" viewBox="0 0 24 24"><use href="#i-down"/></svg></button>
       </div>
       <div class="menu-anchor">
-        <button type="button" class="tb" id="btn-export" data-act="export" title="导出与打印" aria-label="导出与打印" aria-haspopup="true" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-export"/></svg></button>
+        <button type="button" class="tb" id="btn-export" data-act="export" title="导出与打印" aria-label="导出与打印" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu"><svg class="ic" viewBox="0 0 24 24"><use href="#i-export"/></svg></button>
         <div id="export-menu" class="dropdown export-menu hidden" role="menu" aria-label="导出与打印">
           <button type="button" class="menu-item" data-act="exportHtml"><svg class="ic" viewBox="0 0 24 24"><use href="#i-doc"/></svg><span>导出 HTML</span></button>
           <button type="button" class="menu-item" data-act="exportPdf"><svg class="ic" viewBox="0 0 24 24"><use href="#i-doc"/></svg><span>导出 PDF</span></button>
@@ -157,6 +157,9 @@
       </div>
       <button type="button" class="tb" id="btn-settings" data-act="settings" title="偏好设置 (Ctrl+,)" aria-label="偏好设置" aria-haspopup="dialog" aria-controls="settings" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-settings"/></svg></button>
     </div>
+    <button type="button" class="tb" id="btn-tools" aria-expanded="false" title="展开或收起全部工具">
+      <span>更多</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg>
+    </button>
   </header>
 
   <div id="findbar" class="hidden" role="search" aria-label="文档查找与替换">

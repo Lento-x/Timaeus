@@ -103,11 +103,13 @@ button:disabled{cursor:default}
 #app{display:flex;flex-direction:column;height:100vh}
 
 /* ---------- quiet editorial toolbar ---------- */
-#toolbar{position:relative;z-index:50;display:flex;align-items:center;flex-wrap:wrap;gap:3px;row-gap:4px;min-height:44px;padding:5px 12px;background:color-mix(in srgb,var(--bg) 94%,var(--panel));border-bottom:1px solid color-mix(in srgb,var(--border) 74%,transparent);flex:0 0 auto;user-select:none}
+#toolbar{position:relative;z-index:50;display:flex;align-items:center;flex-wrap:wrap;gap:2px;row-gap:3px;min-height:44px;padding:5px 12px;background:color-mix(in srgb,var(--bg) 94%,var(--panel));border-bottom:1px solid color-mix(in srgb,var(--border) 74%,transparent);flex:0 0 auto;user-select:none}
 .tb-group{display:flex;align-items:center;gap:2px}
-.tb-sep{width:1px;height:14px;background:color-mix(in srgb,var(--border) 78%,transparent);margin:0 5px;flex:0 0 auto}
+.tb-sep{width:1px;height:14px;background:color-mix(in srgb,var(--border) 78%,transparent);margin:0 2px;flex:0 0 auto}
+.tb-nav+.tb-sep,.tb-inline+.tb-sep{display:none}
+#toolbar .tb-spacer{flex-basis:0;min-width:0}
 .tb-spacer{flex:1 1 10px;min-width:4px}
-.tb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid transparent;background:transparent;color:color-mix(in srgb,var(--fg) 70%,var(--muted));border-radius:7.5px;cursor:pointer;padding:0;transition:background-color .13s ease,color .13s ease,border-color .13s ease}
+.tb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;border:1px solid transparent;background:transparent;color:color-mix(in srgb,var(--fg) 70%,var(--muted));border-radius:7.5px;cursor:pointer;padding:0;transition:background-color .13s ease,color .13s ease,border-color .13s ease}
 .tb:hover:not(:disabled){background:var(--hover-bg);color:var(--fg)}
 .tb:active:not(:disabled){background:var(--accent-soft);color:var(--accent)}
 .tb.active,.tb.menu-open{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 22%,transparent)}
@@ -117,16 +119,58 @@ button:disabled{cursor:default}
 .tb[aria-disabled="true"]:hover{background:var(--hover-bg);color:var(--muted)}
 .tb-menu{width:auto;min-width:66px;padding:0 9px;gap:5px;background:transparent;border-color:transparent}
 .tb-menu:hover:not(:disabled){background:var(--hover-bg);border-color:color-mix(in srgb,var(--border) 75%,transparent)}
-.tb-label{max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:580}
+.tb-label{max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:580}
 .tb-menu .caret{width:11px;height:11px;opacity:.55}
 .tb-view{gap:2px}
 .tb-blocks,.tb-insert-wrap,.tb-nav{gap:2px}
+/* Keep command positions independent of the paragraph and theme names.
+   "More" reveals the original buttons in place, with the same tab order. */
+#btn-block-format{width:108px;padding:0 6px;gap:4px}
+#btn-insert{width:84px;padding:0 7px}
+#btn-theme{width:96px;padding:0 6px}
+#btn-tools{display:none;position:absolute;right:10px;top:5.5px;gap:4px;width:60px;font-size:12.5px}
+#btn-tools .ic{width:13px;height:13px}
+#btn-tools[aria-expanded="true"] .ic{transform:rotate(180deg)}
+@media(width<1100px){
+  #toolbar{padding-inline:10px 74px}
+  #btn-tools{display:inline-flex}
+  #toolbar:has(#btn-tools[aria-expanded="true"]) .tb-sep{display:none}
+  #toolbar:has(#btn-tools[aria-expanded="false"]){
+    & .tb-file [data-act=new], & .tb-blocks>.tb, & .tb-view .menu-anchor:has(#btn-export),
+    & .tb-inline :is([data-act=underline],[data-act=strike],[data-act=mark],[data-act=mathinline]){display:none}
+    @media(max-width:940px){
+      & .tb-history, & .tb-history+.tb-sep, & .tb-inline [data-act=code],
+      & #btn-theme :is(.tb-label,.caret){display:none}
+      & #btn-theme{width:32px;min-width:0;padding:0}
+    }
+    @media(max-width:780px){
+      & .tb-sep, & .tb-inline :is([data-act=link],[data-act=footnote]){display:none}
+    }
+    @media(max-width:650px){
+      & .tb-inline, & #btn-replace{display:none}
+    }
+    @media(max-width:560px){
+      & .tb-view .menu-anchor{display:none}
+      & #btn-block-format{width:86px}
+    }
+    @media(max-width:480px){
+      & #btn-block-format{width:32px}
+      & #btn-settings{display:none}
+    }
+  }
+}
+@media(max-width:480px){
+  #toolbar :is(#btn-block-format,#btn-insert){width:32px;min-width:0;padding:0}
+  #toolbar .tb-menu :is(.tb-label,.caret){display:none}
+  #toolbar .tb-inline,#toolbar .tb-view{flex-wrap:wrap}
+  #toolbar #btn-theme{width:32px;min-width:0;padding:0}
+}
 .menu-anchor{position:relative;display:flex}
 .dropdown{position:absolute;top:calc(100% + 7px);left:0;z-index:100;min-width:222px;max-height:min(620px,calc(100vh - 60px));overflow-y:auto;padding:6px;background:color-mix(in srgb,var(--bg) 96%,var(--panel));backdrop-filter:blur(16px);border:var(--ui-border);border-radius:12px;box-shadow:var(--shadow)}
 .format-menu .menu-item,.insert-menu .menu-item{min-height:27px;padding:3.5px 10px}
 .format-menu .menu-caption,.insert-menu .menu-caption{padding:3px 10px 4px}
 .format-menu .menu-divider,.insert-menu .menu-divider{margin:3.5px 6px}
-.tb-view .dropdown{left:auto;right:0}
+#toolbar .dropdown{position:fixed;min-width:min(222px,calc(100vw - 20px));max-width:calc(100vw - 20px)}
 .menu-caption{padding:5px 10px 6px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 .menu-item{display:flex;align-items:center;width:100%;min-height:32px;gap:9px;padding:6px 10px;border:1px solid transparent;border-radius:7.5px;background:transparent;color:var(--fg);font-family:var(--ui-font);font-size:12px;text-align:left;cursor:pointer;transition:background-color .12s,color .12s}
 .menu-item>span:not(.menu-h){flex:1}
@@ -762,7 +806,7 @@ html[data-theme="nord"] .btn.danger-ghost:hover{background:rgba(248,113,113,.14)
 .st-btn .ic{width:14px;height:14px}
 .st-btn:hover{background:var(--hover-bg);color:var(--fg)}
 .st-btn.active{color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 20%,transparent)}
-.st-txt-btn{width:auto;padding:0 8px;font-size:10.5px;font-weight:540}
+.st-txt-btn{width:auto;flex:none;white-space:nowrap;padding:0 8px;font-size:10.5px;font-weight:540}
 #st-btn-tb.active{color:color-mix(in srgb,var(--fg) 78%,var(--muted));background:color-mix(in srgb,var(--panel) 88%,var(--bg));border-color:color-mix(in srgb,var(--border) 82%,transparent)}
 .st-divider{width:1px;height:13px;background:var(--border);margin:0 4px}
 .st-left{color:var(--fg);font-weight:580;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -788,9 +832,9 @@ body.dragging-file::after{content:"释放以打开 Markdown 文档或插入图�
 #scroller::-webkit-scrollbar-thumb,#outline-list::-webkit-scrollbar-thumb,.files-list::-webkit-scrollbar-thumb,.mf-pre::-webkit-scrollbar-thumb,.mf-table-wrap::-webkit-scrollbar-thumb,.settings-body::-webkit-scrollbar-thumb,.help-body::-webkit-scrollbar-thumb,.help-tabs::-webkit-scrollbar-thumb,#recent-list::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--border) 85%,transparent);border-radius:6px;border:2px solid transparent;background-clip:content-box}
 #scroller::-webkit-scrollbar-thumb:hover,.settings-body::-webkit-scrollbar-thumb:hover,.help-body::-webkit-scrollbar-thumb:hover{background:var(--muted);background-clip:content-box;border:2px solid transparent}
 
-@media (max-width:1100px){.tb-sep{margin:0 3px}.st-path,.st-subtle{display:none}}
+@media (max-width:1100px){.st-path,.st-subtle{display:none}}
 @media (max-width:900px){#outline{position:absolute;left:0;top:0;bottom:0;z-index:25;box-shadow:var(--shadow)}#write{--page-gutter:28px}}
-@media (max-width:760px){#toolbar{padding-left:6px;padding-right:6px}.tb-sep{margin:0 2px}.st-txt-btn{display:none}.mf-quote{margin-left:.25em;margin-right:.25em}}
+@media (max-width:760px){.mf-quote{margin-left:.25em;margin-right:.25em}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
 
 /* A single continuous Markdown surface, outside the live block viewport. */
