@@ -127,8 +127,8 @@
     }
     // Capture scroll anchor BEFORE mutating heights so a stale estimate on an
     // edited block can never shift anchorIdx down the document and cause a jump.
-    var off = this.topOffset();
-    var savedSt = this.getScrollTop();
+    let view = this._viewport();
+    const {off,st:savedSt} = view;
     var wasPaged = this._paged;
     var relSt = Math.max(0, savedSt - off);
     var prevAnchorIdx = this.heights.indexAt(relSt);
@@ -161,24 +161,13 @@
     if (wasPaged !== (this.heights.total > MAX_PHYSICAL_HEIGHT)) {
       this.applyTotal();
       this.setScrollTop(savedSt);
+      view = this._viewport();
     }
-    this.render(true, true);
-    // Re-measure boundary neighbors whose sibling-dependent top margins (e.g.
-    // first-block or subordinate heading-after-heading) may have changed.
-    var check = [0, 1, idx + inserted.length, idx + inserted.length + 1];
-    var boundaryChanged = false;
-    for (var c = 0; c < check.length; c++) {
-      var ci = check[c];
-      var cel = this.nodes.get(ci);
-      if (!cel || !this.blocks[ci]) continue;
-      var cm = this.measure(cel, this.blocks[ci]);
-      if (Math.abs(cm - this.heights.get(ci)) > 0.4) {
-        this.heights.set(ci, cm);
-        boundaryChanged = true;
-      }
-    }
+    // A replacement does not resize its scroll container. Reading geometry
+    // between recycling the old nodes and inserting the new ones forces the
+    // browser to lay out a temporary hole. Only a page change needs a reset.
+    this.render(true,true,{...view,boundary:idx+inserted.length});
     var before = this._pageOffset;
-    if (boundaryChanged) this.applyTotal();
     var want = savedSt;
     if (editStrictlyAbove) {
       var nextAnchorIdx = Math.max(0, Math.min(this.blocks.length - 1, prevAnchorIdx + delta));
@@ -190,7 +179,7 @@
       }
     }
     if (wasPaged !== this._paged || Math.abs(want - this.getScrollTop()) > 0.5) this.setScrollTop(want);
-    if (boundaryChanged || this._pageOffset !== before) this._positionNodes();
+    if (this._pageOffset !== before) this._positionNodes();
   };
 
   Virtualizer.prototype.count = function () { return this.blocks.length; };
@@ -217,8 +206,8 @@
     if (this._paged || wasPaged) this.setScrollTop(savedSt);
   };
 
-  Virtualizer.prototype.maxScrollTop = function () {
-    return Math.max(0, this.topOffset() + this.heights.total - (this.scroller.clientHeight || 1));
+  Virtualizer.prototype.maxScrollTop = function (off = this.topOffset(), vh = this.scroller.clientHeight || 1) {
+    return Math.max(0, off + this.heights.total - vh);
   };
 
   Virtualizer.prototype._maxPhysicalScrollTop = function (vh) {
@@ -329,7 +318,7 @@
 
   /** Top breathing margin of content inside the scroll container (e.g. #write margin-top). */
   Virtualizer.prototype.topOffset = function () {
-    return (this.content && this.content.offsetTop) ? this.content.offsetTop : 0;
+    return this.content?.offsetTop || 0;
   };
 
   /** Absolute top offset of block i within content. */
@@ -363,10 +352,23 @@
 
   Virtualizer.prototype.isRendering = function () { return !!this._rendering; };
 
-  Virtualizer.prototype.render = function (force, skipReanchor) {
+  Virtualizer.prototype._viewport = function () {
+    const view = {off:this.topOffset(),st:this.getScrollTop(),vh:this.scroller.clientHeight || 1};
+    const sel = global.getSelection?.();
+    if (sel?.rangeCount && !sel.isCollapsed && !this.hasDocSelection?.()) {
+      // Native selection getters can flush layout too. Retain the elements
+      // through a splice, then read their updated indices before recycling.
+      const block = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest('.mf-block');
+      view.anchor = block(sel.anchorNode);
+      view.focus = block(sel.focusNode);
+    }
+    return view;
+  };
+
+  Virtualizer.prototype.render = function (force, skipReanchor, view) {
     this._rendering = true;
     try {
-      this.renderWindow(force, skipReanchor);
+      this.renderWindow(force, skipReanchor, view);
     } finally {
       this._rendering = false;
     }
@@ -374,41 +376,26 @@
     this.rememberLine();
   };
 
-  Virtualizer.prototype.renderWindow = function (force, skipReanchor) {
+  Virtualizer.prototype.renderWindow = function (force, skipReanchor, view = this._viewport()) {
     var n = this.blocks.length;
     if (!n) { this.releaseAll(); this.applyTotal(); this.first = 0; this.last = -1; return; }
 
-    var off = this.topOffset();
-    var st = this.getScrollTop();
-    var vh = this.scroller.clientHeight || 1;
-    var anchor = this._measureAnchor(st,off);
+    const {off,st,vh,boundary} = view;
+    var anchor = this._measureAnchor(st,off,false,vh);
     var first = Math.max(0, anchor.idx - this.overscanTop);
     var last = Math.min(n - 1, this.heights.indexAt(Math.max(0, st + vh - off)) + this.overscanBottom);
 
     // Preserve blocks spanned by an active non-collapsed selection so scrolling
     // during cross-paragraph drag never recycles the selection anchor.
-    var selAnchorIdx = -1, selFocusIdx = -1, selKeepMin = -1, selKeepMax = -1;
-    var sel = global.getSelection && global.getSelection();
-    if (sel && sel.rangeCount && !sel.isCollapsed && !(this.hasDocSelection && this.hasDocSelection())) {
-      var aEl = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
-      var fEl = sel.focusNode && (sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement);
-      var aBlk = aEl && aEl.closest && this.content.contains(aEl) ? aEl.closest('.mf-block') : null;
-      var fBlk = fEl && fEl.closest && this.content.contains(fEl) ? fEl.closest('.mf-block') : null;
-      if (aBlk) selAnchorIdx = parseInt(aBlk.getAttribute('data-idx'), 10);
-      if (fBlk) selFocusIdx = parseInt(fBlk.getAttribute('data-idx'), 10);
-      if (isNaN(selAnchorIdx)) selAnchorIdx = -1;
-      if (isNaN(selFocusIdx)) selFocusIdx = -1;
-      if (selAnchorIdx >= 0 && selFocusIdx >= 0 && Math.abs(selFocusIdx - selAnchorIdx) <= 48) {
-        selKeepMin = Math.min(selAnchorIdx, selFocusIdx);
-        selKeepMax = Math.max(selAnchorIdx, selFocusIdx);
-      }
-    }
+    const indexOf = el => el && this.content.contains(el) ? Number(el.dataset.idx) : -1;
+    const from = indexOf(view.anchor), to = indexOf(view.focus);
+    const keepRange = from >= 0 && to >= 0 && Math.abs(from-to) <= 48;
 
     // 1. Drop everything outside the window.
     var self = this;
     this.nodes.forEach(function (el, idx) {
-      var keepSel = (idx === selAnchorIdx || idx === selFocusIdx) ||
-                    (selKeepMin >= 0 && idx >= selKeepMin && idx <= selKeepMax);
+      const keepSel = idx === from || idx === to ||
+        (keepRange && idx >= Math.min(from,to) && idx <= Math.max(from,to));
       if ((idx < first || idx > last) && !el.classList.contains('mf-editing') && !keepSel) {
         self._recycle(el);
         self.nodes.delete(idx);
@@ -445,19 +432,22 @@
     //    writes here is what normally causes forced synchronous layout.
     //    Include mounted siblings right after freshly inserted blocks so
     //    adjacent-block margin rules (e.g. H1 -> H2 when scrolling up) stay exact.
-    var toMeasure = fresh.slice();
-    if (fresh.length) {
-      var seen = new Set(fresh);
-      for (var f0 = 0; f0 < fresh.length; f0++) {
-        var fi = fresh[f0];
-        if (this.nodes.has(fi + 1) && !seen.has(fi + 1)) { seen.add(fi + 1); toMeasure.push(fi + 1); }
-        if (this.nodes.has(fi + 2) && !seen.has(fi + 2)) { seen.add(fi + 2); toMeasure.push(fi + 2); }
-      }
+    const toMeasure = new Set(fresh);
+    for (const i of fresh) {
+      toMeasure.add(i+1);
+      toMeasure.add(i+2);
+    }
+    if (boundary != null) {
+      // A deletion can change sibling margins without inserting a node.
+      toMeasure.add(0);
+      toMeasure.add(1);
+      toMeasure.add(boundary);
+      toMeasure.add(boundary+1);
     }
     var changed = false;
-    for (var f = 0; f < toMeasure.length; f++) {
-      var idx = toMeasure[f];
-      var node = this.nodes.get(idx);
+    for (const idx of toMeasure) {
+      const node = this.nodes.get(idx);
+      if (!node) continue;
       var measured = this.measure(node, this.blocks[idx]);
       if (Math.abs(measured - this.heights.get(idx)) > 0.4) {
         this.heights.set(idx, measured);
@@ -539,14 +529,14 @@
 
   // Both a new window of blocks and a late resource can change heights in
   // one frame. Carry the same anchor across both measurement passes.
-  Virtualizer.prototype._measureAnchor = function (st,off,followLine) {
+  Virtualizer.prototype._measureAnchor = function (st,off,followLine,vh) {
     const paged = this._paged, total = this.heights.total;
     let idx = this.heights.indexAt(Math.max(0,st-off));
     let delta = st - this.heights.prefix(idx);
     const line = followLine && this.currentLine(st);
     // A resize can arrive before the next line sample. Retain the sampled
     // end across temporary image overflow, but never override a live caret.
-    const end = paged ? st === this.maxScrollTop() :
+    const end = paged ? st === this.maxScrollTop(off,vh) :
       !line && (this._endScroll === st || (followLine && this._atPhysicalEnd(st)));
     if (line) {
       const rect = textRect(line.node,line.offset);
