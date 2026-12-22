@@ -488,7 +488,14 @@
   Editor.prototype.refreshMathPreview = function (el, tex) {
     var view = el.querySelector('.mf-view');
     if (!view) return;
-    view.innerHTML = MF.renderMathBody(String(tex || '').trim(),{katex:this.ui.getSettings().math !== false});
+    view.innerHTML = MF.renderMathBody(String(tex || ''),{katex:this.ui.getSettings().math !== false});
+    const area = el.querySelector('.mf-math-area');
+    const error = view.firstElementChild?.dataset.mfError;
+    if (area) {
+      area.setAttribute('aria-invalid',String(!!error));
+      if (error) area.setAttribute('aria-description',error);
+      else area.removeAttribute('aria-description');
+    }
   };
 
   Editor.prototype.onWidgetKey = function (e, ta, isCode) {

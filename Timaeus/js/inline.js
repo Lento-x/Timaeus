@@ -295,13 +295,34 @@
     return body + ' data-mf-raw-html="' + escapeHtml(rawTag) + '">';
   }
 
-  function renderMath(tex,opts) {
-    if (opts?.katex && global.katex) {
-      try { return global.katex.renderToString(tex,{throwOnError:false,displayMode:false}); }
-      catch (_) { /* Keep the source visible if the renderer fails. */ }
+  // A failed preview still represents a formula. KaTeX's error span has
+  // neither the TeX annotation nor the semantics needed by the editor.
+  function typeset(tex,opts,displayMode) {
+    if (!opts?.katex || !global.katex) return {};
+    try {
+      return {html:global.katex.renderToString(tex || '\\;',{throwOnError:true,displayMode})};
+    } catch (e) {
+      const details = String(e?.rawMessage || '');
+      let reason = /expected '\}'/i.test(details) ? '缺少右花括号 }' :
+        /Undefined control sequence/i.test(details) ? '无法识别的命令' : '请检查公式';
+      if (Number.isInteger(e?.position)) {
+        const lines = tex.slice(0,e.position).split('\n');
+        let column = 1;
+        for (const _ of graphemes.segment(lines.at(-1))) column++;
+        reason = (displayMode ? '第 '+lines.length+' 行' : '')+'第 '+column+' 列 · '+reason;
+      }
+      return {error:reason};
     }
+  }
+
+  function renderMath(tex,opts) {
+    const {html,error} = typeset(tex,opts,false);
+    if (html) return html;
     const escaped = escapeHtml(tex);
-    return '<span class="mf-math mf-math-inline" title="'+escaped+'">'+escaped+'</span>';
+    const hint = error ? error+(isLiveRich(opts) ? ' · 双击编辑公式' : '') : tex;
+    const problem = error ? ' data-mf-error="'+escapeHtml(error)+'" aria-invalid="true"' : '';
+    return '<span class="mf-math mf-math-inline'+(error ? ' mf-math-error' : '')+'"'+problem+
+      ' title="'+escapeHtml(hint)+'">'+escaped+'</span>';
   }
 
   function image(alt, url, title, opts, refAttrs, source) {
@@ -482,6 +503,7 @@
     return new RegExp(String.raw`(${delimiters.source})(?=\S)((?:[^\\]|\\[\s\S])+?)(?<!\s)\1`,'y');
   }
 
+  const inlineMath = /\$(?!\s)((?:\\.|[^$\\\r\n])+)(?<!\s)\$(?!\d)/y;
   var RULES = [
     { n: 'escape', re: /\\([!-/:-@[-\x60{-~])/y,
       fn: function (m, src, at, opts) {
@@ -513,7 +535,7 @@
         return '<code class="mf-code"' + attrs + '>' + escapeHtml(body.replace(/\n/g, ' ')) + '</code>';
       } },
 
-    { n: 'math', re: /\$(?!\s)((?:\\.|[^$\\\n])*?\S)\$(?!\d)/y,
+    { n: 'math', re: inlineMath,
       fn: function (m, src, at, opts) {
         return renderMath(m[1],opts);
       } },
@@ -786,8 +808,8 @@
   }
 
   MF.inline = {
-    referenceId,
-    formats, byTag, isLiveRich, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
+    referenceId, mathPattern:inlineMath.source,
+    formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,

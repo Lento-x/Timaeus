@@ -17,7 +17,7 @@
 
   var MF = global.MF || (global.MF = {});
 
-  var LIVE_SKIP = '.mf-code-bar, .mf-table-tools, .mf-delimiter, .mf-quote-marker, .mf-fn-back, .mf-comment-toggle, .katex, script, style';
+  var LIVE_SKIP = '.mf-code-bar, .mf-table-tools, .mf-delimiter, .mf-quote-marker, .mf-fn-back, .mf-comment-toggle, .katex, .mf-math-inline, script, style';
   var SYNC_BLOCK_LIMIT = 2500;
   const CHUNK_BLOCKS = 512;
 
@@ -201,7 +201,7 @@
   }
 
   /** Locate hidden Markdown syntax spans (link/image URLs & inline $math$) for live alignment. */
-  function hiddenMarkdownSpans(raw) {
+  function hiddenMarkdownSpans(raw,view) {
     var spans = [];
     var m;
     var linkRe = /(!?)\[[^\]]*\]\(([^)\n]+)\)/g;
@@ -210,9 +210,23 @@
       var urlEnd = m.index + m[0].length - 1;
       spans.push({ kind: m[1] ? 'img' : 'link', start: urlStart, end: urlEnd, value: m[2] });
     }
-    var mathRe = /(?<![\\$])\$(?!\s)([^$\n]+?\S)\$(?!\$)/g;
+    // Reuse the renderer's delimiter rule. Consume escapes first, and
+    // associate repeated TeX with successive objects in document order.
+    const objects = new Map();
+    if (view) {
+      const nodes = view.querySelectorAll('.katex, .mf-math-inline');
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const tex = MF.editContent.extractMathTex(nodes[i]);
+        if (!objects.has(tex)) objects.set(tex,[]);
+        objects.get(tex).push(nodes[i]);
+      }
+      if (!objects.size) return spans;
+    }
+    const mathRe = new RegExp(/\\.|\${2,}/.source+'|'+MF.inline.mathPattern,'g');
     while ((m = mathRe.exec(raw)) !== null) {
-      spans.push({ kind: 'math', start: m.index, end: m.index + m[0].length, value: m[1] });
+      if (!m[1]) continue;
+      const element = objects.get(m[1])?.pop();
+      if (!view || element) spans.push({kind:'math',start:m.index,end:mathRe.lastIndex,value:m[1],element});
     }
     return spans;
   }
@@ -378,12 +392,11 @@
     }
 
     // General path: distinguish hidden Markdown syntax (URLs, inline $math$) from visible text
-    var hidden = hiddenMarkdownSpans(rawSrc);
+    var hidden = hiddenMarkdownSpans(rawSrc,view);
     var usedVis = new Set();
     var visCursor = 0;
     var links = view ? Array.from(view.querySelectorAll('a.mf-link')) : [];
     var imgs = view ? Array.from(view.querySelectorAll('img.mf-img')) : [];
-    var maths = view ? Array.from(view.querySelectorAll('.katex, .mf-math-inline')) : [];
 
     for (var i = 0; i < blockMatches.length; i++) {
       var m = blockMatches[i];
@@ -401,10 +414,7 @@
             return src.indexOf(span.value) >= 0;
           }) || imgs[0];
         } else if (span.kind === 'math') {
-          fb = maths.find(function (me) {
-            var tex = me.getAttribute('data-mf-tex') || '';
-            return tex === span.value || tex.indexOf(m.text) >= 0;
-          }) || maths[0];
+          fb = span.element;
         }
         results.push({ match: m, range: null, element: fb || view || el });
         continue;

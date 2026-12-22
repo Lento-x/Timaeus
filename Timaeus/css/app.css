@@ -470,6 +470,10 @@ html:is([data-theme="light"],[data-theme="dark"]) .t-c{font-style:normal}
 .mf-math-block:hover{background:color-mix(in srgb,var(--panel) 72%,transparent)}
 .mf-math-raw{font-family:var(--mono-font);color:var(--muted);text-align:left;background:var(--code-bg);border-radius:var(--radius);padding:.6em}
 .mf-math-inline{font-family:var(--mono-font)}
+.mf-math-error{color:var(--fg);--math-warning:color-mix(in srgb,#df6727 63%,var(--fg))}
+.mf-math-inline.mf-math-error{text-decoration:underline wavy var(--math-warning);text-underline-offset:.19em;cursor:text}
+.mf-math-block.mf-math-error{white-space:pre-wrap;border-left:3px solid var(--math-warning)}
+.mf-math-block.mf-math-error::before{content:attr(data-mf-error);display:block;font:600 12px/1.6 var(--ui-font);margin-bottom:4px}
 .mf-math-editor{margin:.75em 0 .25em;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));border-radius:var(--radius);background:var(--code-bg);overflow:hidden}
 .mf-math-ed-head{display:flex;align-items:center;justify-content:space-between;padding:4px 10px;background:var(--code-bar);border-bottom:1px solid var(--border);font-size:11px;color:var(--muted);font-family:var(--mono-font)}
 .mf-math-ed-hint{font-family:var(--ui-font);font-size:10.5px;opacity:.8}

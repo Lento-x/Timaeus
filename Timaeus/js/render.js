@@ -188,12 +188,10 @@
 
   function renderMathBody(raw,opts) {
     const attr = opts?.forExport || opts?.forClipboard ? '' : ' data-mf-tex="'+esc(raw)+'"';
-    if (opts && opts.katex && global.katex) {
-      try {
-        return '<div class="mf-math-block"' + attr + '>' +
-               global.katex.renderToString(raw || '\\;', { throwOnError: false, displayMode: true }) + '</div>';
-      } catch (e) { /* fall through to literal */ }
-    }
+    const {html,error} = inline.typeset(raw,opts,true);
+    if (html) return '<div class="mf-math-block"' + attr + '>' + html + '</div>';
+    if (error) return '<div class="mf-math-block mf-math-raw mf-math-error"' + attr +
+      ' data-mf-error="'+esc(error)+'" title="'+esc(error)+'">'+esc(raw)+'</div>';
     return '<div class="mf-math-block mf-math-raw"' + attr + ' title="LaTeX source (KaTeX not loaded)">' + esc(raw) + '</div>';
   }
 

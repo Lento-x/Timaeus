@@ -1537,6 +1537,7 @@
     return this.showDialog({
       title: opts.title || '输入',
       message: opts.message || '',
+      detail: opts.detail,
       input: true,
       value: opts.value || '',
       placeholder: opts.placeholder || '',

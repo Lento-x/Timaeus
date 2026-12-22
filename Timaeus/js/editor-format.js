@@ -616,21 +616,24 @@
   const mathPrompt = (title,value) => ({title,value,
     message:'输入 LaTeX 公式（无需输入外侧 $）',placeholder:'例如 E = mc^2'});
 
-  Editor.prototype.editInlineMath = async function (node) {
+  Editor.prototype.editInlineMath = function (node) {
     const idx = this.blockIndexFrom(node);
     if (idx < 0) return;
     if (idx !== this.editing) this.enter(idx);
-    const view = this.activeView(), version = this.editVersion();
+    const view = this.activeView();
     if (!view?.contains(node)) return;
     const current = MF.editContent.extractMathTex(node);
-    const answer = await this.ui.promptInput(mathPrompt('编辑行内公式',current.trim()));
-    if (answer == null || !this.isCurrentEdit(version) || !view.contains(node) || this.activeView() !== view) return;
-    this.syncRichHistoryCaret(view);
-    const tex = answer.trim();
-    if (tex) node.replaceWith(MF.editContent.inlineMathNode(tex,this.ui.getRenderOpts()));
-    else node.remove();
-    this.markChanged(STRUCTURAL_HISTORY);
-    view.focus({preventScroll:true});
+    const request = {...mathPrompt('编辑行内公式',current),detail:node.dataset.mfError};
+    const range = document.createRange();
+    range.selectNode(node);
+    return formatObject(this,view,range,request,(answer,clean) => {
+      const tex = answer.trim();
+      if (tex === current || !view.contains(node)) return false;
+      // Removing visible delimiters may have moved the range boundaries.
+      clean.selectNode(node);
+      if (tex) insertObject(clean,MF.editContent.inlineMathNode(tex,this.ui.getRenderOpts()));
+      else clean.deleteContents();
+    });
   };
 
   // Both synchronous commands and dialogs target the original view and
@@ -842,10 +845,6 @@
         return true;
       }
       case 'mathinline': {
-        if (this.ui.getSettings().math === false) {
-          this.ui.toast('请先在 Markdown 设置中启用数学公式语法。');
-          return true;
-        }
         var mHost = (range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement);
         var existingMath = mHost && mHost.closest ? mHost.closest('.katex, .mf-math, .mf-math-inline') : null;
         if (existingMath && view.contains(existingMath) && !existingMath.closest('.mf-math-block')) {
@@ -854,16 +853,12 @@
         }
         const request = selected.trim() ? selected : mathPrompt('插入行内公式','');
         return formatObject(this,view,range,request,(value,clean) => {
-          const tex = value.trim().replace(/^\$+|\$+$/g,'').trim();
+          const tex = value.trim().replace(/^(\${1,2})(.+)\1$/s,'$2').trim();
           if (!tex) return false;
           insertObject(clean,MF.editContent.inlineMathNode(tex,this.ui.getRenderOpts()));
         });
       }
       case 'comment': {
-        if (this.ui.getSettings().html === false) {
-          this.ui.toast('请先在 Markdown 设置中启用原始 HTML 语法。');
-          return true;
-        }
         var commBody = (!collapsed && selected) ? selected : '注释';
         range.deleteContents();
         var commTmp = document.createElement('span');

@@ -1097,6 +1097,11 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('pickInitialMatch wraps to 0', FR.pickInitialMatch(sampleMatches, { idx: 99, offset: 0 }), 0);
   const spans = FR.hiddenMarkdownSpans('See [result](https://res.com) and $res$ now');
   eq('hiddenMarkdownSpans finds link url and inline math', spans.length, 2);
+  const formulas = '\\$5 $x$ $a+\\$b$ $x+\\$$ $x$$y$ $x $ $a$2';
+  eq('find and display share inline math including escapes and adjacent formulas',
+    FR.hiddenMarkdownSpans(formulas).map(s=>s.value).join('|'),'x|a+\\$b|x+\\$|x|y');
+  eq('math source uses exactly the tokens found beside ordinary text',
+    (MF.inline.render(formulas,{}).match(/mf-math-inline/g)||[]).length,5);
 
   /* ============ 7f. Smart paste spacing (CJK exempt, Western spaced) ============ */
   const ED = MF.Editor;

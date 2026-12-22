@@ -715,7 +715,7 @@
       } else if (owner.matches('.katex,.mf-math,.mf-math-inline')) {
         if (open === defaults.open && close === defaults.close) continue;
         if (!spill(this,view,group,open,close)) {
-          const tex = owner.dataset.mfTex || owner.querySelector('annotation[encoding="application/x-tex"]')?.textContent || owner.textContent;
+          const tex = MF.editContent.extractMathTex(owner);
           const sel = global.getSelection(), start = caretOffsetInElement(spans.open,sel), end = caretOffsetInElement(spans.close,sel);
           this.unwrapOwnerToRawTokens(owner,[
             {text:open,raw:true},{text:tex,raw:false},{text:close,raw:true}

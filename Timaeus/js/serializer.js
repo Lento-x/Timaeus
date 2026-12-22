@@ -168,7 +168,9 @@
     if (el.classList.contains('mf-inline-html-raw')) return tablePipes(clean(el.textContent), ctx);
     if (el.classList.contains('katex') || el.classList.contains('mf-math') || el.classList.contains('mf-math-inline')) {
       const texBody = mathText(el);
-      return inlineDelimiters(el, texBody.replace(/\$/g, '\\$'), '$', '$');
+      // Consume escape pairs before quoting a bare dollar. An authored
+      // \$ must not gain another backslash every time a neighbour changes.
+      return inlineDelimiters(el, texBody.replace(/\\[\s\S]|\$/g, s => s === '$' ? '\\$' : s), '$', '$');
     }
     if (el.classList.contains('mf-fnref')) {
       var fnBody = clean(el.textContent);
