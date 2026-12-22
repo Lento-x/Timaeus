@@ -26,13 +26,63 @@
     el.replaceChildren(head,tail);
   }
 
+  // These facts belong to independent writes. The last backup can predate
+  // a later keystroke, so never present it as a promise about current text.
+  function fileState(app) {
+    if (!app.filePath) return '未保存';
+    if (app._savePause) return app.dirty ? '未保存' : '待核对';
+    if (app.dirty) return app._lastWrite?.behind ? '仍有新修改' : '有修改';
+    return app._lastWrite ? '已保存' : '已打开';
+  }
+
+  function formatLabel(format) {
+    if (!format) return '未知';
+    const {encoding,bom,dominantEol,mixedEol,lossy} = format;
+    const codec = {utf8:'UTF-8',utf16le:'UTF-16 LE',utf16be:'UTF-16 BE'}[encoding] || encoding || '未知';
+    const eol = {'\r\n':'CRLF','\n':'LF','\r':'CR'}[dominantEol];
+    return codec + (bom ? ' BOM' : '') + ' · ' +
+      (mixedEol ? '混合换行，主要为 '+eol : eol || '无换行') + (lossy ? ' · 含解码替换' : '');
+  }
+  App._internal.formatLabel = formatLabel;
+
+  function warning(el, message) {
+    if (!el || el.textContent === message) return;
+    el.textContent = message;
+    el.hidden = !message;
+  }
+
+  function refreshWarnings(app) {
+    const reason = app._savePause;
+    const paused = reason && app.settings.autoSave && app.filePath;
+    warning(app._saveWarning,reason ? reason+(paused ? '，自动保存已暂停' : '') : '');
+    const failure = app.settings.recovery && app._draft?.failure;
+    warning(app.dom.draftWarning,failure ? '本次未备份 · '+failure.replace(/。+$/,'')+'。请按 Ctrl+S 保存文稿。' : '');
+  }
+
+  function diskDetails(app, path) {
+    const stamp = ms => new Date(ms).toLocaleString();
+    const when = app._lastWrite ? '上次写入 '+stamp(app._lastWrite.time) :
+      app.fileMtime ? '打开时的修改时间 '+stamp(app.fileMtime) : '';
+    byId('pop-disk').textContent = path ? when || '尚无写入记录' : '尚未指定本地文件';
+    byId('pop-format').textContent = path ? formatLabel(app.fileFormat) : '';
+    const copy = app._draft?.receipt;
+    const recovery = !app.settings.recovery ? '已关闭' :
+      app._draft?.failure ? '本次未备份' : copy ? '' : app.dirty ? '等待首次备份' : '暂无待备份修改';
+    byId('pop-recovery').textContent = [recovery,copy && '上次备份 '+stamp(copy.time)].filter(Boolean).join(' · ');
+    byId('pop-recovery-path').textContent = copy?.path || '';
+    byId('pop-draft').hidden = !PF.recovery;
+    byId('pop-receipt').textContent = app._saveRecoveryPath || '';
+  }
+
   App.prototype.updateFileStatus = function () {
     const d = this.dom;
     if (!d?.stFile) return;
     showName(d.stFile,this.fileName);
-    const state = this.dirty ? '未保存' : '';
+    const state = PF.isElectron ? fileState(this) : this.dirty ? '未保存' : '';
     if (state !== d.stSave.textContent) d.stSave.textContent = state;
     d.dirtyDot.classList.toggle('on',this.dirty);
+    refreshWarnings(this);
+    if (d.statsPopover.matches(':popover-open')) diskDetails(this,this.filePath);
   };
 
   App.prototype.updateStatus = function (full) {
@@ -48,6 +98,7 @@
     byId('pop-name').textContent = this.fileName;
     this.dom.stPath.textContent = path;
     this.dom.stPath.hidden = !path;
+    diskDetails(this,path);
     var readMin = this._wordCount ? Math.max(1, Math.round(this._wordCount / 300)) : 0;
     byId('pop-read').textContent = '约 ' + readMin + ' 分钟';
     byId('pop-words').textContent = (this._wordCount || 0).toLocaleString() + ' 词';

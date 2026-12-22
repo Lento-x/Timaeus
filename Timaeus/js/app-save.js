@@ -53,13 +53,11 @@
   App.prototype.saveAs = function () {
     return this._saveDocument(true, false);
   };
-  App.prototype._setSavePause = function (message) {
+  App.prototype._setSavePause = function (message, recoveryPath) {
     this._savePause = message;
+    if (!message || recoveryPath) this._saveRecoveryPath = recoveryPath;
     if (message) this.cancelAutoSave();
-    if (this._saveWarning) {
-      this._saveWarning.textContent = message;
-      this._saveWarning.hidden = !message;
-    }
+    this.updateFileStatus?.();
   };
 
   App.prototype._confirmConvertedCopy = function () {
@@ -192,7 +190,7 @@
         }
         buttons.push({ id: 'cancel', label: '取消', primary: true, default: true });
         if (!self._savePause) {
-          self._setSavePause('保存冲突，自动保存已暂停');
+          self._setSavePause(deleted ? '磁盘原件已移动或删除' : '磁盘已改，请比较或另存副本');
           if (request.silent) self.toast('磁盘文件已变化，自动保存已暂停。请手动保存处理。', 'error');
         }
         if (request.silent) return false;
@@ -224,16 +222,16 @@
     }
     if (!isCurrent()) return false;
     if (r?.recoveryPath) {
-      self._setSavePause('请核对磁盘副本，自动保存已暂停');
+      self._setSavePause('请核对磁盘副本',r.recoveryPath);
       await self.showDialog({title:'保存时文件发生变化',tone:'danger',icon:'i-alert',
-        message:r.error+' 当前编辑内容仍保留在窗口中，自动保存已暂停。',
+        message:r.error+' 当前编辑内容仍保留在窗口中。请核对以下副本，再决定是否另存。',
         detail:r.recoveryPath,buttons:[{id:'ok',label:'知道了',primary:true,default:true}]});
       return false;
     }
     if (r && r.error) {
       const reason = {permission:'没有写入权限或文件只读', 'disk-full':'磁盘空间不足', busy:'文件正被占用'}[r.code];
       if (reason) {
-        if (!saveAs) self._setSavePause(reason+(self.settings.autoSave ? '，自动保存已暂停' : '，请重试或另存'));
+        if (!saveAs) self._setSavePause(reason+'，请重试或另存');
         self.toast('保存失败，'+reason+'。当前修改仍在窗口中，请重试或另存到其他位置。', 'error');
         return false;
       }
@@ -258,6 +256,7 @@
     app.fileFormat = result.format || (saveAs ? null : snapshot.format);
     app._savedRevision = snapshot.revision;
     app.syncDirty();
+    app._lastWrite = {time:Date.now(),behind:app.dirty};
 
     const message = app.dirty ? '已保存，后续修改仍未保存' : '已保存 '+app.fileName;
     try {
@@ -290,7 +289,7 @@
       app.toast(message+'。窗口显示未能完全更新，请核对文件位置。','error');
       return;
     }
-    if (!silent) app.toast(message);
+    if (!silent && (saveAs || !app.dom?.stSave)) app.toast(message);
   };
 
   App.prototype.scheduleAutoSave = function () {

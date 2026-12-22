@@ -1212,6 +1212,7 @@
     if (changed.includes('theme')) this.applyTheme(this.settings.theme);
     if (changed.includes('recovery')) this.scheduleRecovery?.();
     if (changed.includes('autoSave')) this.scheduleAutoSave();
+    if (changed.includes('autoSave') || changed.includes('recovery')) this.updateFileStatus();
     this.syncSettingsUI();
     if (syntaxChanged) this.refreshView();
     else this.refreshSettingsView(changed.includes('theme'));
@@ -1322,7 +1323,12 @@
         self.saveSettings();
       });
     });
-    if (byId('set-autosave')) byId('set-autosave').addEventListener('change', function () { self.settings.autoSave = this.checked; self.saveSettings(); self.scheduleAutoSave(); });
+    if (byId('set-autosave')) byId('set-autosave').addEventListener('change', function () {
+      self.settings.autoSave = this.checked;
+      self.saveSettings();
+      self.scheduleAutoSave();
+      self.updateFileStatus();
+    });
     if (byId('set-smart-paste-spaces')) byId('set-smart-paste-spaces').addEventListener('change', function () { self.settings.smartPasteSpaces = this.checked; self.saveSettings(); });
     byId('set-focus').addEventListener('change', function () { if (this.checked !== self.settings.focusMode) self.toggleFocusMode(); });
     byId('set-typewriter').addEventListener('change', function () { if (this.checked !== self.settings.typewriter) self.toggleTypewriter(); });

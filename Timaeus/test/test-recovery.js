@@ -76,13 +76,59 @@ test('a slow backup coalesces waiting edits and cleanup follows the last write',
   assert.equal(writes.length,2);
 });
 
+test('multibyte snapshots hit the byte limit exactly, preserve the last receipt and recover on retry', async t => {
+  const {a,writes,type,tick,PF} = await writingSession(t);
+  const raw = '舟'.repeat(Math.floor(8388608 / 3))+'ab';
+  const original = PF.recovery;
+  PF.recovery = async (...args) => ({...await original(...args),time:1200,path:'draft.json'});
+  const write = async text => {type(text); tick(1200); await a._draft.tail};
+  await write(raw);
+  const session = a._draft;
+  assert.equal(session.receipt?.time,1200);
+  assert.equal(session.receipt?.path,'draft.json');
+  await write(raw+'c');
+  assert.equal(writes.length,1);
+  assert.match(session.failure,/8 MiB/);
+  assert.equal(session.receipt.time,1200);
+  a.doc.charCount = 8388609; // the earlier, much longer paragraph
+  await write('中');
+  assert.equal(writes.at(-1),'中');
+  assert.equal(session.failure,'');
+});
+
+test('a retired draft can neither warn for nor confirm its replacement',async t => {
+  const {a,type,tick,PF} = await writingSession(t);
+  let release, started;
+  const waiting = new Promise(resolve=>{started=resolve});
+  const original = PF.recovery;
+  PF.recovery = async () => new Promise(resolve=>{started();release=resolve});
+  const observed=[];
+  a.updateFileStatus=()=>observed.push(a._draft);
+  type('上篇');
+  tick(1200);
+  await waiting;
+  const end = a.endRecovery();
+  PF.recovery=original;
+  type('下篇');
+  const count=observed.length;
+  release({error:'空间已满'});
+  await end;
+  assert.equal(observed.length,count);
+  assert.ok(!a._draft.failure && !a._draft.receipt);
+  tick(1200);
+  await a._draft.tail;
+  assert.equal(a._draft.receipt?.id,'current');
+});
+
 test('atomic drafts survive interrupted publication and only inactive snapshots are offered', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'timaeus-recovery-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const disk = Object.create(fs);
   const request = createRecovery(root, { disk, limit: 1024 });
   const first = { name: '记录.md', text: '初稿', source: 'original.md' };
-  const { id } = await request(1, 'write', first);
+  const { id, time, path:location } = await request(1, 'write', first);
+  assert.equal(location,path.join(root,id+'.json'));
+  assert.ok(time > 0 && time <= Date.now());
   assert.deepEqual(await request(2, 'list'), []);
   await assert.rejects(request(2, 'remove', { id }));
   await assert.rejects(request(1, 'write', { ...first, id, text: 'x'.repeat(1024) }), /空间已满/);

@@ -744,7 +744,10 @@ html[data-theme="terminal"] ::highlight(mf-find-active){background-color:#fbbf24
   box-shadow:var(--shadow);font-size:13px;user-select:text
 }
 #app:has(#st-stats-btn:focus) #stats-popover{left:auto;right:10px}
-.file-info{padding-bottom:10px;overflow-wrap:anywhere}
+.file-info{padding-bottom:10px;overflow-wrap:anywhere;line-height:1.6}
+#pop-disk,#pop-format,#pop-recovery-path{color:var(--muted);font-size:12px}
+#pop-draft,#pop-receipt:not(:empty){margin-top:8px;border-top:var(--ui-border);padding-top:8px}
+#pop-draft>span:first-child{font-weight:600}
 #pop-name{font-size:14px;font-weight:600}
 #st-path{width:100%;margin-top:6px;padding:3px 0;border:0;background:none;cursor:pointer;
   color:var(--accent);text-align:left;font-size:12px;line-height:1.55;overflow-wrap:anywhere}

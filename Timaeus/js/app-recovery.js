@@ -3,7 +3,7 @@
   'use strict';
   var App = global.MF.App, PF = global.PF;
   if (!PF?.recovery) return;
-  const IDLE_MS = 1200, MAX_WAIT_MS = 5000;
+  const IDLE_MS = 1200, MAX_WAIT_MS = 5000, MAX_BYTES = 8 * 1024 * 1024;
 
   async function request(op, data) {
     var result = await PF.recovery(op, data);
@@ -18,6 +18,7 @@
       this.settings.recovery = event.target.checked;
       await this.saveSettings();
       this.scheduleRecovery();
+      this.updateFileStatus();
     };
     var welcome = byId('recover-welcome');
     welcome.onclick = byId('manage-drafts').onclick = () => this.manageDrafts();
@@ -47,7 +48,9 @@
       if (this._draft) this._draft.deadline = null;
       return;
     }
-    var session = this._draft || (this._draft = { tail: Promise.resolve() });
+    var session = this._draft || (this._draft = {
+      tail: Promise.resolve(), get id() { return this.receipt?.id; }
+    });
     // A queued snapshot reads the newest draft when its predecessor finishes.
     // Only edits *after* that read need another request.
     if (session.queued) return;
@@ -64,19 +67,26 @@
         var editing = this.editor.hasUncommittedChanges();
         if (editing && this.editor.composing) return;
         session.deadline = null;
-        if (this.doc.charCount > 8388608) throw new Error('草稿超过 8 MiB，未备份');
+        // Counts describe the committed document. The author can just have
+        // shortened a large block or deleted most of the source selection.
+        if (!editing && !this.sourcePane?.pending && this.doc.charCount > MAX_BYTES)
+          throw new Error('草稿超过 8 MiB');
         var edit = editing && this.editor.snapshotEdit();
         if (editing && !edit) throw new Error('暂时无法读取当前编辑段，请手动保存');
         var text = this.sourcePane?.active ? this.sourcePane.snapshot() : this.doc.serializeDraft(edit);
-        if (new Blob([text]).size > 8388608) throw new Error('草稿超过 8 MiB，未备份');
-        var receipt = await request('write', { id: session.id, name: this.fileName,
+        if (text.length > MAX_BYTES || new Blob([text]).size > MAX_BYTES) throw new Error('草稿超过 8 MiB');
+        session.receipt = await request('write', { id: session.id, name: this.fileName,
           source: this.filePath, version: this.fileVersion, revision: this.doc.revision,
           documentId: this._docId, text: text });
-        session.id = receipt.id;
-        session.failed = false;
+        session.failure = '';
       }).catch(err => {
-        if (!session.failed && this._draft === session) this.toast('草稿备份失败：' + err.message, 'error');
-        session.failed = true;
+        session.failure = err?.message || '无法写入恢复目录';
+      }).then(() => {
+        // An old session may still need its receipt for cleanup. It cannot
+        // clear a warning or announce a backup for the new document.
+        if (this._draft === session) this.updateFileStatus?.();
+      }).catch(err => {
+        console.error('Backup status display failed',err);
       });
     }, Math.max(0,Math.min(IDLE_MS,session.deadline-now)));
   };

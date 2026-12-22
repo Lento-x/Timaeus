@@ -291,6 +291,7 @@
   </div>
 
   <div id="save-warning" class="file-alert" role="status" hidden></div>
+  <div id="draft-warning" class="file-alert" role="status" hidden></div>
   <footer id="statusbar">
     <button type="button" class="st-btn hidden" id="st-back" data-act="back" title="返回跳转前的位置 (Alt+←)" aria-label="返回跳转前的位置" aria-keyshortcuts="Alt+ArrowLeft"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5 3 12l7 7M3 12h18"/></svg><span>返回原处</span></button>
     <button type="button" id="st-info" popovertarget="stats-popover" aria-haspopup="dialog" title="文件详情与统计">
@@ -315,6 +316,13 @@
     <div class="file-info">
       <strong id="pop-name"></strong>
       <button type="button" id="st-path" title="在文件夹中显示"></button>
+      <div id="pop-disk"></div>
+      <div id="pop-format"></div>
+      <div id="pop-receipt"></div>
+      <div id="pop-draft">
+        <span>崩溃恢复</span>　<span id="pop-recovery"></span>
+        <div id="pop-recovery-path"></div>
+      </div>
     </div>
     <div class="stats-head">文档统计</div>
     <div class="stats-row"><span>预计阅读</span><strong id="pop-read">0 分钟</strong></div>

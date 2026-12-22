@@ -126,7 +126,8 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     if (!['write', 'read', 'remove', 'list'].includes(op)) return invalid;
     const session = request.session;
     if (op === 'write') {
-      if (!data || !await recoveryEnabled()) return invalid;
+      if (!data) return invalid;
+      if (!await recoveryEnabled()) return {code:'recovery-disabled',error:'尚未在本地偏好中启用崩溃恢复'};
       if (!request.valid()) return expired;
       if (data.source != null && (!validPath(data.source) || !request.mayWrite(data.source))) return invalid;
       if (!session.watching) {

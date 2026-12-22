@@ -107,6 +107,7 @@
     d.stPosition = byId('st-position'); d.stWords = byId('st-words');
     d.stSave = byId('st-save'); d.stScroll = byId('st-scroll'); d.dirtyDot = byId('dirty-dot');
     this._saveWarning = byId('save-warning');
+    d.draftWarning = byId('draft-warning');
     d.btnSource = byId('btn-source'); d.recentWrap = byId('recent-wrap'); d.recentList = byId('recent-list');
     d.btnUndo = byId('btn-undo'); d.btnRedo = byId('btn-redo'); d.btnFind = byId('btn-find'); d.btnReplace = byId('btn-replace');
     d.btnOutline = byId('btn-outline'); d.btnTheme = byId('btn-theme'); d.btnSettings = byId('btn-settings');

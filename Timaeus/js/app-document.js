@@ -121,6 +121,8 @@
       this.filePath = filePath; this.fileName = doc.name || '未命名.md'; this.fileMtime = doc.mtime == null ? null : doc.mtime;
       this.fileVersion = doc.version || null;
       this.fileFormat = doc.format || null;
+      this._lastWrite = null;
+      this._saveRecoveryPath = null;
       this._setSavePause(this.fileFormat && this.fileFormat.lossy ? '编码无法无损保存，请另存副本' : '');
       this._imageBases = new Set(baseUrl ? [baseUrl] : []);
       if (doc.assetBase) this._imageBases.add(doc.assetBase);

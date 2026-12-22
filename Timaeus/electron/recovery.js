@@ -74,7 +74,7 @@ function createRecovery(root, { disk = fs, limit = 64 * 1024 * 1024 } = {}) {
           await disk.rename(tmp, file(id));
         } finally { await disk.unlink(tmp).catch(() => {}); }
         active.set(id, owner);
-        return { id };
+        return { id, path: file(id), time: Date.now() };
       }
       if (!valid(data.id) || (active.has(data.id) && active.get(data.id) !== owner)) throw new Error('草稿不可用');
       if (op === 'read') return read(data.id);
