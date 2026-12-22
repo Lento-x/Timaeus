@@ -377,7 +377,7 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-view a{-webkit-user-drag:none}
 .mf-view a.mf-link{color:var(--link-ink);text-decoration:var(--link-underline);text-decoration-color:color-mix(in srgb,currentColor 52%,transparent);text-underline-offset:.17em;cursor:pointer}
 .mf-view a.mf-link:hover{text-decoration:underline}
-.mf-code{font-family:var(--mono-font);font-size:.87em;background:var(--code-bg);border:1px solid color-mix(in srgb,var(--border) 75%,transparent);padding:.12em .38em;border-radius:4px}
+.mf-code{white-space:break-spaces;font-family:var(--mono-font);font-size:.87em;background:var(--code-bg);border:1px solid color-mix(in srgb,var(--border) 75%,transparent);padding:.12em .38em;border-radius:4px}
 .mf-view strong{font-weight:680}
 .mf-view mark{background:var(--mark);padding:.04em .18em;border-radius:3px;color:inherit}
 .mf-view del{color:var(--muted)}

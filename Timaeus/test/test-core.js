@@ -87,6 +87,17 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
     ['_甲\\__','<em>甲_</em>'], ['==甲\\===','<mark>甲=</mark>'],
     ['***甲\\****','<strong><em>甲*</em></strong>']
   ]) eq('escaped punctuation before a closing delimiter '+src,MF.renderInline(src,{}),html);
+  for (const body of ['甲'+BT+BT+'乙','\n甲 ',' 甲\n',' 甲 ',' 甲','甲 ','   ','\t甲\t',BT+'甲',BT+'']) {
+    const {open,close} = MF.inline.codeMarkers(body);
+    const rendered = MF.renderInline(open+body+close,{});
+    eq('code markers preserve the displayed value '+JSON.stringify(body),rendered,
+      '<code class="mf-code">'+body.replace(/\n/g,' ')+'</code>');
+  }
+  const padded = BT+' 甲\n乙 '+BT;
+  for (const key of ['forExport','forClipboard','forPlainText']) {
+    eq(key+' omits live code whitespace metadata',MF.renderInline(padded,{live:true,[key]:true}),
+      '<code class="mf-code">甲 乙</code>');
+  }
   for (const src of ['甲**乙**[^注]丙','**甲[乙](a.md)丙**','[**甲**](a.md "题")',
     '甲\\*乙&amp;丙','甲![图](a.png)乙','甲  \n乙','***甲*** ~乙~','甲e\u0301👩‍💻乙',
     '甲'+BT+'乙丙'+BT+'丁','<u>甲**乙**</u>丙']) {

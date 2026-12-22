@@ -109,6 +109,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait}){
     ['whole child',link('**慢慢靠岸停下**脚步'),'type',link('新¦脚步')],
     ['end of row',body,'Enter',link('小船')+'\n> - ¦'+link('脚步')],
     ['end of row',mixed,'Enter',link('**小船**')+'\n> - ¦'+link('*脚步*')],
+    ['padded','`` 小`船慢慢靠岸停下脚步 ``','Backspace','`` 小`船¦脚步 ``'],
     ['link and code',link('`小船慢慢靠岸停下脚步`'),'paste',link('`小船泊**岸**¦脚步`')],
     ['code','`小船慢慢靠岸停下脚步`','paste','`小船泊**岸**¦脚步`'],
     ['angle','[小船慢慢靠岸停下脚步](<随 船.md> "河上")','type','[小船新¦脚步](<随 船.md> "河上")'],

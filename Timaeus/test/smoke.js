@@ -575,6 +575,7 @@ async function runSmoke() {
   }
   async function inlineCases() {
     await require('./style-cuts')({run,rec,sendKey,sendChars,wait});
+    await require('./code-spans')({run,rec,sendKey,sendChars});
     await require('./inline-range.js')({run,rec,sendKey,sendChars});
   }
   if (process.env.TIMAEUS_SMOKE_INLINE === '1') {

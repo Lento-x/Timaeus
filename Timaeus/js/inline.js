@@ -154,11 +154,28 @@
     return kinds;
   }
 
-  function codeMarkers(body,width = 1) {
-    for (const run of body.match(/\x60+/g) || []) width = Math.max(width,run.length+1);
+  // Markdown folds a line break into one space. A single matching
+  // pair of spaces is padding unless the whole span is whitespace.
+  function codePadding(text) {
+    return /^[ \n]/.test(text) && /[ \n]$/.test(text) && /\S/.test(text);
+  }
+
+  function codeBody(source) {
+    const text = source.replace(/\n/g,' ');
+    const pad = codePadding(text);
+    return {value:pad ? text.slice(1,-1) : text, before:pad ? source[0] : '', after:pad ? source.at(-1) : ''};
+  }
+
+  function codeMarkers(body,width = 1,original) {
+    const runs = body.match(/\x60+/g);
+    // Only a run of the exact same length would end an existing span.
+    if (runs?.some(run => run.length === width)) {
+      for (const run of runs) width = Math.max(width,run.length+1);
+    }
     const fence = '\x60'.repeat(width);
-    const pad = /\S/.test(body) && /^(?:\s|\x60)|(?:\s|\x60)$/.test(body) ? ' ' : '';
-    return {open:fence+pad,close:pad+fence};
+    const pad = codePadding(body) || /^\x60|\x60$/.test(body) || original?.before && /\S/.test(body);
+    return pad ? {open:fence+(original?.before || ' '),close:(original?.after || ' ')+fence} :
+      {open:fence,close:fence};
   }
 
   function styled(kind,body,marker,opts,preserve = isLiveRich(opts)) {
@@ -526,13 +543,22 @@
 
     { n: 'code', re: /(?<!\x60)(\x60+)(?!\x60)([\s\S]*?)(?<!\x60)\1(?!\x60)/y,
       fn: function (m, src, at, opts) {
-        var body = m[2] || '';
-        if (body.length > 1 && body.charCodeAt(0) === 32 && body.charCodeAt(body.length - 1) === 32 && /\S/.test(body)) {
-          body = body.slice(1, -1);
-        }
-        var attrs = isLiveRich(opts) && m[1].length > 1 ?
-          ' data-mf-open="' + m[1] + '" data-mf-close="' + m[1] + '"' : '';
-        return '<code class="mf-code"' + attrs + '>' + escapeHtml(body.replace(/\n/g, ' ')) + '</code>';
+        const {value,before,after} = codeBody(m[2]);
+        const live = isLiveRich(opts);
+        let attrs = live && m[1].length > 1 ?
+          ' data-mf-open="'+m[1]+'" data-mf-close="'+m[1]+'"' : '';
+        let html;
+        if (live && value !== m[2]) {
+          // Reuse the soft break span at each folded space. Both sides
+          // can then change independently without losing the raw break.
+          let row = opts.row || 0;
+          const gap = c => c === '\n' ? c+(opts.indents?.[++row] || '') : c;
+          const left = gap(before);
+          const inner = m[2].slice(before.length,m[2].length-after.length);
+          html = escapeHtml(inner).replace(/\n/g,c => spaced(gap(c),' '));
+          if (before) attrs += ' data-mf-code-before="'+escapeHtml(left)+'" data-mf-code-after="'+escapeHtml(gap(after))+'"';
+        } else html = escapeHtml(value);
+        return '<code class="mf-code"'+attrs+'>'+html+'</code>';
       } },
 
     { n: 'math', re: inlineMath,
@@ -704,6 +730,10 @@
   var SPECIAL = /[\x60\\!\[<~*_=$&\u00a0\n]/g;
   var SPECIAL_LINKS = /https?:\/\/|www\.|(?<![A-Za-z0-9._+-])[A-Za-z0-9._+-]+(?=@)|[\x60\\!\[<~*_=$&\u00a0\n]/gi;
 
+  function spaced(raw,visible) {
+    return '<span data-mf-spacing="'+escapeHtml(raw)+'">'+visible+'</span>';
+  }
+
   // A break owns both the trailing spaces and the next line's hidden
   // indent. Cloning a range brings them along through splits and joins.
   function lineBreak(src,at,end,name,opts) {
@@ -713,9 +743,11 @@
     let html = kind ? '<br>' : '\n';
     if (isLiveRich(opts)) {
       const raw = src.slice(start,end) + (opts.indents?.[(opts.row || 0)+1] || '');
-      const normal = kind === 'slash' ? '\\\n' : '  \n';
-      const attr = kind && raw === normal ? '' : ' data-mf-spacing="'+escapeHtml(raw)+'"';
-      html = kind ? '<br data-mf-break="'+kind+'"'+attr+'>' : '<span'+attr+'>\n</span>';
+      if (kind) {
+        const normal = kind === 'slash' ? '\\\n' : '  \n';
+        const attr = raw === normal ? '' : ' data-mf-spacing="'+escapeHtml(raw)+'"';
+        html = '<br data-mf-break="'+kind+'"'+attr+'>';
+      } else html = spaced(raw,'\n');
     }
     return {name,start,end,html};
   }
@@ -809,7 +841,7 @@
 
   MF.inline = {
     referenceId, mathPattern:inlineMath.source,
-    formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
+    formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,

@@ -86,14 +86,20 @@
     return prefix + '[' + text + '][' + label + ']';
   }
 
+  function restoreSpace(value,raw) {
+    return raw ? value.replace(value.includes('\n') ? '\n' : ' ',() => raw) : value;
+  }
+
   function codeSpan(el) {
-    const body = clean(el.textContent).replace(/\n/g,' ');
+    const literal = node => clean(node.textContent).replace(/\n/g,' ');
+    const body = el.firstElementChild ? Array.from(el.childNodes,
+      n => restoreSpace(literal(n),n.dataset?.mfSpacing)).join('') : literal(el);
     const left = el.getAttribute('data-mf-open'), right = el.getAttribute('data-mf-close');
     if (left !== null && (!/^\x60+$/.test(left) || left !== (right ?? '\x60'))) {
       return inlineDelimiters(el,body,'\x60','\x60');
     }
-    // A retained fence may be too short after typing another backtick.
-    const {open,close} = MF.inline.codeMarkers(body,left?.length);
+    const padding = {before:el.getAttribute('data-mf-code-before'),after:el.getAttribute('data-mf-code-after')};
+    const {open,close} = MF.inline.codeMarkers(body,left?.length,padding);
     return open + body + close;
   }
 
@@ -198,8 +204,7 @@
       if (tag === 'BR') return raw;
       // Chromium may normalize a soft newline to a space when the author
       // changes an adjacent character. Keep any text typed into this span.
-      const value = inlineChildren(el,ctx);
-      return value.replace(value.includes('\n') ? '\n' : ' ',() => raw);
+      return restoreSpace(inlineChildren(el,ctx),raw);
     }
     if (tag === 'BR') {
       var rawBr = el.getAttribute('data-mf-raw-br');

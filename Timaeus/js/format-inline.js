@@ -67,10 +67,8 @@
         add('atom', raw, raw);
       } else if (name === 'code') {
         const ticks = raw.match(/^\x60+/)[0];
-        let value = raw.slice(ticks.length, -ticks.length).replace(/\n/g, ' ');
-        const padded = /^ .* $/.test(value) && /\S/.test(value);
-        if (padded) value = value.slice(1, -1);
-        add('code', raw, value, padded ? ticks+' ' : ticks, padded ? ' '+ticks : ticks);
+        const {value,before,after} = MF.inline.codeBody(raw.slice(ticks.length,-ticks.length));
+        add('code',raw,value,ticks+before,after+ticks);
       } else if (name === 'fnref') {
         add('atom', raw, raw.slice(2,-1), '[^', ']');
       } else if (name === 'escape') add('escape', raw, raw.slice(1));
