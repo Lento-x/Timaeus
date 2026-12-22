@@ -106,6 +106,7 @@
     d.stFile = byId('st-file'); d.stPath = byId('st-path'); d.stMode = byId('st-mode');
     d.stPosition = byId('st-position'); d.stWords = byId('st-words');
     d.stSave = byId('st-save'); d.stScroll = byId('st-scroll'); d.dirtyDot = byId('dirty-dot');
+    d.stChapter = byId('st-chapter'); d.stProgress = byId('st-progress');
     this._saveWarning = byId('save-warning');
     d.draftWarning = byId('draft-warning');
     d.btnSource = byId('btn-source'); d.recentWrap = byId('recent-wrap'); d.recentList = byId('recent-list');

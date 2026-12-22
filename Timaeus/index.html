@@ -200,6 +200,7 @@
           <input id="outline-filter" type="text" class="sb-search" placeholder="筛选大纲标题…" spellcheck="false" autocomplete="off" aria-label="筛选大纲标题">
         </div>
         <nav id="outline-list" aria-label="文档大纲"></nav>
+        <div id="outline-caption" aria-hidden="true"></div>
       </div>
 
       <div id="pane-files" class="sb-pane hidden" role="tabpanel" aria-labelledby="tab-btn-files">
@@ -299,7 +300,9 @@
     </button>
     <span class="tb-spacer"></span>
     <span id="st-position"></span>
-    <span id="st-scroll">0%</span>
+    <button type="button" id="st-scroll" popovertarget="stats-popover" aria-haspopup="dialog" title="阅读位置与文件详情">
+      <span id="st-chapter"></span><span id="st-progress"></span>
+    </button>
     <button type="button" id="st-stats-btn" popovertarget="stats-popover" aria-haspopup="dialog" title="文件详情与统计">
       <span id="st-words">0 词</span>
     </button>
@@ -324,6 +327,7 @@
         <div id="pop-recovery-path"></div>
       </div>
     </div>
+    <div id="pop-chapter"></div>
     <div class="stats-head">文档统计</div>
     <div class="stats-row"><span>预计阅读</span><strong id="pop-read">0 分钟</strong></div>
     <div class="stats-row"><span>词数（中英混合）</span><strong id="pop-words">0</strong></div>

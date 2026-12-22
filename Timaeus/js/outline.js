@@ -50,11 +50,21 @@
   // .ol-item and .ol-turn have the same fixed height in every theme.
   const ROW = 23, OVERSCAN = 12;
   class OutlineList {
-    constructor(el) {
+    constructor(el,labelEnds,caption) {
       this.el = el;
+      this.labelEnds = labelEnds;
+      this.caption = caption;
       this.buttons = new Map();
       el.addEventListener('scroll',() => this.paint());
-      el.addEventListener('focusin',() => { this.paint(); this.tabStop(); });
+      el.addEventListener('focusin',event => {
+        const button = event.target.closest('.ol-item');
+        this.caption.textContent = button?.childElementCount ? button.title : '';
+        this.paint();
+        this.tabStop();
+        // A longer keyboard caption can shrink the visible list after the
+        // virtual row has already been mounted and focused.
+        button?.scrollIntoView({block:'nearest',inline:'nearest'});
+      });
       el.addEventListener('keydown',event => this.onKey(event));
       new ResizeObserver(() => this.paint()).observe(el);
     }
@@ -94,7 +104,9 @@
     }
     label(button,item) {
       const title = item.text || '(空)', turn = button.previousElementSibling;
-      button.title = button.textContent = title;
+      button.title = title;
+      this.labelEnds(button,title,6);
+      if (document.activeElement === button) this.caption.textContent = button.childElementCount ? title : '';
       if (turn.hasAttribute('aria-expanded')) {
         turn.setAttribute('aria-label',(this.folded.has(item.id) ? '展开 ' : '收起 ')+title);
       }

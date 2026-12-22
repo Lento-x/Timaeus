@@ -600,26 +600,28 @@
     if (idx < 0) return null;
     var off = this.topOffset();
     var vh = this.scroller.clientHeight || 1;
-    for (var pass = 0; pass < 4; pass++) {
-      var top = off + this.heights.prefix(idx);
-      var bh = this.heights.get(idx) || 32;
-      var st = this.getScrollTop();
-      var targetY;
+    // Headings have a top margin of their own. Use the same rule for the
+    // estimated and measured positions so the second pass cannot undo it.
+    const inset = this.blocks[idx]?.type === 'heading' ? 0 : START_INSET;
+    const target = () => {
+      const top = off + this.heights.prefix(idx);
+      const height = this.heights.get(idx) || 32;
       if (align === 'nearest') {
-        var visibleEnough = (top >= st && top + bh <= st + vh) || (top <= st && top + bh >= st + vh);
-        if (pass === 0 && visibleEnough && this.nodes.has(idx)) {
-          this.render(true, true);
-          return this.nodes.get(idx) || null;
-        }
-        if (top < st) targetY = idx === 0 ? 0 : (top - 12);
-        else if (top + bh > st + vh) targetY = top + bh - vh + 12;
-        else targetY = st;
-      } else if (align === 'center') {
-        targetY = top - Math.max(0, (vh - bh) / 2);
-      } else {
-        targetY = idx === 0 ? 0 : (top - START_INSET);
+        const current = this.getScrollTop(), bottom = top + height;
+        if ((top >= current && bottom <= current + vh) ||
+            (top <= current && bottom >= current + vh)) return null;
+        return top < current ? (idx === 0 ? 0 : Math.max(0,top - 12)) : bottom - vh + 12;
       }
-      targetY = Math.max(0, targetY);
+      if (align === 'center') return Math.max(0,top - Math.max(0,(vh - height) / 2));
+      return idx === 0 ? 0 : Math.max(0,top - inset);
+    };
+    for (var pass = 0; pass < 4; pass++) {
+      let targetY = target();
+      if (targetY === null && !pass && this.nodes.has(idx)) {
+        this.render(true,true);
+        return this.nodes.get(idx) || null;
+      }
+      targetY ??= this.getScrollTop();
       if (!this._paged && targetY + vh > off + this.heights.total) {
         this.content.style.height = Math.ceil(Math.max(this.heights.total, targetY + vh - off)) + 'px';
       }
@@ -627,18 +629,8 @@
       else this.scroller.scrollTop = targetY;
       this.render(true, true);
       if (this.nodes.has(idx)) {
-        var realTop = off + this.heights.prefix(idx);
-        var realBh = this.heights.get(idx) || 32;
-        var desiredY;
-        if (align === 'nearest') {
-          var curSt = this.getScrollTop();
-          if ((realTop >= curSt && realTop + realBh <= curSt + vh) || (realTop <= curSt && realTop + realBh >= curSt + vh)) break;
-          desiredY = Math.max(0, realTop < curSt ? (idx === 0 ? 0 : realTop - 12) : (realTop + realBh - vh + 12));
-        } else if (align === 'center') {
-          desiredY = Math.max(0, realTop - Math.max(0, (vh - realBh) / 2));
-        } else {
-          desiredY = Math.max(0, idx === 0 ? 0 : (realTop - START_INSET));
-        }
+        let desiredY = target();
+        if (desiredY === null) break;
         if (this._paged) desiredY = Math.min(desiredY, this.maxScrollTop());
         if (Math.abs(desiredY - this.getScrollTop()) <= SCROLL_TOLERANCE) break;
       }

@@ -15,16 +15,21 @@
     });
   };
 
-  // Retain both ends of a long filename. Never split a combining sequence.
-  function showName(el, name) {
+  // File and heading names stay complete for speech, tooltips and copying.
+  // CSS may shorten the middle, preserving the suffix at a grapheme boundary.
+  function labelEnds(el, name, suffix = 8) {
     if (el.textContent === name) return;
-    const chars = Array.from(MF.inline.graphemes.segment(name));
-    const split = chars.length > 12 ? chars.at(-8).index : name.length;
+    if (name.length <= 12) {
+      el.textContent = name;
+      return;
+    }
+    const split = MF.inline.graphemes.segment(name).containing(name.length-suffix).index;
     const head = document.createElement('span'), tail = document.createElement('span');
     head.textContent = name.slice(0,split);
     tail.textContent = name.slice(split);
     el.replaceChildren(head,tail);
   }
+  App._internal.labelEnds = labelEnds;
 
   // These facts belong to independent writes. The last backup can predate
   // a later keystroke, so never present it as a promise about current text.
@@ -79,7 +84,7 @@
   App.prototype.updateFileStatus = function () {
     const d = this.dom;
     if (!d?.stFile) return;
-    showName(d.stFile,this.fileName);
+    labelEnds(d.stFile,this.fileName);
     const state = PF.isElectron ? fileState(this) : this.dirty ? '未保存' : '';
     if (state !== d.stSave.textContent) d.stSave.textContent = state;
     d.dirtyDot.classList.toggle('on',this.dirty);
@@ -112,10 +117,21 @@
     byId('pop-dom').textContent = (this.virt ? this.virt.domNodes() : 0) + ' 个区块节点';
   };
 
+  App.prototype.updateChapter = function (title) {
+    const d = this.dom;
+    if (!d?.stChapter || d.stChapter.textContent === title) return;
+    d.stChapter.textContent = title;
+    d.stScroll.title = title || '阅读位置与文件详情';
+    byId('pop-chapter').textContent = title;
+  };
+
   App.prototype.updateScrollStatus = function () {
-    const label = Math.round((this.sourcePane?.active ? this.sourcePane.progress() : this.virt.progress()) * 100) + '%';
+    const source = this.sourcePane?.active;
+    const fraction = source ? this.sourcePane.progress() : this.virt.progress();
+    const label = !source && !fraction && this.virt.maxScrollTop() <= 2 ?
+      '一页' : '约 '+Math.min(100,Math.floor(fraction*100))+'%';
     this.updateOutlineActive();
-    if (this.dom.stScroll.textContent !== label) this.dom.stScroll.textContent = label;
+    if (this.dom.stProgress.textContent !== label) this.dom.stProgress.textContent = label;
     if (this.dom.statsPopover?.matches(':popover-open')) {
       byId('pop-dom').textContent = (this.virt ? this.virt.domNodes() : 0) + ' 个区块节点';
     }

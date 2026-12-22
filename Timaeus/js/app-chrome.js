@@ -659,7 +659,7 @@
 
   App.prototype.renderOutline = function (keepScroll) {
     const el = this.dom.outlineList, fold = byId('outline-fold');
-    this._outlineView ??= new MF.outline.OutlineList(el);
+    this._outlineView ??= new MF.outline.OutlineList(el,H.labelEnds,byId('outline-caption'));
     const branches = this.outline.filter(o => o.branch);
     const collapse = branches.some(o => !this._folded.has(o.id));
     fold.disabled = !branches.length;
@@ -667,20 +667,24 @@
     fold.setAttribute('aria-label',fold.title);
     fold.querySelector('path').setAttribute('d',collapse ? 'm7 4 5 5 5-5M7 20l5-5 5 5' : 'm7 9 5-5 5 5M7 15l5 5 5-5');
     this._outlineView.reset(this.outline,this.outlineQuery,this._folded);
-    if (this.virt && this.blocks.length) this.updateOutlineActive(null,keepScroll);
+    if (this.virt) this.updateOutlineActive(null,keepScroll);
   };
 
   Object.defineProperty(App.prototype,'_activeOutlineBtn',{get() { return this._outlineView?.current || null; }});
   App.prototype.updateOutlineActive = function (first, keepScroll) {
-    if (!this.outline.length || !this._outlineView) return;
+    // A folded or filtered outline can point at an ancestor. The status
+    // bar always identifies the actual section under the reading line.
+    const heading = this.outline.length ?
+      MF.outline.at(this.outline,first ?? this.sourcePane?.firstBlock() ?? this.virt.readingBlock()) : null;
+    this.updateChapter(heading?.text || '');
     if (this.dom.outline && (this.dom.outline.classList.contains('hidden') || this.sidebarTab !== 'outline')) return;
-    first ??= this.sourcePane?.firstBlock() ?? this.virt.readingBlock();
-    this._outlineView.select(MF.outline.at(this.outline,first),keepScroll);
+    this._outlineView?.select(heading,keepScroll);
   };
   App.prototype.scheduleOutline = function (change) {
     // Coalesce structural changes without postponing the first refresh on
     // every keystroke. While one is pending the old tree is not authoritative.
-    if (this._olT || this._outlineView?.rename(this.outline,this.doc,change)) return;
+    if (this._olT) return;
+    if (this._outlineView?.rename(this.outline,this.doc,change)) return this.updateOutlineActive(null,true);
     this._olT = setTimeout(() => this.buildOutline(),40);
   };
 
