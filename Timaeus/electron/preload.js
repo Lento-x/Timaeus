@@ -21,7 +21,7 @@ if (!hidePageUntilThemed()) {
   observer.observe(document, { childList: true });
 }
 
-let registered = false;
+const desktop = require('./desktop-ipc').createRendererIPC(ipcRenderer);
 function subscribe(channel, callback) {
   const handler = (_event, value) => callback(value);
   ipcRenderer.on(channel, handler);
@@ -33,8 +33,8 @@ contextBridge.exposeInMainWorld('markflow', {
   open: (defaultPath, opts) => ipcRenderer.invoke('doc:open', opts ? Object.assign({ defaultPath }, opts) : defaultPath),
   documentDiagnostics: () => ipcRenderer.invoke('doc:diagnostics'),
   read: (p, options) => ipcRenderer.invoke('doc:read', options?.preview ? { path:p, preview:true } : { path:p, opening:true }),
-  save: (p, text, expectedMtime, force, options) => ipcRenderer.invoke('doc:save', { ...options, path: p, text, expectedMtime, force }),
-  saveAs: (defaultName, text, defaultPath, options) => ipcRenderer.invoke('doc:saveAs', { ...options, defaultName, text, defaultPath }),
+  save: (p, text, expectedMtime, force, options) => desktop.submit('doc:save', { ...options, path: p, text, expectedMtime, force }),
+  saveAs: (defaultName, text, defaultPath, options) => desktop.submit('doc:saveAs', { ...options, defaultName, text, defaultPath }),
   export: (defaultName, text, filters, base, report) => ipcRenderer.invoke('doc:export', { defaultName, text, filters, base, report }),
   print: (html, title, report) => ipcRenderer.invoke('doc:print', { html, title, report }),
   pdf: (html, title, defaultName, report) => ipcRenderer.invoke('doc:pdf', { html, title, defaultName, report }),
@@ -52,11 +52,7 @@ contextBridge.exposeInMainWorld('markflow', {
   patchSettings: patch => ipcRenderer.invoke('settings:patch', patch),
   onSettingsUpdated: cb => subscribe('settings:updated', cb),
   onMenu: cb => subscribe('menu:action', cb),
-  registerDesktop: dispatch => {
-    if (registered || typeof dispatch !== 'function') return;
-    registered = true;
-    require('./desktop-ipc').bindDesktop(ipcRenderer, dispatch);
-  },
+  registerDesktop: desktop.register,
   focusWindowByFile: (p) => ipcRenderer.invoke('win:focusFile', p),
   newWindow: (opts) => ipcRenderer.invoke('win:new', opts),
   openInWindows: (paths, forceNewWindow) => ipcRenderer.invoke('win:openPaths', { paths, forceNewWindow: !!forceNewWindow }),

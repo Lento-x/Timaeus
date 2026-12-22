@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createDesktopIPC } = require('../electron/desktop-ipc');
+const { createRendererIPC, createDesktopIPC } = require('../electron/desktop-ipc');
 
 function setup(timeout = 2000) {
   const main = new EventEmitter();
@@ -58,4 +58,59 @@ test('a timeout releases its request and late replies cannot settle another call
   reply(sent[0], false);
   reply(sent[1], true);
   assert.equal(await next, true);
+});
+
+test('only the preload can issue large save tickets and each expires with its own request', async () => {
+  const renderer = new EventEmitter(), offers = [], replies = [];
+  renderer.invoke = (channel, payload) => new Promise((resolve,reject) =>
+    offers.push({channel,payload,resolve,reject}));
+  renderer.send = (channel, value) => replies.push(value);
+  const { submit, register } = createRendererIPC(renderer);
+  register(() => assert.fail('unreachable from the page'));
+  const small = submit('doc:save',{text:'轻舟'});
+  const plain = offers.shift();
+  assert.equal(plain.payload.text,'轻舟');
+  plain.resolve(true);
+  assert.equal(await small,true);
+
+  const first = submit('doc:save',{text:'甲'.repeat(5*1024*1024)});
+  const second = submit('doc:saveAs',{text:'乙'.repeat(5*1024*1024)});
+  const [a,b] = offers;
+  const slice = ({payload}) => {
+    renderer.emit('desktop:request',{}, {id:7,method:'saveSlice',args:[payload.text.id,1024,3]});
+    return replies.pop().value;
+  };
+  assert.notEqual(a.payload.text.id,b.payload.text.id);
+  assert.equal(slice(a),'甲甲甲');
+  assert.equal(slice(b),'乙乙乙');
+  await assert.rejects(submit('doc:save',b.payload),TypeError);
+  b.resolve(null);
+  await second;
+  assert.equal(slice(b),undefined);
+  assert.equal(slice(a),'甲甲甲');
+  a.reject(Error('interrupted'));
+  await assert.rejects(first,/interrupted/);
+  assert.equal(slice(a),undefined);
+});
+
+test('receiving a snapshot rejects missing, short or stale slices without requesting the rest', async () => {
+  const {ipc,w,sent,reply}=setup(40);
+  const ticket={id:4,length:20*1024*1024};
+  for(const fault of ['short','missing','expired','changed']) {
+    let current=true;
+    const transfer=ipc.receiveSnapshot(w,ticket,()=>current);
+    const head=sent.shift();
+    assert.equal(head.method,'saveSlice');
+    const n=head.args[2];
+    reply(head,'甲'.repeat(n));
+    await Promise.resolve();
+    const next=sent.shift();
+    assert.equal(next.args[1],n);
+    if(fault==='expired')ipc.invalidate(w);
+    if(fault==='changed')current=false;
+    if(fault!=='missing')reply(next,'乙'.repeat(fault==='short'?n-1:n));
+    if(fault==='changed')assert.equal(await transfer,null);
+    else await assert.rejects(transfer,{code:fault==='missing'?'timeout':fault==='short'?'invalid-reply':'expired'});
+    assert.equal(sent.length,0);
+  }
 });

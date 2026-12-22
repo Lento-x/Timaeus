@@ -4,12 +4,15 @@
 // The reverse direction needs an explicit reply bound to the sending frame.
 const REQUEST = 'desktop:request';
 const REPLY = 'desktop:reply';
+const CHUNK = 2 * 1024 * 1024; // UTF-16 code units, not bytes
 const quitOps = new Set(['prepare', 'confirm', 'missing', 'validate', 'release', 'save', 'discard']);
 
 function validRequest(method, args) {
   if (!Array.isArray(args)) return false;
   switch (method) {
     case 'pending': case 'save': return args.length === 0;
+    case 'saveSlice': return args.length === 3 && args.every(Number.isSafeInteger) &&
+      args[0] > 0 && args[1] >= 0 && args[2] > 0 && args[2] <= CHUNK;
     case 'confirm': return args.length === 1 && typeof args[0]?.quitting === 'boolean';
     case 'open': return args.length === 1 && typeof args[0] === 'string' && !!args[0];
     case 'quit': return args.length === 2 && quitOps.has(args[0]) && Number.isSafeInteger(args[1]) && args[1] > 0;
@@ -21,6 +24,7 @@ function validResult(method, args, value) {
   switch (method) {
     case 'pending': return value === null || typeof value === 'boolean';
     case 'save': return typeof value === 'boolean';
+    case 'saveSlice': return typeof value === 'string' && value.length === args[2];
     case 'open': return value === null || value === false ||
       (typeof value?.path === 'string' && typeof value.dirty === 'boolean');
     case 'confirm': return ['saved', 'discard', 'cancel', 'fallback'].includes(value);
@@ -37,17 +41,39 @@ function validResult(method, args, value) {
 }
 
 // Preload owns the channel names and IDs. Page callbacks never receive an IPC event.
-function bindDesktop(ipcRenderer, dispatch) {
+function createRendererIPC(ipcRenderer) {
+  const snapshots = new Map();
+  let sequence = 0, dispatch;
+  function register(callback) {
+    if (!dispatch && typeof callback === 'function') dispatch = callback;
+  }
   ipcRenderer.on(REQUEST, async (_event, packet) => {
     const { id, method, args } = packet || {};
     if (!Number.isSafeInteger(id) || !validRequest(method, args)) return;
     try {
-      const value = await dispatch(method, args);
+      const value = method === 'saveSlice' ?
+        snapshots.get(args[0])?.slice(args[1],args[1]+args[2]) : await dispatch(method, args);
       ipcRenderer.send(REPLY, { id, ok: true, value });
     } catch {
       ipcRenderer.send(REPLY, { id, ok: false });
     }
   });
+
+  // The page passes a string, never a ticket. Keep exactly that immutable
+  // string until the single save request settles, even if typing continues.
+  async function submit(channel, payload) {
+    const {text} = payload;
+    if (typeof text !== 'string') throw new TypeError('保存需要完整的原稿文本。');
+    if (text.length <= 2*CHUNK) return ipcRenderer.invoke(channel,payload);
+    const id = ++sequence;
+    snapshots.set(id,text);
+    try {
+      return await ipcRenderer.invoke(channel,{...payload,text:{id,length:text.length}});
+    } finally {
+      snapshots.delete(id);
+    }
+  }
+  return { register, submit };
 }
 
 function createDesktopIPC(ipcMain, epoch, timeoutMs = 300000) {
@@ -91,7 +117,17 @@ function createDesktopIPC(ipcMain, epoch, timeoutMs = 300000) {
   function invalidate(window) {
     for (const job of pending.values()) if (job.window === window) job.fail('expired');
   }
-  return { request, invalidate };
+  // One request at a time bounds the IPC queue. A stale frame, missing
+  // slice, or size mismatch aborts before reaching the file store.
+  async function receiveSnapshot(window,{id,length},current) {
+    const parts = [];
+    for (let at = 0; at < length; at += CHUNK) {
+      if (!current()) return null;
+      parts.push(await request(window,'saveSlice',[id,at,Math.min(CHUNK,length-at)]));
+    }
+    return current() ? parts.join('') : null;
+  }
+  return { request, invalidate, receiveSnapshot };
 }
 
-module.exports = { bindDesktop, createDesktopIPC };
+module.exports = { createRendererIPC, createDesktopIPC };

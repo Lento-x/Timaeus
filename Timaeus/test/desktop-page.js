@@ -2,13 +2,16 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
-const { bindDesktop } = require('../electron/desktop-ipc');
+const { createRendererIPC } = require('../electron/desktop-ipc');
 module.exports = function install(page, sender, reply) {
   const renderer = new EventEmitter();
   const frame = sender.mainFrame = { send: (channel, packet) => renderer.emit(channel, {}, structuredClone(packet)) };
   renderer.send = (channel, data) => reply(channel, { sender, senderFrame: frame }, structuredClone(data));
+  renderer.invoke = renderer.send;
+  const desktop = createRendererIPC(renderer);
+  sender.submit = desktop.submit;
   page.window.PF = { registerDesktop(dispatch) {
-    bindDesktop(renderer, async (method, args) => {
+    desktop.register(async (method, args) => {
       const result = await dispatch(method, args);
       if (page.beforeReply) await page.beforeReply(method, args);
       return result;

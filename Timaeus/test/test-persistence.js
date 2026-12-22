@@ -467,6 +467,62 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     } finally { if (!owner.isDestroyed()) owner.destroy(); foreign.destroy(); }
   });
 
+  await t.test('large Save and Save As preserve complete text across slice boundaries and disk conflict', async t => {
+    const pathA = path.join(dir,'大稿.md'), pathB = path.join(dir,'另存.md');
+    const w = manager.createWindow(), sender = w.webContents;
+    const part = 2*1024*1024;
+    const text = '甲'.repeat(part-1)+'🚣'+'乙'.repeat(part-2)+'\r\n中e\u0301  ';
+    const bytes = Buffer.from('\ufeff'+text,'utf16le');
+    try {
+      await fsp.writeFile(pathA,Buffer.from('\ufeff原件','utf16le'));
+      const {version,format} = await invoke('doc:read',pathA,w);
+      const save = s => sender.submit('doc:save',{path:pathA,text:s,format,expectedVersion:version});
+      assert.equal((await save(text+'\ud800')).code,'invalid-text');
+      assert.equal((await save(text)).ok,true);
+      assert.deepEqual(await fsp.readFile(pathA),bytes);
+      t.mock.method(dialog,'showSaveDialog',async()=>({canceled:false,filePath:pathB}));
+      const copy = await sender.submit('doc:saveAs',{defaultName:'另存.md',sourcePath:pathA,format,text});
+      assert.equal(copy.path,pathB);
+      assert.deepEqual(await fsp.readFile(pathB),bytes);
+
+      const frame = sender.mainFrame,send = frame.send;
+      const open = await invoke('doc:read',pathA,w);
+      frame.send = (channel,packet) => {
+        if(packet.method==='saveSlice'&&packet.args[1]===part)fs.writeFileSync(pathA,'另一份原件');
+        send(channel,packet);
+      };
+      const conflict = await sender.submit('doc:save',{path:pathA,text:text+'修订',format,expectedVersion:open.version});
+      assert.equal(conflict.code,'external-modified');
+      assert.equal(await fsp.readFile(pathA,'utf8'),'另一份原件');
+    } finally { w.destroy(); }
+  });
+
+  await t.test('a failed snapshot transfer cannot touch the file or choose a Save As target', async t => {
+    const file = path.join(dir,'保留此稿.md'), text = '甲乙'.repeat(3*1024*1024);
+    await fsp.writeFile(file,'原稿');
+    const dialogMock = t.mock.method(dialog,'showSaveDialog',async()=>({canceled:true}));
+    for(const channel of ['doc:save','doc:saveAs'])for(const fault of ['missing','reload']) {
+      const w = manager.createWindow(), sender = w.webContents, frame = sender.mainFrame;
+      try {
+        await invoke('doc:read',file,w);
+        let reads=0;
+        const send = frame.send;
+        frame.send = (channel,packet) => {
+          if(packet.method==='saveSlice'&&++reads===2) {
+            if(fault==='reload')sender.emit('did-start-navigation',{},'',false,true);
+            else packet.args[0]+=10;
+          }
+          send(channel,packet);
+        };
+        const failed = await sender.submit(channel,{path:file,sourcePath:file,text});
+        assert.equal(reads,2);
+        assert.equal(failed.code,'incomplete');
+        assert.equal(await fsp.readFile(file,'utf8'),'原稿');
+      } finally { w.destroy(); }
+    }
+    assert.equal(dialogMock.mock.callCount(),0);
+  });
+
   await t.test('only one concurrent save can use the same mtime, even on the same tick', async t => {
     const file = path.join(dir, 'same-tick.md');
     await fsp.writeFile(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('原文\r\n', 'utf16le')]));

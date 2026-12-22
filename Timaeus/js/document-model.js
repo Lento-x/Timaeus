@@ -913,10 +913,7 @@
    * replacement. It must not mutate the document. All replacements undo together.
    */
   DocumentModel.prototype.applyBatchReplace = function (replaceBlock, opts) {
-    const steps = this.batchReplaceSteps(replaceBlock,opts);
-    let step;
-    do { step = steps.next(); } while (!step.done);
-    return step.value;
+    return MF.work.finish(this.batchReplaceSteps(replaceBlock,opts));
   };
 
   // Either drain synchronously or pause between bounded groups of blocks.

@@ -680,6 +680,7 @@ const windowManager = {
   isDocumentWindow: w => windows.has(w) || (isSmoke && BrowserWindow.getAllWindows().includes(w)),
   closingNormally: w => !!getMeta(w).allowClose,
   rendererEpoch: w => getMeta(w).rendererEpoch,
+  receiveSnapshot: desktop.receiveSnapshot,
   createWindow,
   openFileInWindow,
   openFilesInWindows,

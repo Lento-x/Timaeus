@@ -1,6 +1,7 @@
 /* Document IPC owns window-bound targets and transient, content-free diagnostics. */
 'use strict';
 const path = require('node:path');
+const { MAX_STRING_LENGTH } = require('node:buffer').constants;
 const MD_FILTERS = [
   { name: 'Markdown 文档', extensions: ['md', 'markdown', 'mdown', 'mkd', 'mkdn', 'mdx', 'txt'] },
   { name: '所有文件', extensions: ['*'] }
@@ -53,7 +54,10 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
   const invalid = { code: 'invalid-request', error: '文档参数无效。' };
   const validPath = file => typeof file === 'string' && path.isAbsolute(file) && !file.includes('\0');
   function validWrite(a) {
-    return typeof a?.text === 'string' && (a.sourcePath == null || validPath(a.sourcePath)) &&
+    const text = a?.text;
+    const ticket = Number.isSafeInteger(text?.id) && text.id > 0 && Number.isSafeInteger(text.length) &&
+      text.length > 0 && text.length <= MAX_STRING_LENGTH;
+    return (typeof text === 'string' || ticket) && (a.sourcePath == null || validPath(a.sourcePath)) &&
       (a.expectedMtime == null || Number.isFinite(a.expectedMtime)) &&
       (a.force == null || typeof a.force === 'boolean') &&
       (a.expectedVersion == null || (typeof a.expectedVersion.digest === 'string' &&
@@ -177,9 +181,25 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     await images.prepare(a.sourcePath, target, a.text);
     return request.valid() ? null : expired;
   }
-  documentHandle('doc:save', async (a, request, entry) => {
-    if (!validWrite(a) || !validPath(a.path)) return invalid;
-    if (!request.mayWrite(a.path)) return { code: 'target-denied', error: '请先打开目标文件，或使用另存为。' };
+  function saveHandle(channel,save) {
+    documentHandle(channel, async (a,request,entry) => {
+      const direct = channel === 'doc:save';
+      if (!validWrite(a) || direct && !validPath(a.path)) return invalid;
+      const current = () => direct ? request.mayWrite(a.path) : request.valid();
+      if (!current()) return { code: 'target-denied', error: '请先打开目标文件，或使用另存为。' };
+      if (typeof a.text !== 'string') {
+        entry.stage = 'receive';
+        let text;
+        try { text = await windowManager.receiveSnapshot(request.owner,a.text,current); }
+        catch { return { code: 'incomplete', error: '未收到完整的保存内容，未写入。请保留窗口并重试。' }; }
+        if (!current()) return expired;
+        if (typeof text !== 'string' || text.length !== a.text.length) return invalid;
+        a = {...a,text};
+      }
+      return save(a,request,entry);
+    });
+  }
+  saveHandle('doc:save', async (a, request, entry) => {
     const document = { format: a.format, convertedCopy: a.convertedCopy, sourcePath: a.sourcePath,
       metrics: entry, canPublish: () => request.mayWrite(a.path) };
     if (a.sourcePath && a.sourcePath !== a.path || !a.sourcePath && a.force) {
@@ -194,8 +214,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const receipt = versioned || a.format || a.convertedCopy ? r : { bytes: r.bytes, mtime: r.mtime };
     return { ok: true, path: a.path, ...receipt };
   });
-  documentHandle('doc:saveAs', async (a, request, entry) => {
-    if (!validWrite(a)) return invalid;
+  saveHandle('doc:saveAs', async (a, request, entry) => {
     entry.stage = 'choose';
     const parent = request.owner;
     const r = await dialog.showSaveDialog(parent, {
