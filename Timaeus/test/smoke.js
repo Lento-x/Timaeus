@@ -492,6 +492,7 @@ async function runSmoke() {
   async function readingCases() {
     await require('./reading.js')({run,rec,sendKey,wait,win});
     await require('./chapter-location')({run,rec,sendKey,wait,win,shot});
+    await require('./title-layout')({run,rec,sendKey,sendChars,wait,win,shot});
     await toolbarCases();
     await statusCases();
     await require('./discover')({run,rec,sendKey,sendChars,wait,shot,win});
