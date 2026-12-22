@@ -464,7 +464,6 @@
     if (el) {
       var codeBox = el.querySelector('.mf-code-editor');
       if (codeBox) {
-        clearTimeout(this._mermaidTimer);
         var parsed = parseCodeRaw(ta.value);
         codeBox._parsed = parsed;
         codeBox.querySelector('.mf-lang-input').value = parsed.info;
@@ -482,6 +481,10 @@
     if (i >= 0) {
       if (i !== this.editing) this.viewport.invalidate(i);
       this.markChanged(opts,ta);
+      if (codeBox) {
+        const active = this.editTarget();
+        if (active?.ta === ta) this.scheduleDiagram(active,parsed.body,parsed.info);
+      }
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

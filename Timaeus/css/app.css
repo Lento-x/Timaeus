@@ -573,7 +573,8 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 
 .mf-empty-block .mf-view{position:relative;min-height:1.78em}
 #write>.mf-block:only-child.mf-empty-block .mf-view::before{content:"输入 Markdown 开始写作（如 # 标题、- 列表、```代码块）…";position:absolute;top:0;left:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);opacity:.46;pointer-events:none;user-select:none}
-.mf-diagram-error{margin-top:6px;color:#cf222e;font-size:12px}
+.mf-mermaid-editing .mf-mermaid pre{display:none}
+.mf-diagram-error{margin-top:6px;padding:6px 10px;color:var(--fg);background:color-mix(in srgb,#df6727 9%,var(--bg));border-left:3px solid color-mix(in srgb,#df6727 63%,var(--fg));font:500 13px/1.6 var(--ui-font);text-align:left}
 
 /* ---------- Floating Selection Bar & Right-Click Context Menu ---------- */
 .float-bar{position:absolute;z-index:45;display:flex;align-items:center;gap:2px;padding:4px 6px;background:color-mix(in srgb,var(--panel) 94%,var(--bg));backdrop-filter:blur(12px);border:var(--ui-border);border-radius:10px;box-shadow:var(--shadow);user-select:none}

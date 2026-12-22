@@ -193,8 +193,7 @@
         render: function (force, skipReanchor) { self.virt.render(force, skipReanchor); },
         isRendering: function () { return self.virt.isRendering(); },
         scrollToAnchor: function (href) { return self.scrollToAnchor(href); },
-        renderMermaid: function (el, block, idx) { self.renderMermaid(el, block, idx); },
-        nextMermaidId: function () { return ++self._mermaidSeq; }
+        renderMermaid: (...args) => self.renderMermaid(...args)
       },
       ui: {
         getMode: function () { return self.mode; },
@@ -364,26 +363,36 @@
     finally { host.remove(); }
   };
 
-  App.prototype.renderMermaid = function (el, b, i) {
-    var self = this;
-    var box = el.querySelector('.mf-mermaid'); if (!box || !global.mermaid) return;
-    var lines = MF.blockLinesT(this.li, b);
-    var end = lines.length; if (b.closed && end > 1) end--;
-    var body = lines.slice(1, end).join('\n');
-    var renderId = 'mmd-' + b.id + '-' + (++this._mermaidSeq);
-    box._renderId = renderId;
-    const current = () => box._renderId === renderId && el.contains(box) &&
-      self.virt.getMountedElement(Number(el.dataset.idx)) === el && el.dataset.id === String(b.id);
-    MF.renderDiagram(renderId,body).then(function (svg) {
+  // The same preview and error location apply while reading and typing.
+  // A late success must never replace the explanation for a newer draft.
+  App.prototype.renderMermaid = async function (el,b,i,draft) {
+    const box = el.querySelector('.mf-mermaid');
+    if (!box || !global.mermaid) return;
+    const body = draft?.body ?? MF.codeBody(this.li,b);
+    const id = box._renderId = 'mmd-'+b.id+'-'+(++this._mermaidSeq);
+    const current = () => box._renderId === id && el.contains(box) &&
+      this.virt.getMountedElement(i) === el && el.dataset.id === String(b.id) &&
+      (!draft || this.editor.isCurrentEdit(draft.version));
+    try {
+      const svg = await MF.renderDiagram(id,body);
       if (!current()) return;
       box.innerHTML = svg;
-    }).catch(function () {
+    } catch (error) {
       if (!current()) return;
-      if (!box.querySelector('.mf-diagram-error')) {
-        var note = document.createElement('div'); note.className = 'mf-diagram-error';
-        note.textContent = '图表暂时无法渲染，请点击检查 Mermaid 源码。'; box.appendChild(note);
-      }
-    });
+      const line = error?.hash?.loc?.first_line ?? Number(/\bon line (\d+)/i.exec(error?.message)?.[1]);
+      const near = line > 0 ? '第 '+Math.min(line,body.split('\n').length)+' 行附近' : '';
+      const note = document.createElement('div');
+      note.className = 'mf-diagram-error';
+      note.id = id+'-error';
+      note.setAttribute('role','status');
+      note.textContent = '图表未能绘制，请检查 Mermaid 源码'+near+'。';
+      // Keep the raw fallback for reading, never an obsolete SVG.
+      const source = box.querySelector('pre');
+      box.replaceChildren(note);
+      if (source) box.prepend(source);
+    }
+    this.editor.describeDiagram(el);
+    this.virt.invalidate(i);
   };
 
   App.prototype.estimate = function (b) {

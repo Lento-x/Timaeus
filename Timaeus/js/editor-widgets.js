@@ -417,6 +417,7 @@
     langInput.value = parsed.info;
     area.value = parsed.body;
     this.refreshCodeMirror(box);
+    if (isMermaid) this.describeDiagram(el);
     focusWidget(area,opts);
   };
 
@@ -452,31 +453,44 @@
     const language = code?.querySelector('.mf-lang-input').value;
     const body = area.value;
     ta.value = this.fieldSource(this._draftHistory.raw,body,language);
-    const diagram = code && /^mermaid(?:\s|$)/i.test(language.trim());
-    if (code) {
-      this.refreshCodeMirror(code);
-      el.classList.toggle('mf-mermaid-editing',diagram);
-    } else {
+    if (code) this.refreshCodeMirror(code);
+    else {
       this.autoGrow(area);
       this.refreshMathPreview(el,body);
     }
-    clearTimeout(this._mermaidTimer);
     this.markChanged(opts,target);
-    if (!diagram || !global.mermaid) return;
-    const token = this.editVersion();
-    const current = () => this.isCurrentEdit(token) && this.viewport.getMountedElement(idx) === el;
-    this._mermaidTimer = setTimeout(async () => {
-      if (!current()) return;
-      const view = el.querySelector('.mf-view');
-      if (!view) return;
-      if (!view.querySelector('.mf-mermaid')) view.innerHTML = '<div class="mf-mermaid" lang="mermaid"></div>';
-      const box = view.querySelector('.mf-mermaid');
-      try {
-        const svg = await MF.renderDiagram('mmd-live-' + this.viewport.nextMermaidId(),body);
-        if (!current() || !el.contains(box)) return;
-        box.innerHTML = svg;
-        this.viewport.invalidate(idx);
-      } catch (_) { /* An incomplete diagram can be edited further. */ }
+    if (code) this.scheduleDiagram(active,body,language);
+  };
+
+  Editor.prototype.describeDiagram = function (el) {
+    const field = el.querySelector('.mf-code-area');
+    if (!field) return;
+    const note = el.querySelector('.mf-diagram-error');
+    if (note && el.classList.contains('mf-mermaid-editing')) {
+      field.setAttribute('aria-invalid','true');
+      field.setAttribute('aria-describedby',note.id);
+    } else {
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-describedby');
+    }
+  };
+
+  Editor.prototype.scheduleDiagram = function ({el,b,idx,view},body,language) {
+    const diagram = /^mermaid(?:\s|$)/i.test(language.trim());
+    el.classList.toggle('mf-mermaid-editing',diagram);
+    const box = view.querySelector('.mf-mermaid');
+    if (box) box._renderId = null;
+    clearTimeout(this._mermaidTimer);
+    if (!diagram || !global.mermaid) {
+      if (box) this.describeDiagram(el);
+      return;
+    }
+    if (!box) view.innerHTML = '<div class="mf-mermaid" lang="mermaid"></div>';
+    const version = this.editVersion();
+    this._mermaidTimer = setTimeout(() => {
+      if (this.isCurrentEdit(version) && this.viewport.getMountedElement(idx) === el) {
+        this.viewport.renderMermaid(el,b,idx,{body,version});
+      }
     },220);
   };
 

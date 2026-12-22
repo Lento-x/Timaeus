@@ -660,6 +660,7 @@
   }
 
   MF.renderMathBody = renderMathBody;
+  MF.codeBody = codeBody;
   MF.renderBlock = renderBlock;
   MF.blockToPlainText = blockToPlainText;
   MF.clipboardBlocks = clipboardBlocks;

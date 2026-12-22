@@ -545,6 +545,7 @@ async function runSmoke() {
     await require('./mixed-editing.js')({run, sendKey, rec});
     await require('./edit-safety.js')({run, sendKey, rec});
     await require('./code-editing.js')({run, sendKey, rec});
+    await require('./preview-diagnostics.js')({run,rec,sendKey,sendChars,wait,shot});
     await require('./quote-boundaries.js')({run, sendKey, rec});
     await require('./format-boundaries.js')({run, sendKey, rec});
     await require('./two-level-editing.js')({run, rec, sendKey, sendChars, sendMouseClick, clipboard, win, wait});
