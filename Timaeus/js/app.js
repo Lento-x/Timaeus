@@ -39,6 +39,7 @@
     this._docId = 0;
     this._trail = [];
     this._openToken = 0;
+    this._uncoveredAt = 0;
     this._countsToken = 0;
     this._folderRequest = 0;
     this._recentRequest = 0;
@@ -271,7 +272,7 @@
     });
 
     this.bindDialog(); this.bindHelp(); this.bindToolbar(); this.bindMenus(); this.bindContextMenu();
-    this.bindKeys(); this.bindDrop(); this.bindFind(); this.bindSidebar(); this.bindZoom();
+    this.bindLoading(); this.bindKeys(); this.bindDrop(); this.bindFind(); this.bindSidebar(); this.bindZoom();
     this.bindSettings(); this.bindPlatform();
 
     d.scroller.addEventListener('scroll', function () {
@@ -603,16 +604,6 @@
 
   App.prototype.bindKeys = function () {
     var self = this, map = this.keymap();
-    const stop = this.dom.loadCancel;
-    stop.addEventListener('mousedown',e => e.preventDefault());
-    // Escape must reach the loader before the underlying editing surface.
-    window.addEventListener('keydown',e => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || this._modalResolve ||
-          this.editor?.composing || this.sourcePane?.composing || this.dom.loading.classList.contains('hidden')) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      stop.click();
-    },true);
     document.addEventListener('keydown', function (e) {
       if (e.defaultPrevented || self._modalResolve || e.isComposing || e.keyCode === 229 ||
           self.editor?.composing || self.sourcePane?.composing) return;

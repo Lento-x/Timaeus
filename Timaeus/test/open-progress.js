@@ -124,4 +124,37 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,win,w
       held&&done.idle&&!done.ok&&done.raw==='不受影响。'&&!done.opened&&done.reverse&&!done.recent,{held,done});
     if (!outside&&done.opened)break;
   }
+
+  const queuedClick=require('./queued-click');
+  const status=()=>call(()=>({editing:__app.editor.editing,raw:__app.serialize(),dirty:__app.dirty}));
+  for (const task of [false,true]) {
+    const raw=task?'- [ ] 江面平静。':'石桥。';
+    const point=await call(async (raw,task)=>{
+      const a=__app;
+      await a.openText(raw,'新稿.md');
+      a.showLoading('正在打开…',.99);
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      const loading=Date.now()/1000;
+      await new Promise(r=>requestAnimationFrame(r));
+      a.hideLoading();
+      const unpainted=Date.now()/1000;
+      const rect=a.dom.content.querySelector(task?'.mf-task':'.mf-block-paragraph p').getBoundingClientRect();
+      return {x:Math.round(rect.left+(task?rect.width/2:1)),y:Math.round(rect.top+rect.height/2),loading,unpainted};
+    },raw,task);
+    for (const phase of ['loading','unpainted']) {
+      await queuedClick(win,{...point,timestamp:point[phase]});
+      if (!task) await sendChars('中');
+      const queued=await status();
+      rec('queued press during '+phase+' never reaches the new '+(task?'checkbox':'paragraph'),
+        !queued.dirty&&queued.editing===-1&&queued.raw===raw,queued);
+      if (queued.dirty) await sendKey('z',['control']);
+    }
+    await sendMouseClick(point.x,point.y);
+    if (!task) await sendChars('中');
+    const current=await status();
+    await sendKey('z',['control']);
+    const undo=await status();
+    rec('the first fresh click reaches the '+(task?'checkbox':'paragraph')+' and undoes once',
+      current.dirty&&current.raw===(task?'- [x] 江面平静。':'中石桥。')&&!undo.dirty&&undo.raw===raw,{current,undo});
+  }
 };

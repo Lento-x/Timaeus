@@ -1615,6 +1615,27 @@
     if (previous && previous.isConnected && previous.focus) previous.focus({ preventScroll: true });
     this._resumeAutoSave();
   };
+  App.prototype.bindLoading = function () {
+    const stop = this.dom.loadCancel;
+    stop.addEventListener('mousedown',e => e.preventDefault());
+    // Escape must reach the loader before the underlying editing surface.
+    window.addEventListener('keydown',e => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || this._modalResolve ||
+          this.editor?.composing || this.sourcePane?.composing || this.dom.loading.classList.contains('hidden')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      stop.click();
+    },true);
+
+    // A press queued during the last layout can hit the paragraph or checkbox
+    // replacing the loader. Keep its release and click on the inert wrapper.
+    byId('editor-wrap').addEventListener('pointerdown', e => {
+      if (!e.isTrusted || e.button !== 0 || e.timeStamp >= this._uncoveredAt || this.dom.loading.contains(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }, true);
+  };
   App.prototype.showLoading = function (text, p, onCancel) {
     this.dom.loadCancel.onclick = () => {
       ++this._openToken;
@@ -1639,6 +1660,9 @@
   App.prototype.hideLoading = function () {
     this.dom.loadCancel.onclick = null;
     this.dom.loading.classList.add('hidden');
+    // No click can be aimed at the new page before its first render step.
+    this._uncoveredAt = Infinity;
+    requestAnimationFrame(() => { this._uncoveredAt = performance.now(); });
   };
   App.prototype.toast = function (msg, type) {
     var t = this.dom.toast; t.textContent = msg; t.classList.toggle('error', type === 'error'); t.setAttribute('role', type === 'error' ? 'alert' : 'status');

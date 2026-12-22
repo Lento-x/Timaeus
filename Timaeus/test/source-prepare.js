@@ -118,6 +118,27 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait,dir}) {
     insert&&restored.reverse&&restored.same&&restored.clean&&restored.first&&restored.y<2,{insert,restored});
 
   await pick();
+  const delayed=await call(async()=>{
+    const a=__app,opening=a.setMode('source');
+    const rect=a.dom.loadCancel.getBoundingClientRect();
+    const point={x:rect.left+rect.width/2,y:rect.top+rect.height/2,timestamp:Date.now()/1000};
+    await opening;
+    return point;
+  });
+  await require('./queued-click')(win,delayed);
+  const kept=await call(()=>{
+    const cm=__app.sourcePane.cm;
+    return cm.hasFocus()&&cm.getSelection()===longSource.selected&&cm.getCursor('head').ch===6;
+  });
+  await sendChars('中');
+  const exact=await call(()=>__app.sourcePane.snapshot()===longSource.raw.replace(longSource.selected,'中'));
+  await undo();
+  await toggle();
+  const back=await live();
+  rec('a queued Cancel press cannot move the prepared source range, its next 中 or undo',
+    delayed.x>0&&kept&&exact&&back.reverse&&back.clean&&back.same,{kept,exact,back});
+
+  await pick();
   await sendChars('中');
   await toggle();
   await loaded();
