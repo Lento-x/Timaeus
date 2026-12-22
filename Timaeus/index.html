@@ -140,10 +140,10 @@
     </div>
     <div class="tb-spacer"></div>
     <div class="tb-group tb-view" role="group" aria-label="视图与工具">
-      <button type="button" class="tb" id="btn-find" data-act="find" title="查找 (Ctrl+F)" aria-label="查找" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg></button>
-      <button type="button" class="tb" id="btn-replace" data-act="replace" title="查找与替换 (Ctrl+H)" aria-label="替换" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-replace"/></svg></button>
+      <button type="button" class="tb" id="btn-find" data-act="find" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg></button>
+      <button type="button" class="tb" id="btn-replace" data-act="replace" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-replace"/></svg></button>
       <span class="tb-sep"></span>
-      <button type="button" class="tb" data-act="source" id="btn-source" title="源码/实时 (Ctrl+/)" aria-label="源码或实时模式" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-source"/></svg></button>
+      <button type="button" class="tb" data-act="source" id="btn-source" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-source"/></svg></button>
       <div class="menu-anchor">
         <button type="button" class="tb tb-menu" id="btn-theme" data-act="theme" title="选择主题 (Ctrl+Shift+L)" aria-label="选择主题" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu"><svg class="ic" viewBox="0 0 24 24"><use href="#i-theme"/></svg><span class="tb-label" id="theme-current">浅色</span><svg class="ic caret" viewBox="0 0 24 24"><use href="#i-down"/></svg></button>
       </div>
@@ -289,7 +289,7 @@
   <div id="save-warning" class="file-alert" role="status" hidden></div>
   <div id="draft-warning" class="file-alert" role="status" hidden></div>
   <footer id="statusbar">
-    <button type="button" class="st-btn hidden" id="st-back" data-act="back" title="返回跳转前的位置 (Alt+←)" aria-label="返回跳转前的位置" aria-keyshortcuts="Alt+ArrowLeft"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5 3 12l7 7M3 12h18"/></svg><span>返回原处</span></button>
+    <button type="button" class="st-btn hidden" id="st-back" data-act="back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5 3 12l7 7M3 12h18"/></svg><span>返回原处</span></button>
     <button type="button" id="st-info" popovertarget="stats-popover" aria-haspopup="dialog" title="文件详情与统计">
       <span id="st-file">未命名.md</span><span id="st-save" role="status"></span>
     </button>
@@ -303,7 +303,7 @@
     </button>
     <span class="st-divider"></span>
     <button type="button" class="st-btn" id="st-btn-sidebar" data-act="outline" title="显示 / 隐藏侧边栏 (Ctrl+\)" aria-label="切换侧边栏"><svg class="ic" viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
-    <button type="button" class="st-btn" id="st-btn-source" data-act="source" title="启用 / 退出源代码模式 (Ctrl+/)" aria-label="切换源代码模式"><span id="st-mode">实时</span></button>
+    <button type="button" class="st-btn" id="st-btn-source" data-act="source"><span id="st-mode">实时</span></button>
     <button type="button" class="st-btn" id="st-btn-focus" data-act="toggleFocus" title="专注模式 (F8)" aria-label="专注模式"><svg class="ic" viewBox="0 0 24 24"><use href="#i-focus"/></svg></button>
     <button type="button" class="st-btn" id="st-btn-tw" data-act="toggleTypewriter" title="打字机模式 (F9)" aria-label="打字机模式"><svg class="ic" viewBox="0 0 24 24"><use href="#i-typewriter"/></svg></button>
     <button type="button" class="st-btn st-txt-btn" id="st-btn-tb" data-act="toggleToolbar" title="显示 / 隐藏顶部工具栏">工具栏</button>
@@ -602,6 +602,7 @@
 <script src="node_modules/codemirror/mode/markdown/markdown.js"></script>
 <script src="node_modules/codemirror/addon/selection/active-line.js"></script>
 <script src="js/source-pane.js"></script>
+<script src="js/commands.js"></script>
 <script src="js/app.js"></script>
 <script src="js/document-view.js"></script>
 <script src="js/app-save.js"></script>

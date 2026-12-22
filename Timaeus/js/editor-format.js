@@ -323,10 +323,8 @@
       return message('请在单个区块中使用此操作。');
     }
     const opts = { ...this.ui.getRenderOpts(), katex: false };
-    if ((kind === 'mark' && !opts.mark) || (kind === 'strike' && !opts.strike) ||
-        (kind === 'underline' && !opts.html) || (kind === 'tasklist' && !opts.tasks)) {
-      return message('请先在 Markdown 设置中启用对应语法。');
-    }
+    const reason = this.formatReason(kind,{},opts);
+    if (reason) return message(reason);
     const bounds = this.selectionBounds();
     if (!bounds) return message('无法定位选区，请重新选择。');
     if (this.composing || (this.editing >= 0 && !this.closeSelectionEditor())) return true;

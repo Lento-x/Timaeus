@@ -39,10 +39,9 @@
       items: [
         { label: '撤销（含跨块拆分/合并/全篇替换）', keys: ['Ctrl', 'Z'] },
         { label: '重做', keys: ['Ctrl', 'Shift', 'Z'], altKeys: ['Ctrl', 'Y'], note: '实时模式和源码模式均可使用这两组快捷键' },
-        { label: '查找文本（大小写 Alt+C · 全字 Alt+W · 正则 Alt+R）', keys: ['Ctrl', 'F'] },
-        { label: '查找并替换（Enter 替换单处 · Ctrl+Enter 全部替换）', keys: ['Ctrl', 'H'] },
+        { ...MF.commands.find, note:'大小写 Alt+C · 全字 Alt+W · 正则 Alt+R' },
+        { ...MF.commands.replace, note:'Enter 替换单处 · Ctrl+Enter 全部替换' },
         { label: '跳至下一处 / 上一处匹配', keys: ['F3'], altKeys: ['Shift', 'F3'] },
-        { label: '返回跳转前的位置', keys: ['Alt', '←'], note: '从大纲、脚注、文内链接或查找返回。按 Esc 关闭查找会停在当前结果。同一次查找只需返回一次。' },
         { label: '复制选区为 Markdown 源码', keys: ['Ctrl', 'Shift', 'C'] },
         { label: '粘贴为纯文本', keys: ['Ctrl', 'Shift', 'V'] },
         { label: '作为 Markdown 粘贴（按源码解析渲染）', keys: ['Ctrl', 'Alt', 'V'] },
@@ -87,8 +86,8 @@
     {
       cat: 'shortcuts', title: '视图、主题与阅读模式',
       items: [
-        { label: '切换实时模式 / 源码模式', keys: ['Ctrl', '/'], note: '只看源文或直接修改 Markdown 标记。支持跨段选取、删除和粘贴。Ctrl+A 全选源码，再按 Ctrl+/ 返回实时模式。' },
-        { label: '返回原处', keys: ['Alt', '←'], note: '跳到脚注、查找结果或大纲标题后，回到刚才读到的原句。' },
+        { ...MF.commands.source, note:'只看源文或直接修改 Markdown 标记。支持跨段选取、删除和粘贴。Ctrl+A 全选源码，再按 '+MF.commands.source.shortcut+' 返回实时模式。' },
+        { ...MF.commands.back, note:'从大纲、脚注、文内链接或查找回到刚才读到的原句。Esc 关闭查找会停在当前结果。同一次查找只需返回一次。' },
         { label: '显示 / 隐藏侧边栏', keys: ['Ctrl', '\\'], note: '宽度超过 900 像素时，有章节的文稿会自动展开大纲。无标题或只有开篇标题时可手动展开。' },
         { label: '在大纲中筛选和跳转', keys: ['Ctrl', 'Shift', '1'], note: '输入标题中的文字，按 ↓ 进入结果，按 Enter 跳转。Esc 回到原处。' },
         { label: '侧边栏：切换至「文件」树视图', keys: ['Ctrl', 'Shift', '2'] },
@@ -699,41 +698,35 @@
 
   App.prototype.updateFormatButtons = function (context) {
     this.formatContext = context || {};
-    var inSource = this.mode === 'source';
-    // Native disabled buttons swallow clicks. Route attempts to the editor for guidance.
     const opts = this.renderOpts();
-    const blocked = !!this.editor.formatReason('codeblock',this.formatContext,opts);
-    for (const btn of document.querySelectorAll('button[data-act="codeblock"]')) {
-      if (blocked === (btn.getAttribute('aria-disabled') === 'true')) continue;
-      btn.setAttribute('aria-disabled', String(blocked));
-      if (blocked && btn.title) {
-        btn.dataset.enabledTitle = btn.title;
-        btn.removeAttribute('title');
-      } else if (!blocked && btn.dataset.enabledTitle) {
-        btn.title = btn.dataset.enabledTitle;
-        delete btn.dataset.enabledTitle;
+    const state = {canIndent:false,canOutdent:false,...this.formatContext};
+    // These controls move between toolbar layouts but are never recreated.
+    // A disabled command can still explain why a click was refused.
+    this._formatControls ??= Array.from(document.querySelectorAll('button[data-act]'))
+      .filter(button => this.editor.FORMAT_ACTION.test(button.dataset.act));
+    for (const button of this._formatControls) {
+      const act = button.dataset.act;
+      const reason = this.editor.formatReason(act,state,opts);
+      const active = !!state[act];
+      if (reason !== (button.getAttribute('aria-description') || '')) {
+        if (reason) button.setAttribute('aria-description',reason);
+        else button.removeAttribute('aria-description');
       }
-    }
-    var canIndent = inSource || (!!this.formatContext.canIndent && !this.editor.formatReason('indent',this.formatContext,opts));
-    var canOutdent = inSource || (!!this.formatContext.canOutdent && !this.editor.formatReason('outdent',this.formatContext,opts));
-    var indentBtns = document.querySelectorAll('#toolbar button[data-act="indent"], #block-menu button[data-act="indent"]');
-    for (var ii = 0; ii < indentBtns.length; ii++) indentBtns[ii].setAttribute('aria-disabled', String(!canIndent));
-    var outdentBtns = document.querySelectorAll('#toolbar button[data-act="outdent"], #block-menu button[data-act="outdent"]');
-    for (var io = 0; io < outdentBtns.length; io++) outdentBtns[io].setAttribute('aria-disabled', String(!canOutdent));
-
-    var buttons = document.querySelectorAll('#toolbar [data-act], #float-bar [data-act], #block-menu [data-act]');
-    for (var i = 0; i < buttons.length; i++) {
-      var act = buttons[i].getAttribute('data-act');
-      if (!/^(paragraph|bold|italic|underline|strike|code|link|footnote|mark|mathinline|comment|h[1-6]|list|olist|tasklist|quote|table|codeblock|image|hr|mathblock)$/.test(act)) continue;
-      var active = !!this.formatContext[act];
-      const disabled = !!this.editor.formatReason(act,this.formatContext,opts);
-      if (disabled !== (buttons[i].getAttribute('aria-disabled')==='true')) {
-        buttons[i].setAttribute('aria-disabled',String(disabled));
+      if (!!reason !== (button.getAttribute('aria-disabled') === 'true')) {
+        button.setAttribute('aria-disabled',String(!!reason));
+        if (act === 'codeblock') {
+          if (reason && button.title) {
+            button.dataset.enabledTitle = button.title;
+            button.removeAttribute('title');
+          } else if (!reason && button.dataset.enabledTitle) {
+            button.title = button.dataset.enabledTitle;
+            delete button.dataset.enabledTitle;
+          }
+        }
       }
-      buttons[i].classList.toggle('active', active);
-      if (buttons[i].hasAttribute('aria-pressed')) {
-        buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
-      }
+      button.classList.toggle('active',active);
+      if (button.hasAttribute('aria-pressed') && button.getAttribute('aria-pressed') !== String(active))
+        button.setAttribute('aria-pressed',String(active));
     }
     var blockLabel = '正文';
     var blockKeys = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
@@ -821,7 +814,7 @@
       [d.btnOutline, sidebarOpen],
       [d.btnSettings, !d.settings.classList.contains('hidden')],
       [byId('st-btn-sidebar'), sidebarOpen],
-      [byId('st-btn-source'), this.mode === 'source'],
+      [d.stSource, this.mode === 'source'],
       [byId('st-btn-focus'), !!this.settings.focusMode],
       [byId('st-btn-tw'), !!this.settings.typewriter],
       [byId('st-btn-tb'), this.settings.showToolbar !== false],
@@ -832,7 +825,11 @@
       s[0].classList.toggle('active', s[1]);
       s[0].setAttribute('aria-pressed', s[1] ? 'true' : 'false');
     });
-    d.btnSource.title = (this.mode === 'source' ? '返回实时模式' : '查看源码') + ' (Ctrl+/)';
+    const next = this.mode === 'source' ? '返回实时模式' : '查看源码';
+    for (const button of [d.btnSource,d.stSource]) {
+      button.title = next+' ('+MF.commands.source.shortcut+')';
+      button.setAttribute('aria-label',next);
+    }
     var themeLabel = '主题：' + this.themeName(this.themeForDisplay());
     d.btnTheme.setAttribute('aria-label', themeLabel);
     d.btnTheme.title = themeLabel + ' · 点击选择 (Ctrl+Shift+L)';

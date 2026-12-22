@@ -465,6 +465,7 @@ async function runSmoke() {
   }
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="切换前保存更改？")return Promise.resolve("discard");return original(opts);};})()');
   async function articleCases() {
+    await require('./command-syntax')({run,rec,sendKey,sendChars,wait,win});
     await require('./language.js')({run,rec,sendKey,sendChars,wait,win});
     await require('./field-positions.js')({run,rec,sendKey,sendChars,wait});
     await require('./templates.js')({run,rec,sendKey,sendChars});

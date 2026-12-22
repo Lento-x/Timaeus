@@ -193,6 +193,26 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
   const recentLabels = menu => menu.find(item => item.label === '文件(&F)').submenu
     .find(item => item.label === '最近打开').submenu.slice(0, -2).map(item => item.label);
 
+  await t.test('native command names and accelerators follow the renderer, keeping Alt+Left local', () => {
+    const items=menuAttempts[0].flatMap(group=>group.submenu||[]);
+    for(const [label,key] of [['查找','F'],['查找与替换','H'],['切换源码模式','/']]){
+      const entry=items.find(item=>item.label===label);
+      assert.equal(entry.accelerator,'CmdOrCtrl+'+key);
+    }
+    const back=items.find(item=>item.label?.startsWith('返回原处'));
+    assert.match(back.label,/Alt\+←/);
+    assert.equal(back.accelerator,undefined);
+    const {find,replace,source,back:previous}=require('../js/commands');
+    for(const [action,key] of [[find,'F'],[replace,'h'],[source,'/']]){
+      assert.ok(action.matches({key,ctrlKey:true}));
+      assert.ok(action.matches({key,metaKey:true}));
+      assert.ok(!action.matches({key,ctrlKey:true,altKey:true}));
+      assert.ok(!action.matches({key,ctrlKey:true,shiftKey:true}));
+    }
+    assert.ok(previous.matches({key:'ArrowLeft',altKey:true}));
+    assert.ok(!previous.matches({key:'ArrowLeft',ctrlKey:true,altKey:true}));
+  });
+
   await t.test('mixed recent data preserves healthy entries and a failed menu cannot block the first window', async () => {
     assert.ok(blank);
     assert.deepEqual(recentLabels(menuAttempts[0]), expectedRecent.map(entry => entry.name));

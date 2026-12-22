@@ -245,9 +245,6 @@
     const last = bounds ? bounds.end.blockIdx : first;
     const opts = {...editor.ui.getRenderOpts(),katex:false};
     const reject = message => { editor.ui.toast(message); return false; };
-    if (MF.inline.formats[action.format] && opts[action.format === 'underline' ? 'html' : action.format] === false) {
-      return reject('请先在 Markdown 设置中启用对应语法。');
-    }
     let draft, map, endMap, plan;
     try {
       if (view && editor.changed) {

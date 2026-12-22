@@ -13,6 +13,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { registerHandlers, getRecent, clearRecent, writeProfileJson } = require('./handlers');
+const commands = require('../js/commands');
 const { createQuitCoordinator } = require('./quit-coordinator');
 
 const windows = new Set();
@@ -780,6 +781,10 @@ function buildMenu() {
 }
 
 function buildMenuTemplate() {
+  function command(action) {
+    const {label, accelerator, shortcut} = commands[action];
+    return {label:accelerator ? label : label+'　'+shortcut, accelerator, click:() => send(action)};
+  }
   const recent = getRecent();
   const recentSub = recent.length
     ? recent.map(r => ({
@@ -826,8 +831,7 @@ function buildMenuTemplate() {
         { label: '作为 Markdown 粘贴', accelerator: 'CmdOrCtrl+Alt+V', click: () => send('pasteMarkdown') },
         { label: '全选', role: 'selectAll' },
         { type: 'separator' },
-        { label: '查找…', accelerator: 'CmdOrCtrl+F', click: () => send('find') },
-        { label: '替换…', accelerator: 'CmdOrCtrl+H', click: () => send('replace') }
+        command('find'), command('replace'), command('back')
       ]
     },
     {
@@ -880,7 +884,7 @@ function buildMenuTemplate() {
         { label: '文件列表视图', accelerator: 'CmdOrCtrl+Shift+2', click: () => send('filesTab') },
         { label: '显示 / 隐藏顶部工具栏', click: () => send('toggleToolbar') },
         { type: 'separator' },
-        { label: '源代码模式', accelerator: 'CmdOrCtrl+/', click: () => send('toggleSource') },
+        command('source'),
         { label: '专注模式', accelerator: 'F8', click: () => send('toggleFocus') },
         { label: '打字机模式', accelerator: 'F9', click: () => send('toggleTypewriter') },
         { type: 'separator' },

@@ -38,8 +38,20 @@
       crossOwner: crosses('li,blockquote,.mf-fn-body,td,th,pre')};
   };
 
+  // Commands that generate syntax follow the same switches in every view.
+  // Literal typing and pasting source do not pass through this check.
+  const optionFor = {
+    mark:'mark', strike:'strike', underline:'html', comment:'html', tasklist:'tasks',
+    table:'tables', mathinline:'math', mathblock:'math', footnote:'footnotes'
+  };
+  const optionName = {
+    mark:'高亮', strike:'删除线', html:'渲染原始 HTML', tasks:'任务列表',
+    tables:'表格', math:'数学公式', footnotes:'脚注'
+  };
   Editor.prototype.formatReason = function (kind, state, opts) {
     if (this.composing) return '请先完成输入法组字。';
+    const option = optionFor[kind];
+    if (option && opts[option] === false) return '请先在 Markdown 语法中启用“'+optionName[option]+'”。';
     if (this.ui.getMode() === 'source') return '';
     if (state.rawWidget && !/^(indent|outdent)$/.test(kind)) return '代码或公式编辑框内请直接编辑源码。';
     if (state.inTable) {
@@ -50,9 +62,6 @@
         return '请在单个单元格中使用此操作。';
     }
     if (state.sourceLocked || state.inPre) return '请先将光标移到正文中。';
-    if (kind === 'tasklist' && opts.tasks === false) return '请先在 Markdown 设置中启用任务列表。';
-    if (kind === 'table' && opts.tables === false) return '请先在 Markdown 设置中启用表格。';
-    if (/^math(inline|block)$/.test(kind) && opts.math === false) return '请先在 Markdown 设置中启用数学公式。';
     if (kind === 'indent' && state.canIndent === false) return '请选中有同级前项的连续列表项。';
     if (kind === 'outdent' && state.canOutdent === false) return '请先选中同级的连续列表项。';
     return '';

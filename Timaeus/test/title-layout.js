@@ -3,6 +3,11 @@
 module.exports = async function({run,rec,win,wait,sendKey,sendChars,shot}) {
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
   const web=win.webContents,zoom=web.getZoomFactor(),size=win.getContentSize();
+  const initial=await call(()=>__app.settings.fontSize);
+  const font=async n=>{
+    await call(n=>{const a=__app;if(a.settings.fontSize!==n)a.zoomText(n-a.settings.fontSize)},n);
+    await wait(180);
+  };
   const title='第十二章　沿着江堤，走到渡口，看见一叶轻舟';
   const subtitle='那天在桥边等船的人与迟来的春天　江上旧事第三次校订（上篇）';
   const text=['# '+title,'## '+subtitle,'“等一等……”  \r\n她问：「船呢？」',
@@ -27,6 +32,7 @@ module.exports = async function({run,rec,win,wait,sendKey,sendChars,shot}) {
     return {headings,over:scroller.scrollWidth>scroller.clientWidth+1,dirty:a.dirty||!!a.doc.undoStack.length};
   });
   try {
+    await font(16);
     web.setZoomFactor(1.5);win.setContentSize(740,719);await wait(165);
     await call(async text=>{
       const a=__app;
@@ -59,12 +65,19 @@ module.exports = async function({run,rec,win,wait,sendKey,sendChars,shot}) {
     rec('undo restores the title selection direction, CRLF and hard break',
       back.raw===text&&back.reverse&&back.selected==='江堤，走到',back);
     await call(()=>__app.focusReader());
+    await font(20);
+    const larger=await measure();
+    rec('increasing the font releases the chapter break constraint at the same window width',
+      larger.headings[0].width===first.width&&larger.headings[0].flow!=='keep-all'&&!larger.over&&!larger.dirty,
+      {width:first.width,normal:first.flow,large:larger.headings[0].flow,initial});
+    await font(16);
     web.setZoomFactor(2);await wait(210);
     const narrow=await measure();
     rec('very narrow chapters and long unbroken text stay within the reading column',
       narrow.headings.length>=2&&!narrow.over&&narrow.headings.every(h=>!h.over&&h.flow!=='keep-all')&&
       !narrow.dirty&&await call(text=>__app.doc.serialize()===text,text),narrow);
   } finally {
+    await font(initial);
     web.setZoomFactor(zoom);win.setContentSize(...size);await wait(170);
   }
 };
