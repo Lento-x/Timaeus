@@ -61,6 +61,29 @@
 
   App.prototype.openDoc = function (doc) { return this._openCandidate(doc); };
 
+  async function missingRecent(app, path, error, current) {
+    const items = await PF.recent();
+    if (!current()) return null;
+    if (!Array.isArray(items) || !items.some(item => item.path === path)) return error;
+    app.hideLoading();
+    const choice = await app.showDialog({
+      title:'找不到最近打开的文件', message:'文件可能已移动，或所在磁盘尚未连接。',
+      detail:path+'\n移出列表只会移除这条记录，不会删除文件。',
+      buttons:[
+        {id:'remove',label:'移出列表',splitLeft:true},
+        {id:'cancel',label:'取消',default:true},
+        {id:'locate',label:'定位文件…',primary:true}
+      ]
+    });
+    if (!current()) return null;
+    if (choice === 'locate') return PF.open(path);
+    if (choice === 'remove') {
+      const result = await PF.removeRecent(path);
+      if (result?.error) app.toast('无法移出列表。'+result.error,'error');
+    }
+    return null;
+  }
+
   App.prototype._openCandidate = async function (doc, pathToRead) {
     if (!pathToRead && !doc) return false;
     if (doc && doc.error) { this.toast('打开失败：' + doc.error, 'error'); return false; }
@@ -77,6 +100,10 @@
         this.showLoading('正在打开…', 0);
         doc = await PF.read(pathToRead);
         if (ticket !== this._openToken) return false;
+        if (doc?.code === 'missing' && PF.isElectron) {
+          doc = await missingRecent(this,pathToRead,doc,() => ticket === this._openToken && checkOpenSource(this,source));
+          if (!doc || doc.openedInWindows || ticket !== this._openToken) return false;
+        }
         if (!doc || doc.error) {
           this.toast('无法打开：' + ((doc && doc.error) || pathToRead), 'error');
           return false;

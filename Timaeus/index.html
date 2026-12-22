@@ -256,12 +256,7 @@
             </svg>
           </div>
           <h1>Timaeus</h1>
-          <p class="tagline">静谧、克制的所见即所得 Markdown 阅读与写作空间</p>
-          <div class="welcome-pillars" aria-hidden="true">
-            <span>实时排版渲染</span>
-            <span>无体积上限</span>
-            <span>多窗口独立编辑</span>
-          </div>
+          <p class="tagline">本地 Markdown 阅读与写作</p>
           <div class="welcome-actions">
             <div class="welcome-actions-main">
               <button type="button" class="btn primary" data-act="new"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-new"/></svg>新建文档</button>
@@ -275,7 +270,7 @@
           </div>
           <button id="recover-welcome" class="btn ghost hidden" type="button">恢复草稿</button>
           <div id="recent-wrap" class="hidden"><div class="recent-head"><h3>最近打开</h3><button type="button" class="recent-clear" data-act="clearRecent">清空</button></div><ul id="recent-list"></ul></div>
-          <p class="hint">正文直写不误触发语法 · 光标触及格式或转义符显示淡色界定符 · 拖放文件即开 · <code>Ctrl+/</code> 切换源码</p>
+          <p class="hint">拖入文件即可打开　<code>Ctrl+/</code> 切换源码</p>
         </div>
       </div>
 
@@ -496,6 +491,7 @@
           <button type="button" class="btn" data-act="help">操作指南与快捷键　F1</button>
         </section>
         <section id="settings-privacy" role="tabpanel" aria-labelledby="settings-tab-privacy" hidden>
+          <label id="recent-controls" class="chk settings-save" hidden><input id="set-hide-recent" type="checkbox"><span class="chk-label">隐藏最近打开<small>偏好保存成功后，所有窗口的首页和文件菜单都不显示记录。仍在本机记录最近打开的文件，取消勾选即可再看。</small></span></label>
           <div id="recovery-controls" class="hidden">
             <label class="chk settings-save"><input id="set-recovery" type="checkbox"><span class="chk-label">崩溃恢复<small>停笔约 1 秒或连续书写约 5 秒，尝试将已确认的文字以明文备份到本机配置目录。每篇最多 8 MiB，共 64 MiB。关闭后停止更新，当前备份保留到保存或放弃修改。历史草稿可手动删除。</small></span></label>
             <button type="button" class="btn" id="manage-drafts">管理恢复草稿</button>
@@ -507,7 +503,7 @@
     </div>
     <footer class="settings-foot">
       <button type="button" class="btn" data-act="settingsReset" aria-describedby="settings-reset-note">恢复默认设置</button>
-      <small id="settings-reset-note">重置全部偏好并关闭自动保存与崩溃恢复。文稿和已有备份保留。</small>
+      <small id="settings-reset-note">重置偏好并关闭自动保存与崩溃恢复。保留文稿、已有备份和最近记录的隐藏选择。</small>
       <button type="button" class="btn settings-done" data-act="settingsClose">完成</button>
     </footer>
   </section>

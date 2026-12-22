@@ -264,7 +264,10 @@ button.ol-turn[aria-expanded=true]:before{transform:rotate(90deg)}
 .file-row:hover .file-newwin,.file-newwin:focus-visible{opacity:1}
 .file-newwin:hover{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
 .file-ic{width:14px;height:14px;opacity:.68}
-.file-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-label{flex:1;min-width:0}
+.file-label>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-label small{font-size:11px;color:var(--muted);margin-top:2px}
+.file-item:focus-visible .file-label>*{white-space:normal;overflow-wrap:anywhere}
 .file-size{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;padding:1px 5px;border-radius:4px}
 .file-size.large{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);font-weight:600}
 
@@ -584,15 +587,18 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 .ctx-menu .menu-item.ctx-danger:hover{background:rgba(207,34,46,.1);color:#cf222e}
 
 /* ---------- welcome (serene Timaeus gallery canvas) ---------- */
-#welcome{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background-color:var(--bg);background-image:radial-gradient(ellipse 760px 360px at 50% 10%,color-mix(in srgb,var(--accent) 4.5%,transparent),transparent 72%),var(--bg-image);overflow:auto;cursor:default}
-.welcome-card{width:100%;text-align:center;padding:38px 32px;max-width:600px}
+#welcome{position:absolute;inset:0;display:flex;align-items:safe center;justify-content:center;background-color:var(--bg);background-image:radial-gradient(ellipse 760px 360px at 50% 10%,color-mix(in srgb,var(--accent) 4.5%,transparent),transparent 72%),var(--bg-image);overflow:auto;cursor:default}
+.welcome-card{width:100%;min-width:0;text-align:center;padding:clamp(16px,3.5vh,32px) clamp(12px,4vw,32px);max-width:600px}
 .logo{width:82px;height:82px;margin:0 auto 16px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 8px 20px rgba(32,48,78,.09));transition:transform .2s ease}
 .logo:hover{transform:translateY(-2px)}
 .logo-svg{width:82px;height:82px;display:block}
 .welcome-card h1{margin:0 0 6px;font-size:32px;font-weight:680;letter-spacing:-.025em;color:var(--fg)}
-.tagline{margin:0 0 14px;color:var(--muted);font-size:14px;line-height:1.65}
-.welcome-pillars{display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin-bottom:26px}
-.welcome-pillars span{padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--panel) 88%,var(--bg));border:1px solid color-mix(in srgb,var(--border) 78%,transparent);color:var(--muted);font-size:11px;font-weight:540}
+.tagline{margin:0 0 25px;color:var(--muted);font-size:14px;line-height:1.65}
+@media(max-height:520px){
+  .logo,.logo-svg{width:42px;height:42px}
+  .logo,.tagline{margin-bottom:8px}
+  .welcome-card h1{font-size:22px}
+}
 .welcome-actions{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:26px}
 .welcome-actions-main{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .welcome-actions-sub{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
@@ -623,12 +629,15 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 #recent-list li:hover .recent-item{color:var(--accent)}
 .recent-item .ic{width:15px;height:15px;color:var(--muted);transition:color .12s}
 #recent-list li:hover .recent-item .ic{color:var(--accent)}
-.recent-name{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:560}
-#recent-list .rpath{flex:1 1 auto;color:var(--muted);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;direction:rtl;opacity:.82}
+.recent-name{display:flex;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:560}
+.recent-name>span:first-child{overflow:hidden;text-overflow:ellipsis}
+.recent-name>span:last-child{flex-shrink:0}
+#recent-list .rpath{flex:1;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+#recent-list .recent-item:focus-visible :is(.recent-name,.rpath){display:block;white-space:normal;overflow-wrap:anywhere}
 .recent-newwin{flex:0 0 auto;width:24px;height:24px;margin-right:4px;border:0;border-radius:5.5px;background:transparent;color:var(--muted);font-size:11.5px;line-height:1;cursor:pointer;opacity:0;transition:opacity .12s,background-color .12s,color .12s}
 #recent-list li:hover .recent-newwin,.recent-newwin:focus-visible{opacity:1}
 .recent-newwin:hover{background:var(--accent-soft);color:var(--accent)}
-.hint{color:var(--muted);font-size:11.5px;line-height:1.75;margin:22px 0 0;opacity:.88}
+.hint{color:var(--muted);font-size:12px;line-height:1.75;margin:22px 0 0}
 .hint code{font-family:var(--mono-font);background:var(--code-bg);border:1px solid color-mix(in srgb,var(--border) 78%,transparent);padding:1.5px 6px;border-radius:5px;font-size:11px;color:color-mix(in srgb,var(--fg) 84%,var(--accent))}
 
 /* ---------- loading ---------- */

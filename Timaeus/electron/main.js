@@ -782,9 +782,12 @@ function buildMenu() {
 function buildMenuTemplate() {
   const recent = getRecent();
   const recentSub = recent.length
-    ? recent.map(r => ({ label: r.name, click: () => { openFileInWindow(r.path, { preferredWindow: getFocusedWindow() }); } }))
+    ? recent.map(r => ({
+        label: (r.folderLabel ? r.name + '　·　' + r.folderLabel : r.name).replace(/&/g,'&&'),
+        click: () => { openFileInWindow(r.path, { preferredWindow: getFocusedWindow() }); }
+      }))
         .concat([{ type: 'separator' }, { label: '清空最近', click: () => { const result = clearRecent(); if (result.error) dialog.showErrorBox('最近文件', result.error); } }])
-    : [{ label: '无最近文件', enabled: false }];
+    : [{ label: '暂无可显示的记录', enabled: false }];
 
   return [
     ...(isMac ? [{ role: 'appMenu' }] : []),

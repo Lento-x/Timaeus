@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('markflow', {
   stat: (p) => ipcRenderer.invoke('doc:stat', p),
   recent: () => ipcRenderer.invoke('recent:get'),
   clearRecent: () => ipcRenderer.invoke('recent:clear'),
+  removeRecent: path => ipcRenderer.invoke('recent:remove', path),
+  onRecentUpdated: cb => subscribe('recent:updated', cb),
   setTitle: (t) => ipcRenderer.invoke('win:title', t),
   paste: () => ipcRenderer.invoke('win:paste'),
   readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),

@@ -14,6 +14,7 @@ const { statDoc, pathKey } = store;
 
 let onRecentChange = null;
 let trackRecent = true;
+let hideRecent = false;
 let windowManager = null;
 let katexCssPromise = null;
 const renameRetryCodes = new Set(['EPERM', 'EACCES', 'EBUSY']);
@@ -55,8 +56,32 @@ function readRecent() {
     throw error;
   }
 }
+// A name is enough unless it collides. Count the colliding suffixes once
+// per depth, without opening a folder or changing the stored paths.
+function distinguishNames(files) {
+  let pending = files.map(file => ({file, key:file.name.toLowerCase(), dir:path.dirname(file.path)}));
+  while (pending.length) {
+    const seen = new Set(), repeated = new Set();
+    for (const {key} of pending) {
+      if (seen.has(key)) repeated.add(key);
+      seen.add(key);
+    }
+    pending = pending.filter(item => {
+      if (!repeated.has(item.key)) return false;
+      const parent = path.dirname(item.dir);
+      const folder = path.basename(item.dir) || item.dir;
+      const f = item.file;
+      f.folderLabel = f.folderLabel ? path.join(folder, f.folderLabel) : folder;
+      item.key = folder.toLowerCase() + '\0' + item.key;
+      if (parent === item.dir) return false;
+      item.dir = parent;
+      return true;
+    });
+  }
+  return files;
+}
 function getRecent() {
-  try { return readRecent(); }
+  try { return hideRecent ? [] : distinguishNames(readRecent()); }
   catch (_) { return []; }
 }
 function writeProfileJson(destination, data) {
@@ -67,11 +92,33 @@ function writeProfileJson(destination, data) {
   try { fs.renameSync(tmp, destination); }
   catch (error) { try { fs.unlinkSync(tmp); } catch (_) {} throw error; }
 }
+function notifyWindows(channel, data, except) {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w.isDestroyed() || !windowManager?.isDocumentWindow(w)) continue;
+    const contents = w.webContents;
+    if (contents === except || contents.isDestroyed() || contents.isCrashed()) continue;
+    try { contents.send(channel, data); } catch (_) {}
+  }
+}
+function recentChanged() {
+  try { onRecentChange?.(); } catch (_) {}
+  notifyWindows('recent:updated');
+}
 function clearRecent() {
   try { fs.unlinkSync(recentFile()); }
   catch (error) { if (error.code !== 'ENOENT') return { error: '清空最近文件失败，请检查配置目录权限。' }; }
-  if (onRecentChange) { try { onRecentChange(); } catch (_) {} }
+  recentChanged();
   return [];
+}
+function removeRecent(p) {
+  if (typeof p !== 'string' || !p) return {error:'未指定最近文件。'};
+  const key = recentPathKey(p), current = readRecent();
+  const remaining = current.filter(item => recentPathKey(item.path) !== key);
+  if (remaining.length !== current.length) {
+    writeProfileJson(recentFile(), remaining);
+    recentChanged();
+  }
+  return true;
 }
 function addRecent(p) {
   if (typeof p !== 'string' || !p || !trackRecent) return;
@@ -80,7 +127,7 @@ function addRecent(p) {
   try { current = readRecent(); } catch (_) { return; }
   const recent = parseRecent([{ path: path.resolve(p), name: path.basename(p), at: Date.now() }, ...current]);
   try { writeProfileJson(recentFile(), recent); } catch (_) { /* Rebuild the menu from the previous snapshot. */ }
-  if (onRecentChange) { try { onRecentChange(); } catch (_) {} }
+  recentChanged();
 }
 
 function settingsFile() { return path.join(app.getPath('userData'), 'settings.json'); }
@@ -146,12 +193,11 @@ function registerSettingsHandlers() {
       const settings = { ...current, ...updates };
       if (!await savePersistedSettings(settings)) return { ok: false, requestId };
       const receipt = { ok: true, requestId, settings, version: ++version };
-      for (const w of BrowserWindow.getAllWindows()) {
-        if (w.isDestroyed() || !windowManager.isDocumentWindow(w)) continue;
-        const contents = w.webContents;
-        if (contents === event.sender || contents.isDestroyed() || contents.isCrashed()) continue;
-        try { contents.send('settings:updated', receipt); } catch (_) {}
+      if (hideRecent !== (settings.hideRecent === true)) {
+        hideRecent = settings.hideRecent === true;
+        recentChanged();
       }
+      notifyWindows('settings:updated', receipt, event.sender);
       return receipt;
     };
     queue = queue.then(write).catch(() => ({ ok: false, requestId: patch?.requestId }));
@@ -271,6 +317,7 @@ async function printHtml(html, title, toPdf, defaultName, parentWin) {
 function registerHandlers(options) {
   onRecentChange = options && options.onRecentChange;
   trackRecent = !options || options.trackRecent !== false;
+  hideRecent = loadPersistedSettings()?.hideRecent === true;
   windowManager = (options && options.windowManager) || null;
   registerSettingsHandlers();
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, arg) => {
@@ -302,6 +349,7 @@ function registerHandlers(options) {
   handle('doc:stat', statDoc);
   handle('recent:get', getRecent);
   handle('recent:clear', clearRecent);
+  handle('recent:remove', removeRecent);
   handle('win:title', async (t, e) => { const w = senderWin(e); if (w) w.setTitle(t); return true; });
   handle('win:paste', async (_a, e) => { const w = senderWin(e); if (w && !w.isDestroyed()) { w.webContents.paste(); return true; } return false; });
   handle('clipboard:readText', async () => clipboard.readText() || '');
@@ -424,7 +472,7 @@ async function scanMarkdownDir(rootDir, cancelled) {
     }
   }
   await walk(rootDir, '', 0);
-  return { root: rootDir, name: path.basename(rootDir) || rootDir, files, truncated, partial };
+  return { root: rootDir, name: path.basename(rootDir) || rootDir, files:distinguishNames(files), truncated, partial };
 }
 
   handle('folder:open', async (defaultPath, e) => {

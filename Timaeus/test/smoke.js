@@ -444,6 +444,8 @@ async function runSmoke() {
     origin.place(win,bounds);
     win.show();
   }
+  // Keep native focus transitions in the log next to the affected keystroke.
+  for (const event of ['focus','blur']) win.on(event,()=>console.log('  [window]',event,Date.now()));
   win.webContents.on('console-message', (e, level, message, line, sourceId) => console.log('  [renderer] ' + message + ' (' + sourceId + ':' + line + ')'));
   win.webContents.on('did-fail-load', (e, code, desc, url) => console.log('  [did-fail-load] ' + code + ' ' + desc + ' ' + url));
   win.webContents.on('render-process-gone', (e, d) => console.log('  [gone] ' + JSON.stringify(d)));
@@ -490,6 +492,7 @@ async function runSmoke() {
     return finishSmoke();
   }
   async function readingCases() {
+    await require('./recent-files')({run,rec,wait,sendKey,win,shot});
     await require('./reading.js')({run,rec,sendKey,wait,win});
     await require('./chapter-location')({run,rec,sendKey,wait,win,shot});
     await require('./title-layout')({run,rec,sendKey,sendChars,wait,win,shot});

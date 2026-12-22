@@ -11,7 +11,7 @@
 
   var DEFAULTS = {
     fontSize: 16, lineWidth: 740, clickMode: 'single',
-    recovery: false, autoSave: false, smartPasteSpaces: true, focusMode: false, typewriter: false, showToolbar: true,
+    recovery: false, autoSave: false, hideRecent: false, smartPasteSpaces: true, focusMode: false, typewriter: false, showToolbar: true,
     tables: true, tasks: true, strike: true, autolink: true,
     mark: true, footnotes: true, math: true, frontmatter: true, html: true, sanitize: true,
     theme: 'light'
@@ -287,16 +287,10 @@
     }, { passive: true });
 
     d.recentList.addEventListener('click', function (e) {
-      var newWinBtn = e.target.closest('[data-recent-newwin]');
-      if (newWinBtn) {
-        e.stopPropagation();
-        self.newWindow(newWinBtn.getAttribute('data-recent-newwin'));
-        return;
-      }
       var li = e.target.closest('li[data-path]');
       if (!li) return;
       var p = li.getAttribute('data-path');
-      if (e.ctrlKey || e.metaKey || e.shiftKey) self.newWindow(p);
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest('.recent-newwin')) self.newWindow(p);
       else self.openPath(p);
     });
     d.recentList.addEventListener('auxclick', function (e) {
@@ -686,6 +680,9 @@
     });
     if (typeof unsubMenu === 'function') this._unsubs.push(unsubMenu);
     if (PF.onSettingsUpdated) this._unsubs.push(PF.onSettingsUpdated(function (receipt) { self.syncDesktopSettings(receipt); }));
+    if (PF.onRecentUpdated) this._unsubs.push(PF.onRecentUpdated(() => {
+      if (!self.dom.welcome.classList.contains('hidden')) self.refreshRecent();
+    }));
     global.addEventListener('unload', function () { self.destroy(); });
     global.addEventListener('beforeunload', function (e) { if (!PF.isElectron && self.dirty) { e.preventDefault(); e.returnValue = ''; } });
     this.dom.content.addEventListener('click', function (e) {

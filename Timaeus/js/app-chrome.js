@@ -637,10 +637,11 @@
         '<div class="file-row' + (isCurrent ? ' active' : '') + '">' +
           '<button type="button" class="file-item' + (isCurrent ? ' active' : '') + '" data-file-path="' + MF.escapeHtml(f.path) + '" title="' + MF.escapeHtml(f.rel + ' · ' + formatBytes(f.size) + '（Ctrl+点击或中键在新窗口打开）') + '">' +
             '<svg class="ic file-ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-doc"/></svg>' +
-            '<span class="file-label">' + MF.escapeHtml(f.rel) + '</span>' +
+            '<span class="file-label"><bdi>' + MF.escapeHtml(f.name) + '</bdi>' +
+              (f.folderLabel || f.dir ? '<small>' + MF.escapeHtml(f.folderLabel || f.dir) + '</small>' : '') + '</span>' +
             '<span class="file-size' + (large ? ' large' : '') + '">' + formatBytes(f.size) + '</span>' +
           '</button>' +
-          '<button type="button" class="file-newwin" data-open-new-win="' + MF.escapeHtml(f.path) + '" title="在新窗口中打开" aria-label="在新窗口中打开 ' + MF.escapeHtml(f.name) + '">↗</button>' +
+          '<button type="button" class="file-newwin" data-open-new-win="' + MF.escapeHtml(f.path) + '" title="在新窗口中打开" aria-label="在新窗口中打开 ' + MF.escapeHtml(f.rel) + '">↗</button>' +
         '</div>'
       );
     }
@@ -1268,6 +1269,7 @@
     var s = this.settings;
     this.dom.settings.querySelectorAll('input[name="click-mode"]').forEach(function (radio) { radio.checked = radio.value === s.clickMode; });
     if (byId('set-recovery')) byId('set-recovery').checked = !!s.recovery;
+    byId('set-hide-recent').checked = s.hideRecent;
     if (byId('set-autosave')) byId('set-autosave').checked = !!s.autoSave;
     if (byId('set-smart-paste-spaces')) byId('set-smart-paste-spaces').checked = s.smartPasteSpaces !== false;
     if (byId('set-focus')) byId('set-focus').checked = !!s.focusMode;
@@ -1343,6 +1345,11 @@
     }
     bindSlider('set-font', 'fs-val', 'fontSize');
     bindSlider('set-width', 'lw-val', 'lineWidth');
+    byId('recent-controls').hidden = !PF.isElectron;
+    byId('set-hide-recent').onchange = function () {
+      self.settings.hideRecent = this.checked;
+      self.saveSettings();
+    };
     layer.querySelectorAll('input[name="click-mode"]').forEach(function (radio) {
       radio.addEventListener('change', function () {
         if (!this.checked) return;
@@ -1408,7 +1415,7 @@
   };
   App.prototype.resetSettings = function () {
     if (!this.commitActiveEdit()) return false;
-    this.settings = Object.assign({}, DEFAULTS);
+    this.settings = Object.assign({}, DEFAULTS, {hideRecent:this.settings.hideRecent});
     this.saveSettings();
     this.scheduleAutoSave();
     this.applyTheme(this.settings.theme);
@@ -1572,28 +1579,34 @@
     }, type === 'error' ? 4800 : 2400);
   };
   App.prototype.refreshRecent = async function () {
-    if (!PF.isElectron) { this.dom.recentWrap.classList.add('hidden'); return; }
-    var docId = this._docId, filePath = this.filePath, request = ++this._recentRequest;
-    var r = await PF.recent();
-    if (docId !== this._docId || filePath !== this.filePath || request !== this._recentRequest) return;
-    if (!r || !r.length) { this.dom.recentWrap.classList.add('hidden'); return; }
-    this.dom.recentWrap.classList.remove('hidden');
-    var h = [];
-    for (var i = 0; i < r.length; i++) {
-      var ep = MF.escapeHtml(r[i].path);
-      var en = MF.escapeHtml(r[i].name);
-      h.push(
-        '<li data-path="' + ep + '">' +
+    const {welcome, recentList, recentWrap} = this.dom;
+    const request = ++this._recentRequest;
+    const items = PF.isElectron && !welcome.classList.contains('hidden') ? await PF.recent() : [];
+    if (request !== this._recentRequest) return;
+    const active = document.activeElement;
+    const focused = active?.closest('#recent-list li');
+    const oldIndex = focused && Array.from(recentList.children).indexOf(focused);
+    const rows = Array.isArray(items) ? items : [];
+    recentWrap.classList.toggle('hidden', !rows.length);
+    recentList.innerHTML = rows.map(item => {
+      const ep = MF.escapeHtml(item.path);
+      const parent = item.folderLabel || item.path.split(/[\\/]/).at(-2) || '';
+      const label = MF.escapeHtml(item.name + ' · ' + parent);
+      return '<li data-path="' + ep + '">' +
           '<button type="button" class="recent-item" title="' + ep + '（Ctrl+点击或中键在新窗口打开）">' +
             '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-doc"/></svg>' +
-            '<span class="recent-name">' + en + '</span>' +
-            '<span class="rpath">' + ep + '</span>' +
+            '<bdi class="recent-name"></bdi><span class="rpath">' + MF.escapeHtml(parent) + '</span>' +
           '</button>' +
-          '<button type="button" class="recent-newwin" data-recent-newwin="' + ep + '" title="在新窗口中打开" aria-label="在新窗口中打开 ' + en + '">↗</button>' +
-        '</li>'
-      );
+          '<button type="button" class="recent-newwin" title="在新窗口中打开" aria-label="在新窗口中打开 ' + label + '">↗</button>' +
+        '</li>';
+    }).join('');
+    rows.forEach((item,i) => H.labelEnds(recentList.children[i].querySelector('.recent-name'),item.name));
+    if (focused && !welcome.classList.contains('hidden')) {
+      const current = rows.findIndex(item => item.path === focused.dataset.path);
+      const row = recentList.children[current >= 0 ? current : Math.min(oldIndex,rows.length-1)];
+      const next = row?.querySelector(active.matches('.recent-newwin') ? '.recent-newwin' : '.recent-item');
+      (next || welcome.querySelector('[data-act="open"]')).focus();
     }
-    this.dom.recentList.innerHTML = h.join('');
   };
   App.prototype.revealInFolder = async function () {
     if (!this.filePath) { this.toast('请先将文档保存到本地磁盘'); return false; }

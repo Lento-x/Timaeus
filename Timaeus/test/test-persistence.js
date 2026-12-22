@@ -285,6 +285,8 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
   });
 
   await t.test('settings IPC reads and atomically merges preferences and notifies peers', async t => {
+    assert.ok(blank.sent.every(([channel,data]) => channel === 'recent:updated' && data === undefined));
+    blank.sent.length = 0;
     const other = manager.createWindow();
     const destroyed = new MockWindow({});
     destroyed.destroy();
@@ -354,6 +356,45 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.deepEqual(disk(), { fontSize: 25, theme: 'paper' });
     assert.equal(other.sent.length, 3);
     assert.ok(fs.readdirSync(profile).every(name => !name.startsWith('.settings-tmp-')));
+  });
+
+  await t.test('recent privacy and shared suffix labels apply to both the native menu and every window', async t => {
+    const previous = fs.readFileSync(recentFile);
+    const other = manager.createWindow();
+    const paths = ['初稿','校订','终稿'].map(group => path.join(dir,group,'笔记','轻舟 & 月.md'));
+    const expected = ['初稿','校订','终稿'].map(group => path.join(group,'笔记'));
+    const records = paths.map(file => ({name:path.basename(file),path:file}));
+    const patch = hideRecent => invoke('settings:patch', { data:{hideRecent},changedKeys:['hideRecent'] }, blank);
+    t.after(() => { other.destroy(); fs.writeFileSync(recentFile,previous); });
+    for (const file of paths) {
+      fs.mkdirSync(path.dirname(file),{recursive:true});
+      fs.writeFileSync(file,'原文');
+    }
+    fs.writeFileSync(recentFile,JSON.stringify(records));
+    const read = await invoke('recent:get');
+    assert.deepEqual(read.map(f => f.folderLabel),expected);
+    assert.deepEqual((await invoke('folder:list',dir)).files.filter(f => paths.includes(f.path)).map(f=>f.folderLabel).sort(),expected.slice().sort());
+    assert.equal((await patch(true)).ok,true);
+    assert.deepEqual(await invoke('recent:get',null,other),[]);
+    assert.deepEqual(recentLabels(applicationMenu),[]);
+    assert.ok(other.sent.some(([event,data]) => event === 'recent:updated' && data === undefined));
+    assert.equal(fs.readFileSync(recentFile,'utf8'),JSON.stringify(records));
+    const denied=t.mock.method(fsp,'writeFile',async () => { throw Error('settings locked'); });
+    assert.equal((await patch(false)).ok,false);
+    assert.deepEqual(await invoke('recent:get'),[]);
+    assert.deepEqual(recentLabels(applicationMenu),[]);
+    denied.mock.restore();
+    assert.equal((await patch(false)).ok,true);
+    assert.deepEqual(recentLabels(applicationMenu),expected.map(p=>'轻舟 && 月.md　·　'+p));
+    const blocked=t.mock.method(fs,'renameSync',()=>{ throw Error('recent locked'); });
+    assert.ok((await invoke('recent:remove',paths[0])).error);
+    assert.deepEqual(await invoke('recent:get'),read);
+    blocked.mock.restore();
+    assert.equal(await invoke('recent:remove',alias(paths[0])),true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(recentFile,'utf8')),records.slice(1));
+    assert.equal(fs.readFileSync(paths[0],'utf8'),'原文');
+    assert.equal(await invoke('recent:remove',paths[1]),true);
+    assert.deepEqual(recentLabels(applicationMenu),['轻舟 && 月.md']);
   });
 
   await t.test('file writes require the opening window, its current main frame and a live target', async t => {
@@ -520,6 +561,8 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
   });
 
   await t.test('routed opens release paths on cancel and error and deduplicate success', async t => {
+    assert.ok(blank.sent.every(([channel,data]) => channel === 'recent:updated' && data === undefined));
+    blank.sent.length = 0;
     const file = path.join(dir, "quo'te\u2028.md");
     let launches = 0;
     const first = deferred();
