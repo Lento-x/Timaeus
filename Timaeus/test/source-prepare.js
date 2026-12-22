@@ -55,6 +55,34 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait,dir}) {
       exact&&after.reverse&&after.same&&after.clean,{exact,after});
   }
 
+  // Hold the last yield until mouseDown, independent of indexing speed.
+  await pick();
+  const button=await call(()=>{
+    const a=__app,pane=a.sourcePane,prepare=pane.prepare;
+    pane.prepare=function* (...args) {
+      const data=yield* prepare.apply(this,args);
+      const until=performance.now()+3000;
+      while(!a.dom.loadCancel.matches(':active')&&performance.now()<until)yield 1;
+      longSource.ready=true;
+      return data;
+    };
+    longSource.task=a.setMode('source').finally(()=>{pane.prepare=prepare});
+    const r=a.dom.loadCancel.getBoundingClientRect();
+    return {x:Math.floor(r.left+r.width/2),y:Math.floor(r.top+r.height/2)};
+  });
+  const mouse=type=>win.webContents.sendInputEvent({type,...button,button:'left',clickCount:1});
+  let held;
+  mouse('mouseDown');
+  try {
+    for(let i=0;i<180&&!await call(()=>longSource.ready);i++)await wait(20);
+    await wait(60);
+    held=await call(()=>longSource.ready&&!__app.dom.loading.classList.contains('hidden'));
+  } finally { mouse('mouseUp'); }
+  await call(()=>longSource.task);
+  const released=await live();
+  rec('finishing the last source slice while pressing Cancel keeps the original reverse range on release',
+    held&&released.clean&&released.same&&released.reverse&&released.focus&&released.idle&&released.y<2,{held,released});
+
   await pick();
   for(const type of ['keyDown','keyUp'])win.webContents.sendInputEvent({type,keyCode:'/',modifiers:['control']});
   await sendChars('中');

@@ -1,6 +1,6 @@
 'use strict';
 const fs = require('node:fs'), path = require('node:path');
-module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,shot,dir}) {
+module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,win,wait,shot,dir}) {
   const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
   const start = async () => call(async () => {
     const a = __app;
@@ -65,7 +65,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
   const file=path.join(dir,'开卷 # '+Date.now()+'.md');
   const original='## 源流\r\n\r\n***轻舟***。  \n';
   fs.writeFileSync(file,original);
-  const button=await call(async p=>{
+  const delayed=()=>call(async p=>{
     const a=__app,e=a.editor;
     e.selectDocument();
     const {start,end}=e.getDocSelectionBounds();
@@ -84,6 +84,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     const rect=document.getElementById('load-cancel').getBoundingClientRect();
     return {x:Math.floor(rect.left+rect.width/2),y:Math.floor(rect.top+rect.height/2)};
   },file);
+  const button=await delayed();
   await wait(100);
   await shot('book-cancel');
   await sendMouseClick(button.x,button.y);
@@ -99,10 +100,28 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
   rec('clicking Cancel releases a delayed read and keeps the original selection',
     outcome.free&&outcome.reversed&&!outcome.visible&&!outcome.ok&&outcome.raw==='不受影响。'&&
     outcome.name==='下一本.md'&&outcome.clean,outcome);
-  const opened=await call(async p=>{
-    const a=__app,ok=await a.openPath(p,{skipFocusOther:true});
-    return {ok,raw:a.serialize(),name:a.filePath===p};
-  },file);
-  rec('reopening after cancellation activates the exact file',
-    opened.ok&&opened.raw===original&&opened.name&&fs.readFileSync(file,'utf8')===original,opened);
+  for (const outside of [false,true]) {
+    const {x,y}=await delayed();
+    const mouse=(type,dx=0)=>win.webContents.sendInputEvent({type,x:x+dx,y,button:'left',clickCount:1});
+    let held;
+    mouse('mouseDown');
+    try {
+      await wait(40);
+      await call(()=>window.finishRead());
+      await wait(100);
+      held=await call(()=>!__app.dom.loading.classList.contains('hidden')&&__app.fileName==='下一本.md');
+      if(outside)mouse('mouseMove',110);
+    } finally { mouse('mouseUp',outside?110:0); }
+    const done=await call(async p=>{
+      const a=__app,ok=await pendingRead;
+      delete window.finishRead;delete window.pendingRead;
+      return {ok,raw:a.serialize(),opened:a.filePath===p,reverse:a.editor.getDocSelectionBounds()?.reversed,
+        recent:(await PF.recent()).some(f=>f.path===p),idle:!a._transitioning&&a.dom.loading.classList.contains('hidden')};
+    },file);
+    if(outside)rec('releasing outside Cancel lets the completed read install the exact file',
+      held&&done.idle&&done.ok&&done.raw===original&&done.opened&&fs.readFileSync(file,'utf8')===original,{held,done});
+    else rec('a read completing between press and release cannot take away Cancel or the original reverse range',
+      held&&done.idle&&!done.ok&&done.raw==='不受影响。'&&!done.opened&&done.reverse&&!done.recent,{held,done});
+    if (!outside&&done.opened)break;
+  }
 };

@@ -89,6 +89,7 @@
     d.toolbar = byId('toolbar');
     d.scroller = byId('scroller'); d.content = byId('write'); d.welcome = byId('welcome');
     d.loading = byId('loading'); d.loadText = byId('load-text'); d.loadBar = byId('load-bar');
+    d.loadCancel = byId('load-cancel');
     d.outline = byId('outline'); d.outlineList = byId('outline-list'); d.outlineFilter = byId('outline-filter');
     d.paneOutline = byId('pane-outline'); d.paneFiles = byId('pane-files');
     d.tabOutline = byId('tab-btn-outline'); d.tabFiles = byId('tab-btn-files');
@@ -621,7 +622,7 @@
 
   App.prototype.bindKeys = function () {
     var self = this, map = this.keymap();
-    const stop = byId('load-cancel');
+    const stop = this.dom.loadCancel;
     stop.addEventListener('mousedown',e => e.preventDefault());
     // Escape must reach the loader before the underlying editing surface.
     window.addEventListener('keydown',e => {

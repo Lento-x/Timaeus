@@ -241,6 +241,7 @@
         this.showLoading('正在准备源码…',0);
         const steps = this.sourcePane.prepare(this.doc.serialize(),this.doc.li,true);
         prepared = await MF.work.inSlices(steps,current,p => this.setLoadProgress(p));
+        await this.waitForLoadClick(ticket);
         if (!prepared || !current()) return;
       }
       // Capture the most recent selection only once the new view is ready.
@@ -1615,7 +1616,7 @@
     this._resumeAutoSave();
   };
   App.prototype.showLoading = function (text, p, onCancel) {
-    byId('load-cancel').onclick = () => {
+    this.dom.loadCancel.onclick = () => {
       ++this._openToken;
       this.hideLoading();
       onCancel?.();
@@ -1623,12 +1624,20 @@
     };
     this.dom.loadText.textContent = text; this.setLoadProgress(p || 0); this.dom.loading.classList.remove('hidden');
   };
+  // Leave the button in place between press and release. The browser decides
+  // whether releasing here (cancel) or elsewhere (continue) produces a click.
+  App.prototype.waitForLoadClick = async function (ticket) {
+    while (ticket === this._openToken && this.dom.loadCancel?.matches(':active') &&
+           !document.hidden && document.hasFocus()) {
+      await new Promise(resolve => setTimeout(resolve,16));
+    }
+  };
   App.prototype.setLoadProgress = function (p) {
     var value = Math.round(Math.max(0, Math.min(1, p || 0)) * 100);
     this.dom.loadBar.style.width = value + '%'; byId('load-progress').setAttribute('aria-valuenow', String(value));
   };
   App.prototype.hideLoading = function () {
-    byId('load-cancel').onclick = null;
+    this.dom.loadCancel.onclick = null;
     this.dom.loading.classList.add('hidden');
   };
   App.prototype.toast = function (msg, type) {

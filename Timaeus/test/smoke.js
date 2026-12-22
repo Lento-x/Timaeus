@@ -507,7 +507,7 @@ async function runSmoke() {
     await require('./reading.js')({run,rec,sendKey,wait,win});
     await require('./chapter-location')({run,rec,sendKey,wait,win,shot});
     await require('./viewport-edits')({run,rec});
-    await require('./open-progress')({run,rec,sendKey,sendChars,sendMouseClick,wait,shot,dir:SHOTS});
+    await require('./open-progress')({run,rec,sendKey,sendChars,sendMouseClick,win,wait,shot,dir:SHOTS});
     await require('./outline-book')({run,rec,sendKey,wait});
     await require('./title-layout')({run,rec,sendKey,sendChars,wait,win,shot});
     await toolbarCases();

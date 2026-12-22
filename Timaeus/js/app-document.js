@@ -114,6 +114,7 @@
         // window immediately and the late result has no publication path.
         const cancelled = new Promise(resolve => this.showLoading('正在打开…',0,resolve));
         doc = await Promise.race([PF.read(pathToRead),cancelled]);
+        await this.waitForLoadClick(ticket);
         if (ticket !== this._openToken) return false;
         if (doc?.code === 'missing' && PF.isElectron) {
           doc = await missingRecent(this,pathToRead,doc,() => ticket === this._openToken && checkOpenSource(this,source));
@@ -146,6 +147,7 @@
             prepared.source = await MF.work.inSlices(pane.prepare(text,result.li),current,p => this.setLoadProgress(.84+.16*p));
             if (!prepared.source) prepared = null;
           }
+          if (large || pane) await this.waitForLoadClick(ticket);
         }
         if (ticket !== this._openToken || !checkOpenSource(this,source)) return false;
         if (syntax === this.doc.syntax) break;
