@@ -236,6 +236,7 @@
           return MF.blockText(self.doc.li, block);
         },
         searchTextAt: idx => self.doc.searchTextAt(idx),
+        sourceLineOf: idx => self.doc.sourceLineOf(idx),
         getBlockCharLen: function (block) { return MF.blockCharLen(self.doc.li, block); },
         indexOfId: function (id) { return self.doc.indexOfId(id); },
         applyEdit: function (idx, newRaw) { return self.applyEdit(idx, newRaw); },
@@ -275,6 +276,15 @@
         },
         getMode: function () { return self.mode; },
         prepareOpen: function () { self.closeMenus(); self.closeSettings(); self.closeOverlaySidebar(); },
+        review: async (count,samples) => {
+          if (self._modalResolve || self._transitioning) return false;
+          return await self.showDialog({
+            title:'全部替换 '+count.toLocaleString('zh-CN')+' 处匹配？',
+            message:'将逐区块替换“'+self.fileName+'”全文的 Markdown 原稿，包括格式标记、链接地址和代码。可一次撤销。',
+            detail:count > samples.length ? '以下抽查首、中、末三处，按原稿显示上下文。' : '',
+            samples,buttons:[{id:'cancel',label:'取消',default:true},{id:'replace',label:'全部替换',primary:true}]
+          }) === 'replace';
+        },
         beginSearch: () => self.beginNavigation('search'),
         rememberOrigin: origin => self.rememberOrigin(origin),
         resumeSearch: origin => self.resumeReading(origin),
@@ -433,7 +443,7 @@
       case 'toggleFindWord': return this.toggleFindWord();
       case 'toggleFindRegex': return this.toggleFindRegex();
       case 'replaceOne': return this.replaceOne();
-      case 'replaceAll': return this.replaceAll();
+      case 'replaceAll': return this.finder.reviewAll();
       case 'findNext': return this.findNext();
       case 'findPrev': return this.findPrev();
       case 'findClose': return this.closeFind();

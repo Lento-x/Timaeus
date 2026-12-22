@@ -1422,7 +1422,7 @@
   /* ---------------- dialogs / chrome ---------------- */
   // Only the marked span spells out invisible characters. Text and paths
   // always stay literal, even if an excerpt contains executable HTML.
-  function appendSourceSample(parent,{label,text,from,to}) {
+  function appendSourceSample(parent,{label,text,from,to,change}) {
     const row = document.createElement('span'), head = document.createElement('strong');
     row.className = 'source-sample';
     head.textContent = label;
@@ -1432,13 +1432,23 @@
     const start = edge(from-30), end = edge(to+48);
     const stop = to-from > 90 ? edge(from+90) : to;
     const mark = document.createElement('mark');
-    const token = text.slice(from,stop);
-    mark.textContent = ({__proto__:null,'\r\n':'CRLF','\n':'LF','\r':'CR','\t':'Tab',' ':'␠'})[token] ||
-      (token || (from === text.length ? '文末' : '空位置'));
+    const visible = token => ({__proto__:null,'\r\n':'CRLF','\n':'LF','\r':'CR','\t':'Tab',' ':'␠'})[token] ||
+      token.replace(/\r\n?|\n/g,'↵');
+    mark.textContent = visible(text.slice(from,stop)) || (from === text.length ? '文末' : '空位置');
     if (stop < to) mark.append('…');
     const context = s => s.replace(/\r\n?|\n/g,'↵');
-    row.append((start ? '…' : '') + context(text.slice(start,from)),mark,
-      context(text.slice(to,end)) + (end < text.length ? '…' : ''));
+    row.append((start ? '…' : '') + context(text.slice(start,from)),mark);
+    if (change === '') {
+      const removal = document.createElement('em');
+      removal.textContent = '删除此处';
+      row.append(' → ',removal);
+    } else if (change != null) {
+      const ins = document.createElement('ins');
+      const cut = change.length > 90 ? MF.inline.graphemes.segment(change).containing(90).index : change.length;
+      ins.textContent = visible(change.slice(0,cut))+(cut<change.length?'…':'');
+      row.append(' → ',ins);
+    }
+    row.append(context(text.slice(to,end)) + (end < text.length ? '…' : ''));
     parent.append(row);
   }
 

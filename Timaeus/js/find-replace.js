@@ -549,7 +549,7 @@
         if (e.isComposing || self.composing) return;
         if (e.key === 'Enter') {
           e.preventDefault();
-          if (e.ctrlKey || e.metaKey) self.replaceAll();
+          if (e.ctrlKey || e.metaKey) self.reviewAll();
           else self.replaceOne();
         } else if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
@@ -771,7 +771,7 @@
     const d = this.dom;
     if (d.btnReplaceAll) {
       d.btnReplaceAll.textContent = job ? '取消替换' : '全部替换';
-      d.btnReplaceAll.title = job ? '取消本次替换 (Esc)' : '替换全部匹配 (Ctrl+Enter)';
+      d.btnReplaceAll.title = job ? '取消本次替换 (Esc)' : '预览并替换全部匹配 (Ctrl+Enter)';
       d.btnReplaceAll.disabled = false;
     }
     if (job) {
@@ -804,7 +804,7 @@
     if (!anchor && jump && viewport && size) {
       anchor = { idx: viewport.getVisibleRange().first, offset: 0 };
     }
-    this._search = { docId: docId, revision: revision, epoch: epoch, query: query,
+    this._search = { token, docId: docId, revision: revision, epoch: epoch, query: query,
       options: options, matcher: matcher, anchor: anchor };
     this.matcher = matcher;
     this.matches = [];
@@ -884,10 +884,11 @@
         if (i+CHUNK_BLOCKS < size) yield;
       }
     }
-    return inSlices(scan(), () => isCurrent() && (!self.dom.findInput || self.dom.findInput.value === query), () => {
+    this._search.pending = inSlices(scan(), () => isCurrent() && (!self.dom.findInput || self.dom.findInput.value === query), () => {
       self.updateUI(false);
       self.paintHighlights();
     },finish);
+    return this._search.pending;
   };
 
   FindReplace.prototype.findNext = function () {
@@ -1139,17 +1140,60 @@
     }
   };
 
+  function sameQuery(finder,q) {
+    const s = finder._search;
+    return s && s.query === q && s.options.caseSensitive === finder.caseSensitive &&
+      s.options.wholeWord === finder.wholeWord && s.options.regex === finder.useRegex &&
+      s.matcher === finder.matcher;
+  }
+
+  function commitBeforeReplace(finder) {
+    if (!finder.editor?.isEditing()) return true;
+    finder._suppressEditRefind = true;
+    try { return finder.editor.commit(); }
+    finally { finder._suppressEditRefind = false; }
+  }
+
+  // Review the current result set. Do not scan the document again just
+  // to show three examples, or hold a staged replacement across a dialog.
+  FindReplace.prototype.reviewAll = async function () {
+    if (this.composing) return 0;
+    if (this.replacement) return this.replaceAll(); // The same button cancels preparation.
+    const {doc,dom:d,ui} = this, q = d.findInput.value, rep = d.replaceInput.value;
+    if (!q || !this.isOpen() || !this.isReplaceOpen() || !commitBeforeReplace(this)) return 0;
+    const fresh = () => sameQuery(this,q) && this._search.token === this._token && isSameDocument(doc,this._search.docId,this._search.epoch) &&
+      this._search.revision === doc.getRevision();
+    if (!fresh() || this._debounceT) this.runFind(q,{jump:false});
+    const token = this._token, mode = ui.getMode();
+    const current = () => token === this._token && !this.composing && !this.replacement && !this.editor.isEditing() &&
+      this.isOpen() && this.isReplaceOpen() && mode === ui.getMode() &&
+      d.findInput.value === q && d.replaceInput.value === rep && fresh();
+    if (!this.done) await this._search.pending;
+    const n = this.matches.length;
+    if (!n || !this.done || !current()) return 0;
+    const samples = [];
+    for (const i of new Set([0,Math.floor(n/2),n-1])) {
+      const match = this.matches[i], text = match.snapshot.raw;
+      const change = expandReplacement(text,match,rep,this.matcher);
+      if (change == null) return 0;
+      let line = doc.sourceLineOf(match.idx);
+      for (let at = text.indexOf('\n'); at >= 0 && at < match.offset; at = text.indexOf('\n',at+1)) line++;
+      samples.push({label:'第 '+(i+1)+' 处 · 第 '+line+' 行',text,from:match.offset,to:match.offset+match.length,change});
+    }
+    if (!await ui.review(n,samples)) return 0;
+    if (!current()) {
+      ui.toast('原稿或查找条件已改变，已取消替换。');
+      return 0;
+    }
+    return this.replaceAll();
+  };
+
   FindReplace.prototype.replaceOne = function () {
     if (this.replacement) return false;
-    var doc = this.doc, d = this.dom, editor = this.editor;
+    var doc = this.doc, d = this.dom;
     if (this.composing || !d.findInput) return false;
     var docId = doc.getDocId(), epoch = doc.getPartitionEpoch();
-    if (editor && editor.isEditing()) {
-      this._suppressEditRefind = true;
-      var okCommit;
-      try { okCommit = editor.commit(); } finally { this._suppressEditRefind = false; }
-      if (!okCommit) return false;
-    }
+    if (!commitBeforeReplace(this)) return false;
 
     var q = d.findInput.value;
     var search = this._search;
@@ -1158,12 +1202,10 @@
       this.runFind(q, { jump: false, sync: true });
       return false;
     }
-    var sameQuery = search && search.query === q && search.options.caseSensitive === this.caseSensitive &&
-      search.options.wholeWord === this.wholeWord && search.options.regex === this.useRegex &&
-      search.matcher === this.matcher;
-    var selected = sameQuery ? this.matches[this.matchPos] : null;
-    var refresh = !sameQuery || search.revision !== doc.getRevision() || this._debounceT || !this.done;
-    var refreshAnchor = sameQuery ? search.anchor : null;
+    const same = sameQuery(this,q);
+    var selected = same ? this.matches[this.matchPos] : null;
+    var refresh = !same || search.revision !== doc.getRevision() || this._debounceT || !this.done;
+    var refreshAnchor = same ? search.anchor : null;
     var mappedOffset = -1;
     if (selected) {
       var selectedIdx = matchBlockIndex(doc, selected);
@@ -1243,7 +1285,7 @@
   };
 
   FindReplace.prototype.replaceAll = function () {
-    var doc = this.doc, d = this.dom, editor = this.editor;
+    var doc = this.doc, d = this.dom;
     var q = d.findInput && d.findInput.value;
     if (this.replacement) {
       this.runFind(q,{jump:false});
@@ -1265,12 +1307,7 @@
     }
     if (matcher.empty) return 0;
 
-    if (editor && editor.isEditing()) {
-      this._suppressEditRefind = true;
-      var okCommit;
-      try { okCommit = editor.commit(); } finally { this._suppressEditRefind = false; }
-      if (!okCommit) return 0;
-    }
+    if (!commitBeforeReplace(this)) return 0;
 
     var rep = d.replaceInput ? (d.replaceInput.value || '') : '';
     const replace = raw => replaceAllInText(raw,rep,matcher);
@@ -1280,7 +1317,7 @@
         this.runFind(q,{jump:false});
         this.ui.toast?.('已全部替换 ' + count + ' 处');
       } else {
-        this.ui.toast?.('未找到可替换的内容');
+        this.ui.toast?.('没有需要更改的内容');
       }
       return count;
     };

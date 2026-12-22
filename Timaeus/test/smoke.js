@@ -557,6 +557,7 @@ async function runSmoke() {
     await require('./boat-range')({run,rec,sendKey,sendChars,wait});
     await require('./range-owners')({run,rec,sendKey,sendChars,wait});
     await require('./batch-commands.js')({run,rec});
+    await require('./batch-preview.js')({run,rec,wait,sendKey,sendChars,shot});
     await require('./cross-range.js')({run,rec,sendKey,sendChars,sendMouseDrag,sendMouseClick,win,wait});
   }
   async function objectCases() {

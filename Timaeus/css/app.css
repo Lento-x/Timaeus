@@ -826,7 +826,10 @@ html[data-theme="terminal"] ::highlight(mf-find-active){background-color:#fbbf24
 .modal-detail:empty{display:none}
 .source-sample{display:block;margin-top:10px;color:var(--fg);font-size:13px;user-select:text}
 .source-sample strong{display:block;color:var(--muted);font-size:12px;font-weight:500}
-.source-sample mark{background:#ffe4a0;color:#392500;padding:1px 2px;border-radius:2px}
+.source-sample mark,.source-sample ins{padding:1px 2px;border-radius:2px}
+.source-sample mark{background:#ffe4a0;color:#392500}
+.source-sample ins{background:#bcf0d8;color:#103a29;text-underline-offset:2px}
+.source-sample em{font-style:normal;font-weight:600;background:#ffe2dc;color:#841d0e;padding:1px 2px;border-radius:2px}
 .modal-card:has(.source-sample){width:min(570px,100%)}
 .modal-card:has(.source-sample) .modal-badge{display:none}
 .modal-input{display:block;width:100%;margin-top:16px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--border) 90%,transparent);border-radius:9px;background:color-mix(in srgb,var(--panel) 55%,var(--bg));color:var(--fg);font-family:var(--mono-font);font-size:13px;outline:none;transition:border-color .14s,background-color .14s,box-shadow .14s}
