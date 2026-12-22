@@ -16,6 +16,8 @@ module.exports = async function({run,rec,sendKey,win}) {
   const result = JSON.parse(stdout);
   rec('Windows UI Automation reads find, next and replace on a private manuscript',
     result.query==='查找内容' && result.replace==='替换为' && result.next==='下一个匹配', result);
+  rec('Windows exposes the line around the current word, not just a result number',
+    result.context.includes('前文「江边的轻舟。桥下的」') && result.context.includes('当前匹配「轻舟」'),result.context);
   const edited = await run('__app.doc.serialize()');
   rec('Windows Value and Invoke change only the second match',
     edited===raw.replace('桥下的轻舟','桥下的小舟'),edited);

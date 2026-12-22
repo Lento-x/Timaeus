@@ -166,18 +166,20 @@
   <div id="findbar" class="hidden" role="search" aria-label="文档查找与替换">
     <div class="find-row">
       <button type="button" class="tb find-expand" id="btn-find-expand" data-act="toggleReplaceRow" title="展开/收起替换 (Ctrl+H)" aria-label="切换替换栏" aria-expanded="false" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><use href="#i-replace"/></svg></button>
-      <input id="find-input" type="text" placeholder="查找内容…" aria-label="查找内容" spellcheck="false" autocomplete="off">
+      <input aria-describedby="find-status" id="find-input" type="text" placeholder="查找内容…" aria-label="查找内容" spellcheck="false" autocomplete="off">
       <button type="button" class="tb find-opt" id="btn-find-case" data-act="toggleFindCase" aria-label="区分大小写" title="区分大小写 (Alt+C)" aria-pressed="false">Aa</button>
       <button type="button" class="tb find-opt" id="btn-find-word" data-act="toggleFindWord" aria-label="全字匹配" title="全字匹配 (Alt+W)" aria-pressed="false">Ab</button>
       <button type="button" class="tb find-opt" id="btn-find-regex" data-act="toggleFindRegex" aria-label="正则表达式" title="正则表达式 (Alt+R)" aria-pressed="false">.*</button>
-      <span id="find-count" aria-live="polite">0 / 0</span>
+      <span id="find-status" role="status" aria-live="polite" aria-atomic="true">
+        <span id="find-count">0 / 0</span><span id="find-context"></span>
+      </span>
       <button type="button" class="tb" data-act="findPrev" title="上一个 (Shift+F3)" aria-label="上一个匹配"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-up"/></svg></button>
       <button type="button" class="tb" data-act="findNext" title="下一个 (F3)" aria-label="下一个匹配"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></button>
     </div>
     <div class="find-row replace-row hidden" id="replace-row">
 
-      <input id="replace-input" type="text" placeholder="替换为…" aria-label="替换为" spellcheck="false" autocomplete="off">
-      <button type="button" class="btn mini find-act-btn" id="btn-replace-one" data-act="replaceOne" title="替换当前匹配 (Enter)">替换</button>
+      <input aria-describedby="find-status" id="replace-input" type="text" placeholder="替换为…" aria-label="替换为" spellcheck="false" autocomplete="off">
+      <button type="button" class="btn mini find-act-btn" aria-describedby="find-status" id="btn-replace-one" data-act="replaceOne" title="替换当前匹配 (Enter)">替换</button>
       <button type="button" class="btn mini find-act-btn" id="btn-replace-all" data-act="replaceAll" title="预览并替换全部匹配 (Ctrl+Enter)">全部替换</button>
     </div>
     <button type="button" class="tb" data-act="findClose" title="关闭 (Esc)" aria-label="关闭查找"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>

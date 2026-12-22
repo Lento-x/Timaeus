@@ -1457,24 +1457,45 @@
 
 
   /* ---------------- dialogs / chrome ---------------- */
-  // Only the marked span spells out invisible characters. Text and paths
-  // always stay literal, even if an excerpt contains executable HTML.
+  // Search, replacement review and conflicting versions all describe the
+  // original source. Trim the context at whole characters, never the edit.
+  function markedText(token) {
+    return ({__proto__:null,'\r\n':'CRLF','\n':'LF','\r':'CR','\t':'Tab',' ':'␠'})[token] ||
+      token.replace(/\r\n?|\n/g,'↵');
+  }
+  function sourceExcerpt(text,from,to,lead,tail,limit) {
+    const spans = MF.inline.graphemes.segment(text);
+    const edge = index => spans.containing(Math.max(0,index))?.index ?? text.length;
+    const start = edge(from-lead), end = edge(to+tail);
+    const stop = to-from > limit ? edge(from+limit) : to;
+    const focus = markedText(text.slice(from,stop)) || (from === text.length ? '文末' : '空位置');
+    return {
+      before:(start ? '…' : '') + text.slice(start,from),
+      focus:focus + (stop < to ? '…' : ''),
+      after:text.slice(to,end) + (end < text.length ? '…' : '')
+    };
+  }
+  App.prototype.describeMatch = function (match) {
+    const context = this.dom.findContext;
+    if (!context) return;
+    let message = '';
+    if (match) {
+      const {before,focus,after} = sourceExcerpt(match.snapshot.raw,match.offset,match.offset+match.length,16,16,32);
+      const left = before.split(/\r\n?|\n/).at(-1), right = after.split(/\r\n?|\n/)[0];
+      message = [left && '前文「'+left+'」','当前匹配「'+focus+'」',right && '后文「'+right+'」'].filter(Boolean).join('，');
+    }
+    if (context.textContent !== message) context.textContent = message;
+  };
+
   function appendSourceSample(parent,{label,text,from,to,change}) {
     const row = document.createElement('span'), head = document.createElement('strong');
     row.className = 'source-sample';
     head.textContent = label;
-    row.append(head);
-    const spans = MF.inline.graphemes.segment(text);
-    const edge = index => spans.containing(Math.max(0,index))?.index ?? text.length;
-    const start = edge(from-30), end = edge(to+48);
-    const stop = to-from > 90 ? edge(from+90) : to;
+    const {before,focus,after} = sourceExcerpt(text,from,to,30,48,90);
     const mark = document.createElement('mark');
-    const visible = token => ({__proto__:null,'\r\n':'CRLF','\n':'LF','\r':'CR','\t':'Tab',' ':'␠'})[token] ||
-      token.replace(/\r\n?|\n/g,'↵');
-    mark.textContent = visible(text.slice(from,stop)) || (from === text.length ? '文末' : '空位置');
-    if (stop < to) mark.append('…');
+    mark.textContent = focus;
     const context = s => s.replace(/\r\n?|\n/g,'↵');
-    row.append((start ? '…' : '') + context(text.slice(start,from)),mark);
+    row.append(head,context(before),mark);
     if (change === '') {
       const removal = document.createElement('em');
       removal.textContent = '删除此处';
@@ -1482,10 +1503,10 @@
     } else if (change != null) {
       const ins = document.createElement('ins');
       const cut = change.length > 90 ? MF.inline.graphemes.segment(change).containing(90).index : change.length;
-      ins.textContent = visible(change.slice(0,cut))+(cut<change.length?'…':'');
+      ins.textContent = markedText(change.slice(0,cut))+(cut<change.length?'…':'');
       row.append(' → ',ins);
     }
-    row.append(context(text.slice(to,end)) + (end < text.length ? '…' : ''));
+    row.append(context(after));
     parent.append(row);
   }
 

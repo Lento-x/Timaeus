@@ -206,6 +206,23 @@ module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
         source.active==='轻舟'&&source.outline==='solid'&&source.others===2&&source.decoration==='underline'&&
         (await guide()).hidden&&(await snapshot()).text===sameLine,source);
     } finally {await contrast(false);disconnect()}
+
+    const family='👨‍👩‍👧‍👦',sample='> - '+family+'江'.repeat(15)+'轻舟<em>西岸</em>\r\n> - 另一项。';
+    const context=()=>call(()=>__app.dom.findContext.textContent);
+    await open(sample);await search();
+    const phrase=await context();
+    rec('spoken search context keeps a whole character and literal tags within the original line',
+      phrase.includes(family)&&phrase.includes('当前匹配「轻舟」')&&phrase.includes('<em>西岸</em>')&&
+      !phrase.includes('另一项')&&await call(()=>!__app.dom.findContext.childElementCount),phrase);
+    await key('A','control');await sendChars('不存在');await wait(250);
+    const missing=await context();
+    await search(false);await key('Escape');
+    const closed=await context();
+    await search(false);
+    const found=await context();
+    await call(async()=>{await __app.openText('另一本书','空页.md',null)});
+    rec('a miss, dismissal and document change discard the old spoken line',
+      !missing&&!closed&&found===phrase&&!await context(),{missing,closed,found});
   } finally {
     web.setZoomFactor(zoom);
     win.setContentSize(...size);

@@ -568,6 +568,7 @@
     var self = this;
     clearTimeout(this._debounceT);
     if (!this.dom.findInput) return;
+    this.ui.describeMatch?.(null);
     var q = this.dom.findInput.value;
     if (!delay) {
       this._debounceT = null;
@@ -583,6 +584,7 @@
   FindReplace.prototype.onDocumentEdit = function () {
     this._token++;
     if (this._suppressEditRefind || !this.isOpen() || this.composing) return;
+    this.ui.describeMatch?.(null);
     var self = this;
     clearTimeout(this._editRefindT);
     this._editRefindT = setTimeout(function () {
@@ -748,6 +750,7 @@
         ? ((this.matchPos >= 0 ? this.matchPos + 1 : 0) + ' / ' + count + (done ? '' : '…'))
         : (q ? (done ? '无结果' : '查找中…') : '0 / 0');
     }
+    this.ui.describeMatch?.(done && !invalid && q ? this.matches[this.matchPos] : null);
     if (d.findbar) d.findbar.classList.toggle('no-results', invalid || (!!q && done && !count));
 
     var noNav = !count || invalid;
@@ -768,6 +771,7 @@
     }
     if (job) {
       if (d.btnReplaceOne) d.btnReplaceOne.disabled = true;
+      this.ui.describeMatch?.(null);
       job.progress(0);
     } else this.updateUI(this.done);
   };
@@ -856,10 +860,10 @@
       } else {
         self.matchPos = -1;
       }
-      self.updateUI(true);
       if (jump && self.matchPos >= 0) {
-        self.gotoMatch();
+        self.gotoMatch(true);
       } else {
+        self.updateUI(true);
         self.paintHighlights();
       }
     }
@@ -895,10 +899,11 @@
     this.gotoMatch();
   };
 
-  FindReplace.prototype.gotoMatch = function () {
+  FindReplace.prototype.gotoMatch = function (done = this.done) {
     var doc = this.doc, viewport = this.viewport, editor = this.editor;
     var match = this.matches[this.matchPos];
     if (!match) return;
+    this.updateUI(done);
     var idx = match.idx;
 
     // Commit edits in another block without letting reportEdit overwrite our navigation
@@ -915,8 +920,6 @@
       this.origin = null;
     }
     if (editor) editor.setLastIndex(idx);
-
-    this.updateUI(this.done);
 
     const pane = editor?.source?.();
     if (pane) return pane.highlight(this,true);
@@ -1050,6 +1053,7 @@
   };
 
   FindReplace.prototype.clearHighlights = function () {
+    this.ui.describeMatch?.(null);
     this.setActiveTarget(null);
     this.collapseFindComment(null);
     this.editor?.source?.()?.clearHits();

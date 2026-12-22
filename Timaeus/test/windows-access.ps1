@@ -33,6 +33,9 @@ $null = Find-TimaeusControl '1 / 2' $element::NameProperty
 $forward = Find-TimaeusControl $Next $element::NameProperty
 $forward.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 $null = Find-TimaeusControl '2 / 2' $element::NameProperty
+$status = Find-TimaeusControl 'find-status'
+$description = $status.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+    ForEach-Object { $_.Current.Name } | Where-Object { $_ -like "*$Query*" }
 $replace = Find-TimaeusControl 'replace-input'
 Set-TimaeusField $replace $Change
 $button = Find-TimaeusControl 'btn-replace-one'
@@ -42,4 +45,5 @@ $null = Find-TimaeusControl '1 / 1' $element::NameProperty
     query = $find.Current.Name
     next = $forward.Current.Name
     replace = $replace.Current.Name
+    context = $description -join ' '
 } | ConvertTo-Json -Compress
