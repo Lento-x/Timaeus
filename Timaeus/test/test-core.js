@@ -2120,6 +2120,12 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       ok('manual retry unpauses '+code,await retry && !app._savePause && !app.dirty && disk.get(app.filePath) === draft+'\n');
     }
 
+    edit('写入结果未知');
+    const unknown = app.save({silent:true});
+    take('save').finish({error:'unconfirmed receipt'});
+    ok('an unconfirmed result pauses even if the operating system did not classify it',
+      !await unknown && app.dirty && app._savePause.includes('核对') && !await app.save({silent:true}) && !writes.length);
+    app._setSavePause('');
     let notice;
     app.showDialog = async options => { notice = options; return 'ok'; };
     edit('Keep my draft');

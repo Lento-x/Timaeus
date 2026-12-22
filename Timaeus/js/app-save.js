@@ -64,7 +64,7 @@
     return this.showDialog({
       title: '另存为 UTF-8 副本？',
       tone: 'warning',
-      message: '原文件含有无法解码的字节。副本会保存当前看到的文本，包括替换字符。',
+      message: '原文件含有无法解码的字节。副本会保存当前看到的文本，包括替换字符。另存后，本窗口改用新文件。',
       buttons: [
         { id: 'cancel', label: '取消', default: true },
         { id: 'copy', label: '另存转换副本', primary: true }
@@ -72,21 +72,34 @@
     });
   };
 
-  App.prototype._compareSaveConflict = async function (target, text, isCurrent) {
-    var disk = await PF.read(target, { preview: true });
+  App.prototype._compareSaveConflict = async function (target, snapshot, isCurrent) {
+    const disk = await PF.read(target, {preview:true});
     if (!isCurrent()) return;
-    var detail = disk && disk.error;
-    if (disk && typeof disk.text === 'string') {
-      var offset = 0, limit = Math.min(disk.text.length, text.length);
-      while (offset < limit && disk.text[offset] === text[offset]) offset++;
-      if (disk.text === text) detail = '当前文本与磁盘文本一致。';
-      else {
-        var start = Math.max(0, offset - 40);
-        detail = '磁盘版本片段：\n' + disk.text.slice(start, offset + 200) +
-          '\n\n当前文本片段：\n' + text.slice(start, offset + 200);
-      }
+    const title = '比较保存内容';
+    if (typeof disk?.text !== 'string') {
+      return this.showDialog({title,message:disk?.error || '无法读取磁盘版本。',detail:target});
     }
-    await this.showDialog({ title: '比较保存内容', detail: detail || '无法读取磁盘版本。' });
+    const label = App._internal.formatLabel;
+    const a = snapshot.text, b = disk.text;
+    const name = disk.name || target.split(/[\\/]/).pop();
+    const versions = [
+      {label:'窗口快照 · '+snapshot.name+' · '+label(snapshot.format,true),text:a},
+      {label:'磁盘 · '+name+' · '+label(disk.format),text:b}
+    ];
+    if (a === b) {
+      return this.showDialog({title,message:'解码后的文字相同。编码、原始字节或修改时间仍可能不同，请核对后决定。',
+        detail:versions.map(v=>v.label).join('\n')+'\n'+target});
+    }
+    let offset = 0;
+    while (offset < a.length && a.charCodeAt(offset) === b.charCodeAt(offset)) offset++;
+    // A difference can start inside a surrogate pair, a combining sequence,
+    // or the LF half of CRLF. Show the complete cluster from each version.
+    const spans = versions.map(v=>MF.inline.graphemes.segment(v.text).containing(offset));
+    const from = Math.min(...spans.map(s=>s?.index ?? offset));
+    const samples = versions.map((v,i)=>({...v,from,
+      to:spans[i] ? spans[i].index + spans[i].segment.length : offset}));
+    return this.showDialog({title,message:'首处差异 · '+name, samples,
+      buttons:[{id:'cancel',label:'返回选择',default:true}]});
   };
 
   App.prototype._saveDocument = function (saveAs, silent) {
@@ -163,12 +176,12 @@
     var r, convertedCopy = false;
     var options = { sourcePath: snapshot.path, format: snapshot.format, expectedMtime: snapshot.mtime };
     if (snapshot.version) options.expectedVersion = snapshot.version;
-    function pickCopy() {
+    function pickCopy(conflict = false) {
       // A copy receives its own disk version when the selected destination is saved.
       var name = snapshot.name;
       var defaultPath = snapshot.path || undefined;
-      if (convertedCopy) {
-        name = name.replace(/(\.[^./\\]+)?$/, function (ext) { return '-UTF-8' + ext; });
+      if (convertedCopy || conflict) {
+        name = name.replace(/(\.[^./\\]+)?$/, ext => (convertedCopy ? '-UTF-8' : '-副本') + ext);
         if (defaultPath) defaultPath = defaultPath.slice(0, defaultPath.length - snapshot.name.length) + name;
       }
       return PF.saveAs(name, snapshot.text, defaultPath, Object.assign({}, options, { convertedCopy: convertedCopy }));
@@ -183,14 +196,15 @@
         var target = r.path || snapshot.path;
         var versioned = Object.prototype.hasOwnProperty.call(r, 'observedVersion');
         var deleted = versioned && r.observedVersion === null;
-        var buttons = [{ id: 'overwrite', label: deleted ? '重新创建' : '覆盖保存', danger: true, splitLeft: true }];
+        var buttons = [{ id: 'overwrite', label: deleted ? '重新创建' : '覆盖保存', dangerGhost: true, splitLeft: true }];
         if (versioned) {
           buttons.push({ id: 'copy', label: '另存副本' });
           if (!deleted) buttons.push({ id: 'compare', label: '比较' });
         }
         buttons.push({ id: 'cancel', label: '取消', primary: true, default: true });
         if (!self._savePause) {
-          self._setSavePause(deleted ? '磁盘原件已移动或删除' : '磁盘已改，请比较或另存副本');
+          self._setSavePause(deleted ? '磁盘文件已移动或删除，请按 Ctrl+S 选择保存位置' :
+            '磁盘已改，按 Ctrl+S 比较或另存副本');
           if (request.silent) self.toast('磁盘文件已变化，自动保存已暂停。请手动保存处理。', 'error');
         }
         if (request.silent) return false;
@@ -198,16 +212,17 @@
           title: deleted ? '磁盘文件已被移动或删除' : '文件已在其他程序中修改',
           tone: 'danger',
           icon: 'i-alert',
-          message: deleted ? '可以在原位置重新创建文件，或另存副本。' : '直接保存将会覆盖磁盘上的版本。',
+          message: (deleted ? '重新创建会把窗口快照写回原位置。' : '覆盖会用窗口快照替换磁盘上的版本。') +
+            (versioned ? '\n另存副本后，本窗口改用新文件。' : ''),
           detail: target,
           buttons: buttons
         });
         if (!isCurrent()) return false;
         if (choice === 'compare') {
-          await self._compareSaveConflict(target, snapshot.text, isCurrent);
+          await self._compareSaveConflict(target,snapshot,isCurrent);
         } else if (choice === 'copy') {
           saveAs = true;
-          r = await pickCopy();
+          r = await pickCopy(true);
         } else if (choice === 'overwrite') {
           var targetName = r.name;
           var approval = Object.assign({}, options, { convertedCopy: convertedCopy });
@@ -217,7 +232,10 @@
         } else return false;
       }
     } catch (err) {
-      if (isCurrent() && (!err || err.name !== 'AbortError')) self.toast('保存失败：' + (err && err.message || err), 'error');
+      if (isCurrent() && err?.name !== 'AbortError') {
+        if (!self._savePause) self._setSavePause('未能确认写入，请核对磁盘或另存副本');
+        self.toast('保存失败：' + (err?.message || err), 'error');
+      }
       return false;
     }
     if (!isCurrent()) return false;
@@ -235,7 +253,8 @@
         self.toast('保存失败，'+reason+'。当前修改仍在窗口中，请重试或另存到其他位置。', 'error');
         return false;
       }
-      if (r.code === 'lossy-encoding' && !saveAs) self._setSavePause('编码无法无损保存，请另存副本');
+      if (!saveAs) self._setSavePause(r.code === 'lossy-encoding' ?
+        '编码无法无损保存，请另存副本' : '写入未确认，请核对磁盘或另存副本');
       self.toast('保存失败：' + r.error, 'error');
       return false;
     }

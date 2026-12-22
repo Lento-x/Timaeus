@@ -461,7 +461,7 @@ async function runSmoke() {
     await debug.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
     console.log('Background smoke with Chromium focus emulation');
   }
-  await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="保存未保存的修改？")return Promise.resolve("discard");return original(opts);};})()');
+  await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="切换前保存更改？")return Promise.resolve("discard");return original(opts);};})()');
   async function articleCases() {
     await require('./language.js')({run,rec,sendKey,sendChars,wait,win});
     await require('./field-positions.js')({run,rec,sendKey,sendChars,wait});
@@ -513,6 +513,7 @@ async function runSmoke() {
     await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./save-continuation.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./file-truth')({run,rec,sendKey,sendChars,wait,shot,dir:SHOTS});
+    await require('./conflict-choice')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
   }
   async function editingCases() {

@@ -161,6 +161,25 @@
   };
   App.prototype.openText = function (text, name, path) { return this.openDoc({ text: text, name: name || '未命名.md', path: path || null, bytes: (text || '').length, mtime: null }); };
 
+  // Switching and closing have different guards, but discard has the
+  // same consequence. Neither action may treat a backup as a saved file.
+  function unsavedPrompt(app, title, saveLabel) {
+    const detail = [
+      PF.isElectron && app.filePath,
+      app._savePause,
+      app._draft?.failure && '本次未备份 · '+app._draft.failure,
+      app._draft?.receipt ? '不保存会放弃当前修改，并移除本窗口的临时恢复副本。' :
+        '不保存会放弃当前修改。'
+    ].filter(Boolean).join('\n');
+    return {title,tone:'warning',icon:'i-save',detail,
+      message:'文档“'+app.fileName+'”有尚未保存的修改。',
+      buttons:[
+        {id:'discard',label:'不保存',dangerGhost:true,splitLeft:true},
+        {id:'cancel',label:'取消'},
+        {id:'save',label:saveLabel,primary:true,default:true}
+      ]};
+  }
+
   App.prototype.replaceDocument = async function (task) {
     if (this._transitioning) { this.toast('请先完成当前文档操作。'); return false; }
     this._transitioning = true;
@@ -168,18 +187,7 @@
       if (!commitBeforeOpen(this)) return false;
       var source = sourceVersion(this);
       if (this.dirty) {
-        var choice = await this.showDialog({
-          title: '保存未保存的修改？',
-          tone: 'warning',
-          icon: 'i-save',
-          message: '文档“' + this.fileName + '”有尚未保存的修改。',
-          detail: '保存后再继续，或选择不保存以放弃当前修改。放弃后将无法恢复。',
-          buttons: [
-            { id: 'discard', label: '不保存', dangerGhost: true, splitLeft: true },
-            { id: 'cancel', label: '取消' },
-            { id: 'save', label: '保存并继续', primary: true, default: true }
-          ]
-        });
+        var choice = await this.showDialog(unsavedPrompt(this,'切换前保存更改？','保存并继续'));
         if (!choice || choice === 'cancel') return false;
         if (!checkOpenSource(this, source)) return false;
         if (choice === 'save') {
@@ -214,20 +222,8 @@
     if (opts && opts.current && !opts.current()) return 'cancel';
     var isDirty = !!(this.dirty || (this.editor && this.editor.hasUncommittedChanges()));
     if (!isDirty) return 'discard';
-    var choice = await ask({
-      title: quitting ? '退出前保存更改？' : '关闭前保存更改？',
-      tone: 'warning',
-      icon: 'i-save',
-      message: '文档“' + this.fileName + '”有尚未保存的修改。',
-      detail: this.filePath
-        ? ((PF.isElectron ? '文件位置：' + this.filePath + '\n' : '') + '如果不保存，自上次保存以来的修改将会丢失。')
-        : '该文档尚未保存到本地磁盘。如果不保存，当前内容将会丢失。',
-      buttons: [
-        { id: 'discard', label: '不保存', dangerGhost: true, splitLeft: true },
-        { id: 'cancel', label: '取消' },
-        { id: 'save', label: quitting ? '保存并退出' : '保存并关闭', primary: true, default: true }
-      ]
-    });
+    var choice = await ask(unsavedPrompt(this,quitting ? '退出前保存更改？' : '关闭前保存更改？',
+      quitting ? '保存并退出' : '保存并关闭'));
     if (choice === 'discard') {
       this.cancelAutoSave();
       return 'discard';

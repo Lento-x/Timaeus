@@ -1402,6 +1402,28 @@
 
 
   /* ---------------- dialogs / chrome ---------------- */
+  // Only the marked span spells out invisible characters. Text and paths
+  // always stay literal, even if an excerpt contains executable HTML.
+  function appendSourceSample(parent,{label,text,from,to}) {
+    const row = document.createElement('span'), head = document.createElement('strong');
+    row.className = 'source-sample';
+    head.textContent = label;
+    row.append(head);
+    const spans = MF.inline.graphemes.segment(text);
+    const edge = index => spans.containing(Math.max(0,index))?.index ?? text.length;
+    const start = edge(from-30), end = edge(to+48);
+    const stop = to-from > 90 ? edge(from+90) : to;
+    const mark = document.createElement('mark');
+    const token = text.slice(from,stop);
+    mark.textContent = ({__proto__:null,'\r\n':'CRLF','\n':'LF','\r':'CR','\t':'Tab',' ':'␠'})[token] ||
+      (token || (from === text.length ? '文末' : '空位置'));
+    if (stop < to) mark.append('…');
+    const context = s => s.replace(/\r\n?|\n/g,'↵');
+    row.append((start ? '…' : '') + context(text.slice(start,from)),mark,
+      context(text.slice(to,end)) + (end < text.length ? '…' : ''));
+    parent.append(row);
+  }
+
   App.prototype.bindDialog = function () {
     var self = this, layer = byId('modal');
     layer.addEventListener('mousedown', function (e) { if (e.target === layer) self.closeDialog('cancel'); });
@@ -1411,7 +1433,7 @@
       if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && self._modalDefault) { e.preventDefault(); self.closeDialog(self._modalDefault); return; }
       if (e.key === 'Tab') {
         var focusables = Array.prototype.filter.call(
-          byId('modal').querySelectorAll('input:not(.hidden), button'),
+          byId('modal').querySelectorAll('[tabindex="0"], input:not(.hidden), button'),
           function (el) { return el.offsetParent !== null && !el.disabled; }
         );
         if (!focusables.length) return;
@@ -1437,7 +1459,9 @@
     }
     byId('modal-title').textContent = opts.title || '';
     byId('modal-message').textContent = opts.message || '';
-    byId('modal-detail').textContent = opts.detail || '';
+    const detail = byId('modal-detail');
+    detail.textContent = opts.detail || '';
+    for (const sample of opts.samples || []) appendSourceSample(detail,sample);
     var modalInput = byId('modal-input');
     if (modalInput) {
       if (opts.input) {
@@ -1461,6 +1485,9 @@
     });
     this._modalPrevious = document.activeElement;
     byId('modal').classList.remove('hidden');
+    const body = card.querySelector('.modal-body');
+    body.scrollTop = 0;
+    body.tabIndex = body.scrollHeight > body.clientHeight ? 0 : -1;
     return new Promise(function (resolve) {
       self._modalResolve = resolve;
       if (opts.input && modalInput) {

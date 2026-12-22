@@ -35,13 +35,13 @@
     return app._lastWrite ? '已保存' : '已打开';
   }
 
-  function formatLabel(format) {
+  function formatLabel(format, encodingOnly = false) {
     if (!format) return '未知';
     const {encoding,bom,dominantEol,mixedEol,lossy} = format;
     const codec = {utf8:'UTF-8',utf16le:'UTF-16 LE',utf16be:'UTF-16 BE'}[encoding] || encoding || '未知';
     const eol = {'\r\n':'CRLF','\n':'LF','\r':'CR'}[dominantEol];
-    return codec + (bom ? ' BOM' : '') + ' · ' +
-      (mixedEol ? '混合换行，主要为 '+eol : eol || '无换行') + (lossy ? ' · 含解码替换' : '');
+    const label = codec + (bom ? ' BOM' : '') + (lossy ? ' · 含解码替换' : '');
+    return encodingOnly ? label : label+' · '+(mixedEol ? '混合换行，主要为 '+eol : eol || '无换行');
   }
   App._internal.formatLabel = formatLabel;
 

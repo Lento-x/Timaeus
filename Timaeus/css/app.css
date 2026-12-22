@@ -763,7 +763,9 @@ html[data-theme="terminal"] ::highlight(mf-find-active){background-color:#fbbf24
 @keyframes modalCardIn{from{opacity:0;transform:translateY(8px) scale(.975)}to{opacity:1;transform:none}}
 .modal-layer{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(15,23,42,.34);backdrop-filter:blur(5px);animation:modalFadeIn .15s ease-out}
 .modal-card{width:min(464px,100%);overflow:hidden;background:var(--bg);border:1px solid color-mix(in srgb,var(--border) 94%,transparent);border-radius:16px;box-shadow:0 24px 64px rgba(15,23,42,.22),0 4px 16px rgba(15,23,42,.08);color:var(--fg);animation:modalCardIn .18s cubic-bezier(.16,1,.3,1)}
-.modal-body{padding:24px 24px 20px}
+.modal-card{max-height:100%;display:flex;flex-direction:column}
+.modal-body{padding:24px 24px 20px;overflow:auto;overscroll-behavior:contain}
+.modal-body:focus-visible{outline:2px solid var(--accent);outline-offset:-4px}
 .modal-head{display:flex;align-items:flex-start;gap:15px}
 .modal-badge{width:42px;height:42px;flex:0 0 42px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--panel) 85%,var(--bg));border:1px solid color-mix(in srgb,var(--border) 78%,transparent);color:var(--muted)}
 .modal-badge .ic{width:20px;height:20px;stroke-width:1.85}
@@ -775,11 +777,23 @@ html[data-theme="terminal"] ::highlight(mf-find-active){background-color:#fbbf24
 #modal-message{margin:0;color:color-mix(in srgb,var(--fg) 90%,var(--muted));font-size:13.5px;line-height:1.62;white-space:pre-wrap;overflow-wrap:anywhere}
 .modal-detail{margin:7px 0 0;color:var(--muted);font-size:12px;line-height:1.62;white-space:pre-wrap;overflow-wrap:anywhere}
 .modal-detail:empty{display:none}
+.source-sample{display:block;margin-top:10px;color:var(--fg);font-size:13px;user-select:text}
+.source-sample strong{display:block;color:var(--muted);font-size:12px;font-weight:500}
+.source-sample mark{background:#ffe4a0;color:#392500;padding:1px 2px;border-radius:2px}
+.modal-card:has(.source-sample){width:min(570px,100%)}
+.modal-card:has(.source-sample) .modal-badge{display:none}
 .modal-input{display:block;width:100%;margin-top:16px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--border) 90%,transparent);border-radius:9px;background:color-mix(in srgb,var(--panel) 55%,var(--bg));color:var(--fg);font-family:var(--mono-font);font-size:13px;outline:none;transition:border-color .14s,background-color .14s,box-shadow .14s}
 .modal-input:focus{background:var(--bg);border-color:var(--accent);box-shadow:var(--focus-ring)}
 .modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:14px 20px;background:color-mix(in srgb,var(--panel) 78%,var(--bg));border-top:1px solid color-mix(in srgb,var(--border) 78%,transparent)}
 .modal-actions .btn{min-width:80px;min-height:34px;padding:6px 15px;font-size:12.5px}
 .modal-btn-left{margin-right:auto}
+@media(max-width:560px),(max-height:440px){
+  .modal-layer{padding:10px}
+  .modal-body{padding:14px 16px}
+  .modal-badge{display:none}
+  .modal-actions{padding:9px;gap:5px}
+  .modal-actions .btn{min-width:60px;padding:5px 9px}
+}
 .btn.danger{background:#dc2626;border-color:#dc2626;color:#fff;box-shadow:0 3px 10px rgba(220,38,38,.22)}
 .btn.danger:hover{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .btn.danger-ghost{background:transparent;border-color:transparent;color:#dc2626;box-shadow:none}
