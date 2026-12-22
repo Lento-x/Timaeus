@@ -34,6 +34,7 @@
       state.caret = this.captureRichCaret(target);
     } else return;
     this._draftRevision++;
+    if (state.entry && !global.getSelection()?.isCollapsed) state.range = this.selectedRangeInput(active.view);
     this._preedit = state;
     this.composing = true;
   };
@@ -45,7 +46,9 @@
     this._preedit = this._pendingInputType = this._pendingInputData = null;
     const active = this.editTarget();
     if (!active?.el.contains(target)) return;
-    if (data === '') {
+    if (state.range && data && this.commitRange(state.range,{text:data})) return;
+    // A refused replacement has the same rollback as cancelling a candidate.
+    if (data === '' || state.range) {
       const focused = target === document.activeElement;
       if (state.entry) this.restoreRichEntry(active.view,state.entry,focused);
       else if (state.selection) {

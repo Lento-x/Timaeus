@@ -1,0 +1,1841 @@
+{
+  "display": {
+    "hz": 60,
+    "scale": 1.75,
+    "workArea": {
+      "x": 1536,
+      "y": 0,
+      "width": 1299,
+      "height": 917
+    }
+  },
+  "input": "Windows 微软拼音。事件列按事件名、数据、isTrusted 记录。确认时检查受信 compositionupdate 和实际 compositionend。",
+  "controls": {
+    "pairs": [
+      {
+        "kind": "paragraph",
+        "selection": [
+          "轻舟",
+          4,
+          2
+        ],
+        "after": [
+          "",
+          3,
+          3
+        ],
+        "confirmed": [
+          "中"
+        ]
+      },
+      {
+        "kind": "quote",
+        "selection": [
+          "平静",
+          2,
+          0
+        ],
+        "after": [
+          "",
+          1,
+          1
+        ],
+        "confirmed": [
+          "中"
+        ]
+      },
+      {
+        "kind": "cell",
+        "selection": [
+          "西桥",
+          2,
+          0
+        ],
+        "after": [
+          "",
+          1,
+          1
+        ],
+        "confirmed": [
+          "中"
+        ]
+      },
+      {
+        "kind": "source",
+        "selection": [
+          "轻舟",
+          4,
+          2
+        ],
+        "after": [
+          "",
+          3,
+          3
+        ],
+        "confirmed": [
+          "中"
+        ]
+      },
+      {
+        "kind": "code",
+        "selection": [
+          "轻舟",
+          0,
+          2,
+          "backward"
+        ],
+        "after": [
+          "",
+          1,
+          1,
+          "forward"
+        ],
+        "confirmed": [
+          "中"
+        ]
+      },
+      {
+        "kind": "math",
+        "selection": [
+          "轻舟",
+          0,
+          2,
+          "backward"
+        ],
+        "after": [
+          "",
+          1,
+          1,
+          "forward"
+        ],
+        "confirmed": [
+          "中"
+        ]
+      },
+      {
+        "kind": "html",
+        "selection": [
+          "轻舟",
+          5,
+          7,
+          "backward"
+        ],
+        "after": [
+          "",
+          6,
+          6,
+          "forward"
+        ],
+        "confirmed": [
+          "中"
+        ]
+      }
+    ],
+    "english": "江南春天，是删。md2026",
+    "focus": "shui/中",
+    "shortcut": "ok",
+    "reopened": true
+  },
+  "baseline": [
+    {
+      "kind": "quote",
+      "original": "> - 江边的**小船慢慢**靠岸[^潮]，船篷还湿。\r\n> - [ ] 收好缆绳\r\n>\r\n> 桥上的人停住了脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        7,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "> - 江边的**小船中**脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "> - 江边的**小船中**脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸潮，船篷还湿。\n\n收好缆绳\n> 桥上的人停住了",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": true
+    },
+    {
+      "kind": "checked",
+      "original": "> - [X]  小船慢慢靠岸。\r\n> - [ ] 收好缆绳再迈脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        6,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "> - [X]  小船慢慢靠岸。\r\n> - [ ] 收好缆绳再迈脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "> - [X]  小船中\r\n>\r\n>   脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸。\n收好缆绳再迈",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": false
+    },
+    {
+      "kind": "two cells",
+      "original": "| 甲 | 乙 |\n| --- | ---: |\n| 小船慢慢 | 停下脚步 |\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        2,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "| 甲 | 乙 |\n| --- | ---: |\n| 小船慢慢 | 停下脚步 |\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "| 甲 | 乙 |\n| --- | ---: |\n| 小船中 | 脚步 |\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢\t停下",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": false
+    },
+    {
+      "kind": "link",
+      "original": "江边的[小船慢慢](./%E6%B1%9F.md \"泊舟\")靠岸。桥上的人停住了脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        10,
+        2
+      ],
+      "finalRange": [
+        1,
+        1
+      ],
+      "reverse": false,
+      "expected": "江边的[小船中](./%E6%B1%9F.md \"泊舟\")脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "江边的[小船](./%E6%B1%9F.md \"泊舟\")中脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸。桥上的人停住了",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": false
+    },
+    {
+      "kind": "code",
+      "original": "> - 小船 ``甲`慢慢`` 靠岸了。停下脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        7,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "> - 小船 ``甲`中``脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "> - 小船 ``甲`中``脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢 靠岸了。停下",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": true
+    },
+    {
+      "kind": "whole bold",
+      "original": "江边的**慢慢**靠岸[^潮]，$x^2$ 与 $\\frac{a$。停下脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        3,
+        0
+      ],
+      "finalRange": [
+        1,
+        1
+      ],
+      "reverse": false,
+      "expected": "江边的中脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "江边的**中**脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸潮，\n𝑥\n2\nx \n2\n  与 \\frac{a。停下",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": false
+    },
+    {
+      "kind": "two styles",
+      "original": "江边**小船慢慢**靠岸了。老翁*停下脚步*。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        2,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "江边**小船中***脚步*。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "江边**小船中**脚步*。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸了。老翁*停下",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": false
+    },
+    {
+      "kind": "nested lists",
+      "original": "> - 小船慢慢靠岸。\r\n>   - 放轻脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        2,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "> - 小船慢慢靠岸。\r\n>   - 放轻脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "> - 小船中脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸。\n\n放轻",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": false
+    }
+  ],
+  "candidate": [
+    {
+      "kind": "quote",
+      "original": "> - 江边的**小船慢慢**靠岸[^潮]，船篷还湿。\r\n> - [ ] 收好缆绳\r\n>\r\n> 桥上的人停住了脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        7,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "> - 江边的**小船中**脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "> - 江边的**小船中**脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸潮，船篷还湿。\n\n收好缆绳\n> 桥上的人停住了",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": true
+    },
+    {
+      "kind": "checked",
+      "original": "> - [X]  小船慢慢靠岸。\r\n> - [ ] 收好缆绳再迈脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        6,
+        2
+      ],
+      "finalRange": [
+        6,
+        2
+      ],
+      "reverse": true,
+      "expected": "> - [X]  小船慢慢靠岸。\r\n> - [ ] 收好缆绳再迈脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "> - [X]  小船慢慢靠岸。\r\n> - [ ] 收好缆绳再迈脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": false,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸。\n收好缆绳再迈",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "这次接合会丢失另一项任务的勾选状态。请保留它的复选框，或选中整项任务。",
+      "passed": true
+    },
+    {
+      "kind": "two cells",
+      "original": "| 甲 | 乙 |\n| --- | ---: |\n| 小船慢慢 | 停下脚步 |\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        2,
+        2
+      ],
+      "finalRange": [
+        2,
+        2
+      ],
+      "reverse": true,
+      "expected": "| 甲 | 乙 |\n| --- | ---: |\n| 小船慢慢 | 停下脚步 |\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "| 甲 | 乙 |\n| --- | ---: |\n| 小船慢慢 | 停下脚步 |\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": false,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢\t停下",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "请在同一单元格或完整的行内对象内编辑。",
+      "passed": true
+    },
+    {
+      "kind": "link",
+      "original": "江边的[小船慢慢](./%E6%B1%9F.md \"泊舟\")靠岸。桥上的人停住了脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        10,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "江边的[小船中](./%E6%B1%9F.md \"泊舟\")脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "江边的[小船中](./%E6%B1%9F.md \"泊舟\")脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸。桥上的人停住了",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": true
+    },
+    {
+      "kind": "code",
+      "original": "> - 小船 ``甲`慢慢`` 靠岸了。停下脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        7,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "> - 小船 ``甲`中``脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "> - 小船 ``甲`中``脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢 靠岸了。停下",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": true
+    },
+    {
+      "kind": "whole bold",
+      "original": "江边的**慢慢**靠岸[^潮]，$x^2$ 与 $\\frac{a$。停下脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        3,
+        0
+      ],
+      "finalRange": [
+        4,
+        4
+      ],
+      "reverse": false,
+      "expected": "江边的中脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "江边的中脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸潮，\n𝑥\n2\nx \n2\n  与 \\frac{a。停下",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": true
+    },
+    {
+      "kind": "two styles",
+      "original": "江边**小船慢慢**靠岸了。老翁*停下脚步*。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        2,
+        2
+      ],
+      "finalRange": [
+        3,
+        3
+      ],
+      "reverse": false,
+      "expected": "江边**小船中***脚步*。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "江边**小船中***脚步*。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": true,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸了。老翁*停下",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "",
+      "passed": true
+    },
+    {
+      "kind": "nested lists",
+      "original": "> - 小船慢慢靠岸。\r\n>   - 放轻脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "originalRange": [
+        2,
+        2
+      ],
+      "finalRange": [
+        2,
+        2
+      ],
+      "reverse": true,
+      "expected": "> - 小船慢慢靠岸。\r\n>   - 放轻脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "actual": "> - 小船慢慢靠岸。\r\n>   - 放轻脚步。\r\n\r\n[^潮]: 今晨水涨三寸。  \n",
+      "diskMatches": true,
+      "changes": false,
+      "events": [
+        [
+          "compositionstart",
+          "慢慢靠岸。\n\n放轻",
+          true
+        ],
+        [
+          "compositionupdate",
+          "z",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zh",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zho",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhon",
+          true
+        ],
+        [
+          "compositionupdate",
+          "zhong",
+          true
+        ],
+        [
+          "compositionupdate",
+          "中",
+          true
+        ],
+        [
+          "compositionend",
+          "中",
+          false
+        ]
+      ],
+      "toast": "选区跨越不同层级，请在同一层内编辑。",
+      "passed": true
+    }
+  ],
+  "boat": [
+    {
+      "name": "line reverse",
+      "ok": true,
+      "range": [
+        0,
+        34,
+        0,
+        11
+      ],
+      "ends": [
+        true,
+        true
+      ],
+      "focus": "mf-view"
+    },
+    {
+      "name": "line composition",
+      "ok": true,
+      "focus": "mf-view",
+      "hist": 0
+    },
+    {
+      "name": "line cancel",
+      "ok": true,
+      "sel": [
+        0,
+        34,
+        0,
+        11
+      ],
+      "dirty": false
+    },
+    {
+      "name": "line F1 pending",
+      "ok": true
+    },
+    {
+      "name": "line confirm",
+      "ok": true,
+      "raw": "> - 江边的**小船中**脚步，又回头看了一眼。\n> - [ ] 收好缆绳\n\n[^潮]: 今晨水涨三寸。\n",
+      "focus": "mf-view",
+      "range": null
+    },
+    {
+      "name": "line next 中",
+      "ok": true,
+      "raw": "> - 江边的**小船中中**脚步，又回头看了一眼。\n> - [ ] 收好缆绳\n\n[^潮]: 今晨水涨三寸。\n"
+    },
+    {
+      "name": "line undo",
+      "ok": true,
+      "first": "> - 江边的**小船中**脚步，又回头看了一眼。\n> - [ ] 收好缆绳\n\n[^潮]: 今晨水涨三寸。\n",
+      "range": [
+        0,
+        34,
+        0,
+        11
+      ]
+    },
+    {
+      "name": "line redo",
+      "ok": true,
+      "raw": "> - 江边的**小船中**脚步，又回头看了一眼。\n> - [ ] 收好缆绳\n\n[^潮]: 今晨水涨三寸。\n"
+    },
+    {
+      "name": "line BOM save reopen",
+      "ok": true,
+      "prefix": "﻿> - 江边的**小船中**脚步，又回头看了一眼。\n> - [ ] 收好缆绳\n\n[^潮]: 今晨水涨三寸。\n",
+      "saved": true
+    },
+    {
+      "name": "line reverse",
+      "ok": true,
+      "range": [
+        0,
+        34,
+        0,
+        11
+      ],
+      "ends": [
+        true,
+        true
+      ],
+      "focus": "mf-view"
+    },
+    {
+      "name": "line choose 2",
+      "ok": true,
+      "result": "时"
+    },
+    {
+      "name": "line reverse",
+      "ok": true,
+      "range": [
+        0,
+        34,
+        0,
+        11
+      ],
+      "ends": [
+        true,
+        true
+      ],
+      "focus": "mf-view"
+    },
+    {
+      "name": "line blur",
+      "ok": true,
+      "raw": "> - 江边的**小船shui**脚步，又回头看了一眼。\n> - [ ] 收好缆绳\n\n[^潮]: 今晨水涨三寸。\n",
+      "focus": "mf-view"
+    },
+    {
+      "name": "quote reverse",
+      "ok": true,
+      "range": [
+        3,
+        9,
+        0,
+        11
+      ],
+      "ends": [
+        true,
+        true
+      ],
+      "focus": "mf-view"
+    },
+    {
+      "name": "quote composition",
+      "ok": true,
+      "focus": "mf-view",
+      "hist": 0
+    },
+    {
+      "name": "quote cancel",
+      "ok": true,
+      "sel": [
+        3,
+        9,
+        0,
+        11
+      ],
+      "dirty": false
+    },
+    {
+      "name": "quote F1 pending",
+      "ok": true
+    },
+    {
+      "name": "quote confirm",
+      "ok": true,
+      "raw": "> - 江边的**小船中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n",
+      "focus": "mf-view",
+      "range": null
+    },
+    {
+      "name": "quote next 中",
+      "ok": true,
+      "raw": "> - 江边的**小船中中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n"
+    },
+    {
+      "name": "quote undo",
+      "ok": true,
+      "first": "> - 江边的**小船中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n",
+      "range": [
+        3,
+        9,
+        0,
+        11
+      ]
+    },
+    {
+      "name": "quote redo",
+      "ok": true,
+      "raw": "> - 江边的**小船中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n"
+    },
+    {
+      "name": "quote BOM save reopen",
+      "ok": true,
+      "prefix": "﻿> - 江边的**小船中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n",
+      "saved": true
+    },
+    {
+      "name": "quote reverse",
+      "ok": true,
+      "range": [
+        3,
+        9,
+        0,
+        11
+      ],
+      "ends": [
+        true,
+        true
+      ],
+      "focus": "mf-view"
+    },
+    {
+      "name": "quote choose 2",
+      "ok": true,
+      "result": "是"
+    },
+    {
+      "name": "quote reverse",
+      "ok": true,
+      "range": [
+        3,
+        9,
+        0,
+        11
+      ],
+      "ends": [
+        true,
+        true
+      ],
+      "focus": "mf-view"
+    },
+    {
+      "name": "quote blur",
+      "ok": true,
+      "raw": "> - 江边的**小船shui**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n",
+      "focus": "mf-view"
+    },
+    {
+      "name": "chapter reverse",
+      "ok": true,
+      "range": [
+        5,
+        7,
+        0,
+        11
+      ],
+      "ends": [
+        true,
+        true
+      ],
+      "focus": "scroller"
+    },
+    {
+      "name": "chapter composition",
+      "ok": true,
+      "focus": "scroller"
+    },
+    {
+      "name": "chapter cancel",
+      "ok": true,
+      "sel": [
+        5,
+        7,
+        0,
+        11
+      ],
+      "dirty": false
+    },
+    {
+      "name": "chapter F1 pending",
+      "ok": true
+    },
+    {
+      "name": "chapter confirm",
+      "ok": true,
+      "raw": "> - 江边的**小船中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n",
+      "focus": "mf-view",
+      "range": null
+    },
+    {
+      "name": "chapter next 中",
+      "ok": true,
+      "raw": "> - 江边的**小船中中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n"
+    },
+    {
+      "name": "chapter undo",
+      "ok": true,
+      "first": "> - 江边的**小船中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n",
+      "range": [
+        5,
+        7,
+        0,
+        11
+      ]
+    },
+    {
+      "name": "chapter redo",
+      "ok": true,
+      "raw": "> - 江边的**小船中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n"
+    },
+    {
+      "name": "chapter BOM save reopen",
+      "ok": true,
+      "prefix": "﻿> - 江边的**小船中**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n",
+      "saved": true
+    },
+    {
+      "name": "chapter reverse",
+      "ok": true,
+      "range": [
+        5,
+        7,
+        0,
+        11
+      ],
+      "ends": [
+        true,
+        true
+      ],
+      "focus": "scroller"
+    },
+    {
+      "name": "chapter choose 2",
+      "ok": true,
+      "result": "时"
+    },
+    {
+      "name": "chapter reverse",
+      "ok": true,
+      "range": [
+        5,
+        7,
+        0,
+        11
+      ],
+      "ends": [
+        true,
+        true
+      ],
+      "focus": "scroller"
+    },
+    {
+      "name": "chapter blur",
+      "ok": true,
+      "raw": "> - 江边的**小船shui**脚步，又回头看了一眼。\r\n\r\n[^潮]: 今晨水涨三寸。\r\n",
+      "focus": "mf-view"
+    },
+    {
+      "name": "far reverse",
+      "ok": true,
+      "range": [
+        337,
+        7,
+        0,
+        11
+      ],
+      "ends": [
+        false,
+        false
+      ],
+      "focus": "scroller"
+    },
+    {
+      "name": "far composition",
+      "ok": true,
+      "focus": "scroller"
+    },
+    {
+      "name": "far cancel",
+      "ok": true,
+      "sel": [
+        337,
+        7,
+        0,
+        11
+      ],
+      "dirty": false
+    },
+    {
+      "name": "far F1 pending",
+      "ok": true
+    },
+    {
+      "name": "far confirm",
+      "ok": true,
+      "raw": "> - 江边的**小船中**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "focus": "mf-view",
+      "range": null
+    },
+    {
+      "name": "far next 中",
+      "ok": true,
+      "raw": "> - 江边的**小船中中**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n"
+    },
+    {
+      "name": "far undo",
+      "ok": true,
+      "first": "> - 江边的**小船中**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "range": [
+        337,
+        7,
+        0,
+        11
+      ]
+    },
+    {
+      "name": "far redo",
+      "ok": true,
+      "raw": "> - 江边的**小船中**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n"
+    },
+    {
+      "name": "far BOM save reopen",
+      "ok": true,
+      "prefix": "﻿> - 江边的**小船中**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "saved": true
+    },
+    {
+      "name": "far reverse",
+      "ok": true,
+      "range": [
+        337,
+        7,
+        0,
+        11
+      ],
+      "ends": [
+        false,
+        false
+      ],
+      "focus": "scroller"
+    },
+    {
+      "name": "far choose 2",
+      "ok": true,
+      "result": "是"
+    },
+    {
+      "name": "far reverse",
+      "ok": true,
+      "range": [
+        337,
+        7,
+        0,
+        11
+      ],
+      "ends": [
+        false,
+        false
+      ],
+      "focus": "scroller"
+    },
+    {
+      "name": "far blur",
+      "ok": true,
+      "raw": "> - 江边的**小船shui**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "focus": "mf-view"
+    }
+  ],
+  "trace": [
+    {
+      "label": "far-before",
+      "ctx": "",
+      "range": [
+        337,
+        7,
+        0,
+        11
+      ],
+      "composing": false,
+      "ends": [
+        false,
+        false
+      ],
+      "text": "> - 江边的**小船慢慢**靠岸[^潮]，船篷还湿。\r\n> - [ ] 收好缆绳\r\n\r\n堤岸第0处，雨声不断。\r…岸第165处，雨声不断。\r\n\r\n## 下一节\r\n\r\n桥上的人停住了脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "events": []
+    },
+    {
+      "label": "far-before-cancel",
+      "ctx": "zhong",
+      "range": null,
+      "composing": true,
+      "ends": [
+        false,
+        false
+      ],
+      "text": "> - 江边的**小船慢慢**靠岸[^潮]，船篷还湿。\r\n> - [ ] 收好缆绳\r\n\r\n堤岸第0处，雨声不断。\r…岸第165处，雨声不断。\r\n\r\n## 下一节\r\n\r\n桥上的人停住了脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "events": [
+        [
+          "compositionstart",
+          "context",
+          "z",
+          null,
+          null,
+          true
+        ],
+        [
+          "textupdate",
+          "context",
+          "z",
+          null,
+          null,
+          true
+        ],
+        [
+          "textupdate",
+          "context",
+          "zh",
+          null,
+          null,
+          true
+        ],
+        [
+          "textupdate",
+          "context",
+          "zho",
+          null,
+          null,
+          true
+        ],
+        [
+          "textupdate",
+          "context",
+          "zhon",
+          null,
+          null,
+          true
+        ],
+        [
+          "textupdate",
+          "context",
+          "zhong",
+          null,
+          null,
+          true
+        ]
+      ]
+    },
+    {
+      "label": "far-cancel",
+      "ctx": "",
+      "range": [
+        337,
+        7,
+        0,
+        11
+      ],
+      "composing": false,
+      "ends": [
+        false,
+        false
+      ],
+      "text": "> - 江边的**小船慢慢**靠岸[^潮]，船篷还湿。\r\n> - [ ] 收好缆绳\r\n\r\n堤岸第0处，雨声不断。\r…岸第165处，雨声不断。\r\n\r\n## 下一节\r\n\r\n桥上的人停住了脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "events": [
+        [
+          "textupdate",
+          "context",
+          "",
+          null,
+          null,
+          true
+        ],
+        [
+          "compositionend",
+          "context",
+          "",
+          null,
+          null,
+          true
+        ]
+      ]
+    },
+    {
+      "label": "far-yes",
+      "range": null,
+      "composing": false,
+      "ends": null,
+      "text": "> - 江边的**小船中**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "events": [
+        [
+          "textupdate",
+          "context",
+          "中",
+          null,
+          null,
+          true
+        ],
+        [
+          "compositionend",
+          "context",
+          "",
+          null,
+          null,
+          true
+        ],
+        [
+          "compositionend",
+          "context",
+          "中",
+          null,
+          null,
+          true
+        ]
+      ]
+    },
+    {
+      "label": "far-more",
+      "range": null,
+      "composing": false,
+      "ends": null,
+      "text": "> - 江边的**小船中中**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "events": [
+        [
+          "compositionstart",
+          "DIV",
+          "",
+          null,
+          null,
+          true,
+          null
+        ],
+        [
+          "compositionupdate",
+          "DIV",
+          "z",
+          null,
+          null,
+          true,
+          null
+        ],
+        [
+          "compositionupdate",
+          "DIV",
+          "zh",
+          null,
+          null,
+          true,
+          null
+        ],
+        [
+          "compositionupdate",
+          "DIV",
+          "zho",
+          null,
+          null,
+          true,
+          null
+        ],
+        [
+          "compositionupdate",
+          "DIV",
+          "zhon",
+          null,
+          null,
+          true,
+          null
+        ],
+        [
+          "compositionupdate",
+          "DIV",
+          "zhong",
+          null,
+          null,
+          true,
+          null
+        ],
+        [
+          "compositionupdate",
+          "DIV",
+          "中",
+          null,
+          null,
+          true,
+          null
+        ],
+        [
+          "compositionend",
+          "DIV",
+          "中",
+          null,
+          null,
+          false,
+          null
+        ]
+      ]
+    },
+    {
+      "label": "far-undo",
+      "ctx": "",
+      "range": [
+        337,
+        7,
+        0,
+        11
+      ],
+      "composing": false,
+      "ends": [
+        true,
+        false
+      ],
+      "text": "> - 江边的**小船慢慢**靠岸[^潮]，船篷还湿。\r\n> - [ ] 收好缆绳\r\n\r\n堤岸第0处，雨声不断。\r…岸第165处，雨声不断。\r\n\r\n## 下一节\r\n\r\n桥上的人停住了脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "events": []
+    },
+    {
+      "label": "far-redo",
+      "range": null,
+      "composing": false,
+      "ends": null,
+      "text": "> - 江边的**小船中**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "events": []
+    },
+    {
+      "label": "far-reopen",
+      "range": null,
+      "composing": false,
+      "ends": null,
+      "text": "> - 江边的**小船中**脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "events": []
+    },
+    {
+      "label": "far-before",
+      "ctx": "",
+      "range": [
+        337,
+        7,
+        0,
+        11
+      ],
+      "composing": false,
+      "ends": [
+        false,
+        false
+      ],
+      "text": "> - 江边的**小船慢慢**靠岸[^潮]，船篷还湿。\r\n> - [ ] 收好缆绳\r\n\r\n堤岸第0处，雨声不断。\r…岸第165处，雨声不断。\r\n\r\n## 下一节\r\n\r\n桥上的人停住了脚步，又回头看了一眼。\n\n[^潮]: 今晨水涨三寸。\n",
+      "events": []
+    }
+  ]
+}

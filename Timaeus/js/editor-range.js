@@ -242,47 +242,54 @@
 
   const unsafe = '无法在保留段落和行内格式的同时完成本次编辑，请缩小选区或使用源码。';
 
-  // Resolve both endpoints against one immutable draft, or against the
-  // two original blocks. Never apply the deletion before planning insertion.
-  function applyRange(editor,action,{view,info,range,bounds,reverse}) {
+  // Read both ends before the browser can replace them with an IME
+  // candidate. A preedit and a direct keystroke differ only in when the
+  // final text becomes available. Nothing is written until commitRange.
+  function readRange(editor,{view,info,range,bounds,reverse}) {
     const first = bounds ? bounds.start.blockIdx : editor.editing;
     const last = bounds ? bounds.end.blockIdx : first;
     const opts = {...editor.ui.getRenderOpts(),katex:false};
-    const reject = message => { editor.ui.toast(message); return false; };
-    let draft, map, endMap, plan;
     try {
-      if (view && editor.changed) {
-        draft = editor.structureDraft();
-        if (!draft) return reject(unsafe);
-      }
-      map = editor.textMap(first,opts,draft?.text);
-      endMap = first === last ? map : editor.textMap(last,opts);
-      if (!map || !endMap) return reject(unsafe);
+      const draft = view && (editor.changed ? editor.structureDraft() : editor.editVersion());
+      if (view && !draft) return {error:unsafe};
+      const map = editor.textMap(first,opts,draft?.text);
+      const endMap = first === last ? map : editor.textMap(last,opts);
+      if (!map || !endMap) return {error:unsafe};
       const a = bounds ? MF.textPoint(map,bounds.start,opts) :
         endpoint(editor,map,info.startLine,range.startContainer,range.startOffset,opts);
       const b = bounds ? MF.textPoint(endMap,bounds.end,opts) :
         endpoint(editor,map,info.endLine,range.endContainer,range.endOffset,opts);
-      if (!a || !b || (map === endMap && a.index > b.index)) return reject(unsafe);
-      if (!action.format && (a.run.cell || b.run.cell)) {
-        return reject('选区只覆盖表格的一部分。请在同一单元格内编辑，或选中整张表格。');
-      }
-      const nestedHeading = point => point.run.heading && point.map.type !== 'heading';
-      if (!MF.inline.formats[action.format] && (nestedHeading(a) || nestedHeading(b) ||
-          (map === endMap && a.run.owner?.scope !== b.run.owner?.scope))) {
-        return reject('选区跨越不同层级，请在同一层内编辑。');
-      }
-      plan = planRange({map,a,b,opts,reverse},action);
+      if (!a || !b || (map === endMap && a.index > b.index)) return {error:unsafe};
+      if (view) editor.syncRichHistoryCaret(view);
+      return {first,last,draft,bounds,map,a,b,opts,reverse};
     } catch (error) {
       console.error('Cannot resolve selection',error);
+      return {error:unsafe};
     }
+  }
+
+  Editor.prototype.commitRange = function (input,action) {
+    const reject = message => { this.ui.toast(message); return false; };
+    if (input.error) return reject(input.error);
+    const {first,last,draft,bounds,map,a,b} = input;
+    if (!action.format && (a.run.cell || b.run.cell)) {
+      return reject('选区只覆盖表格的一部分。请在同一单元格内编辑，或选中整张表格。');
+    }
+    const nestedHeading = point => point.run.heading && point.map.type !== 'heading';
+    if (!MF.inline.formats[action.format] && (nestedHeading(a) || nestedHeading(b) ||
+        (map === b.map && a.run.owner?.scope !== b.run.owner?.scope))) {
+      return reject('选区跨越不同层级，请在同一层内编辑。');
+    }
+    let plan;
+    try { plan = planRange(input,action); }
+    catch (error) { console.error('Cannot prepare replacement',error); }
     if (plan?.blocked === 'task') return reject('这次接合会丢失另一项任务的勾选状态。请保留它的复选框，或选中整项任务。');
     if (!plan || plan.blocked) return reject(unsafe);
-    if (map === endMap && plan.text === map.lines.text && action.format) return true;
-    if (view) editor.syncRichHistoryCaret(view);
-    const raw = plan.text + endMap.terminal;
-    return editor.transact({first,last,raw,joinTypes:plan.joinTypes,bounds,draft},
-      () => editor.restoreSourcePosition(plan));
-  }
+    if (map === b.map && plan.text === map.lines.text && action.format) return true;
+    const raw = plan.text + b.map.terminal;
+    return this.transact({first,last,raw,joinTypes:plan.joinTypes,bounds,draft},
+      () => this.restoreSourcePosition(plan));
+  };
 
   Editor.prototype.editDocumentRange = function (bounds,action) {
     const {start,end,reversed} = bounds;
@@ -299,10 +306,10 @@
         (action.blocks && type === 'paragraph')) {
       return this.replaceBlockSelection(bounds,action);
     }
-    return applyRange(this,action,{bounds,reverse:reversed});
+    return this.commitRange(readRange(this,{bounds,reverse:reversed}),action);
   };
 
-  Editor.prototype.editSelectedRange = function (view,action,info) {
+  Editor.prototype.selectedRangeInput = function (view,action = {},info) {
     const sel = global.getSelection();
     if (!view || !sel?.rangeCount || this.composing) return false;
     const range = sel.getRangeAt(0);
@@ -318,12 +325,9 @@
     // caret is inside it. Lifting and reparenting keep their separate rules.
     const inList = list && list === endLine?.closest('ul,ol');
     const changeMarker = inList && (kind === 'olist' ? list.tagName === 'UL' : kind === 'list' && list.tagName === 'OL');
-    if (!wrap && ((sel.isCollapsed && !changeMarker) || !/^(paragraph|heading|quote|list|footnote)$/.test(type))) return false;
-    if (partial || crossCell) {
-      if (kind) return false;
-      this.ui.toast('请在同一单元格或完整的行内对象内编辑。');
-      return true;
-    }
+    if (!wrap && sel.isCollapsed && !changeMarker) return false;
+    if (partial || crossCell) return kind ? false : {error:'请在同一单元格或完整的行内对象内编辑。'};
+    if (!wrap && !/^(paragraph|heading|quote|list|footnote)$/.test(type)) return false;
     if (!startLine || !endLine) {
       if (kind || (!MF.editContent.objectEdge(view,range.startContainer,range.startOffset) &&
           !MF.editContent.objectEdge(view,range.endContainer,range.endOffset))) return false;
@@ -337,7 +341,13 @@
           info.protectedSource || info.literal || info.leftAtom || info.rightAtom) return false;
     }
     const reverse = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
-    applyRange(this,action,{view,info,range,reverse});
+    return readRange(this,{view,info,range,reverse});
+  };
+
+  Editor.prototype.editSelectedRange = function (view,action,info) {
+    const input = this.selectedRangeInput(view,action,info);
+    if (!input) return false; // Native edit inside a single text owner.
+    this.commitRange(input,action);
     return true;
   };
 })(typeof window !== 'undefined' ? window : globalThis);

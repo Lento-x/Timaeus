@@ -482,6 +482,7 @@ async function runSmoke() {
   }
   if (process.env.TIMAEUS_SMOKE_COMPOSITION === '1') {
     await require('./composition.js')({run,rec,sendKey,sendChars,win,wait});
+    await require('./ime-ranges.js')({run,rec,sendKey,sendChars,win,wait});
     return finishSmoke();
   }
   const toolbarCases = () => require('./toolbar-layout')({run,rec,sendKey,sendChars,sendMouseClick,wait,win,shot});
