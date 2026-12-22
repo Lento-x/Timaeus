@@ -40,9 +40,11 @@
         { label: '撤销（含跨块拆分/合并/全篇替换）', keys: ['Ctrl', 'Z'] },
         { label: '重做', keys: ['Ctrl', 'Shift', 'Z'], altKeys: ['Ctrl', 'Y'], note: '实时模式和源码模式均可使用这两组快捷键' },
         { ...MF.commands.find, note:'大小写 Alt+C · 全字 Alt+W · 正则 Alt+R' },
-        { ...MF.commands.replace, note:'Enter 替换单处 · Ctrl+Enter 全部替换' },
+        { ...MF.commands.replace, note:'Enter 替换单处 · Ctrl+Enter 预览全文匹配，确认后一次替换' },
         { label: '跳至下一处 / 上一处匹配', keys: ['F3'], altKeys: ['Shift', 'F3'] },
-        { label: '复制选区为 Markdown 源码', keys: ['Ctrl', 'Shift', 'C'] },
+        { label:'复制选区', keys:['Ctrl','C'], note:'实时模式同时提供文字和可用的富文本。粘回 Timaeus 时尽量保留 Markdown。' },
+        { label:'复制为纯文本', code:'右键菜单或编辑菜单', note:'只复制选中文字。源码、代码和公式编辑框中的标记按原文保留。' },
+        { label:'复制为 Markdown', keys:['Ctrl','Shift','C'], note:'带上格式标记与链接地址。未选中时复制当前区块，连续源码中复制当前行。' },
         { label: '粘贴为纯文本', keys: ['Ctrl', 'Shift', 'V'] },
         { label: '作为 Markdown 粘贴（按源码解析渲染）', keys: ['Ctrl', 'Alt', 'V'] },
         { label: '段落内硬换行（不新建段落）', keys: ['Shift', 'Enter'] },
@@ -1009,35 +1011,16 @@
     return true;
   };
 
-  App.prototype.copySelectionAsMarkdown = function () {
-    if (this.sourcePane?.active) {
-      const cm = this.sourcePane.cm;
-      return navigator.clipboard.writeText(cm.getSelection() || cm.getLine(cm.getCursor().line));
+  App.prototype.copySelectionText = async function (format) {
+    const markdown = format === 'markdown';
+    const cm = this.sourcePane?.active && this.sourcePane.cm, editor = this.editor;
+    if (cm || !editor.copyDocSelectionDirect(false,format)) {
+      const text = cm ? cm.getSelection() || (markdown ? cm.getLine(cm.getCursor().line) : null)
+        : editor.textForCopy(format);
+      if (text == null) { this.toast('请先选中要复制的文字'); return false; }
+      if (!await editor.copyText(text)) return false;
     }
-    var bounds = this.editor.activeDocSelectionBounds();
-    if (bounds) {
-      if (this.editor.copyDocSelectionDirect(false, true)) {
-        this.toast('已复制为 Markdown');
-        return true;
-      }
-      if (!navigator.clipboard || !navigator.clipboard.writeText) return false;
-      var self = this;
-      return navigator.clipboard.writeText(this.editor.extractDocSelectionPayload(bounds, true).markdown)
-        .then(function () { self.toast('已复制为 Markdown'); return true; });
-    }
-    var sel = global.getSelection();
-    if (!sel || !sel.rangeCount || sel.isCollapsed) {
-      if (this.editor.lastIndex >= 0 && this.blocks[this.editor.lastIndex]) {
-        var bRaw = MF.blockText(this.li, this.blocks[this.editor.lastIndex]);
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(bRaw);
-        this.toast('已复制当前段落 Markdown');
-      }
-      return true;
-    }
-    var range = sel.getRangeAt(0);
-    const md = this.editor.markdownFromSelectionRange(range,{...this.renderOpts(),hadNewline:false});
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(md);
-    this.toast('已复制为 Markdown');
+    this.toast(markdown ? '已复制为 Markdown' : '已复制为纯文本');
     return true;
   };
 

@@ -459,7 +459,8 @@
       case 'toggleTheme': return this.toggleTheme();
       case 'settings': return this.toggleSettings();
       case 'settingsClose': return this.closeSettings();
-      case 'copyMarkdown': return this.copySelectionAsMarkdown();
+      case 'copyMarkdown': return this.copySelectionText('markdown');
+      case 'copyPlain': return this.copySelectionText('text');
       case 'pastePlain': return this.pasteAsPlainText();
       case 'pasteMarkdown': return this.pasteAsMarkdown();
       case 'insertLocalImage': return this.insertLocalImage();

@@ -325,7 +325,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
       await a.openText(raw,'文首与文末.md',null);
       a.dom.scroller.focus();
       const selected=e.selectDocument();
-      const copied=selected && e.extractDocSelectionPayload(null,true).markdown;
+      const copied=selected && e.extractDocSelectionPayload(null,'markdown').markdown;
       const data=new DataTransfer();
       if (selected) e.onCut(new ClipboardEvent('cut',{clipboardData:data,cancelable:true}));
       const cut=data.getData(MF.clipboardTypes.TIMAEUS_MARKDOWN) || data.getData(MF.clipboardTypes.TIMAEUS_INLINE_MARKDOWN);

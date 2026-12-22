@@ -632,6 +632,7 @@ async function runSmoke() {
 
   const ioTests = {run,rec,sendChars,dialog,dir:SHOTS};
   await require('./resource-paths.js')(ioTests);
+  await require('./copy-intent.js')({run,rec,sendKey,sendChars,wait});
   await require('./export.js')(ioTests);
   if (process.env.TIMAEUS_SMOKE_INTEROP === '1') return finishSmoke();
 

@@ -150,12 +150,12 @@
     return range;
   };
 
-  function writePayload(event,{text,html,markdown},block,markdownOnly = false) {
+  function writePayload(event,{text,html,markdown},block) {
     const data = event.clipboardData;
     if (!data) return false;
-    data.setData('text/plain',markdownOnly ? markdown : text);
-    if (!markdownOnly && html) data.setData('text/html',html);
-    if (!markdownOnly && markdown) {
+    data.setData('text/plain',text);
+    if (html) data.setData('text/html',html);
+    if (markdown) {
       const type = block || /\n[ \t]*\n/.test(markdown) ? TIMAEUS_MARKDOWN : TIMAEUS_INLINE_MARKDOWN;
       data.setData(type,markdown);
     }
@@ -181,7 +181,7 @@
     return writePayload(e,{text:payload.text || (payload.html ? '' : mdSlice),html:payload.html,markdown:mdSlice},hasBlockMarkup);
   };
 
-  Editor.prototype.extractDocSelectionPayload = function (bounds, markdownOnly) {
+  Editor.prototype.extractDocSelectionPayload = function (bounds, format) {
     bounds = bounds || this.getDocSelectionBounds();
     if (!bounds) return null;
     const first = bounds.start.blockIdx, last = bounds.end.blockIdx;
@@ -190,9 +190,9 @@
     const from = left ? first+1 : first;
     const to = right ? last : last+1;
     const source = this.ui.getMode() === 'source';
-    const rich = !source && !markdownOnly;
+    const wantText = !source && format !== 'markdown';
     const opts = this.ui.getRenderOpts(), li = this.doc.getLi();
-    const clip = rich && {...opts,forClipboard:true,katex:last-first < 100 && opts.katex};
+    const clip = wantText && {...opts,forClipboard:true,forPlainText:format==='text',katex:last-first < 100 && opts.katex};
     const md = [], text = [], html = [];
 
     // Only the two cut edges need visible character offsets. A range
@@ -219,7 +219,7 @@
         if (end >= length) end = Infinity;
         if (!start && end === Infinity) {
           md.push(raw);
-          if (rich && !b.empty) {
+          if (wantText && !b.empty) {
             text.push(MF.blockToPlainText(li,b,opts));
             if (full.withHtml) html.push(MF.renderBlock(li,b,clip,0));
           }
@@ -229,7 +229,7 @@
           const range = this.docBlockRange(root,start,end,
             idx === first ? bounds.start : null,idx === last ? bounds.end : null);
           md.push(this.markdownFromSelectionRange(range,{...opts,hadNewline:false}));
-          if (rich && !range.collapsed) {
+          if (wantText && !range.collapsed) {
             const payload = this.extractCleanSelection(range,full.withHtml);
             if (payload.text || payload.html) text.push(payload.text);
             if (payload.html) html.push(payload.html);
@@ -244,24 +244,23 @@
     if (full.html) html.push(full.html);
     if (right) edge(last);
     const markdown = md.join('');
-    const whitespace = rich && !text.length && !markdown.trim();
+    const whitespace = wantText && !text.length && !markdown.trim();
     return {text:source || whitespace ? markdown : text.join('\n\n'),html:html.join('\n'),markdown};
   };
 
-  Editor.prototype.writeDocClipboard = function (e, bounds, markdownOnly) {
+  Editor.prototype.writeDocClipboard = function (e, bounds, format) {
     if (!e.clipboardData || !bounds) return false;
-    var payload = this.extractDocSelectionPayload(bounds, markdownOnly);
+    const payload = this.extractDocSelectionPayload(bounds,format);
+    if (format) return writePayload(e,{text:payload[format]});
     const {start,end} = bounds;
     const block = start.blockIdx !== end.blockIdx || (start.charOffset === 0 && end.charOffset === Infinity &&
       /^(heading|quote|list|footnote|table|code|math|hr|frontmatter|refdef|html)$/.test(this.doc.getBlock(start.blockIdx)?.type));
-    return writePayload(e,payload,block,markdownOnly);
+    return writePayload(e,payload,block);
   };
 
-  Editor.prototype.copyDocSelectionDirect = function (cut, markdownOnly) {
-    var bounds = this.activeDocSelectionBounds();
-    if (!bounds) return false;
-    var self = this;
-    var sel = global.getSelection();
+  function copyDirect(write) {
+    const sel = global.getSelection();
+    const caret = sel.isCollapsed && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
     var probe = null;
     // Chromium may skip native Copy when the visible part of the range is
     // empty. Dispatch a real clipboard event with a temporary selection.
@@ -274,20 +273,66 @@
     }
     var copied = false;
     function copy(e) {
-      copied = self.writeDocClipboard(e, bounds, markdownOnly);
+      copied = write(e);
       if (copied) e.stopImmediatePropagation();
     }
     document.addEventListener('copy', copy, true);
     try {
-      document.execCommand('copy');
+      copied = document.execCommand('copy') && copied;
     } finally {
       document.removeEventListener('copy', copy, true);
       if (probe) {
         probe.remove();
-        this.syncDocSelectionVisual();
+        sel.removeAllRanges();
+        if (caret) sel.addRange(caret);
       }
     }
+    return copied;
+  }
+
+  Editor.prototype.copyDocSelectionDirect = function (cut, format) {
+    const bounds = this.activeDocSelectionBounds();
+    if (!bounds) return false;
+    const hidden = global.getSelection().isCollapsed;
+    const copied = copyDirect(e => this.writeDocClipboard(e,bounds,format));
+    if (hidden) this.syncDocSelectionVisual();
     return copied && (!cut || this.deleteContentSelection());
+  };
+
+  // Explicit text copies must not expose HTML or our internal paste formats.
+  Editor.prototype.copyText = async function (text) {
+    if (text == null) return false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+      if (copyDirect(e => writePayload(e,{text}))) return true;
+    } catch (_) {}
+    this.ui.toast('未能复制，请检查剪贴板后重试。','error');
+    return false;
+  };
+
+  Editor.prototype.textForCopy = function (format) {
+    const bounds = this.activeDocSelectionBounds();
+    if (bounds) return this.extractDocSelectionPayload(bounds,format)[format];
+    const markdown = format === 'markdown';
+    const field = document.activeElement;
+    if (field?.matches('textarea,input') && this.viewport.getContent().contains(field)) {
+      if (field.selectionStart !== field.selectionEnd) return field.value.slice(field.selectionStart,field.selectionEnd);
+    } else {
+      const range = this.activeClipboardRange();
+      if (range) return markdown
+        ? this.markdownFromSelectionRange(range,{...this.ui.getRenderOpts(),hadNewline:false})
+        : this.extractCleanSelection(range,false).text;
+      const sel = global.getSelection();
+      if (sel.rangeCount && !sel.isCollapsed && this.viewport.getContent().contains(sel.getRangeAt(0).commonAncestorContainer)) {
+        return sel.toString(); // A selection entirely inside a visible marker.
+      }
+    }
+    if (!markdown || this.lastIndex < 0 || !this.doc.getBlock(this.lastIndex)) return null;
+    // A collapsed Ctrl+Shift+C takes the current block, including its live draft.
+    return this.editing === this.lastIndex ? this.snapshotEdit()?.text : this.doc.getBlockText(this.lastIndex);
   };
 
   Editor.prototype.onCopy = function (e) {

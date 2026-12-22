@@ -825,6 +825,7 @@ function buildMenuTemplate() {
         { type: 'separator' },
         { label: '剪切', role: 'cut' },
         { label: '复制', role: 'copy' },
+        { label: '复制为纯文本', click: () => send('copyPlain') },
         { label: '复制为 Markdown', accelerator: 'CmdOrCtrl+Shift+C', click: () => send('copyMarkdown') },
         { label: '粘贴', role: 'paste' },
         { label: '粘贴为纯文本', accelerator: 'CmdOrCtrl+Shift+V', click: () => send('pastePlain') },

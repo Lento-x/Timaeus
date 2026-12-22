@@ -493,14 +493,11 @@
       var code = wrap && (wrap.querySelector('.mf-code-area') || wrap.querySelector('pre code'));
       if (code) {
         var txt = code.value !== undefined ? code.value : code.textContent;
-        var done = function () { copy.textContent = '已复制'; setTimeout(function () { copy.textContent = '复制'; }, 1200); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, done);
-        else {
-          var ta = document.createElement('textarea');
-          ta.value = txt; document.body.appendChild(ta); ta.select();
-          try { document.execCommand('copy'); } catch (err) {}
-          ta.remove(); done();
-        }
+        this.copyText(txt).then(ok => {
+          if (!ok || !copy.isConnected) return;
+          copy.textContent = '已复制';
+          setTimeout(() => { copy.textContent = '复制'; },1200);
+        });
       }
       e.preventDefault(); e.stopPropagation();
       return;

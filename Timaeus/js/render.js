@@ -622,7 +622,7 @@
   function clipboardBlocks(doc, from, to, opts, edges) {
     const markdown = doc.serialize(from,Math.max(0,to-from));
     if (!opts) return {markdown};
-    const withHtml = markdown.length + edges <= 4 * 1024 * 1024;
+    const withHtml = !opts.forPlainText && markdown.length + edges <= 4 * 1024 * 1024;
     const plain = {...opts,katex:false,forClipboard:false,forPlainText:true};
     const text = [], html = [];
     // Reports often repeat a header, row or boilerplate between changing

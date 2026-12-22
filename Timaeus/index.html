@@ -373,8 +373,9 @@
   </div>
   <div class="menu-divider"></div>
   <button type="button" class="menu-item" data-act="ctxCut"><span>剪切</span><kbd>Ctrl X</kbd></button>
-  <button type="button" class="menu-item" data-act="ctxCopy"><span>复制</span><kbd>Ctrl C</kbd></button>
-  <button type="button" class="menu-item" data-act="copyMarkdown"><span>复制为 Markdown</span><kbd>Ctrl Shift C</kbd></button>
+  <button type="button" class="menu-item" data-act="ctxCopy" title="复制文字和可用的富文本，粘回时尽量保留 Markdown"><span>复制</span><kbd>Ctrl C</kbd></button>
+  <button type="button" class="menu-item" data-act="copyPlain" title="只复制选中文字，源码按原文复制"><span>复制为纯文本</span></button>
+  <button type="button" class="menu-item" data-act="copyMarkdown" title="保留格式标记和链接地址，未选中时复制当前区块或源码行"><span>复制为 Markdown</span><kbd>Ctrl Shift C</kbd></button>
   <button type="button" class="menu-item" data-act="ctxPaste"><span>粘贴</span><kbd>Ctrl V</kbd></button>
   <button type="button" class="menu-item" data-act="pastePlain"><span>粘贴为纯文本</span><kbd>Ctrl Shift V</kbd></button>
   <button type="button" class="menu-item" data-act="pasteMarkdown"><span>作为 Markdown 粘贴</span><kbd>Ctrl Alt V</kbd></button>
