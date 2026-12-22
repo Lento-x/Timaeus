@@ -356,7 +356,7 @@
   function pasteRange(editor,{view,range,bounds},plain,markdown,html) {
     if (range?.collapsed) return false;
     const info = range && editor.inspectRange(range);
-    if (info?.sameLine) return false;
+    if (info?.sameLine && !markdown) return false;
     if (!markdown && html) {
       const fragment = document.createElement('div');
       fragment.innerHTML = editor.cleanPastedHtml(html,plain,false,false);

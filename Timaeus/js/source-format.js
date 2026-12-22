@@ -23,9 +23,9 @@
       for (const b of blocks) {
         const from = offset + b.start, to = offset + b.end - 1;
         if (to < first || from > last) continue;
-        if (b.type === 'quote') {
+        if (b.type === 'quote' || (b.type === 'footnote' && listKinds.test(kind))) {
           const rows = inner.slice(b.start, b.end);
-          const body = rows.map(row => row.replace(MF.RE.quote, ''));
+          const body = b.type === 'quote' ? MF.containers.quoteLines(rows) : MF.footnoteSource(rows).body;
           if (kind === 'paragraph' || kind === 'quote') {
             if (kind === 'paragraph') body.forEach((line, j) => {
               if (selected(from + j)) result[b.start + j] = line;

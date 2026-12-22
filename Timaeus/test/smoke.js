@@ -550,6 +550,8 @@ async function runSmoke() {
     return finishSmoke();
   }
   async function crossCases() {
+    await require('./boat-range')({run,rec,sendKey,sendChars,wait});
+    await require('./range-owners')({run,rec,sendKey,sendChars,wait});
     await require('./batch-commands.js')({run,rec});
     await require('./cross-range.js')({run,rec,sendKey,sendChars,sendMouseDrag,sendMouseClick,win,wait});
   }
@@ -557,6 +559,7 @@ async function runSmoke() {
     await require('./object-range.js')({run,rec,sendKey,sendChars,sendMouseDrag,win,wait});
   }
   async function inlineCases() {
+    await require('./style-cuts')({run,rec,sendKey,sendChars,wait});
     await require('./inline-range.js')({run,rec,sendKey,sendChars});
   }
   if (process.env.TIMAEUS_SMOKE_INLINE === '1') {

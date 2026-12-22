@@ -174,21 +174,25 @@
     return {text,caret,expected:[joined],objects:objects.concat(rest.after)};
   }
 
-  // Top-level Enter and multi-paragraph paste produce separate blocks.
-  // Keep candidate offsets in the coordinate system of the whole splice.
-  function parseResult(text,map,opts,expected) {
-    if (!(expected?.length > 1 && /^(paragraph|heading)$/.test(map.type))) {
-      return MF.containers.reparseText(text,map.type,map.base,opts);
-    }
+  // Enter can create a paragraph, and changing a marker can divide a list.
+  // Keep positions relative to this splice even when it spans several blocks.
+  function parseResult(text,map,opts,expected,format) {
+    const split = expected?.length > 1 && /^(paragraph|heading)$/.test(map.type);
+    const lists = map.type === 'list' && MF.sourceFormat.listKinds.test(format);
+    if (!split && !lists) return MF.containers.reparseText(text,map.type,map.base,opts);
     const lines = new MF.LineIndex(text), runs = [];
     for (const block of MF.relex(text,map.base,true,opts)) {
       if (block.type === 'blank') continue;
-      if (block.type !== (runs.length ? 'paragraph' : map.type)) return null;
+      if (block.type !== (split && runs.length ? 'paragraph' : map.type)) return null;
       const at = lines.lineStart(block.start-map.base);
       const body = text.slice(at,lines.lineEnd(block.end-map.base-1));
-      const [run] = MF.containers.textMap(block,body,opts).runs;
-      if (!run) return null;
-      runs.push({src:run.src,toInline:pos => run.toInline(pos-at)});
+      for (const run of MF.containers.textMap(block,body,opts).runs) {
+        if (!run) return null;
+        runs.push({src:run.src,toInline:pos => run.toInline(pos-at),toRaw(pos) {
+          const local = run.toRaw(pos);
+          return local == null ? null : at+local;
+        }});
+      }
     }
     return {lines,runs,multiple:true};
   }
@@ -202,7 +206,7 @@
     if (result?.blocked) return result;
     if (result?.text == null) return null;
     const {text,caret,expected} = result;
-    const next = parseResult(text,map,opts,expected);
+    const next = parseResult(text,map,opts,expected,action.format);
     if (!next) return null;
     const runs = next.runs;
     if (expected) {
@@ -305,20 +309,31 @@
     if (!view.contains(range.commonAncestorContainer)) return false;
     info ||= this.inspectRange(range);
     const {startLine,endLine,sameLine,crossCell,partial} = info;
-    const wrap = MF.sourceFormat.listKinds.test(action.format) &&
+    const kind = action.format;
+    const wrap = MF.sourceFormat.listKinds.test(kind) &&
       startLine?.matches('blockquote > p,.mf-fn-body > p') && startLine.parentElement === endLine?.parentElement;
-    if (!wrap && (sel.isCollapsed || !/^(quote|list|footnote)$/.test(this.doc.getBlock(this.editing)?.type))) return false;
-    if (!action.format && (partial || crossCell)) {
+    const type = this.doc.getBlock(this.editing)?.type;
+    if (!wrap && (sel.isCollapsed || !/^(paragraph|heading|quote|list|footnote)$/.test(type))) return false;
+    if (partial || crossCell) {
+      if (kind) return false;
       this.ui.toast('请在同一单元格或完整的行内对象内编辑。');
       return true;
     }
-    if ((!wrap && sameLine) || crossCell || partial) return false;
     if (!startLine || !endLine) {
-      if (action.format || (!MF.editContent.objectEdge(view,range.startContainer,range.startOffset) &&
+      if (kind || (!MF.editContent.objectEdge(view,range.startContainer,range.startOffset) &&
           !MF.editContent.objectEdge(view,range.endContainer,range.endOffset))) return false;
     }
     const list = startLine?.closest('ul,ol');
-    if (!wrap && action.format && !MF.inline.formats[action.format] && list && list === endLine?.closest('ul,ol')) return false;
+    if (!wrap && kind && !MF.inline.formats[kind] && list && list === endLine?.closest('ul,ol')) {
+      // Toggling a list lifts an item. A marker change only rewrites source.
+      const convert = kind === 'olist' ? list.tagName === 'UL' : kind === 'list' && list.tagName === 'OL';
+      if (!convert || !startLine.matches('li > p:first-of-type') || endLine.nextElementSibling) return false;
+    } else if (!wrap && sameLine) {
+      // Within one inline owner keep its native editing context. Crossing
+      // sibling styles needs the same two cuts as a paragraph join.
+      if ((kind && !MF.inline.formats[kind]) || range.commonAncestorContainer !== sameLine || action.blocks || info.cell ||
+          info.protectedSource || info.literal || info.leftAtom || info.rightAtom) return false;
+    }
     const reverse = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
     applyRange(this,action,{view,info,range,reverse});
     return true;

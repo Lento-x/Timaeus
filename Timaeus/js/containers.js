@@ -101,7 +101,7 @@
   };
 
   function quoteLines(lines) {
-    return lines.map(function (l) { return l.replace(/^ {0,3}>[ \t]?/, ''); });
+    return lines.map(line => line.replace(MF.RE.quote,''));
   }
 
   /* -------------------------------- lists ------------------------------- */
@@ -335,7 +335,7 @@
     if (MF.blockSyntax.isContainedRawType(type)) return {lines,body:run(0,text.length)};
   }
 
-  MF.containers = {parse,parseLines,offsets,MAX_DEPTH,proseLine,textMap,fieldMap,reparseText,coverage,sourceRange};
+  MF.containers = {parse,parseLines,quoteLines,offsets,MAX_DEPTH,proseLine,textMap,fieldMap,reparseText,coverage,sourceRange};
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;
 })(typeof window !== 'undefined' ? window : globalThis);

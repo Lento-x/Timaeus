@@ -130,7 +130,16 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
     MF.inlinePositions('[^甲]乙',opts).cut(1,{bias:-1}).raw,4);
   eq('selecting from the first letter leaves no empty wrapper',
     MF.inlinePositions('甲**乙**',opts).cut(1,{bias:1}).raw,1);
-  eq('cut through a link label cannot drop the URL',MF.inlinePositions('[甲乙](a.md)',opts).cut(1),null);
+  for(const [src,left,right] of [
+    ['[甲乙](a.md)','[甲](a.md)','[乙](a.md)'],
+    ['[甲乙](<图 目.md> "注")','[甲](<图 目.md> "注")','[乙](<图 目.md> "注")'],
+    [BT+'甲乙'+BT,BT+'甲'+BT,BT+'乙'+BT]
+  ]) {
+    const positions=MF.inlinePositions(src,opts), cut=positions.cut(1);
+    eq('left cut retains its original destination or fence '+src,src.slice(0,cut?.raw)+cut?.close,left);
+    eq('right cut retains its original destination or fence '+src,cut?.open+src.slice(cut?.raw),right);
+  }
+  eq('a link label cannot be substituted for the linked object',MF.inlinePositions('[甲乙](a.md)',opts).literal(0,1),null);
   eq('cut inside a note identifier is refused',MF.inlinePositions('[^甲乙]',{...opts,footnotes:true}).cut(1),null);
   eq('nested wrappers close inside out',MF.inlinePositions('**甲_乙丙_丁**',opts).cut(2).close,'_**');
   const graphemes = MF.inlinePositions('e\u0301👩‍💻',opts);

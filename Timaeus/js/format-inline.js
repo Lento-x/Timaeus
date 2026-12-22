@@ -275,7 +275,9 @@
       let open = '', close = '';
       for (let p = span.parent; p; p = p.parent) {
         const n = p.node;
-        if (n.end !== pos && (!n.children || n.type === 'link' || n.type === 'rawHtml')) return null;
+        // Code fences and link destinations travel with the surviving text.
+        // The splice planner re-parses both fragments before committing.
+        if (n.end !== pos && (n.type === 'atom' || n.type === 'rawHtml')) return null;
         open = n.open + open;
         close += n.close;
       }

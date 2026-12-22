@@ -4,7 +4,7 @@
   const MF = global.MF, Editor = MF.Editor;
   const pairs = {'(':')','[':']','{':'}','"':'"','（':'）','【':'】','《':'》','「':'」','『':'』','“':'”','‘':'’'};
   const source = '.mf-comment,.mf-inline-html-raw,.mf-raw-delim,.mf-delimiter,.mf-quote-marker';
-  const atoms = '.mf-math-inline,.mf-math,.mf-fnref,.mf-entity,.mf-escape';
+  const atoms = '.katex,.mf-math-inline,.mf-math,.mf-fnref,.mf-entity,.mf-escape';
   const element = node => node.nodeType === 1 ? node : node.parentElement;
   Editor.prototype.isPairKey = key => Object.hasOwn(pairs,key);
 
