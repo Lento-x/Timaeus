@@ -25,7 +25,8 @@
         { label: '打开本地文件（支持多选并在新窗口同时打开）', keys: ['Ctrl', 'O'] },
         { label: '打开文件夹工作区', keys: ['Ctrl', 'Shift', 'O'] },
         { label: '保存当前文档', keys: ['Ctrl', 'S'] },
-        { label: '另存为', keys: ['Ctrl', 'Shift', 'S'] },
+        { label: '另存为', keys: ['Ctrl', 'Shift', 'S'], note: '保存成功后，当前窗口改用新文件。' },
+        { label: '恢复稿件', code: '偏好设置 → 隐私与恢复', note: '打开“管理恢复草稿”，选择“恢复为副本”。只有预先启用了崩溃恢复，且备份成功，才会有可用的恢复稿。' },
         { label: '打印文档', keys: ['Ctrl', 'P'] },
         { label: '打开偏好设置', keys: ['Ctrl', ','] },
         { label: '操作指南与快捷键', keys: ['F1'], altKeys: ['Ctrl', '?'] },
@@ -86,7 +87,8 @@
     {
       cat: 'shortcuts', title: '视图、主题与阅读模式',
       items: [
-        { label: '切换实时模式 / 源码模式', keys: ['Ctrl', '/'], note: '源码模式支持跨段选取、删除和粘贴。用 Ctrl+A 全选源码，用 Ctrl+/ 返回实时模式。' },
+        { label: '切换实时模式 / 源码模式', keys: ['Ctrl', '/'], note: '只看源文或直接修改 Markdown 标记。支持跨段选取、删除和粘贴。Ctrl+A 全选源码，再按 Ctrl+/ 返回实时模式。' },
+        { label: '返回原处', keys: ['Alt', '←'], note: '跳到脚注、查找结果或大纲标题后，回到刚才读到的原句。' },
         { label: '显示 / 隐藏侧边栏', keys: ['Ctrl', '\\'], note: '宽度超过 900 像素时，有章节的文稿会自动展开大纲。无标题或只有开篇标题时可手动展开。' },
         { label: '在大纲中筛选和跳转', keys: ['Ctrl', 'Shift', '1'], note: '输入标题中的文字，按 ↓ 进入结果，按 Enter 跳转。Esc 回到原处。' },
         { label: '侧边栏：切换至「文件」树视图', keys: ['Ctrl', 'Shift', '2'] },
@@ -1146,21 +1148,36 @@
     this._settingsVersion = -1;
     this._settingsRequest = 0;
     if (raw) this.mirrorSettings();
-    if (seed) this.saveSettings(true);
+    this._settingsSeed = seed;
+    if (seed) this.saveSettings();
   };
   App.prototype.mirrorSettings = function () {
     try { localStorage.setItem('markflow.settings', JSON.stringify(this.settings)); } catch (e) {}
   };
-  App.prototype.saveSettings = function (seed) {
+  // Compare each key to its latest pending or confirmed value. A successful
+  // receipt for line width cannot confirm a failed font size in another patch.
+  function changedSettings(app) {
+    return Object.keys(DEFAULTS).filter(key => {
+      const pending = app._settingsPending.get(key);
+      return app.settings[key] !== (pending ? pending.value : app._settingsBaseline[key]);
+    });
+  }
+  function settingsWarning(app,failed) {
+    const el = app.dom?.settings?.querySelector('#settings-error');
+    if (el) el.hidden = !failed;
+    if (failed) app.toast('偏好设置尚未写入磁盘，请检查配置目录权限后重试。','error');
+  }
+  App.prototype.saveSettings = function () {
     clearTimeout(this._settingsTimer);
     this._settingsTimer = null;
     this.mirrorSettings();
     if (!PF.isElectron) return;
-    var keys = Object.keys(DEFAULTS).filter(function (key) {
-      var pending = this._settingsPending.get(key);
-      return this.settings[key] !== (pending ? pending.value : this._settingsBaseline[key]);
-    }, this);
-    if (!keys.length && !seed) return this._settingsWrite;
+    const keys = changedSettings(this);
+    const seed = this._settingsSeed && !keys.length;
+    if (!keys.length && !seed) {
+      if (!this._settingsPending.size) settingsWarning(this,false);
+      return this._settingsWrite;
+    }
     var requestId = ++this._settingsRequest;
     var data = Object.assign({}, this.settings);
     for (var key of keys) this._settingsPending.set(key, { requestId: requestId, value: data[key] });
@@ -1172,14 +1189,20 @@
           this._settingsPending.delete(key);
           if (ok && receipt.version >= this._settingsVersion) this._settingsBaseline[key] = data[key];
         }
-        if (ok && requestId === this._settingsRequest) this._settingsWrite = null;
-        if (ok) this.syncDesktopSettings(receipt);
-        else this.toast('偏好设置尚未写入磁盘，请检查配置目录权限后重试。', 'error');
+        if (ok) {
+          this._settingsSeed = false;
+          this.syncDesktopSettings(receipt);
+        }
+        if (requestId === this._settingsRequest) this._settingsWrite = null;
+        if (!this._settingsPending.size && !this._settingsTimer) {
+          settingsWarning(this,this._settingsSeed || changedSettings(this).length > 0);
+        }
         return !!ok;
       });
   };
   App.prototype.hasPendingSettings = function () {
-    return !!(this._settingsTimer || this._settingsWrite);
+    return !!(this._settingsTimer || this._settingsWrite || this._settingsSeed ||
+      (PF.isElectron && this._settingsPending && (this._settingsPending.size || changedSettings(this).length)));
   };
   App.prototype.flushSettings = async function () {
     if (!PF.isElectron || !this._settingsPending) return true;
@@ -1187,7 +1210,7 @@
     var timer;
     try {
       return await Promise.race([
-        Promise.resolve(this._settingsWrite).then(ok => ok !== false),
+        Promise.resolve(this._settingsWrite).then(ok => ok !== false && !this.hasPendingSettings()),
         new Promise(resolve => { timer = setTimeout(() => resolve(false), 2000); })
       ]);
     } finally { clearTimeout(timer); }
@@ -1613,6 +1636,7 @@
   App.prototype.renderHelp = function () {
     var body = this.dom.helpBody;
     if (!body) return;
+    body.scrollTop = 0;
     var cat = this.helpCat || 'all';
     var q = this.helpQuery || '';
     function fmtKeys(arr) {

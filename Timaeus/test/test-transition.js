@@ -438,4 +438,19 @@ test('settings acknowledgements keep newer edits and retry failed keys', async t
   requests[3].reply(true, 3);
   assert.equal(await flushed, true);
   assert.equal(app._settingsBaseline.lineWidth, 1090);
+
+  app.settings.fontSize = 18;
+  const failedFont = app.saveSettings();
+  app.settings.lineWidth = 860;
+  const savedWidth = app.saveSettings();
+  requests[4].reply(false);
+  await failedFont;
+  requests[5].reply(true, 4);
+  await savedWidth;
+  assert.equal(app.hasPendingSettings(), true, 'saving width cannot acknowledge the failed font size');
+  const retry = app.flushSettings();
+  assert.deepEqual(requests[6].patch.changedKeys,['fontSize']);
+  requests[6].reply(true, 5);
+  assert.equal(await retry,true);
+  assert.equal(app.hasPendingSettings(),false);
 });

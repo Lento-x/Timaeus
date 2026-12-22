@@ -23,7 +23,14 @@
     var welcome = byId('recover-welcome');
     welcome.onclick = byId('manage-drafts').onclick = () => this.manageDrafts();
     this.refreshDrafts = async () => {
-      var drafts = await request('list');
+      const count = byId('draft-count');
+      const drafts = await request('list').catch(error => {
+        count.textContent = '无法读取恢复目录';
+        throw error;
+      });
+      const bad = drafts.filter(d => d.damaged).length;
+      count.textContent = drafts.length ?
+        (drafts.length-bad)+' 份可恢复'+(bad ? '，'+bad+' 份无法读取' : '') : '暂无历史草稿';
       welcome.textContent = '恢复草稿（' + drafts.length + '）';
       welcome.classList.toggle('hidden', !drafts.length);
       return drafts;
@@ -108,7 +115,10 @@
   App.prototype.manageDrafts = async function () {
     try {
       var drafts = await this.refreshDrafts(), i = 0;
-      if (!drafts.length) return this.toast('暂无可恢复的草稿');
+      if (!drafts.length) {
+        if (!this.isSettingsOpen()) this.toast('暂无可恢复的草稿');
+        return;
+      }
       while (drafts.length) {
         var item = drafts[i % drafts.length];
         var buttons = [{ id: 'delete', label: '删除', dangerGhost: true, splitLeft: true }];
@@ -116,8 +126,10 @@
         buttons.push({ id: 'cancel', label: '关闭', default: true });
         if (!item.damaged) buttons.push({ id: 'restore', label: '恢复为副本', primary: true });
         var choice = await this.showDialog({ title: '恢复草稿（' + (i % drafts.length + 1) + '/' + drafts.length + '）',
-          message: item.name, detail: new Date(item.time).toLocaleString() + ' · ' + (item.source || '未命名') +
-            '\n恢复后请另存副本。原文件不会被覆盖，历史草稿保留至手动删除。', buttons: buttons });
+          message: item.name, detail: new Date(item.time).toLocaleString() + (item.damaged ?
+            '\n副本损坏或无法读取。可以保留这份草稿，稍后再试。' :
+            ' · ' + (item.source || '未命名') + '\n恢复后请另存副本。原文件不会被覆盖，历史草稿保留至手动删除。'),
+          buttons: buttons });
         if (choice === 'restore') return await this.restoreDraft(item.id);
         if (choice === 'next') { i++; continue; }
         if (choice !== 'delete') return;

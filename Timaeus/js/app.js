@@ -473,6 +473,7 @@
       case 'extGFM':
       case 'extAll': return this.setExtensions(EXTENSION_PRESETS[act]);
       case 'settingsReset': return this.resetSettings();
+      case 'retrySettings': return this.flushSettings();
       case 'export': return this.toggleMenu('export-menu');
       case 'exportHtml': return this.exportHtml();
       case 'exportPdf': return this.exportPdf();

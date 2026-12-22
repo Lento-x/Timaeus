@@ -416,15 +416,18 @@
       <span class="settings-icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg></span>
       <div class="settings-heading">
         <h2 id="settings-title">偏好设置</h2>
-        <p id="settings-description">实时生效并自动保存 · 按 Esc 关闭</p>
+        <p id="settings-description">偏好更改即时生效 · 按 Esc 关闭</p>
+        <p id="settings-error" role="status" hidden>偏好尚未写入磁盘，请检查配置目录。<button type="button" class="btn" data-act="retrySettings">重试</button></p>
       </div>
       <button type="button" class="tb" data-act="settingsClose" title="关闭 (Esc)" aria-label="关闭偏好设置"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
     </header>
     <div class="settings-layout">
       <div class="settings-tabs" role="tablist" aria-label="偏好设置分类" aria-orientation="vertical">
-        <button type="button" id="settings-tab-editing" role="tab" aria-selected="true" aria-controls="settings-editing">编辑与保存</button>
-        <button type="button" id="settings-tab-reading" role="tab" aria-selected="false" aria-controls="settings-reading" tabindex="-1">阅读与排版</button>
-        <button type="button" id="settings-tab-markdown" role="tab" aria-selected="false" aria-controls="settings-markdown" tabindex="-1">Markdown 语法</button>
+        <button type="button" id="settings-tab-editing" role="tab" aria-selected="true" aria-controls="settings-editing">编辑<span>与保存</span></button>
+        <button type="button" id="settings-tab-reading" role="tab" aria-selected="false" aria-controls="settings-reading" tabindex="-1">阅读<span>与排版</span></button>
+        <button type="button" id="settings-tab-markdown" role="tab" aria-selected="false" aria-controls="settings-markdown" tabindex="-1"><span>Markdown </span>语法</button>
+        <button type="button" id="settings-tab-access" role="tab" aria-selected="false" aria-controls="settings-access" tabindex="-1">快捷键<span>与辅助</span></button>
+        <button type="button" id="settings-tab-privacy" role="tab" aria-selected="false" aria-controls="settings-privacy" tabindex="-1">隐私<span>与恢复</span></button>
       </div>
       <div class="settings-body">
         <section id="settings-editing" role="tabpanel" aria-labelledby="settings-tab-editing">
@@ -441,11 +444,7 @@
               </label>
             </div>
           </fieldset>
-          <div id="recovery-controls" class="hidden">
-            <label class="chk settings-save"><input id="set-recovery" type="checkbox"><span class="chk-label">崩溃恢复<small>停笔约 1 秒或连续书写约 5 秒，尝试将已确认的文字以明文备份到本机配置目录。每篇最多 8 MiB，共 64 MiB。关闭后停止更新，当前备份保留到保存或放弃修改。历史草稿可手动删除。</small></span></label>
-            <button type="button" class="btn ghost" id="manage-drafts">管理恢复草稿</button>
-          </div>
-          <label class="chk settings-save"><input id="set-autosave" type="checkbox"><span class="chk-label">自动保存<small>将修改自动写入已保存的本地文档</small></span></label>
+          <label class="chk settings-save"><input id="set-autosave" type="checkbox"><span class="chk-label">自动保存文稿<small>停笔后将修改写入磁盘原件。未命名的文稿需要先手动保存。遇到冲突时暂停，保留窗口里的修改。</small></span></label>
           <label class="chk settings-save"><input id="set-smart-paste-spaces" type="checkbox"><span class="chk-label">西文单词自动补空格<small>粘贴单行西文词语到西文词间时自动补充空格（中文、数字拼接、代码与网址内不补空格）</small></span></label>
         </section>
         <section id="settings-reading" role="tabpanel" aria-labelledby="settings-tab-reading" hidden>
@@ -487,10 +486,24 @@
             <p class="settings-note" id="sanitize-note">渲染原始 HTML 时过滤不安全的内容。</p>
           </section>
         </section>
+        <section id="settings-access" role="tabpanel" aria-labelledby="settings-tab-access" hidden>
+          <p>按 Tab 移到下一个控件，Shift+Tab 返回。用方向键切换分类，Esc 回到正文。</p>
+          <p>按 F1 按用途查找操作。试着搜“回到刚才”或“只看源文”。</p>
+          <button type="button" class="btn" data-act="help">操作指南与快捷键　F1</button>
+        </section>
+        <section id="settings-privacy" role="tabpanel" aria-labelledby="settings-tab-privacy" hidden>
+          <div id="recovery-controls" class="hidden">
+            <label class="chk settings-save"><input id="set-recovery" type="checkbox"><span class="chk-label">崩溃恢复<small>停笔约 1 秒或连续书写约 5 秒，尝试将已确认的文字以明文备份到本机配置目录。每篇最多 8 MiB，共 64 MiB。关闭后停止更新，当前备份保留到保存或放弃修改。历史草稿可手动删除。</small></span></label>
+            <button type="button" class="btn" id="manage-drafts">管理恢复草稿</button>
+            <span id="draft-count" role="status"></span>
+          </div>
+          <p class="settings-note">恢复稿件时会打开一份独立副本。请核对内容后另存，原文件保持不变。</p>
+        </section>
       </div>
     </div>
     <footer class="settings-foot">
-      <button type="button" class="btn" data-act="settingsReset">恢复默认设置</button>
+      <button type="button" class="btn" data-act="settingsReset" aria-describedby="settings-reset-note">恢复默认设置</button>
+      <small id="settings-reset-note">重置全部偏好并关闭自动保存与崩溃恢复。文稿和已有备份保留。</small>
       <button type="button" class="btn settings-done" data-act="settingsClose">完成</button>
     </footer>
   </section>
@@ -516,10 +529,10 @@
       </div>
     </div>
     <div class="help-tabs" role="tablist" aria-label="指南分类">
-      <button type="button" class="help-tab active" data-help-cat="all" role="tab" aria-selected="true">全部一览</button>
-      <button type="button" class="help-tab" data-help-cat="shortcuts" role="tab" aria-selected="false">键盘快捷键</button>
-      <button type="button" class="help-tab" data-help-cat="syntax" role="tab" aria-selected="false">实时语法触发</button>
-      <button type="button" class="help-tab" data-help-cat="tips" role="tab" aria-selected="false">交互与鼠标技巧</button>
+      <button type="button" class="help-tab active" data-help-cat="all" role="tab" aria-selected="true">全部</button>
+      <button type="button" class="help-tab" data-help-cat="shortcuts" role="tab" aria-selected="false">快捷键</button>
+      <button type="button" class="help-tab" data-help-cat="syntax" role="tab" aria-selected="false">实时语法</button>
+      <button type="button" class="help-tab" data-help-cat="tips" role="tab" aria-selected="false">操作技巧</button>
     </div>
     <div id="help-body" class="help-body" role="tabpanel" tabindex="0" aria-label="操作说明"></div>
   </section>

@@ -493,6 +493,7 @@ async function runSmoke() {
     await require('./reading.js')({run,rec,sendKey,wait,win});
     await toolbarCases();
     await statusCases();
+    await require('./discover')({run,rec,sendKey,sendChars,wait,shot,win});
     await searchCases();
   }
   async function searchCases() {
@@ -1318,7 +1319,8 @@ async function runSmoke() {
     opener.click();
     const structure = layer.parentElement === document.body && dialog.getAttribute('role') === 'dialog' &&
       dialog.getAttribute('aria-modal') === 'true' && dialog.getAttribute('aria-labelledby') === 'settings-title' &&
-      !layer.querySelector('select, [data-act="help"]') && !document.getElementById('set-theme') &&
+      !layer.querySelector('select') && layer.querySelectorAll('[data-act="help"]').length===1 &&
+      !!layer.querySelector('#settings-access[hidden] [data-act="help"]') && !document.getElementById('set-theme') &&
       !document.getElementById('set-click') && !document.getElementById('theme-optgroup-typora');
     const editing = selected('editing') && document.activeElement === tab('editing') && radio('single').checked;
     radio('double').closest('label').click();

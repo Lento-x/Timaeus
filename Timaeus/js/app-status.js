@@ -56,7 +56,9 @@
     const paused = reason && app.settings.autoSave && app.filePath;
     warning(app._saveWarning,reason ? reason+(paused ? '，自动保存已暂停' : '') : '');
     const failure = app.settings.recovery && app._draft?.failure;
-    warning(app.dom.draftWarning,failure ? '本次未备份 · '+failure.replace(/。+$/,'')+'。请按 Ctrl+S 保存文稿。' : '');
+    const time = app._draft?.receipt?.time;
+    warning(app.dom.draftWarning,failure ? '本次未备份 · '+failure.replace(/。+$/,'')+'。'+
+      (time ? '上次备份 '+new Date(time).toLocaleTimeString() : '本稿还没有备份')+'。请按 Ctrl+S 保存文稿。' : '');
   }
 
   function diskDetails(app, path) {
@@ -67,7 +69,7 @@
     byId('pop-format').textContent = path ? formatLabel(app.fileFormat) : '';
     const copy = app._draft?.receipt;
     const recovery = !app.settings.recovery ? '已关闭' :
-      app._draft?.failure ? '本次未备份' : copy ? '' : app.dirty ? '等待首次备份' : '暂无待备份修改';
+      app._draft?.failure ? (copy ? '本次未备份' : '本稿还没有备份') : copy ? '' : app.dirty ? '等待首次备份' : '暂无待备份修改';
     byId('pop-recovery').textContent = [recovery,copy && '上次备份 '+stamp(copy.time)].filter(Boolean).join(' · ');
     byId('pop-recovery-path').textContent = copy?.path || '';
     byId('pop-draft').hidden = !PF.recovery;
