@@ -482,6 +482,13 @@
       if (e.target.closest('button')) e.preventDefault();
     });
 
+    bar.addEventListener('focusout', e => {
+      if (!e.relatedTarget && e.target.disabled && self.isOpen()) {
+        const field = rep && d.replaceRow?.contains(e.target) ? rep : inp;
+        field.focus({preventScroll:true});
+      }
+    });
+
     inp.addEventListener('compositionstart', function () {
       self.composing = true;
       clearTimeout(self._debounceT);

@@ -97,6 +97,39 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     rec('show all tools preserves reverse selection, bold, immediate 中 and two undos',
       reverse&&bold===raw.replace('轻舟','**轻舟**')&&typed===raw.replace('轻舟','**中**')&&undo===raw,
       {reverse,bold,typed,undo});
+
+    const focus=()=>call(()=>{
+      const a=__app,buttons=Array.from(a.dom.toolbar.querySelectorAll('button:enabled'));
+      return {target:document.activeElement.id,field:document.activeElement===a.editor.activeView(),
+        reachable:buttons.some(b=>b.tabIndex===0&&b.getClientRects().length)};
+    });
+    for(const width of [1180,740]){
+      await resize(width,630);
+      await call(async raw=>{
+        const a=__app;
+        await a.openText(raw,'江畔.md',null);
+        if(!a.dom.btnUndo.getClientRects().length)document.getElementById('btn-tools').click();
+        a.applyEdit(0,raw.replace('轻舟','小舟'));
+        a.updateChrome();
+        a.dom.btnUndo.focus();
+      },raw);
+      await sendKey('Space');const back=await focus();
+      const restored=await snapshot();
+      await call(()=>__app.dom.btnRedo.focus());
+      await sendKey('Space');const again=await focus();
+      rec('disabling the last history command keeps a keyboard path at '+width,
+        back.target==='scroller'&&again.target==='scroller'&&back.reachable&&again.reachable&&
+        restored===raw&&(await snapshot())===raw.replace('轻舟','小舟'),{back,again,restored});
+    }
+    await call(async raw=>{
+      const a=__app;await a.openText(raw,'江畔.md',null);
+      a.editor.enter(0,{placeCaret(v){getSelection().collapse(v.querySelector('p').firstChild,2)}});
+    },raw);
+    await sendChars('文');await call(()=>__app.dom.btnUndo.focus());
+    await sendKey('Space');const after=await focus();
+    await sendChars('中');
+    rec('a restored draft caret takes priority over toolbar fallback',
+      after.field&&after.reachable&&(await snapshot())===raw.replace('江边','江边中'),after);
   } finally {
     await call(async()=>{
       const a=__app,more=document.getElementById('btn-tools');

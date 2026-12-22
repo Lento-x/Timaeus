@@ -185,6 +185,14 @@
     return true;
   };
 
+  // Return an explicit handoff to the current editing surface or the reader.
+  App.prototype.focusDocument = function () {
+    if (this.mode === 'source') return this.sourcePane.cm.focus();
+    const block = this.virt.getMountedElement(this.editor.editing);
+    const field = this.editor.rawHistoryInput(block) || block?.querySelector('.mf-view');
+    (field || this.dom.scroller).focus({preventScroll:true});
+  };
+
   // PageUp/PageDown need a scroll target. Leave any focused control alone.
   App.prototype.focusReader = function () {
     const scroller = this.dom.scroller, page = scroller?.ownerDocument;
@@ -841,13 +849,10 @@
   App.prototype.updateChrome = function () {
     var d = this.dom;
     if (!d.btnUndo) return;
-    var editing = this.editor && this.editor.isEditing();
-    d.btnUndo.disabled = editing ? !this.editor.canUndo() : !this.doc.canUndo();
-    d.btnRedo.disabled = editing ? !this.editor.canRedo() : !this.doc.canRedo();
-    if (this.sourcePane?.active && this.sourcePane.pending) {
-      d.btnUndo.disabled = false;
-      d.btnRedo.disabled = true;
-    }
+    const history = this.editor?.isEditing() ? this.editor : this.doc;
+    const pending = this.sourcePane?.active && this.sourcePane.pending;
+    d.btnUndo.disabled = !pending && !history.canUndo();
+    d.btnRedo.disabled = !!pending || !history.canRedo();
     d.btnSave.disabled = !!this._savePromise;
     d.btnSave.title = this._savePromise ? '正在保存…' : (this.dirty ? '保存未保存的修改 (Ctrl+S)' : '保存 (Ctrl+S)');
     d.btnSave.setAttribute('aria-label', this.dirty ? '保存（有未保存修改）' : '保存');
@@ -1785,41 +1790,39 @@
         showTools(false);
       }
     });
-    // When a resize hides the focused button keep a visible toolbar stop.
     tb.addEventListener('focusout', e => {
-      if (!e.relatedTarget && !e.target.getClientRects().length && tb.getClientRects().length) {
+      if (e.relatedTarget || !tb.getClientRects().length) return;
+      // A completed command can disable itself. Let a restored caret win.
+      if (e.target.disabled) self.focusDocument();
+      else if (!e.target.getClientRects().length) {
         const next = more.getClientRects().length ? more : byId('btn-outline');
         next.focus({preventScroll:true});
       }
     });
-    if (tb && !('focusGroup' in HTMLElement.prototype)) {
-      var directButtons = function () {
-        return Array.prototype.filter.call(tb.querySelectorAll('button'), function (b) {
-          return !b.closest('.dropdown');
-        });
-      };
-      var syncTabStops = function (active) {
-        var all = directButtons();
-        var picked = active && !active.disabled && all.indexOf(active) >= 0 ? active : null;
-        if (!picked) picked = all.find(function (b) { return !b.disabled; }) || all[0];
-        for (var i = 0; i < all.length; i++) all[i].tabIndex = all[i] === picked ? 0 : -1;
-      };
-      syncTabStops();
-      tb.addEventListener('focusin', function (e) {
-        var b = e.target && e.target.closest && e.target.closest('button');
-        if (b && !b.closest('.dropdown')) syncTabStops(b);
-      });
+    if (!('focusGroup' in HTMLElement.prototype)) {
+      const buttons = Array.from(tb.querySelectorAll('button')).filter(b => !b.closest('.dropdown'));
+      let stop = buttons[0];
+      for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
+      function tabStop(button) {
+        if (stop === button) return;
+        stop.tabIndex = -1;
+        stop = button;
+        stop.tabIndex = 0;
+      }
+      // Outside the group its first command stays visible at every width,
+      // even if the last used button becomes hidden or disabled later.
+      tb.addEventListener('focusin', e => { if (buttons.includes(e.target)) tabStop(e.target); });
+      tb.addEventListener('focusout', e => { if (!tb.contains(e.relatedTarget)) tabStop(buttons[0]); }, true);
       tb.addEventListener('keydown', function (e) {
         if (e.target && e.target.closest && e.target.closest('.dropdown')) return;
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
-        var items = directButtons().filter(function (b) { return !b.disabled && b.offsetParent !== null; });
+        var items = buttons.filter(b => !b.disabled && b.offsetParent !== null);
         var cur = items.indexOf(document.activeElement);
         if (cur < 0 || !items.length) return;
         e.preventDefault();
         var rtl = getComputedStyle(tb).direction === 'rtl';
         var dir = e.key === 'ArrowRight' ? (rtl ? -1 : 1) : (e.key === 'ArrowLeft' ? (rtl ? 1 : -1) : 0);
         var next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (cur + dir + items.length) % items.length;
-        syncTabStops(items[next]);
         items[next].focus();
       });
     }

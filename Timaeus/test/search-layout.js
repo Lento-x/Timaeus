@@ -102,6 +102,17 @@ module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
     const resumed=await snapshot();
     rec('explicitly placing the caret before 小舟 inserts 中 at that boundary',
       resumed.text===note.replace('轻舟','中小舟'),resumed);
+    for(const source of [false,true]){
+      await open(note,source);
+      await search();await key('Tab');await sendChars('小舟');
+      await call(()=>__app.dom.btnReplaceOne.focus());
+      await key('Space');await wait(200);await sendChars('中');
+      const end=await snapshot();
+      await key('Escape');await key('Z','control');
+      rec('keyboard replacement of the last '+(source?'source':'live')+' match returns to the field before 中',
+        end.text===note.replace('轻舟','小舟')&&end.focus==='replace-input'&&end.input==='小舟中'&&
+        (await snapshot()).text===note,end);
+    }
     const body='江面像纸一样平。\n\n'.repeat(200);
     for (const source of [false,true]) {
       win.setContentSize(1180,790);

@@ -259,14 +259,7 @@
         getEditingIndex: function () { return self.editor.isEditing() ? self.editor.editing : -1; },
         commit: function () { return self.commitActiveEdit(); },
         setLastIndex: function (idx) { self.editor.lastIndex = idx; },
-        focusActive: function () {
-          if (self.mode === 'source') return self.sourcePane.cm.focus();
-          var el = self.virt.getMountedElement(self.editor.editing);
-          var target = el && (el.querySelector('.mf-code-area') || el.querySelector('.mf-math-area') ||
-            el.querySelector('.mf-src') || el.querySelector('.mf-view'));
-          if (target) target.focus({ preventScroll: true });
-          else self.dom.scroller.focus({ preventScroll:true });
-        }
+        focusActive: () => self.focusDocument()
       },
       ui: {
         dom: {
