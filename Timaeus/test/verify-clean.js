@@ -130,6 +130,7 @@ async function main() {
     await fs.writeFile(document, fixtureBytes);
     const env = { ...process.env, APPDATA: profile, LOCALAPPDATA: profile };
     delete env.ELECTRON_RUN_AS_NODE;
+    require('./window-origin')(path.join(profile, 'user-data'));
     child = spawn(exe, [
       '--no-sandbox', '--disable-gpu', '--remote-debugging-port=' + port,
       '--user-data-dir=' + path.join(profile, 'user-data'), document,

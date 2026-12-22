@@ -434,10 +434,15 @@ async function runSmoke() {
   fs.mkdirSync(SHOTS, { recursive: true });
   // Tests await animation frames, including while temporary windows cover
   // this one. Keep the smoke renderer ticking independently of visibility.
-  win = new BrowserWindow({ width: 1200, height: 820, show: true, webPreferences: {
+  const bounds = require('./window-origin')(app.getPath('userData'), 1200, 820);
+  win = new BrowserWindow({ ...bounds, show: bounds.x === undefined, webPreferences: {
     preload: path.join(__dirname, '..', 'electron', 'preload.js'),
     contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false
   } });
+  if (bounds.x !== undefined) {
+    win.setBounds(bounds);
+    win.show();
+  }
   win.webContents.on('console-message', (e, level, message, line, sourceId) => console.log('  [renderer] ' + message + ' (' + sourceId + ':' + line + ')'));
   win.webContents.on('did-fail-load', (e, code, desc, url) => console.log('  [did-fail-load] ' + code + ' ' + desc + ' ' + url));
   win.webContents.on('render-process-gone', (e, d) => console.log('  [gone] ' + JSON.stringify(d)));

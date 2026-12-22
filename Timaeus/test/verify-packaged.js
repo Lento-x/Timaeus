@@ -315,6 +315,7 @@ async function main() {
     const env = { ...process.env, APPDATA: profile, LOCALAPPDATA: profile };
     delete env.ELECTRON_RUN_AS_NODE;
     const userData = path.join(profile, 'user-data');
+    require('./window-origin')(userData);
     const document = path.join(profile, path.basename(fixture));
     if (fs.existsSync(fixture)) fs.copyFileSync(fixture, document);
     else fs.writeFileSync(document, '# Packaged verification\n\n' + 'A paragraph loaded from the command line. '.repeat(100).concat('\n\n').repeat(1250));

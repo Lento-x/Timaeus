@@ -56,6 +56,7 @@ async function boot(t) {
     isMinimized() { return false; }
     isMaximized() { return false; }
     getBounds() { return { x: 0, y: 0, width: 1240, height: 840 }; }
+    isFullScreen() { return false; }
     show() {}
     focus() { focused = this; this.emit('focus'); }
     loadFile() {

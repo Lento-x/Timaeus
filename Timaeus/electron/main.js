@@ -106,11 +106,43 @@ function loadWindowState() {
     return out;
   } catch (_) { return fallback; }
 }
+// Keep the requested rectangle in logical pixels. On Windows a new window on
+// another DPI can start out scaled a second time. Correct it before first paint.
+function trackNormalBounds(w, { x, y, width, height }) {
+  const wanted = { x, y, width, height };
+  const positioned = Number.isFinite(x) && Number.isFinite(y);
+  let first = w.getBounds();
+  if (positioned && process.platform === 'win32' &&
+      (Math.abs(first.width - width) > 2 || Math.abs(first.height - height) > 2)) {
+    const display = screen.getDisplayMatching(wanted);
+    if (display && display.scaleFactor !== screen.getPrimaryDisplay().scaleFactor &&
+        width <= display.workArea.width && height <= display.workArea.height) {
+      w.setBounds(wanted);
+      first = w.getBounds();
+    }
+  }
+  // Native edges can round outwards. Reuse a requested coordinate only while
+  // that exact edge or size is unchanged, even if another one moved.
+  function logical(actual) {
+    const result = { ...actual };
+    if (!positioned) return result;
+    for (const key of Object.keys(wanted)) {
+      if (actual[key] === first[key] && Math.abs(first[key] - wanted[key]) <= 2) result[key] = wanted[key];
+    }
+    return result;
+  }
+  let normal = logical(first);
+  return () => {
+    if (!w.isMaximized() && !w.isMinimized() && !w.isFullScreen()) normal = logical(w.getBounds());
+    return normal;
+  };
+}
+
 function saveWindowState(w) {
   if (!w || w.isDestroyed() || isolatedMode) return;
   try {
     const maximized = w.isMaximized();
-    const b = maximized ? (w._normalBounds || w.getNormalBounds()) : w.getBounds();
+    const b = getMeta(w).normalBounds();
     const themeBg = validHexColor(cachedThemeBg) || '#ffffff';
     writeProfileJson(winStateFile(), { x: b.x, y: b.y, width: b.width, height: b.height, maximized, themeBg });
   } catch (_) {}
@@ -230,7 +262,7 @@ function findBlankWindow(preferred) {
 function cascadeBounds(state, refWin) {
   const out = { width: state.width, height: state.height };
   if (refWin && !refWin.isDestroyed()) {
-    const b = refWin.isMaximized() ? (refWin._normalBounds || refWin.getNormalBounds()) : refWin.getBounds();
+    const b = getMeta(refWin).normalBounds?.() || refWin.getNormalBounds();
     const disp = screen.getDisplayMatching(b);
     const wa = (disp && (disp.workArea || disp.bounds)) || { x: 0, y: 0, width: 1920, height: 1080 };
     const step = 28;
@@ -435,6 +467,7 @@ function createWindow(opts) {
   const w = new BrowserWindow(winOpts);
   windows.add(w);
   const meta = getMeta(w);
+  meta.normalBounds = trackNormalBounds(w, bounds);
   if (opts.initialPath) {
     deliverOpenPath(w, opts.initialPath);
   } else if (opts.initialAction) {
@@ -447,7 +480,7 @@ function createWindow(opts) {
   let saveStateTimer = null;
   const scheduleStateSave = () => {
     if (!w || w.isDestroyed() || isIsolatedCheck) return;
-    if (!w.isMaximized() && !w.isMinimized()) w._normalBounds = w.getBounds();
+    meta.normalBounds();
     clearTimeout(saveStateTimer);
     saveStateTimer = setTimeout(() => saveWindowState(w), 250);
   };

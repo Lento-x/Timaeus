@@ -29,10 +29,10 @@ class MockWindow extends EventEmitter {
   static getAllWindows() { return global.__markflowWindows.getWindows(); }
   static fromWebContents(contents) { return contents.window; }
 
-  constructor({ width, height, backgroundColor }) {
+  constructor({ x = 0, y = 0, width, height, backgroundColor }) {
     super();
     this.backgroundColor = backgroundColor;
-    this.bounds = { width, height, x: 0, y: 0 };
+    this.bounds = { width, height, x, y };
     this.page = {};
     this.sent = [];
     this.webContents = Object.assign(new EventEmitter(), {
@@ -45,9 +45,11 @@ class MockWindow extends EventEmitter {
     require('./desktop-page')({ window: this.page }, this.webContents, (channel, ...args) => ipc.get(channel)(...args));
   }
 
-  getBounds() { return this.bounds; }
+  getBounds() { return { ...this.bounds }; }
+  setBounds(bounds) { this.bounds = { ...bounds }; }
   isDestroyed() { return !!this.destroyed; }
   isMinimized() { return false; }
+  isFullScreen() { return false; }
   isMaximized() { return false; }
   setBackgroundColor(color) { this.backgroundColor = color; }
   show() { this.visible = true; }
@@ -78,6 +80,7 @@ class MockWindow extends EventEmitter {
   }
 }
 
+const screen = { getDisplayMatching: () => null };
 function bootMain(userData, menu) {
   app.getPath = () => userData;
   const electron = {
@@ -87,7 +90,7 @@ function bootMain(userData, menu) {
       on: (name, handler) => ipc.set(name, handler)
     },
     Menu: menu,
-    screen: { getDisplayMatching: () => null }
+    screen
   };
   const load = Module._load;
   Module._load = function (name, ...args) {
@@ -636,5 +639,72 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.equal(copy.sourceChanged, true);
     assert.equal(copy.text, data.text);
     assert.equal(await fsp.readFile(file, 'utf8'), 'external');
+  });
+
+  await t.test('mixed DPI restores and cascades the same logical size without accumulating rounding', { skip: process.platform !== 'win32' }, async t => {
+    for (const w of manager.getWindows()) w.destroy();
+    const display = { workArea: { x: 1536, y: 0, width: 1299, height: 917 }, scaleFactor: 1.75 };
+    const primary = { workArea: { x: 0, y: 0, width: 1536, height: 912 }, scaleFactor: 2 };
+    screen.getAllDisplays = () => [primary, display];
+    screen.getPrimaryDisplay = () => primary;
+    t.mock.method(screen, 'getDisplayMatching', () => display);
+    // Observed with Electron 33 on a 200% primary and a 175% secondary.
+    t.mock.method(MockWindow.prototype, 'getBounds', function () {
+      const { x, y, width, height } = this.bounds;
+      if (!this.corrected && x >= display.workArea.x) {
+        const scale = display.scaleFactor / primary.scaleFactor;
+        return { x: x - 1, y: y - 1, width: Math.round(width * scale) + 2, height: Math.round(height * scale) + 4 };
+      }
+      return { ...this.bounds };
+    });
+    const corrections = t.mock.method(MockWindow.prototype, 'setBounds', function ({ x, y, width, height }) {
+      assert.ok(!this.corrected);
+      this.corrected = true;
+      this.bounds = { x: x - 1, y: y - 1, width: width + 1, height: height + 2 };
+    });
+    const initial = { x: 1565, y: 38, width: 1240, height: 840 };
+    await fsp.writeFile(stateFile, JSON.stringify(initial));
+    async function close(w) {
+      w.finishLoad({ dirty: false });
+      w.close();
+      await tick();
+      assert.ok(w.isDestroyed());
+      const { x, y, width, height } = JSON.parse(await fsp.readFile(stateFile, 'utf8'));
+      return { x, y, width, height };
+    }
+    for (let i = 0; i < 4; ++i) {
+      const w = manager.createWindow();
+      assert.equal(w.getBounds().width, 1241);
+      w.emit('resize');
+      const child = manager.createWindow({ parentWindow: w });
+      assert.equal(child.getBounds().width, 1241);
+      assert.equal(child.getBounds().height, 842);
+      child.destroy();
+      assert.deepEqual(await close(w), initial);
+    }
+    assert.equal(corrections.mock.callCount(), 8);
+    const w = manager.createWindow();
+    const moved = { x: 1648, y: 90, width: 1018, height: 679 };
+    w.bounds = moved;
+    w.emit('move');
+    w.isMinimized = () => true;
+    w.bounds = { x: -32000, y: -32000, width: 168, height: 28 };
+    assert.deepEqual(await close(w), moved);
+    const next = manager.createWindow();
+    next.bounds.width++;
+    assert.deepEqual(await close(next), { ...moved, width: 1020 });
+    primary.scaleFactor = 1.5;
+    const larger = manager.createWindow();
+    assert.equal(larger.getBounds().width, 1021);
+    larger.isMaximized = () => true;
+    larger.bounds = display.workArea;
+    larger.emit('resize');
+    assert.deepEqual(await close(larger), { ...moved, width: 1020 });
+    assert.equal(JSON.parse(await fsp.readFile(stateFile, 'utf8')).maximized, true);
+    screen.getAllDisplays = () => [primary];
+    const disconnected = manager.createWindow();
+    assert.equal(disconnected.getBounds().x, 0);
+    assert.equal(disconnected.corrected, undefined);
+    disconnected.destroy();
   });
 });
