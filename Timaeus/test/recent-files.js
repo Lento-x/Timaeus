@@ -19,6 +19,43 @@ module.exports=async function({run,rec,wait,sendKey,win,shot}){
     for(let i=0;i<40;i++) {if(await call(query))return true;await wait(35);}
     return false;
   };
+  // Keep the row scrollable to exercise Windows middle-click auto-scroll.
+  // Observe the real buttons but do not create a second app window.
+  const checkRows=async id=>{
+    const expected=await call(id=>{
+      const a=__app, el=document.getElementById(id), {maxHeight}=el.style;
+      const calls=[];
+      el.style.maxHeight='58px';
+      a.openPath=p=>calls.push(['same',p]);
+      a.newWindow=p=>calls.push(['new',p]);
+      window.finishRowTest=()=>{
+        el.style.maxHeight=maxHeight;
+        delete a.openPath;delete a.newWindow;
+        delete window.finishRowTest;
+        return calls;
+      };
+      const rows=[...el.querySelectorAll('[data-path]')];
+      rows[0].firstElementChild.focus();
+      return {names:rows.map(row=>row.dataset.path),scroll:el.scrollHeight>el.clientHeight};
+    },id);
+    let calls;
+    try {
+      await sendKey('Down');await sendKey('Right');await sendKey('Space');
+      await sendKey('Left');await sendKey('Home');await sendKey('Space');
+      const point=await call(()=>{
+        const r=document.activeElement.getBoundingClientRect();
+        return {x:Math.round(r.x+r.width*.4),y:Math.round(r.y+r.height/2)};
+      });
+      for (const button of ['middle','left']) for (const type of ['mouseDown','mouseUp']) {
+        win.webContents.sendInputEvent({type,button,...point,clickCount:1,modifiers:button==='left'?['control']:[]});
+        await wait(35);
+      }
+    } finally { calls=await call(()=>finishRowTest()); }
+    const [first,second]=expected.names;
+    rec(id+' arrows, Space, middle click and the next Ctrl+click route the correct file exactly once',
+      expected.scroll&&JSON.stringify(calls)===JSON.stringify([['new',second],['same',first],['new',first],['new',first]]),
+      {expected,calls});
+  };
   const pick=dialog.showOpenDialog;
   const saved=fs.existsSync(list)&&fs.readFileSync(list);
   const sidebar=await call(()=>({tab:__app.sidebarTab,hidden:__app.dom.outline.classList.contains('hidden')}));
@@ -42,13 +79,20 @@ module.exports=async function({run,rec,wait,sendKey,win,shot}){
     await shot('recent-same');
     rec('two matching names show only the distinguishing folders',
       names.length===2&&names[0]==='初稿'+path.sep+'沿江笔记'&&names[1]==='校订'+path.sep+'沿江笔记',names);
+    await checkRows('recent-list');
     win.webContents.setZoomFactor(2);win.setContentSize(740,583);await wait(235);
     const fit=await call(()=>{
       const w=__app.dom.welcome,card=w.querySelector('.welcome-card');
       w.scrollTop=0;
-      return {top:card.getBoundingClientRect().top-w.getBoundingClientRect().top,overflow:w.scrollWidth-w.clientWidth};
+      const buttons=[...card.querySelectorAll('.welcome-actions-main button')];
+      const visible=el=>el.getBoundingClientRect().bottom<=w.getBoundingClientRect().bottom+1;
+      return {top:card.getBoundingClientRect().top-w.getBoundingClientRect().top,overflow:w.scrollWidth-w.clientWidth,
+        start:!!document.getElementById('st-start').offsetWidth&&!__app.dom.stFile.offsetWidth,
+        first:visible(card.querySelector('.recent-item')),main:buttons.filter(visible).length};
     });
     rec('200% welcome screen can scroll back to its first row without sideways overflow',fit.top>=-1&&fit.overflow<=1,fit);
+    rec('at 200% welcome shows all launch actions and a recent file without the unsaved status',
+      fit.start&&fit.first&&fit.main===3,fit);
     win.webContents.setZoomFactor(1);win.setContentSize(960,665);await wait(150);
     if(!await call(()=>!!document.querySelector('#set-hide-recent')))return rec('privacy preference is available',false);
     const toggle=async()=>{
@@ -103,6 +147,9 @@ module.exports=async function({run,rec,wait,sendKey,win,shot}){
       a.folderData=await PF.listFolder(folder);a.showSidebarTab('files');a.renderFilesList();
       return [...a.dom.filesList.querySelectorAll('.file-label')].map(label=>[label.firstChild.textContent,label.lastChild.textContent]);
     },folder);
+    await checkRows('files-list');
+    rec('opening the document replaces the start hints with real file status',
+      await call(()=>!document.getElementById('st-start').offsetWidth&&!!__app.dom.stFile.offsetWidth));
     rec('file tree shows the whole name and distinguishes both subdirectories',
       tree.length===2&&tree.every(r=>r[0]==='轻舟 & 月.md')&&tree[0][1]!==tree[1][1],tree);
   } finally {

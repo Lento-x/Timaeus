@@ -281,18 +281,6 @@
       self.saveScrollPosition();
     }, { passive: true });
 
-    d.recentList.addEventListener('click', function (e) {
-      var li = e.target.closest('li[data-path]');
-      if (!li) return;
-      var p = li.getAttribute('data-path');
-      if (e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest('.recent-newwin')) self.newWindow(p);
-      else self.openPath(p);
-    });
-    d.recentList.addEventListener('auxclick', function (e) {
-      if (e.button !== 1) return;
-      var li = e.target.closest('li[data-path]');
-      if (li) { e.preventDefault(); self.newWindow(li.getAttribute('data-path')); }
-    });
     this.bindStatus();
 
     this.buildThemeMenu();

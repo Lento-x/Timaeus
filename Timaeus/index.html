@@ -261,40 +261,59 @@
       <!-- Sticky floating table toolbar when active table top scrolls out of viewport -->
       <div id="table-tools-float" class="mf-table-tools mf-table-tools-float hidden" contenteditable="false" role="toolbar" aria-label="表格快捷工具栏"></div>
 
-      <div id="welcome">
+      <section id="welcome" aria-labelledby="welcome-title">
         <div class="welcome-card">
-          <div class="logo" aria-hidden="true">
-            <svg class="logo-svg" viewBox="0 0 88 88" fill="none">
-              <defs>
-                <linearGradient id="tm-logo-tile" x1="44" y1="4" x2="44" y2="84" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#fcfdff"/>
-                  <stop offset="100%" stop-color="#f4f7fc"/>
-                </linearGradient>
-              </defs>
-              <rect x="4" y="4" width="80" height="80" rx="21" fill="url(#tm-logo-tile)" stroke="#dae2ee" stroke-width="1.2"/>
-              <path d="M20.8 38.18 L38.54 43.44 Q41.8 44.4 41.8 47.8 L41.8 65.0 Q41.8 68.4 38.54 67.44 L20.8 62.18 Q17.5 61.2 17.5 57.8 L17.5 40.6 Q17.5 37.2 20.8 38.18 Z" fill="#c4dbfa"/>
-              <path d="M49.46 43.44 L67.2 38.18 Q70.5 37.2 70.5 40.6 L70.5 57.8 Q70.5 61.2 67.2 62.18 L49.46 67.44 Q46.2 68.4 46.2 65.0 L46.2 47.8 Q46.2 44.4 49.46 43.44 Z" fill="#5a8be4"/>
-              <path d="M42.44 19.76 Q44 18.2 45.56 19.76 L53.24 27.44 Q54.8 29 53.24 30.56 L45.56 38.24 Q44 39.8 42.44 38.24 L34.76 30.56 Q33.2 29 34.76 27.44 Z" fill="#324e78"/>
-            </svg>
-          </div>
-          <h1>Timaeus</h1>
-          <p class="tagline">本地 Markdown 阅读与写作</p>
-          <div class="welcome-actions">
+          <div class="welcome-start">
+            <div class="welcome-brand">
+              <div class="logo" aria-hidden="true">
+                <svg class="logo-svg" viewBox="0 0 88 88" fill="none">
+                  <defs>
+                    <linearGradient id="tm-logo-tile" x1="44" y1="4" x2="44" y2="84" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stop-color="#fcfdff"/>
+                      <stop offset="100%" stop-color="#f4f7fc"/>
+                    </linearGradient>
+                  </defs>
+                  <rect x="4" y="4" width="80" height="80" rx="21" fill="url(#tm-logo-tile)" stroke="#dae2ee" stroke-width="1.2"/>
+                  <path d="M20.8 38.18 L38.54 43.44 Q41.8 44.4 41.8 47.8 L41.8 65.0 Q41.8 68.4 38.54 67.44 L20.8 62.18 Q17.5 61.2 17.5 57.8 L17.5 40.6 Q17.5 37.2 20.8 38.18 Z" fill="#c4dbfa"/>
+                  <path d="M49.46 43.44 L67.2 38.18 Q70.5 37.2 70.5 40.6 L70.5 57.8 Q70.5 61.2 67.2 62.18 L49.46 67.44 Q46.2 68.4 46.2 65.0 L46.2 47.8 Q46.2 44.4 49.46 43.44 Z" fill="#5a8be4"/>
+                  <path d="M42.44 19.76 Q44 18.2 45.56 19.76 L53.24 27.44 Q54.8 29 53.24 30.56 L45.56 38.24 Q44 39.8 42.44 38.24 L34.76 30.56 Q33.2 29 34.76 27.44 Z" fill="#324e78"/>
+                </svg>
+              </div>
+              <div>
+                <h1 id="welcome-title">Timaeus</h1>
+                <p>本地 Markdown 阅读与写作</p>
+              </div>
+            </div>
             <div class="welcome-actions-main">
-              <button type="button" class="btn primary" data-act="new"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-new"/></svg>新建文档</button>
-              <button type="button" class="btn" data-act="open"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-open"/></svg>打开文件…</button>
-              <button type="button" class="btn" data-act="openFolder"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder"/></svg>打开文件夹…</button>
+              <button type="button" class="btn primary" data-act="new" title="新建文档 (Ctrl+N)" aria-keyshortcuts="Ctrl+N">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-new"/></svg>新建文档<kbd aria-hidden="true">Ctrl+N</kbd>
+              </button>
+              <button type="button" class="btn" data-act="open" title="打开文件… (Ctrl+O)" aria-keyshortcuts="Ctrl+O">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-open"/></svg>打开文件…<kbd aria-hidden="true">Ctrl+O</kbd>
+              </button>
+              <button type="button" class="btn" data-act="openFolder" title="打开文件夹… (Ctrl+Shift+O)" aria-keyshortcuts="Ctrl+Shift+O">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder"/></svg>打开文件夹…<kbd aria-hidden="true">Ctrl+Shift+O</kbd>
+              </button>
             </div>
             <div class="welcome-actions-sub">
-              <button type="button" class="btn ghost" data-act="demo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-doc"/></svg>浏览演示文档</button>
-              <button type="button" class="btn ghost" data-act="help"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-help"/></svg>快捷键与操作指南</button>
+              <button type="button" class="btn ghost" data-act="demo" title="演示文档">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-doc"/></svg>演示文档
+              </button>
+              <button type="button" class="btn ghost" data-act="help" title="操作指南与快捷键 (F1)" aria-keyshortcuts="F1">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-help"/></svg>操作指南与快捷键<kbd aria-hidden="true">F1</kbd>
+              </button>
             </div>
+            <button id="recover-welcome" class="btn ghost hidden" type="button">恢复草稿</button>
           </div>
-          <button id="recover-welcome" class="btn ghost hidden" type="button">恢复草稿</button>
-          <div id="recent-wrap" class="hidden"><div class="recent-head"><h3>最近打开</h3><button type="button" class="recent-clear" data-act="clearRecent">清空</button></div><ul id="recent-list"></ul></div>
-          <p class="hint">拖入文件即可打开　<code>Ctrl+/</code> 切换源码</p>
+          <section id="recent-wrap" class="hidden" aria-labelledby="recent-title">
+            <div class="recent-head">
+              <h2 id="recent-title">最近打开</h2>
+              <button type="button" class="recent-clear" data-act="clearRecent" title="清空最近打开的记录，不删除文件">清空记录</button>
+            </div>
+            <ul id="recent-list" aria-labelledby="recent-title"></ul>
+          </section>
         </div>
-      </div>
+      </section>
 
       <div id="loading" class="hidden" role="status" aria-live="polite" aria-label="文档加载状态">
         <div class="load-card">
@@ -312,6 +331,7 @@
   <div id="save-warning" class="file-alert" role="status" hidden></div>
   <div id="draft-warning" class="file-alert" role="status" hidden></div>
   <footer id="statusbar">
+    <span id="st-start">拖入文件即可打开　<kbd>Ctrl+/</kbd> 切换源码</span>
     <button type="button" class="st-btn hidden" id="st-back" data-act="back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-back"/></svg><span>返回原处</span></button>
     <button type="button" id="st-info" popovertarget="stats-popover" aria-haspopup="dialog" title="文件详情与统计">
       <span id="st-file">未命名.md</span><span id="st-save" role="status"></span>

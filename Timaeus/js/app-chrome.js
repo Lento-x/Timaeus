@@ -125,6 +125,7 @@
     {
       cat: 'tips', title: '侧边栏与大纲',
       items: [
+        { label: '浏览文件和最近文稿', code: '↑ ↓ · Home / End · ← →', note: '在侧边栏文件列表或首页最近记录中，上下键换行，左右键选择当前窗口或新窗口，Enter 打开。' },
         { label: '调整侧边栏宽度', code: '拖动右边缘', note: '软件会记住调整后的宽度。双击分界线恢复默认宽度。' },
         { label: '跳转到标题并定位光标', code: '单击标题文字', note: '光标移到标题文字开头，源码模式会跳过行首的 # 和空格。窄窗口会自动收起侧边栏。' },
         { label: '用键盘浏览大纲', code: '↑ ↓ · Home / End · ← →', note: '上下移动，Home 和 End 到首末项。左右收起或展开分支，按 Enter 跳转。' },
@@ -572,27 +573,56 @@
         self.renderFilesList();
       });
     }
-    if (d.filesList) {
-      d.filesList.addEventListener('click', function (e) {
-        var newWinBtn = e.target.closest('[data-open-new-win]');
-        if (newWinBtn) {
-          e.stopPropagation();
-          self.newWindow(newWinBtn.getAttribute('data-open-new-win'));
-          return;
-        }
-        var btn = e.target.closest('[data-file-path]');
-        if (!btn) return;
-        var p = btn.getAttribute('data-file-path');
-        if (e.ctrlKey || e.metaKey || e.shiftKey) self.newWindow(p);
-        else self.openPath(p);
-      });
-      d.filesList.addEventListener('auxclick', function (e) {
-        if (e.button !== 1) return;
-        var btn = e.target.closest('[data-file-path]');
-        if (btn) { e.preventDefault(); self.newWindow(btn.getAttribute('data-file-path')); }
-      });
-    }
+    bindFileRows(this,d.filesList);
+    bindFileRows(this,d.recentList);
   };
+
+  function newWindowButton(type,label) {
+    return '<button type="button" class="'+type+'-newwin" data-open-new-win title="在新窗口中打开" '+
+      'aria-label="在新窗口中打开 '+MF.escapeHtml(label)+'">'+
+      '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-outside"/></svg></button>';
+  }
+
+  // Both lists have one path per row, with two destinations for opening it.
+  // Use sibling rows so an arrow press never scans a whole directory.
+  function bindFileRows(app,list) {
+    if (!list) return;
+    function open(e) {
+      const button = e.target.closest('button'), path = button?.closest('[data-path]')?.dataset.path;
+      if (!path || (e.type === 'auxclick' && e.button !== 1)) return;
+      if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey || button.hasAttribute('data-open-new-win')) {
+        e.preventDefault();
+        app.newWindow(path);
+      } else app.openPath(path);
+    }
+    // On a scrollable list Chromium can start auto-scroll on middle down
+    // and swallow both auxclick and the next press used to stop scrolling.
+    list.addEventListener('mousedown',e => {
+      if (e.button === 1 && e.target.closest('button')) e.preventDefault();
+    });
+    list.addEventListener('click',open);
+    list.addEventListener('auxclick',open);
+    list.addEventListener('keydown',e => {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const row = e.target.closest('[data-path]');
+      if (!row) return;
+      let next = row, secondary = e.target.hasAttribute('data-open-new-win');
+      switch (e.key) {
+        case 'ArrowLeft': secondary = false; break;
+        case 'ArrowRight': secondary = true; break;
+        case 'ArrowUp': next = row.previousElementSibling; break;
+        case 'ArrowDown': next = row.nextElementSibling; break;
+        case 'Home': next = list.firstElementChild; break;
+        case 'End':
+          next = list.lastElementChild;
+          while (next && !next.dataset.path) next = next.previousElementSibling;
+          break;
+        default: return;
+      }
+      e.preventDefault();
+      if (next?.dataset.path) (secondary ? next.lastElementChild : next.firstElementChild).focus();
+    });
+  }
 
   App.prototype.focusOutlineHeading = function (id) {
     if (this.dom.outline.contains(document.activeElement) && this._beforeSidebar?.caret) {
@@ -703,15 +733,15 @@
       var isCurrent = this.filePath && f.path.toLowerCase() === this.filePath.toLowerCase();
       var large = f.size >= 2 * 1048576;
       h.push(
-        '<div class="file-row' + (isCurrent ? ' active' : '') + '">' +
+        '<div class="file-row' + (isCurrent ? ' active' : '') + '" data-path="' + MF.escapeHtml(f.path) + '">' +
           '<button type="button" class="file-item' + (isCurrent ? ' active' : '') + '"' +
-            (isCurrent ? ' aria-current="page"' : '') + ' data-file-path="' + MF.escapeHtml(f.path) + '" title="' + MF.escapeHtml(f.rel + ' · ' + formatBytes(f.size) + '（Ctrl+点击或中键在新窗口打开）') + '">' +
+            (isCurrent ? ' aria-current="page"' : '') + ' title="' + MF.escapeHtml(f.rel + ' · ' + formatBytes(f.size) + '（Ctrl+点击或中键在新窗口打开）') + '">' +
             '<svg class="ic file-ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-doc"/></svg>' +
             '<span class="file-label"><bdi>' + MF.escapeHtml(f.name) + '</bdi>' +
               (f.folderLabel || f.dir ? '<small>' + MF.escapeHtml(f.folderLabel || f.dir) + '</small>' : '') + '</span>' +
             '<span class="file-size' + (large ? ' large' : '') + '">' + formatBytes(f.size) + '</span>' +
           '</button>' +
-          '<button type="button" class="file-newwin" data-open-new-win="' + MF.escapeHtml(f.path) + '" title="在新窗口中打开" aria-label="在新窗口中打开 ' + MF.escapeHtml(f.rel) + '"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-outside"/></svg></button>' +
+          newWindowButton('file',f.rel) +
         '</div>'
       );
     }
@@ -1737,13 +1767,13 @@
     recentList.innerHTML = rows.map(item => {
       const ep = MF.escapeHtml(item.path);
       const parent = item.folderLabel || item.path.split(/[\\/]/).at(-2) || '';
-      const label = MF.escapeHtml(item.name + ' · ' + parent);
+      const label = item.name + ' · ' + parent;
       return '<li data-path="' + ep + '">' +
           '<button type="button" class="recent-item" title="' + ep + '（Ctrl+点击或中键在新窗口打开）">' +
             '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-doc"/></svg>' +
             '<bdi class="recent-name"></bdi><span class="rpath">' + MF.escapeHtml(parent) + '</span>' +
           '</button>' +
-          '<button type="button" class="recent-newwin" title="在新窗口中打开" aria-label="在新窗口中打开 ' + label + '"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-outside"/></svg></button>' +
+          newWindowButton('recent',label) +
         '</li>';
     }).join('');
     rows.forEach((item,i) => H.labelEnds(recentList.children[i].querySelector('.recent-name'),item.name));
