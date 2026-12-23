@@ -36,6 +36,9 @@
   function setComposing(editor,active) {
     if (editor.composing === active) return;
     editor.composing = active;
+    // Replacing a row or column would detach the IME's range. The
+    // disclosure stays usable so the reader can uncover the line above.
+    if (editor._activeCell) editor.updateFloatingTableTools();
     // The highlighter still shows the last confirmed text. Let the native field paint preedit.
     editor._preedit?.target.closest('.mf-code-canvas')?.classList.toggle('mf-preedit',active);
     if (active) {

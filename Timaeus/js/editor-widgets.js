@@ -100,7 +100,7 @@
     }
   }
 
-  function showTableTarget(bar,area,width) {
+  function showTableTarget(bar,area,width,composing = false) {
     if (!bar || !area) return;
     const {header,cell,cols,rows,rIdx,cIdx,firstRow,lastRow,firstCol,lastCol,whole,headerOnly} = area;
     const labels = [];
@@ -112,6 +112,10 @@
     const align = cell.style.textAlign || header.cells[cIdx]?.style.textAlign;
     for (const button of bar.querySelectorAll('[data-tbl-act],[data-ctx-tbl]')) {
       const act = button.dataset.tblAct || button.dataset.ctxTbl;
+      // Native disabled swallows mousedown before the bar can keep focus,
+      // which makes Chromium commit unconfirmed preedit text on click.
+      const disabled = composing || (act === 'rowDel' && headerOnly);
+      if (button.ariaDisabled !== String(disabled)) button.ariaDisabled = String(disabled);
       if (act.startsWith('align')) {
         const pressed = act.slice(5).toLowerCase() === align;
         button.classList.toggle('active',pressed);
@@ -127,9 +131,7 @@
         label(button.querySelector('span'),text,brief ? (row ? '删行' : '删列') : text);
         // selectionchange can arrive after click. Always recheck the live
         // range in handleTableAction rather than dropping the event.
-        const disabled = row && headerOnly;
-        if (button.ariaDisabled !== String(disabled)) button.ariaDisabled = String(disabled);
-        const title = disabled ? '仅有表头，可选中文字后清空，或删除整表' :
+        const title = row && headerOnly ? '仅有表头，可选中文字后清空，或删除整表' :
           row && !firstRow && !allRows ? text+'，下一行将成为表头' : text;
         if (button.title !== title) button.title = button.ariaLabel = title;
       }
@@ -201,7 +203,7 @@
     const width = Math.floor(Math.min(Math.max(rect.width,352),page.width-22));
     const left = Math.max(page.left+8,Math.min(rect.left,page.right-14-width));
     bar.classList.remove('hidden');
-    showTableTarget(bar,area,width);
+    showTableTarget(bar,area,width,this.composing);
     const pos = tableToolPosition(rect,page,bar.offsetHeight,area);
     if (!pos) return bar.classList.add('hidden');
     bar.classList.toggle('at-bottom',!!pos.below);
@@ -231,7 +233,7 @@
   }
 
   Editor.prototype.handleTableAction = function (act, wrap) {
-    if (!wrap) return;
+    if (this.composing || !wrap) return;
     var tbl = wrap.querySelector('table');
     const area = tableTarget(tbl,this._activeCell);
     if (!area || (act === 'rowDel' && area.headerOnly)) return;

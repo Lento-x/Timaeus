@@ -136,12 +136,15 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
     rec('scrolling away and back keeps the current table folded',
       !away.visible&&!away.fold&&back.fold&&back.active&&back.clean,{away,back});
 
-    await open(table);
-    await call(()=>{
-      const e=__app.editor;e.enter(0);
-      e.selectText(e.activeView(),'二尺');
-      const s=getSelection();s.setBaseAndExtent(s.focusNode,s.focusOffset,s.anchorNode,s.anchorOffset);
-    });
+    const selectDepth=async()=>{
+      await open(table);
+      await call(()=>{
+        const e=__app.editor;e.enter(0);
+        e.selectText(e.activeView(),'二尺');
+        const s=getSelection();s.setBaseAndExtent(s.focusNode,s.focusOffset,s.anchorNode,s.anchorOffset);
+      });
+    };
+    await selectDepth();
     await wait(120);
     const before=await box();
     await click(before.toggle);
@@ -156,6 +159,41 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
     rec('folding preserves a backward range, immediate 中 and undo inside the cell',
       held.reverse&&held.focus&&held.text==='二尺'&&typed.raw===table.replace('二尺','中')&&
       undo.raw===table&&undo.focus&&undo.reverse&&undo.text==='二尺',{held,typed,undo});
+
+    // A real pointer down on a disabled native button can blur the field
+    // and commit "zhong". A synthetic .click() would miss that failure.
+    const disconnect=require('./debug-session')(web.debugger);
+    try {
+      const compose=text=>web.debugger.sendCommand('Input.imeSetComposition',
+        {text,selectionStart:text.length,selectionEnd:text.length});
+      const inspect=act=>call(act=>{
+        const e=__app.editor,b=document.getElementById('table-tools-float');
+        const controls=[...b.querySelectorAll('[data-tbl-act]')];
+        const r=b.querySelector('[data-tbl-act='+act+']').getBoundingClientRect();
+        const t=e.activeView()?.querySelector('table');
+        return {composing:e.composing,dim:[t?.rows.length,t?.rows[0].cells.length],
+          point:[r.x+r.width/2,r.y+r.height/2],locked:controls.filter(el=>el.ariaDisabled==='true').length};
+      },act);
+      for(const act of ['colDel','rowBelow']){
+        await selectDepth();
+        await compose('zhong');await wait(80);
+        const pending=await inspect(act);
+        await click(pending.point);
+        const during=await inspect(act);
+        if(act==='colDel')await web.debugger.sendCommand('Input.insertText',{text:'中'});
+        else await compose('');
+        await wait(70);
+        const confirmed=await selected(),released=await inspect(act);
+        if(act==='colDel')await sendKey('Z',['control']);
+        const restored=await selected();
+        rec(act+' cannot end composition, alter the table or move the IME target',
+          pending.locked===9&&during.composing&&during.dim.join()==='3,3'&&
+          !released.composing&&!released.locked&&confirmed.focus&&
+          confirmed.raw===(act==='colDel'?table.replace('二尺','中'):table)&&
+          restored.focus&&restored.raw===table&&restored.text==='二尺'&&restored.reverse,
+          {pending,during,confirmed,released,restored});
+      }
+    } finally { disconnect(); }
 
     await open('| 姓名 | 分数 |\n| --- | --- |\n| 张三 | 95 |\n');
     const rows=await call(()=>{
