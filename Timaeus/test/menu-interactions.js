@@ -15,7 +15,24 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
     return {menu,theme,focus:document.activeElement===a.editor.activeView(),
       raw:a.doc.serializeDraft(a.editor.snapshotEdit()),text:s.toString(),reverse:s.anchorOffset>s.focusOffset};
   });
-  const selected=s=>!s.menu&&s.focus&&s.raw===raw&&s.reverse&&s.text==='轻舟';
+  const selected=(s,expected=raw)=>!s.menu&&s.focus&&s.raw===expected&&s.reverse&&s.text==='轻舟';
+  const select=(raw,mode)=>call(async(raw,mode)=>{
+    const a=__app;
+    a.setMode('live');
+    await a.openText(raw,'江岸.md',null);
+    a.setTheme('light');
+    if(mode==='source'){
+      a.setMode('source');
+      const cm=a.sourcePane.cm;
+      const p=raw.indexOf('轻舟');
+      cm.setSelection({line:0,ch:p+2},{line:0,ch:p});
+      cm.focus();
+    }else a.editor.enter(0,{placeCaret(v){
+      a.editor.selectText(v,'轻舟');
+      const s=getSelection();
+      s.setBaseAndExtent(s.focusNode,s.focusOffset,s.anchorNode,s.anchorOffset);
+    }});
+  },raw,mode);
   await resize(1240,760);
   const initial=await call(()=>__app.settings.theme);
   try {
@@ -53,22 +70,7 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
     await resize(1240,760);
     for(const mode of ['live','source']){
       for(const button of ['block-format','insert','export','theme','theme-change']){
-        await call(async(raw,mode)=>{
-          const a=__app;
-          a.setMode('live');
-          await a.openText(raw,'江岸.md',null);
-          a.setTheme('light');
-          if(mode==='source'){
-            a.setMode('source');
-            const cm=a.sourcePane.cm;
-            cm.setSelection({line:0,ch:5},{line:0,ch:3});
-            cm.focus();
-          }else a.editor.enter(0,{placeCaret(v){
-            a.editor.selectText(v,'轻舟');
-            const s=getSelection();
-            s.setBaseAndExtent(s.focusNode,s.focusOffset,s.anchorNode,s.anchorOffset);
-          }});
-        },raw,mode);
+        await select(raw,mode);
         const change=button==='theme-change';
         await click('#btn-'+(change?'theme':button));
         const opened=await call(()=>__app.openMenu);
@@ -99,6 +101,58 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
         ctx.act==='bold'&&!ctx.scroll&&right==='italic'&&selected(back)&&
         typed.raw===raw.replace('轻舟','中')&&selected(await state()),{ctx,right,back,typed});
     }
+
+    // The visible text stays selected inside its new markers. Check focus
+    // by actually typing, then undo each edit and toggle the style back off.
+    const phrase='> 1. 北岸\r\n> 2. [x] 夜色中轻舟渐远。';
+    const tail='  \r\n\r\n<!-- 保留  原样 -->\n';
+    for(const [via,kind,body,replaced] of [
+      ['toolbar','bold',phrase,'**轻舟**'],
+      ['keys','bold',phrase,'**轻舟**'],
+      ['menu','bold',phrase,'**轻舟**'],
+      ['float','bold',phrase,'**轻舟**'],
+      ['source','bold','> - 一叶轻舟归来。','**轻舟**'],
+      ['toolbar','italic','## 一叶轻舟归来。 ##','*轻舟*'],
+      ['toolbar','mark','江边一叶轻舟。','==轻舟=='],
+      ['toolbar','underline','[^江]: 一叶轻舟。','<u>轻舟</u>'],
+      ['toolbar','strike','甲==轻舟==乙','~~轻舟~~'],
+      ['toolbar','code','- [轻舟](<a%20b.md> "行记")归来。','`轻舟`'],
+      ['toolbar','mark','| 名 | 录 |\r\n| --- | ---: |\r\n| 甲 | 一叶轻舟过江 |','==轻舟==']
+    ]){
+      const input=body+tail, expected=input.replace('轻舟',replaced);
+      await select(input,via==='source'?'source':'live');
+      const button='.tb-inline [data-act='+kind+']';
+      if(via==='keys')await sendKey('B',['control']);
+      else if(via==='menu'){await sendKey('F10',['shift']);await sendKey('Space')}
+      else await click(via==='float'?'#float-bar [data-act=bold]':button);
+      const applied=await state();
+      await sendChars('中');
+      const typed=await state();
+      await sendKey('Z',['control']);
+      const back=await state();
+      await sendKey('Z',['control']);
+      const original=await state();
+      await sendKey('Z',['control','shift']);
+      const redone=await state();
+      await click(button);
+      const cleared=await state();
+      rec(via+' '+kind+' selects the label, accepts 中, replays and toggles in '+body.replace(/\s+/g,' ').slice(0,8),
+        [applied,back,redone].every(s=>selected(s,expected))&&typed.raw===expected.replace('轻舟','中')&&
+        [original,cleared].every(s=>selected(s,input)),{applied,typed,back,original,redone,cleared});
+    }
+    await select('**一叶**轻舟~~归来~~。'+tail,'live');
+    await click('.tb-inline [data-act=strike]');
+    const joined=await state();
+    await sendKey('Z',['control']);
+    rec('extending a neighbouring strike keeps the selection inside one pair of delimiters',
+      selected(joined,'**一叶**~~轻舟归来~~。'+tail)&&selected(await state(),'**一叶**轻舟~~归来~~。'+tail),joined);
+    await select('是 `轻舟` 一词。'+tail,'live');
+    const disabled=await call(()=>document.querySelector('.tb-inline [data-act=mark]').ariaDisabled);
+    const before=await state();
+    await click('.tb-inline [data-act=mark]');
+    const literal=await state();
+    rec('inline code refuses a highlight command without writing literal markers',
+      disabled==='true'&&selected(literal,before.raw),{disabled,before,literal});
 
     const nested='- 北岸\r\n- 轻舟\r\n\r\n| 地点 | 水位 |\r\n| --- | ---: |\r\n| 渡口 | 二尺 |\r\n';
     for(const [type,text] of [['list','轻舟'],['table','二尺']]){

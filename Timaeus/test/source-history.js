@@ -173,7 +173,8 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     const reversed = anchor() === 1 && cm.getCursor().ch === 0;
     a.redo();
     return {exact,restored,local,reversed,format:formatted === '甲\r\n**同**\r\n尾' &&
-      cm.getSelection() === '**同**' && anchor() === 5 && cm.getCursor().ch === 0};
+      a.serialize() === formatted && doc === cm.getDoc() &&
+      cm.getSelection() === '同' && anchor() === 3 && cm.getCursor().ch === 2};
   });
   rec('identical lines keep their own endings and reverse formatting keeps direction without swapping the source document',
     Object.values(checks).every(Boolean),checks);

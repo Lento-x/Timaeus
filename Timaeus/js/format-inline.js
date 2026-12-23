@@ -133,7 +133,7 @@
         if (a) { flush(); out += n.raw.slice(0, a); }
         run += n.raw.slice(a, z);
         if (z < n.raw.length) { flush(); out += n.raw.slice(z); }
-      } else if (n.children && !whole) {
+      } else if (n.children && (!whole || (remove && kind === 'code'))) {
         flush();
         if (has(n, kind)) {
           if (!remove) { out += n.raw; continue; }
@@ -197,7 +197,7 @@
 
   // Compare runs, not just the concatenated prose. A candidate can leave
   // the text intact while dropping a link, object or unrelated formatting.
-  function signature(nodes, kind, start, end, desired) {
+  function signature(nodes, kind, start, end, desired, inside) {
     const runs = [];
     function visit(items, styles) {
       for (const n of items) {
@@ -219,7 +219,7 @@
           let names = n.type === 'code' ? styles.concat('code') : styles;
           if (target && desired !== undefined) {
             names = names.filter(k => k !== kind);
-            if (desired) names = kind === 'code' ? ['code'] : names.concat(kind);
+            if (desired) names = kind === 'code' && !inside ? ['code'] : names.concat(kind);
           }
           const key = JSON.stringify([Array.from(new Set(names)).sort(), n.type === 'atom' ? n.raw : '']);
           const prev = runs[runs.length - 1];
@@ -310,6 +310,14 @@
     return {
       length,
       cut,enclosure,
+      style(kind,start,end) {
+        // Selecting the text of a label is different from selecting the
+        // whole link. Keep the URL and any enclosing styles around it.
+        const s = locate(start,{bias:1});
+        const inside = s?.parent && end <= s.end && !s.parent.literal;
+        const at = inside ? s.raw + start - s.start : null;
+        return stylePlan(src,nodes,kind,opts,start,end,at);
+      },
       boundary(pos) {
         return pos === 0 || pos === length || MF.inline.graphemes.segment(plainText(nodes)).containing(pos)?.index === pos;
       },
@@ -336,22 +344,44 @@
     };
   };
 
-  MF.inlineStylePlan = function (src, kind, opts, start = 0, end = Infinity) {
-    const nodes = parse(src, opts);
+  MF.inlineStylePlan = (src, kind, opts, start = 0, end = Infinity) =>
+    stylePlan(src,parse(src,opts),kind,opts,start,end);
+
+  function stylePlan(src,nodes,kind,opts,start,end,at) {
     const text = plainText(nodes);
     if (start >= text.length || end <= 0) return { length: text.length, skip: true };
     const active = covered(nodes, start, end, kind);
     if (active === null) return { length: text.length, skip: true };
     return { length: text.length, active, build(remove) {
       if (active && !remove) return src;
-      for (const alt of [false, true]) {
-        const result = rewrite(nodes, kind, start, end, remove, alt);
-        if (result === null || result.split('\n').some(line => MF.RE.fence.test(line))) return null;
-        const after = parse(result, opts);
-        if (plainText(after) === text && signature(nodes, kind, start, end, !remove) ===
-            signature(after, kind, start, end)) return result;
+      const inside = !remove && at != null;
+      const expected = signature(nodes,kind,start,end,!remove,inside);
+      function safe(result) {
+        if (result == null || result.split('\n').some(line => MF.RE.fence.test(line))) return false;
+        const after = parse(result,opts);
+        return plainText(after) === text && signature(after,kind,start,end) === expected;
+      }
+      if (inside) {
+        const inner = src.slice(0,at) + surround(text.slice(start,end),kind) + src.slice(at+end-start);
+        if (safe(inner)) return inner;
+      }
+      // Adjacent pairs (e.g. four tildes) can stop delimiting text.
+      // Extend the existing style only if it uses the same spelling.
+      let from = start, to = end;
+      if (!remove && kind !== 'code') {
+        for (const n of nodes) {
+          if (n.type !== kind || n.open !== MF.inline.formats[kind].open) continue;
+          if (n.end === start) from = n.start;
+          if (n.start === end) to = n.end;
+        }
+      }
+      const result = rewrite(nodes,kind,from,to,remove,false);
+      if (safe(result)) return result;
+      if (kind === 'bold' || kind === 'italic') {
+        const alt = rewrite(nodes,kind,start,end,remove,true);
+        if (safe(alt)) return alt;
       }
       return null;
     } };
-  };
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

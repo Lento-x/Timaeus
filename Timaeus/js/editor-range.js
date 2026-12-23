@@ -229,14 +229,17 @@
           first.fragment(0,a.pos) !== a.inline.fragment(0,a.pos) ||
           last.fragment(suffix,last.length) !== b.inline.fragment(b.pos,b.inline.length)) return null;
     } else if (runs.length !== map.runs.length) return null;
-    function position(point) {
+    function position(point,bias) {
       const run = runs[point.index];
       if (!run) return null;
-      const inline = MF.inlinePositions(run.src,opts);
+      const inline = run.map ??= MF.inlinePositions(run.src,opts);
       if (inline.length !== point.inline.length) return null;
-      return run.toRaw(inline.toSource(point.pos,point.affinity) ?? inline.toSource(point.pos));
+      // Newly created markers belong outside the selected text. The old
+      // affinity described the plain text, not these new boundaries.
+      const side = MF.inline.formats[action.format] ? {bias} : point.affinity;
+      return run.toRaw(inline.toSource(point.pos,side) ?? inline.toSource(point.pos));
     }
-    const from = caret ?? position(a), to = caret ?? position(b);
+    const from = caret ?? position(a,1), to = caret ?? position(b,-1);
     if (from == null || to == null) return null;
     const start = next.lines.position(from,map.base), end = next.lines.position(to,map.base);
     const joinTypes = next.multiple ? undefined : [map.type];
@@ -330,21 +333,24 @@
     const changeMarker = inList && (kind === 'olist' ? list.tagName === 'UL' : kind === 'list' && list.tagName === 'OL');
     if (!wrap && sel.isCollapsed && !changeMarker) return false;
     if (partial || crossCell) return kind ? false : {error:'请在同一单元格或完整的行内对象内编辑。'};
-    if (!wrap && !/^(paragraph|heading|quote|list|footnote)$/.test(type)) return false;
+    const inline = MF.inline.formats[kind];
+    if (!wrap && !/^(paragraph|heading|quote|list|footnote)$/.test(type) && !(inline && sameLine && info.cell)) return false;
     if (!startLine || !endLine) {
       if (kind || (!MF.editContent.objectEdge(view,range.startContainer,range.startOffset) &&
           !MF.editContent.objectEdge(view,range.endContainer,range.endOffset))) return false;
     }
-    if (!wrap && kind && !MF.inline.formats[kind] && inList) {
+    if (!wrap && kind && !inline && inList) {
       if (!changeMarker || !startLine.matches('li > p:first-of-type') || endLine.nextElementSibling) return false;
     } else if (!wrap && sameLine) {
-      // A selection across sibling styles needs two source cuts even
-      // when the siblings are both in one link or underlined phrase.
-      const parent = range.commonAncestorContainer;
-      const siblings = !kind && (MF.inline.isWrapper(parent.tagName) ||
-        action.markdown && MF.inline.isWrapper(parent.parentElement?.tagName));
-      if ((kind && !MF.inline.formats[kind]) || (parent !== sameLine && !siblings) || action.blocks || info.cell ||
-          info.protectedSource || info.literal || info.leftAtom || info.rightAtom) return false;
+      if (action.blocks || info.protectedSource || info.leftAtom || info.rightAtom) return false;
+      // Applying a style creates two new boundaries even in plain text.
+      // A native replacement within a single text owner still needs none.
+      if (!inline) {
+        if (kind || info.cell || info.literal) return false;
+        const parent = range.commonAncestorContainer;
+        if (parent !== sameLine && !MF.inline.isWrapper(parent.tagName) &&
+            !(action.markdown && MF.inline.isWrapper(parent.parentElement?.tagName))) return false;
+      }
     }
     const reverse = MF.editContent.selectionReversed(sel,range);
     return readRange(this,{view,info,range,reverse});

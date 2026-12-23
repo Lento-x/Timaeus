@@ -62,6 +62,7 @@
         return '请在单个单元格中使用此操作。';
     }
     if (state.sourceLocked || state.inPre) return '请先将光标移到正文中。';
+    if (state.literal && kind !== 'code' && MF.inline.formats[kind]) return '行内代码中的标记会按原文显示，请先取消行内代码。';
     if (kind === 'indent' && state.canIndent === false) return '请选中有同级前项的连续列表项。';
     if (kind === 'outdent' && state.canOutdent === false) return '请先选中同级的连续列表项。';
     return '';
@@ -248,6 +249,7 @@
       const info = this.inspectRange(sel.getRangeAt(0));
       formats.crossCell = info.crossCell;
       formats.inPre = info.inPre;
+      formats.literal = !!info.literal;
       formats.sourceLocked = info.sourceLocked;
     }
     this.ui.updateFormatButtons(formats);

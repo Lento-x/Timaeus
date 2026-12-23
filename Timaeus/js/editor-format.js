@@ -19,7 +19,8 @@
       const {at,src,span} = run;
       if (span && (start >= span.end || end <= span.start)) continue;
       const offset = span?.start || 0;
-      const plan = MF.inlineStylePlan(src,kind,opts,Math.max(0,start-offset),end-offset);
+      const from = Math.max(0,start-offset), to = end-offset;
+      const plan = run.map ? run.map.style(kind,from,to) : MF.inlineStylePlan(src,kind,opts,from,to);
       if (span && (run.cell || start > offset || end < span.end) && plan.length !== span.end-offset) return false;
       if (plan.skip) continue;
       const value = plan.build(plan.active);
@@ -660,7 +661,7 @@
     const info = selectedRange && this.inspectRange(selectedRange,true);
     const state = {inTable: selectionIdx >= 0 && !!(info?.cell || info?.crossCell ||
         this.tableSelection(global.getSelection(),selectionIdx)), crossCell: info?.crossCell,
-      sourceLocked: info?.sourceLocked, inPre: info?.inPre,
+      sourceLocked: info?.sourceLocked, inPre: info?.inPre, literal: info?.literal,
       rawWidget: this.editing >= 0 && !this.rich && selectionIdx === -1 &&
         /^(code|math)$/.test(this.doc.getBlock(this.editing)?.type)};
     const reason = this.formatReason(kind,state,this.ui.getRenderOpts());
@@ -1029,21 +1030,20 @@
     if (change) this.applySourceChange(ta, change);
   };
 
-  Editor.prototype.wrapSelection = function (ta, before, after) {
-    var s = ta.selectionStart, e = ta.selectionEnd;
-    var sel = ta.value.slice(s, e), close = after === undefined ? before : after;
-    var toggle = before !== '[' && close.indexOf('](') < 0;
-    if (toggle && sel.length >= before.length + close.length && sel.indexOf(before) === 0 && sel.slice(-close.length) === close) {
-      ta.setRangeText(sel.slice(before.length, sel.length - close.length), s, e, 'select');
-    } else if (toggle && s >= before.length && e + close.length <= ta.value.length &&
-               ta.value.slice(s - before.length, s) === before && ta.value.slice(e, e + close.length) === close) {
-      ta.setRangeText(sel, s - before.length, e + close.length, 'select');
+  Editor.prototype.wrapSelection = function (ta, open, close = open) {
+    const {value,selectionStart:s,selectionEnd:e} = ta;
+    const text = value.slice(s,e), toggle = open !== '[';
+    let change;
+    if (toggle && text.length >= open.length + close.length && text.startsWith(open) && text.endsWith(close)) {
+      change = {from:s,to:e,value:text.slice(open.length,-close.length),start:s,end:e-open.length-close.length};
+    } else if (toggle && s >= open.length && value.startsWith(open,s-open.length) && value.startsWith(close,e)) {
+      change = {from:s-open.length,to:e+close.length,value:text,start:s-open.length,end:e-open.length};
     } else {
-      ta.setRangeText(before + sel + close, s, e, 'select');
+      change = {from:s,to:e,value:open+text+close,start:s+open.length,end:e+open.length};
     }
+    this.applySourceChange(ta,change);
     try { ta.focus({ preventScroll: true }); } catch (_) { ta.focus(); }
     this.autoGrow(ta);
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   };
 
