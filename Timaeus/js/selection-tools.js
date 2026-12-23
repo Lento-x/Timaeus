@@ -41,23 +41,40 @@
     return view.getBoundingClientRect();
   }
 
+  function neighbour(block,side) {
+    const el = block?.[side];
+    return el?.matches('.mf-block-blank') ? el[side] : el;
+  }
+
   function proseSpace(start,end,rect) {
     const block = start.closest('.mf-block');
     if (!block) return null;
     const line = el => parseFloat(getComputedStyle(el).lineHeight) || rect.height;
-    const leading = line(start);
-    let prev = block.previousElementSibling, next = block.nextElementSibling;
-    if (prev?.matches('.mf-block-blank')) prev = prev.previousElementSibling;
-    if (next?.matches('.mf-block-blank')) next = next.nextElementSibling;
+    const leading = line(start), trailing = start === end ? leading : line(end);
+    const prev = neighbour(block,'previousElementSibling'), next = neighbour(block,'nextElementSibling');
     const current = occupied(block);
     const objects = '.mf-block-heading,.mf-block-table,.mf-block-code';
     const above = occupied(prev), below = occupied(next);
+    // The first/last line of a paragraph is separated from its neighbour
+    // by a margin as well as the leading. Look no further than one extra
+    // block on either side, e.g. the heading above a one-line paragraph.
+    let before = rect.top-leading, after = rect.bottom+trailing;
+    let previous = before + Math.min(rect.height,leading)/2;
+    let following = after - Math.min(rect.height,trailing)/2;
+    const ink = [above,current,below];
+    if (above && rect.top-above.bottom < leading) {
+      before = Math.min(before,Math.max(above.top,above.bottom-leading));
+      previous = above.bottom - Math.min(leading,above.height)/2;
+      ink.push(occupied(neighbour(prev,'previousElementSibling')));
+    }
+    if (below && below.top-rect.bottom < trailing) {
+      after = Math.max(after,Math.min(below.bottom,below.top+trailing));
+      following = below.top + Math.min(trailing,below.height)/2;
+      ink.push(occupied(neighbour(next,'nextElementSibling')));
+    }
     return {
-      // Try an adjacent space first. In dense text, leave one line
-      // available on either side for extending the selection.
-      ink:[above,current,below].filter(Boolean),
-      right:current.right + 12,
-      before:rect.top - leading, after:rect.bottom + (start === end ? leading : line(end)),
+      ink:ink.filter(Boolean), right:current.right+12, before, after,
+      outer:[previous-leading,following+trailing],
       ceiling:prev?.matches(objects) ? above.bottom : 0,
       floor:next?.matches(objects) ? below.top : Infinity
     };
@@ -91,19 +108,24 @@
     // Revealing delimiters can nudge the words, but the next button
     // should stay under the pointer as long as the space is still free.
     if (Math.abs(previous-left) < 24) left = clamp(previous,min,max);
+    const outside = [room.before-h-gap,room.after+gap];
     if (room.ink) {
       const top = rect.top+(rect.height-h)/2;
       if (room.right >= rect.right && room.right <= max &&
           room.right-rect.right < w/2 && fits(top) &&
           room.ink.every(r => r.right <= room.right || r.bottom < top || r.top > top+h))
         return {left:room.right,top};
-      for (const y of [rect.top-h-gap,rect.bottom+gap]) {
+      for (const y of [rect.top-h-gap,rect.bottom+gap,...outside]) {
         if (!fits(y)) continue;
         const slot = openSlot(room.ink,y,h,w,center,left,min,max);
         if (slot) return slot;
       }
+      // Dense prose has no empty slot. Centre on one more distant line
+      // where possible, keeping the nearest line clear.
+      outside[0] = Math.min(room.before-h-1,room.outer[0]-h/2);
+      outside[1] = Math.max(room.after+1,room.outer[1]-h/2);
     }
-    for (const top of [room.before-h-gap,room.after+gap]) {
+    for (const top of outside) {
       if (fits(top) && top >= room.ceiling+gap && top+h <= room.floor-gap) return {left,top};
     }
   }

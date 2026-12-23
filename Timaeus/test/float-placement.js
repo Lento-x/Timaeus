@@ -50,6 +50,48 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,wait,sho
       {typed,back});
   }
 
+  // A paragraph margin separates the last line from the next paragraph.
+  // One line-height from the selection used to put the bar across that line.
+  const last='“今夜是头一班，还是末一班？”我低头核对上月的船期，又去看北岸的水尺。';
+  for (const prior of ['傍晚，渡口又添了一盏灯。父亲搬张小凳，背过身去，拿手遮住了本子上方的光。',prose.repeat(6)]) {
+    const raw=['# 灯下校船期',prior,last,prose.repeat(4)].join('\r\n\r\n')+'  \n';
+    await call(async text=>{
+      const a=__app,e=a.editor;
+      await a.openText(text,'灯下校船期.md',null);
+      e.enter(4,{placeCaret(view){
+        e.selectText(view,'末一班');
+        const s=getSelection();
+        s.setBaseAndExtent(s.focusNode,s.focusOffset,s.anchorNode,s.anchorOffset);
+      }});
+      e.updateContext();
+    },raw);
+    await wait(100);
+    const position=await call(()=>{
+      const a=__app,s=getSelection(),box=s.getRangeAt(0).getBoundingClientRect();
+      const bar=a.dom.floatBar.getBoundingClientRect();
+      const lines=Array.from(a.dom.content.querySelectorAll('.mf-h,p')).flatMap(el=>{
+        const r=document.createRange();
+        r.selectNodeContents(el);
+        return Array.from(r.getClientRects()).filter(b=>b.width&&b.height);
+      });
+      const prev=lines.filter(b=>b.bottom<=box.top).at(-1),next=lines.find(b=>b.top>=box.bottom);
+      const clear=b=>b&&(bar.bottom<=b.top||bar.top>=b.bottom||bar.left>=b.right||bar.right<=b.left);
+      return {shown:!!bar.width,clear:[lines[0],prev,box,next].every(clear),
+        y:[prev?.top,box.top,next?.top],bar:[bar.x,bar.y,bar.width,bar.height]};
+    });
+    const read=()=>call(()=>{
+      const a=__app,s=getSelection();
+      return {raw:a.doc.serializeDraft(a.editor.snapshotEdit()),text:s.toString(),reverse:s.anchorOffset>s.focusOffset};
+    });
+    await sendChars('中');
+    const typed=await read();
+    await sendKey('Z',['control']);
+    const back=await read();
+    rec('paragraph margins leave the title and neighbouring lines clear, then 中 and undo after '+prior.length+' characters',
+      position.shown&&position.clear&&typed.raw===raw.replace('末一班','中')&&back.raw===raw&&
+      back.text==='末一班'&&back.reverse,{position,typed:typed.raw.split('\r\n\r\n')[2],restored:back.text,reverse:back.reverse});
+  }
+
   const note = '# 水边的刻度\r\n\r\n傍晚到北岸，渡船还没有回来。码头上只拴着一叶轻舟，绳结松松地搁在第三层石阶上。\r\n\r\n外公让我找一道铅笔线。我摸着石栏向下找，才发现线就在手下。\n';
   await call(async text => {
     const a=__app;
