@@ -687,7 +687,8 @@
       var large = f.size >= 2 * 1048576;
       h.push(
         '<div class="file-row' + (isCurrent ? ' active' : '') + '">' +
-          '<button type="button" class="file-item' + (isCurrent ? ' active' : '') + '" data-file-path="' + MF.escapeHtml(f.path) + '" title="' + MF.escapeHtml(f.rel + ' · ' + formatBytes(f.size) + '（Ctrl+点击或中键在新窗口打开）') + '">' +
+          '<button type="button" class="file-item' + (isCurrent ? ' active' : '') + '"' +
+            (isCurrent ? ' aria-current="page"' : '') + ' data-file-path="' + MF.escapeHtml(f.path) + '" title="' + MF.escapeHtml(f.rel + ' · ' + formatBytes(f.size) + '（Ctrl+点击或中键在新窗口打开）') + '">' +
             '<svg class="ic file-ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-doc"/></svg>' +
             '<span class="file-label"><bdi>' + MF.escapeHtml(f.name) + '</bdi>' +
               (f.folderLabel || f.dir ? '<small>' + MF.escapeHtml(f.folderLabel || f.dir) + '</small>' : '') + '</span>' +

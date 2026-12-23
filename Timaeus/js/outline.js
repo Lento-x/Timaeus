@@ -47,12 +47,12 @@
     return out;
   }
 
-  // Row height matches .ol-row in every theme. Keep six extra chapters
-  // on either side for the next wheel gesture or keyboard step.
-  const ROW = 23, OVERSCAN = 6;
+  // The virtual offsets and the actual buttons share one height.
+  const ROW = 26, OVERSCAN = 6;
   class OutlineList {
     constructor(el,labelEnds,caption) {
       this.el = el;
+      el.style.setProperty('--outline-row',ROW+'px');
       this.labelEnds = labelEnds;
       this.caption = caption;
       this.buttons = new Map();

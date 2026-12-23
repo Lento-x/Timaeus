@@ -27,7 +27,8 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
     const labels=await call(()=>{
       const rows=[...document.querySelectorAll('.ol-item')];
       const preview=document.querySelector('#outline-caption');
-      return {values:rows.map(b=>{const tail=b.lastElementChild;
+      const pitch=rows[1]?.parentElement.offsetTop-rows[0]?.parentElement.offsetTop;
+      return {pitch,values:rows.map(b=>{const tail=b.lastElementChild;
           return {title:b.title,full:b.textContent,height:b.offsetHeight,tail:tail?.textContent,
             visible:!!tail&&tail.offsetWidth>30&&tail.scrollWidth<=tail.clientWidth+1}}),
         current:document.activeElement.textContent,caption:preview?.innerText,shown:preview?.offsetHeight>0};
@@ -35,7 +36,7 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
     await shot('chapter-labels');
     rec('same-prefix headings expose distinct endings and the focused full title at fixed row height',
       labels.values.length===2&&labels.values.every((e,i)=>e.full===label(names[i])&&e.title===label(names[i])&&e.visible&&
-        e.tail.endsWith(names[i].slice(-4))&&e.height===23)&&labels.current===label(names[1])&&labels.caption===label(names[1])&&labels.shown,labels);
+        e.tail.endsWith(names[i].slice(-4))&&e.height>=24&&e.height===labels.pitch)&&labels.current===label(names[1])&&labels.caption===label(names[1])&&labels.shown,labels);
     await sendKey('Escape');
     await call(()=>{
       const a=__app;

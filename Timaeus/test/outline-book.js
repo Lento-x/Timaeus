@@ -8,24 +8,27 @@ module.exports = async function ({run,rec,sendKey,wait}) {
     a.showSidebarTab('outline');
     const v=a._outlineView;
     v.focusRow(0);
-    return {height:v.el.clientHeight,items:v.rows.length,mounted:v.buttons.size,
+    return {height:v.el.clientHeight,row:v.el.querySelector('.ol-row').offsetHeight,
+      items:v.rows.length,mounted:v.buttons.size,
       logical:v.buttons.get(v.rows[0].id)?.parentElement.getAttribute('aria-setsize')};
   },raw);
   rec('an ordinary 120-chapter book has only a viewport of controls and reports the full list size',
-    first.items===120&&first.mounted<=Math.ceil(first.height/23)+13&&first.logical==='120',first);
+    first.items===120&&first.row>=24&&first.row<=28&&first.mounted<=Math.ceil(first.height/first.row)+13&&first.logical==='120',first);
   const fast = await call(async () => {
     const v=__app._outlineView, el=v.el, focus=document.activeElement;
     const frame=()=>new Promise(r=>requestAnimationFrame(r));
     const hits=[];
+    const row=el.querySelector('.ol-row').offsetHeight;
+    const padding=parseFloat(getComputedStyle(el).paddingTop);
     for (const part of [1,.25,.81,.04,.65,.42,0]) {
       el.scrollTop=part*(el.scrollHeight-el.clientHeight);
       await frame();
       const {top,bottom,left,width}=el.getBoundingClientRect();
-      const first=Math.max(0,Math.ceil((el.scrollTop-4)/23));
-      const end=Math.min(v.rows.length,Math.floor((el.scrollTop+el.clientHeight-4)/23));
+      const first=Math.max(0,Math.ceil((el.scrollTop-padding)/row));
+      const end=Math.min(v.rows.length,Math.floor((el.scrollTop+el.clientHeight-padding)/row));
       const missing=[];
       for (let i=first;i<end;i++) {
-        const y=top+4+(i+.5)*23-el.scrollTop;
+        const y=top+padding+(i+.5)*row-el.scrollTop;
         const item=document.elementFromPoint(left+width/2,y)?.closest('.ol-item');
         if(y>=bottom||Number(item?.dataset.id)!==v.rows[i].id) missing.push(i);
       }
