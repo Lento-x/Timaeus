@@ -7,9 +7,9 @@
   var MF = global.MF;
   var Editor = MF && MF.Editor;
   if (!Editor) return;
-  const {STRUCTURAL_HISTORY,DRAFT_HISTORY_LIMIT,RICH_HISTORY_SKIP,RICH_FIXED_CONTENT} = MF.editSession;
+  const {STRUCTURAL_HISTORY,DRAFT_HISTORY_LIMIT,RICH_FIXED_CONTENT} = MF.editSession;
   const {cleanDelimiterVal,clearMarkerDefaults} = MF.markers;
-  const {restoreSelectionPoints,visibleTextLength} = MF.editContent;
+  const {restoreSelectionPoints,visibleTextLength,RICH_HISTORY_SKIP} = MF.editContent;
 
   // Each plain edit is one replacement relative to the initial text.
   // No chains to replay, so trimming or branching history cannot orphan it.

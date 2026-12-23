@@ -112,6 +112,86 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
         await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()))===raw,{motion,start,active,folded,again,end});
     }
 
+    // A link's address can change the intrinsic column widths and wrap
+    // every preceding row, even though the toolbar itself floats.
+    await resize(742,573,1.25);
+    const line='| 西桥 | 柳 | 黄昏里的桥影 |  \r\n';
+    const href='https://example.invalid/abcdefghijklmnopqrst';
+    const linked='| 地点 | 读数 | 堤上 |\r\n|:-------- | ----: | :--- |\r\n'+
+      line.repeat(12)+line.replace('柳','[**渡口**]('+href+')')+line.repeat(16);
+    await open(linked);
+    await call(()=>__app.dom.content.querySelector('table strong').scrollIntoView({block:'center'}));
+    await wait(120);
+    const measure=()=>call(()=>{
+      const a=__app,e=a.editor,t=a.dom.content.querySelector('table'),s=getSelection();
+      const r=t.querySelector('strong').getBoundingClientRect(),row=t.rows[13].getBoundingClientRect();
+      const range=document.createRange();
+      range.selectNodeContents(t);
+      const html=e.extractCleanSelection(range).html;
+      return {point:[r.x+r.width/2,r.y+r.height/2],y:row.y,scroll:a.dom.scroller.scrollTop,
+        widths:[...t.rows[0].cells].map(c=>c.getBoundingClientRect().width),
+        url:t.querySelector('.mf-delimiter-url')?.textContent,text:s.toString(),reverse:s.anchorOffset>s.focusOffset,
+        clean:!/<col|mf-marker-columns|mf-delimiter/i.test(html)&&!/colgroup|mf-marker-columns/i.test(JSON.stringify(e._draftHistory?.entries)),
+        markers:t.querySelectorAll('colgroup').length,focus:document.activeElement===e.activeView(),
+        raw:a.doc.serializeDraft(e.snapshotEdit())};
+    });
+    const initial=await measure();
+    await click(initial.point);
+    const entered=await measure();
+    const stableRow=state=>Math.abs(state.y-initial.y)<.6&&state.scroll===initial.scroll&&
+      state.widths.every((v,i)=>Math.abs(initial.widths[i]-v)<.6);
+    rec('revealing a bold link keeps its row and the other columns in place',
+      entered.focus&&entered.url===href&&entered.raw===linked&&stableRow(entered)&&entered.clean,
+      {top:[initial.y,entered.y],widths:[initial.widths,entered.widths],url:entered.url,clean:entered.clean});
+    await call(()=>{
+      const url=__app.editor.activeView().querySelector('.mf-delimiter-url').firstChild;
+      getSelection().setBaseAndExtent(url,url.length,url,url.length-3);
+    });
+    await wait(90);
+    await sendChars('z');
+    const changed=await measure();
+    await sendKey('Z',['control']);await wait(115);
+    const undone=await measure();
+    rec('editing a wrapped destination and undoing it restores the reverse URL range without column data',
+      changed.raw===linked.replace(href,href.slice(0,-3)+'z')&&changed.clean&&
+      undone.raw===linked&&undone.reverse&&undone.text==='rst'&&undone.clean&&undone.focus,
+      {href:changed.url,undo:undone.url,text:undone.text,reverse:undone.reverse,clean:undone.clean});
+    const add=await call(()=>{
+      const r=document.querySelector('#table-tools-float [data-tbl-act=colRight]').getBoundingClientRect();
+      return [r.left+r.width/2,r.top+r.height/2];
+    });
+    await click(add);
+    const newCell=await call(()=>{
+      const a=__app,c=a.dom.content.querySelector('table').rows[13].cells[2],r=c.getBoundingClientRect();
+      const page=a.dom.scroller.getBoundingClientRect();
+      return {target:c.contains(getSelection().focusNode),visible:r.top>=page.top-1&&r.bottom<=page.bottom+1,y:r.y};
+    });
+    await sendChars('中');
+    const withColumn=await measure();
+    await sendKey('Z',['control']);
+    await sendKey('Z',['control']);await wait(105);
+    const original=await measure();
+    rec('inserting a column beside an open destination keeps the new cell visible before 中 and undo restores the link',
+      newCell.target&&newCell.visible&&!withColumn.markers&&withColumn.raw.includes(']('+href+') | 中 | 黄昏里的桥影 |')&&
+      original.raw===linked&&original.text==='rst'&&original.reverse,{newCell,restored:original.text,reverse:original.reverse});
+    await resize(750,510,2);
+    await call(()=>__app.dom.content.querySelector('table').rows[14].cells[2].scrollIntoView({block:'center',inline:'nearest'}));
+    await wait(125);
+    const nextCell=()=>call(()=>{
+      const c=__app.dom.content.querySelector('table').rows[14].cells[2],r=c.getBoundingClientRect();
+      return {point:[r.left+26,r.top+18],active:c.contains(getSelection().focusNode)};
+    });
+    const next=await nextCell();
+    await click(next.point);
+    const landed=await nextCell(),left=await measure();
+    await sendChars('中');
+    const continued=await measure();
+    await sendKey('Z',['control']);
+    rec('closing a tall link keeps the next row under the pointer and 中 in the clicked cell',
+      landed.active&&Math.abs(next.point[1]-landed.point[1])<.6&&!left.markers&&!left.url&&left.raw===linked&&left.clean&&
+      continued.raw.split('\r\n')[15].includes('黄中昏')&&(await measure()).raw===linked,
+      {next,landed,markers:left.markers,line:continued.raw.split('\r\n')[15]});
+
     await resize(1180,760);
     const sheet=['水位','---',...Array(18).fill('西桥')].map(t=>'| '+(t+' | ').repeat(13)).join('\n');
     await open(sheet);

@@ -129,12 +129,13 @@
     return !!(node.nodeType === 1 ? node : node.parentElement)?.closest('table.mf-table');
   };
 
-  Editor.prototype.updateContext = function () {
+  Editor.prototype.updateContext = function ({preserveRow = true} = {}) {
     // A live IME range can point into an opening marker. Moving that
     // marker between candidate updates would leave preedit text behind.
     if (this.composing) return;
     var formats = {};
-    var previousIdx = this._marked && this._marked.length ? this.blockIndexFrom(this._marked[0]) : -1;
+    const previous = this._marked?.[0];
+    const previousIdx = previous ? this.blockIndexFrom(previous) : -1;
     if (this._marked) {
       for (var m = 0; m < this._marked.length; m++) this._marked[m].classList.remove('mf-inline-context');
     }
@@ -236,7 +237,15 @@
       Object.assign(formats,this.listCommandState(view,sel));
     }
     const dragging = this.mouseSelecting && (this.dragged || !sel.isCollapsed);
+    // Folding a long destination above the new caret can lift the entire
+    // target row out of the viewport. Keep the row under the pointer.
+    const row = preserveRow && previous && sel.isCollapsed && !dragging && el.closest('tr');
+    const top = row && !row.contains(previous) ? row.getBoundingClientRect().top : null;
     this.updateInlineMarkers(dragging ? null : view, marked);
+    if (top != null && row.isConnected) {
+      const delta = row.getBoundingClientRect().top - top;
+      if (delta) this.viewport.scrollBy(delta);
+    }
     for (var i = 0; i < marked.length; i++) {
       if (!/^H[1-6]$/.test(marked[i].tagName)) marked[i].classList.add('mf-inline-context');
     }

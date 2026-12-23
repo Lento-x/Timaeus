@@ -4,7 +4,12 @@
 (function (global) {
   'use strict';
   const MF = global.MF || (global.MF = {});
-  const chrome = '.mf-delimiter,.mf-code-bar,.mf-table-tools,.mf-fn-label,.mf-fn-back,.mf-comment-toggle,.mf-hash';
+  // Transient controls and layout hints belong to neither undo nor copy.
+  const transient = ['mf-delimiter','mf-marker-columns','mf-table-tools','mf-comment-toggle'];
+  const chromeClasses = [...transient,'mf-code-bar','mf-fn-label','mf-fn-back','mf-hash'];
+  const selector = classes => '.' + classes.join(', .');
+  const chrome = selector(chromeClasses);
+  const RICH_HISTORY_SKIP = selector(transient);
   const objects = 'img,input,svg,math,video,audio,canvas,a[href],a[data-mf-ref],[data-mf-empty-link],' +
     '[data-mf-raw-open],[data-mf-html-source],.mf-math,.mf-math-inline,.mf-math-block,.katex,.mf-fnref,' +
     '.mf-entity,.mf-comment,.mf-inline-html-raw,.mf-code-wrap,.mf-mermaid,.mf-html,.mf-frontmatter,.mf-refdef,.mf-footnote-def';
@@ -177,8 +182,8 @@
     return text.indexOf('\u200b') < 0 ? text.length : text.replace(/\u200b/g, '').length;
   }
 
-  var EDITOR_CHROME_CLASSES = ['mf-delimiter', 'mf-quote-marker', 'mf-table-tools', 'mf-code-bar', 'mf-fn-label', 'mf-fn-back', 'mf-hash', 'mf-src-gutter', 'mf-comment-toggle'];
-  var EDITOR_CHROME_SELECTOR = '.' + EDITOR_CHROME_CLASSES.join(', .');
+  const EDITOR_CHROME_CLASSES = [...chromeClasses,'mf-quote-marker','mf-src-gutter'];
+  const EDITOR_CHROME_SELECTOR = selector(EDITOR_CHROME_CLASSES);
   var DOC_SELECTION_SKIP = EDITOR_CHROME_SELECTOR + ', .mf-frontmatter > summary, .mf-refdef > summary, .mf-refdef-edit, script, style';
   var SELECTION_ATOM = '.mf-math-block, .mf-math-inline, .katex, img, hr, br';
 
@@ -434,5 +439,5 @@
     objectEdge,selectionPoint,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,emptyMathExit,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,selectionReversed,linkCaretOffset,restoreSelectionPoints,wrapInlineRunsInParagraphs,
-    visibleTextLength,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
+    visibleTextLength,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
 })(typeof window !== 'undefined' ? window : globalThis);

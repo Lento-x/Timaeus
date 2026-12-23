@@ -221,6 +221,9 @@
     var s = global.getSelection();
     s.removeAllRanges(); s.addRange(r);
     if (cell.closest('.mf-table-wrap')) {
+      // Apply the destination's markers first. A wrapped address in the old
+      // cell may otherwise scroll the new one entirely out of view.
+      this.updateContext({preserveRow:false});
       cell.scrollIntoView({block:'nearest',inline:'nearest'});
       this.updateFloatingTableTools();
     }
@@ -315,7 +318,6 @@
     }
 
     this.markChanged();
-    this.updateFloatingTableTools();
     this.scheduleFloatingTableTools();
   };
 

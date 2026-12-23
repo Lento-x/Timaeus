@@ -770,6 +770,32 @@
     clearMarkerDefaults(owner);
   }
 
+  // In an auto-sized table, revealing even one URL can narrow another
+  // column and wrap every row above the caret. Keep the reading proportions
+  // while the markers are present. The current row may still grow.
+  function holdColumnWidths(table) {
+    const cells = table.rows[0]?.cells;
+    if (!cells?.length) return;
+    const first = table.firstElementChild;
+    if (first.tagName === 'COLGROUP') {
+      if (!first.classList.contains('mf-marker-columns')) return;
+      if (first.childElementCount === cells.length) return first;
+      first.remove();
+    }
+    const widths = Array.from(cells,c => c.getBoundingClientRect().width);
+    const total = widths.reduce((sum,width) => sum+width,0);
+    if (!total) return;
+    const columns = document.createElement('colgroup');
+    columns.className = 'mf-marker-columns';
+    for (const width of widths) {
+      const col = document.createElement('col');
+      col.style.width = (100*width/total)+'%';
+      columns.append(col);
+    }
+    table.prepend(columns);
+    return columns;
+  }
+
   Editor.prototype.updateInlineMarkers = function (view,marked) {
     this.syncMarkerState();
     const active = view && this.rich && this.activeView() === view;
@@ -791,7 +817,10 @@
         if (group.bar) alive.add(group.bar);
         for (const span of Object.values(group.spans)) alive.add(span);
       }
-      for (const el of root.querySelectorAll('.mf-delimiter')) if (!alive.has(el)) el.remove();
+      const table = active && marked[0]?.closest('table.mf-table');
+      const columns = table && holdColumnWidths(table);
+      if (columns) alive.add(columns);
+      for (const el of root.querySelectorAll('.mf-delimiter,.mf-marker-columns')) if (!alive.has(el)) el.remove();
     }
     if (!active) return;
     for (const owner of marked) if (!this.inlineMarkerGroupFor(owner)) this.createInlineMarkers(owner);

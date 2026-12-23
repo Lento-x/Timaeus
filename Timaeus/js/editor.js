@@ -6,7 +6,6 @@
   var RAW_TYPES = { code: 1, math: 1, frontmatter: 1, html: 1, refdef: 1 };
   var STRUCTURAL_HISTORY = { kind: 'structural', forceNew: true };
   var DRAFT_HISTORY_LIMIT = 200;
-  var RICH_HISTORY_SKIP = '.mf-delimiter, .mf-table-tools, .mf-comment-toggle';
   var RICH_FIXED_CONTENT = '.mf-code-bar, .katex, .mf-math-inline, .mf-math-block, .mf-fn-label, .mf-fn-back';
 
   function Editor(host) {
@@ -326,8 +325,7 @@
   Editor.prototype.hasUncommittedChanges = function () { return !!this.changed; };
 
   Editor.prototype.isEditing = function () { return this.editing >= 0; };
-  MF.editSession = Object.freeze({STRUCTURAL_HISTORY,DRAFT_HISTORY_LIMIT,
-    RICH_HISTORY_SKIP,RICH_FIXED_CONTENT});
+  MF.editSession = Object.freeze({STRUCTURAL_HISTORY,DRAFT_HISTORY_LIMIT,RICH_FIXED_CONTENT});
 
   MF.Editor = Editor;
   if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
