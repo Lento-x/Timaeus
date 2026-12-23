@@ -249,7 +249,7 @@
           findbar: d.findbar, findGuide: d.findGuide, findInput: d.findInput, replaceRow: d.replaceRow, replaceInput: d.replaceInput,
           findCount: d.findCount, findPrev: d.findPrev, findNext: d.findNext, btnFindCase: d.btnFindCase,
           btnFindWord: d.btnFindWord, btnFindRegex: d.btnFindRegex, btnFindExpand: d.btnFindExpand,
-          btnReplace: d.btnReplace, btnReplaceOne: d.btnReplaceOne, btnReplaceAll: d.btnReplaceAll
+          btnReplaceOne: d.btnReplaceOne, btnReplaceAll: d.btnReplaceAll
         },
         getMode: function () { return self.mode; },
         prepareOpen: function () { self.closeMenus(); self.closeSettings(); self.closeOverlaySidebar(); },

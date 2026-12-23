@@ -618,8 +618,7 @@
     } else if (editor && editor.isEditing() && !editor.commit()) return;
     if (this.ui.prepareOpen) this.ui.prepareOpen();
     d.findbar.classList.remove('hidden');
-    if (withReplace) this.setReplaceRowVisible(true);
-    else this.syncReplaceToggle();
+    this.setReplaceRowVisible(!!withReplace || !!this.replacement);
 
     // Seed search box from non-multiline editor selection when opening from the document
     var active = document.activeElement;
@@ -628,7 +627,6 @@
       if (seed?.trim() && !seed.includes('\n') && seed.length <= 200) d.findInput.value = seed;
     }
 
-    if (this.ui.updateChrome) this.ui.updateChrome();
     if (withReplace && d.replaceInput && d.findInput.value) {
       d.replaceInput.focus();
       d.replaceInput.select();
@@ -650,62 +648,29 @@
     var d = this.dom;
     if (!d.replaceRow) return;
     d.replaceRow.classList.toggle('hidden', !visible);
-    this.syncReplaceToggle();
-  };
-
-  FindReplace.prototype.syncReplaceToggle = function () {
-    var d = this.dom;
-    var expanded = this.isReplaceOpen();
-    if (d.btnFindExpand) {
-      d.btnFindExpand.classList.toggle('active', expanded);
-      d.btnFindExpand.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-      d.btnFindExpand.setAttribute('aria-pressed', expanded ? 'true' : 'false');
-    }
-    if (d.btnReplace) {
-      var active = this.isOpen() && expanded;
-      d.btnReplace.classList.toggle('active', active);
-      d.btnReplace.setAttribute('aria-pressed', active ? 'true' : 'false');
-    }
+    d.btnFindExpand?.setAttribute('aria-expanded',String(visible));
+    this.ui.updateChrome?.();
   };
 
   FindReplace.prototype.toggleReplaceRow = function () {
-    var next = !this.isReplaceOpen();
-    this.setReplaceRowVisible(next);
-    if (next && this.dom.replaceInput) {
-      this.dom.replaceInput.focus();
-      this.dom.replaceInput.select();
-    }
+    const expand = !this.isReplaceOpen();
+    this.setReplaceRowVisible(expand);
+    const field = expand ? this.dom.replaceInput : this.dom.findInput;
+    field.focus();
+    field.select();
   };
 
-  FindReplace.prototype.toggleCase = function () {
-    this.caseSensitive = !this.caseSensitive;
-    var btn = this.dom.btnFindCase;
-    if (btn) {
-      btn.classList.toggle('active', this.caseSensitive);
-      btn.setAttribute('aria-pressed', this.caseSensitive ? 'true' : 'false');
-    }
-    if (this.dom.findInput && this.dom.findInput.value) this.runFind(this.dom.findInput.value, { jump: true });
-  };
+  function toggleOption(finder,option,button) {
+    const active = finder[option] = !finder[option];
+    button?.classList.toggle('active',active);
+    button?.setAttribute('aria-pressed',String(active));
+    const query = finder.dom.findInput?.value;
+    if (query) finder.runFind(query,{jump:true});
+  }
 
-  FindReplace.prototype.toggleWord = function () {
-    this.wholeWord = !this.wholeWord;
-    var btn = this.dom.btnFindWord;
-    if (btn) {
-      btn.classList.toggle('active', this.wholeWord);
-      btn.setAttribute('aria-pressed', this.wholeWord ? 'true' : 'false');
-    }
-    if (this.dom.findInput && this.dom.findInput.value) this.runFind(this.dom.findInput.value, { jump: true });
-  };
-
-  FindReplace.prototype.toggleRegex = function () {
-    this.useRegex = !this.useRegex;
-    var btn = this.dom.btnFindRegex;
-    if (btn) {
-      btn.classList.toggle('active', this.useRegex);
-      btn.setAttribute('aria-pressed', this.useRegex ? 'true' : 'false');
-    }
-    if (this.dom.findInput && this.dom.findInput.value) this.runFind(this.dom.findInput.value, { jump: true });
-  };
+  FindReplace.prototype.toggleCase = function () { toggleOption(this,'caseSensitive',this.dom.btnFindCase); };
+  FindReplace.prototype.toggleWord = function () { toggleOption(this,'wholeWord',this.dom.btnFindWord); };
+  FindReplace.prototype.toggleRegex = function () { toggleOption(this,'useRegex',this.dom.btnFindRegex); };
 
   FindReplace.prototype.close = function (resume = true) {
     this.setReplacement(null);
@@ -728,8 +693,7 @@
     this.matchPos = -1;
     this.done = true;
     this.clearHighlights();
-    this.syncReplaceToggle();
-    if (this.ui.updateChrome) this.ui.updateChrome();
+    this.ui.updateChrome?.();
 
     if (resume && origin?.context && !this.editor.isEditing() && this.ui.resumeSearch(origin)) return;
     if (this.editor) this.editor.focusActive();

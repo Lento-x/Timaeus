@@ -864,10 +864,12 @@
     d.btnSave.title = this._savePromise ? '正在保存…' : (this.dirty ? '保存未保存的修改 (Ctrl+S)' : '保存 (Ctrl+S)');
     d.btnSave.setAttribute('aria-label', this.dirty ? '保存（有未保存修改）' : '保存');
     var sidebarOpen = !d.outline.classList.contains('hidden');
+    const searching = this.finder?.isOpen();
+    const replacing = searching && this.finder.isReplaceOpen();
     var states = [
       [d.btnSource, this.mode === 'source'],
-      [d.btnFind, !d.findbar.classList.contains('hidden')],
-      [d.btnReplace, !d.findbar.classList.contains('hidden') && d.replaceRow && !d.replaceRow.classList.contains('hidden')],
+      [d.btnFind, !!searching && !replacing],
+      [d.btnReplace, !!replacing],
       [d.btnOutline, sidebarOpen],
       [d.btnSettings, !d.settings.classList.contains('hidden')],
       [byId('st-btn-sidebar'), sidebarOpen],

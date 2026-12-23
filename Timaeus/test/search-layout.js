@@ -46,7 +46,9 @@ module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
       const r=el.getBoundingClientRect();
       return !r.width || (r.left>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight);
     });
-    return {width:innerWidth,height:innerHeight,bar:[bar.top,bar.bottom],hit:rects.map(r=>[r.x,r.y,r.width,r.height]),
+    const q=d.findInput.closest('.find-field').getBoundingClientRect(),r=d.replaceInput.getBoundingClientRect();
+    const aligned=!r.width || Math.abs(q.top-r.top)<1 || Math.abs(q.left-r.left)<1 && Math.abs(q.right-r.right)<1;
+    return {width:innerWidth,height:innerHeight,bar:[bar.top,bar.bottom],aligned,input:d.findInput.clientWidth,hit:rects.map(r=>[r.x,r.y,r.width,r.height]),
       count:d.findCount.textContent,visible,controls,focus:document.activeElement.id};
   });
   const snapshot = () => call(() => {
@@ -62,15 +64,36 @@ module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
     await key('Escape');
     await search();
     await key('Tab'); await sendChars('小舟');
+    const mode=()=>call(()=>{
+      const {findInput,replaceInput,btnFind,btnReplace,btnFindExpand}=__app.dom;
+      return {focus:document.activeElement.id,q:findInput.value,r:replaceInput.value,
+        expanded:btnFindExpand.ariaExpanded,find:btnFind.ariaPressed,replace:btnReplace.ariaPressed};
+    });
+    const matches=(state,expand)=>state.q==='轻舟'&&state.r==='小舟'&&
+      state.focus===(expand?'replace-input':'find-input')&&state.expanded===String(expand)&&
+      state.find===String(!expand)&&state.replace===String(expand);
+    await call(()=>__app.dom.btnFindExpand.focus());
+    await key('Space');
+    const collapsed=await mode();
+    await call(()=>__app.dom.btnFindExpand.focus());
+    await key('Space');
+    const expanded=await mode();
+    await key('Escape');await key('F','control');
+    const again=await mode();
+    await key('H','control');
+    const both=await mode();
+    rec('folding replace and reopening search keep the values, the right field and one toolbar command',
+      matches(collapsed,false)&&matches(expanded,true)&&matches(again,false)&&matches(both,true),
+      {collapsed,expanded,again,both});
     // Wait out the settings reset toast before the comparison screenshots.
     for (let i=0; i<28 && await call(()=>__app.dom.toast.classList.contains('show')); i++) await wait(100);
-    for(const [w,h,z=1] of [[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5]]) {
+    for(const [w,h,z=1] of [[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5],[740,600,2]]) {
       web.setZoomFactor(z);
       win.setContentSize(w,h);
       await wait(165);
       const s=await inspect();
       rec('Ctrl+H shows both heading characters and all controls at '+w+' / '+z,
-        s.visible&&s.controls&&s.count==='1 / 1',s);
+        s.visible&&s.controls&&s.count==='1 / 1'&&s.input>=90&&s.aligned&&(s.bar[1]-s.bar[0]<=84),s);
       if (w===960||z===1.5) await shot(z===1?'search-heading':'search-narrow');
     }
     await key('Escape');
