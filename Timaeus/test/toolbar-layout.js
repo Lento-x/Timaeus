@@ -21,16 +21,18 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     const tb=__app.dom.toolbar, more=document.getElementById('btn-tools');
     const buttons=Array.from(tb.querySelectorAll('button')).filter(b=>!b.closest('.dropdown')&&b!==more);
     const visible=buttons.filter(b=>b.getClientRects().length);
-    const problems=[];
+    const problems=[],positions={};
     for (const el of [...visible,...(more?.getClientRects().length?[more]:[])]) {
       const r=el.getBoundingClientRect(), top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-      if (!el.contains(top)||r.width<31.9||r.height<31.9||r.right>innerWidth+1||r.left<0||r.bottom>innerHeight)
+      const label=el.querySelector('.tb-label');
+      positions[el.id||el.dataset.act]=[r.x,r.y,r.width,r.height].join();
+      if ((label?.offsetWidth&&label.scrollWidth>label.clientWidth)||!el.contains(top)||r.width<31.9||r.height<31.9||r.right>innerWidth+1||r.left<0||r.bottom>innerHeight)
         problems.push(el.id||el.dataset.act);
     }
     const pinned=['outline','save','find','source'].every(name=>visible.some(b=>b.dataset.act===name))
       && ['btn-block-format','btn-insert'].every(id=>visible.includes(document.getElementById(id)));
     return {width:innerWidth,height:tb.offsetHeight,total:buttons.length,visible:visible.length,pinned,problems,
-      toggle:!!more?.getClientRects().length,expanded:more?.ariaExpanded,x:more?.getBoundingClientRect().x};
+      toggle:!!more?.getClientRects().length,expanded:more?.ariaExpanded,positions};
   });
   try {
     await call(async raw=>{
@@ -79,16 +81,19 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     await call(raw=>__app.openText(raw,'江畔.md',null),raw);
     for(const dims of [[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5]]) {
       await resize(...dims);
-      const initial=await measure();
-      let full=initial;
+      const {positions,...initial}=await measure();
+      let full=initial,moved=[];
       if(initial.toggle) {
-        await click('#btn-tools'); full=await measure();
+        await click('#btn-tools');
+        const {positions:after,...expanded}=await measure();
+        full=expanded;
+        moved=Object.keys(positions).filter(id=>after[id]!==positions[id]);
         if(dims[2]===1.5)await shot('toolbar-more');
         await click('#btn-tools');
       }
       rec('one row and every command reachable at '+dims,initial.height<=45 && initial.pinned &&
         !initial.problems.length && full.visible===full.total && !full.problems.length &&
-        (!initial.toggle || (full.expanded==='true'&&Math.abs(initial.x-full.x)<1)),{initial,full});
+        (!initial.toggle || (full.expanded==='true'&&!moved.length)),{initial,full,moved});
     }
     if(!await call(()=>!!document.getElementById('btn-tools'))) return;
     await call(()=>document.getElementById('btn-insert').focus());
@@ -104,16 +109,25 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
       menu.visible&&await call(()=>document.activeElement.id==='btn-insert'),menu);
     await call(()=>document.getElementById('btn-tools').focus());
     await sendKey('Space');
-    const expanded=await measure();
+    const {visible,total}=await measure();
     await sendKey('Escape');
-    rec('the complete toolbar opens and closes with the keyboard',expanded.visible===expanded.total&&
-      await call(()=>document.activeElement.id==='btn-tools'&&document.activeElement.ariaExpanded==='false'),expanded);
+    rec('the complete toolbar opens and closes with the keyboard',visible===total&&
+      await call(()=>document.activeElement.id==='btn-tools'&&document.activeElement.ariaExpanded==='false'),{visible,total});
     await call(()=>__app.toggleToolbar());
     const restore=await call(()=>!!document.getElementById('st-btn-tb').getClientRects().length);
     if(restore)await click('#st-btn-tb');
     rec('a hidden toolbar can be brought back in a narrow window',restore&&(await measure()).height===44);
     if(!restore)await call(()=>__app.toggleToolbar());
     await resize(740,530);
+    const route=[];
+    await call(()=>document.getElementById('btn-tools').focus());
+    for(const key of ['Down','Home','Right','End','Escape']){
+      await sendKey(key);
+      route.push(await call(()=>document.activeElement.id||document.activeElement.dataset.act));
+    }
+    rec('More and arrow keys follow visible toolbar rows and Escape returns to More',
+      route.join()==='new,btn-outline,open,btn-export,btn-tools'&&(await measure()).expanded==='false',route);
+
     await call(()=>__app.editor.enter(0,{placeCaret(view){
       __app.editor.selectText(view,'轻舟');
       const s=getSelection();

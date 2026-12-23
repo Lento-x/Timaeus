@@ -1833,58 +1833,60 @@
     });
     document.addEventListener('click', function (e) { var btn = e.target.closest('[data-act]'); if (btn && !btn.disabled) self.dispatch(btn.getAttribute('data-act')); });
 
-    var tb = this.dom.toolbar;
-    const more = byId('btn-tools');
+    const tb = this.dom.toolbar, more = byId('btn-tools');
     const expanded = () => more.getAttribute('aria-expanded') === 'true';
     function showTools(show) {
-      more.setAttribute('aria-expanded', String(show));
+      more.setAttribute('aria-expanded',String(show));
       more.querySelector('span').textContent = show ? '收起' : '更多';
     }
     more.addEventListener('click', () => showTools(!expanded()));
-    tb.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && !e.isComposing && !self.openMenu && expanded() && more.getClientRects().length) {
-        e.preventDefault();
-        e.stopPropagation();
-        more.focus({preventScroll:true});
-        showTools(false);
-      }
-    });
+
+    // One tab stop even as commands change rows. CSS keeps the original
+    // order within a row, so only an expanded toolbar needs a stable sort.
+    const buttons = Array.from(tb.querySelectorAll('.tb'));
+    let stop = buttons[0];
+    for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
+    function tabStop(button) {
+      if (stop === button) return;
+      stop.tabIndex = -1;
+      stop = button;
+      stop.tabIndex = 0;
+    }
+    tb.addEventListener('focusin', e => { if (buttons.includes(e.target)) tabStop(e.target); });
     tb.addEventListener('focusout', e => {
+      if (tb.contains(e.relatedTarget)) return;
+      tabStop(buttons[0]);
       if (e.relatedTarget || !tb.getClientRects().length) return;
       // A completed command can disable itself. Let a restored caret win.
       if (e.target.disabled) self.focusDocument();
       else if (!e.target.getClientRects().length) {
-        const next = more.getClientRects().length ? more : byId('btn-outline');
+        const next = more.getClientRects().length ? more : buttons[0];
         next.focus({preventScroll:true});
       }
     });
-    if (!('focusGroup' in HTMLElement.prototype)) {
-      const buttons = Array.from(tb.querySelectorAll('button')).filter(b => !b.closest('.dropdown'));
-      let stop = buttons[0];
-      for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
-      function tabStop(button) {
-        if (stop === button) return;
-        stop.tabIndex = -1;
-        stop = button;
-        stop.tabIndex = 0;
-      }
-      // Outside the group its first command stays visible at every width,
-      // even if the last used button becomes hidden or disabled later.
-      tb.addEventListener('focusin', e => { if (buttons.includes(e.target)) tabStop(e.target); });
-      tb.addEventListener('focusout', e => { if (!tb.contains(e.relatedTarget)) tabStop(buttons[0]); }, true);
-      tb.addEventListener('keydown', function (e) {
-        if (e.target && e.target.closest && e.target.closest('.dropdown')) return;
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
-        var items = buttons.filter(b => !b.disabled && b.offsetParent !== null);
-        var cur = items.indexOf(document.activeElement);
-        if (cur < 0 || !items.length) return;
+    tb.addEventListener('keydown', e => {
+      if (e.isComposing || !buttons.includes(e.target)) return;
+      if (e.key === 'Escape' && !self.openMenu && expanded() && more.getClientRects().length) {
         e.preventDefault();
-        var rtl = getComputedStyle(tb).direction === 'rtl';
-        var dir = e.key === 'ArrowRight' ? (rtl ? -1 : 1) : (e.key === 'ArrowLeft' ? (rtl ? 1 : -1) : 0);
-        var next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (cur + dir + items.length) % items.length;
-        items[next].focus();
-      });
-    }
+        e.stopPropagation();
+        more.focus({preventScroll:true});
+        showTools(false);
+        return;
+      }
+      const down = e.target === more && e.key === 'ArrowDown';
+      if (!down && !['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) return;
+      if (down) showTools(true);
+      const items = buttons.filter(b => !b.disabled && b.offsetParent !== null);
+      if (expanded()) items.sort((a,b) => a.offsetTop-b.offsetTop);
+      const cur = items.indexOf(e.target);
+      if (cur < 0) return;
+      e.preventDefault();
+      const rtl = getComputedStyle(tb).direction === 'rtl';
+      const forward = down || (e.key === 'ArrowRight') !== rtl;
+      const dir = forward ? 1 : -1;
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length-1 : (cur+dir+items.length)%items.length;
+      items[next].focus();
+    });
   };
 
   App.prototype.bindMenus = function () {

@@ -69,7 +69,7 @@
 </defs></svg>
 
 <div id="app">
-  <header id="toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="文档工具">
+  <header id="toolbar" role="toolbar" aria-label="文档工具">
     <div class="tb-group tb-nav" role="group" aria-label="导航">
       <button type="button" class="tb" id="btn-outline" data-act="outline" title="侧边栏：文件与大纲 (Ctrl+\)" aria-label="大纲" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     </div>
@@ -84,7 +84,7 @@
       <button type="button" class="tb" id="btn-undo" data-act="undo" title="撤销 (Ctrl+Z)" aria-label="撤销"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-undo"/></svg></button>
       <button type="button" class="tb" id="btn-redo" data-act="redo" title="重做 (Ctrl+Shift+Z)" aria-label="重做"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-redo"/></svg></button>
     </div>
-    <div class="tb-sep" role="separator" aria-orientation="vertical"></div>
+    <div class="tb-spacer"></div>
     <div class="tb-group tb-blocks" role="group" aria-label="段落与列表">
       <div class="menu-anchor">
         <button type="button" class="tb tb-menu" id="btn-block-format" title="正文格式与列表" aria-label="正文格式与列表，当前正文" aria-haspopup="menu" aria-expanded="false" aria-controls="block-menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paragraph"/></svg><span class="tb-label" id="block-format-label">正文</span><svg class="ic caret" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></button>
