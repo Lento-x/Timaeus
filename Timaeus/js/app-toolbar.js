@@ -82,7 +82,7 @@
       if (tb.contains(e.relatedTarget)) return;
       tabStop(buttons[0]);
       if (e.relatedTarget || !tb.getClientRects().length) return;
-      // A completed command can disable itthis. Let a restored caret win.
+      // A command can disable its own button. Preserve any focus it restored.
       if (e.target.disabled) this.focusDocument();
       else if (!e.target.getClientRects().length) {
         const next = more.getClientRects().length ? more : buttons[0];
