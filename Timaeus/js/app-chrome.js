@@ -1973,6 +1973,7 @@
   Object.defineProperty(App.prototype,'openMenu',{get() { return this._menu?.menu.id || null; }});
   App.prototype.bindMenus = function () {
     var self = this;
+    this.dom.ctxTableSection.insertAdjacentHTML('beforeend',MF.tableMenuButtons);
     for (const item of document.querySelectorAll('#toolbar .dropdown button,#ctx-menu button')) {
       item.setAttribute('role','menuitem');
     }

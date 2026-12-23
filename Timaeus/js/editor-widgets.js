@@ -4,24 +4,47 @@
   const MF = global.MF, Editor = MF.Editor;
   const {rawBody,parseCodeRaw,buildCodeRaw} = MF.blockSyntax;
 
-  function tableToolsMarkup() {
-    return (
-      '<span class="mf-tbl-dim" title="表格大小，行数包含表头"></span>' +
-      '<span class="mf-tbl-pos"></span>' +
-      '<span class="mf-tbl-sep"></span>' +
-      '<button type="button" class="mf-tbl-btn" data-tbl-act="alignLeft" title="左对齐">居左</button>' +
-      '<button type="button" class="mf-tbl-btn" data-tbl-act="alignCenter" title="居中对齐">居中</button>' +
-      '<button type="button" class="mf-tbl-btn" data-tbl-act="alignRight" title="右对齐">居右</button>' +
-      '<span class="mf-tbl-sep"></span>' +
-      '<button type="button" class="mf-tbl-btn" data-tbl-act="rowAbove" title="在上方插入行">+上行</button>' +
-      '<button type="button" class="mf-tbl-btn" data-tbl-act="rowBelow" title="在下方插入行 (Ctrl+Enter)">+下行</button>' +
-      '<button type="button" class="mf-tbl-btn" data-tbl-act="colLeft" title="在左侧插入列">+左列</button>' +
-      '<button type="button" class="mf-tbl-btn" data-tbl-act="colRight" title="在右侧插入列">+右列</button>' +
-      '<span class="mf-tbl-sep"></span>' +
-      '<button type="button" class="mf-tbl-btn danger" data-tbl-act="rowDel" title="删除行">删行</button>' +
-      '<button type="button" class="mf-tbl-btn danger" data-tbl-act="colDel" title="删除列">删列</button>'
-    );
+  // The inline bar, pinned bar and context menu are three views of the
+  // same commands. Only the delete labels depend on the current selection.
+  const align = [
+    ['alignLeft','居左','左对齐'],
+    ['alignCenter','居中','居中对齐'],
+    ['alignRight','居右','右对齐']
+  ];
+  const insert = [
+    ['rowAbove','上行','在上方插入行'],
+    ['rowBelow','下行','在下方插入行','Ctrl Enter'],
+    ['colLeft','左列','在左侧插入列'],
+    ['colRight','右列','在右侧插入列']
+  ];
+  const remove = [['rowDel','删行','删除当前行'],['colDel','删列','删除当前列']];
+  function icon(act) {
+    return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-'+act+'"/></svg>';
   }
+  function barButton([act,short,title,key]) {
+    const content = '<span>'+short+'</span>';
+    if (act.endsWith('Del')) return '<button type="button" class="mf-tbl-btn danger" data-tbl-act="'+act+'">'+content+'</button>';
+    const hint = key ? title+' ('+key.replaceAll(' ','+')+')' : title;
+    return '<button type="button" class="mf-tbl-btn" data-tbl-act="'+act+'" aria-label="'+title+'" title="'+hint+'">'+
+      icon(act)+content+'</button>';
+  }
+  function menuButton([act,short,title,key]) {
+    const ref = 'type="button" data-act="tbl:'+act+'" data-ctx-tbl="'+act+'"';
+    if (act.startsWith('align')) return '<button '+ref+' class="ctx-tbl-chip" title="'+title+'">'+icon(act)+short+'</button>';
+    const danger = act.endsWith('Del');
+    return '<button '+ref+' class="menu-item'+(danger ? ' ctx-danger' : '')+'">'+(danger ? '' : icon(act))+
+      '<span>'+title+'</span>'+(key ? '<kbd>'+key+'</kbd>' : '')+'</button>';
+  }
+  MF.tableMenuButtons = '<div class="ctx-tbl-align-row" role="group" aria-label="列对齐方式">'+
+    align.map(menuButton).join('')+'</div>'+insert.concat(remove).map(menuButton).join('');
+  const tableTools =
+    '<div class="mf-tbl-tools">'+
+      '<div class="mf-tbl-label"><span class="mf-tbl-dim" title="表格大小，行数包含表头"></span><span class="mf-tbl-pos"></span></div>'+
+      '<div class="mf-tbl-align" role="group" aria-label="列对齐方式">'+align.map(barButton).join('')+'</div>'+
+    '</div><div class="mf-tbl-tools">'+
+      '<div class="mf-tbl-add">'+insert.map(barButton).join('')+'</div>'+
+      '<div class="mf-tbl-remove">'+remove.map(barButton).join('')+'</div>'+
+    '</div>';
 
   Editor.prototype.prepareTableTools = function (view) {
     var wraps = view.querySelectorAll('.mf-table-wrap');
@@ -31,7 +54,9 @@
         var bar = document.createElement('div');
         bar.className = 'mf-table-tools';
         bar.contentEditable = 'false';
-        bar.innerHTML = tableToolsMarkup();
+        bar.setAttribute('role','toolbar');
+        bar.setAttribute('aria-label','表格工具');
+        bar.innerHTML = tableTools;
         // Keep changing row and column labels out of the text before
         // the active cell. Windows IMEs use that text to locate a range.
         wrap.append(bar);
@@ -77,7 +102,7 @@
         const row = act === 'rowDel', allRows = !headerOnly && !firstRow && lastRow === rows-1;
         const what = row ? '第 '+span(firstRow,lastRow)+' 行' : whole ? '整表' : '第 '+span(firstCol,lastCol)+' 列';
         const text = row && allRows ? '清空各行' : (button.dataset.ctxTbl ? '删除' : '删')+what;
-        label(button.querySelector('span') || button,text);
+        label(button.querySelector('span'),text);
         // selectionchange can arrive after click. Always recheck the live
         // range in handleTableAction rather than dropping the event.
         const disabled = row && headerOnly;
@@ -159,7 +184,7 @@
       var oldInline = this._floatingTableWrap.querySelector(':scope > .mf-table-tools');
       if (oldInline) oldInline.classList.remove('mf-table-tools-ghost');
     }
-    if (!floatBar.firstElementChild) floatBar.innerHTML = tableToolsMarkup();
+    if (!floatBar.firstElementChild) floatBar.innerHTML = tableTools;
     this._floatingTableWrap = wrap;
     inlineBar.classList.add('mf-table-tools-ghost');
     floatBar.classList.remove('hidden');

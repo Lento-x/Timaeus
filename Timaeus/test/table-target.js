@@ -2,7 +2,7 @@
 
 // The same row and column interval must be shown by all three controls
 // (inline, sticky, context menu), then be the one actually modified.
-module.exports=async function({run,rec,sendChars,sendKey,shot,wait}){
+module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot,wait}){
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
   const open=async(raw,r,c)=>{
     await call(async(raw,r,c)=>{
@@ -66,6 +66,60 @@ module.exports=async function({run,rec,sendChars,sendKey,shot,wait}){
   });
   rec('changing the table tool labels leaves the IME text before the cell stable',
     position.before===position.after&&position.where==='第 2 行 · 第 1 列'&&position.above,position);
+  const layout=await call(()=>{
+    const a=__app,e=a.editor,root=e.activeView(),menu=a.dom.ctxTableSection;
+    const bar=root.querySelector('.mf-table-tools').cloneNode(true);
+    e.syncTableMenu(menu,root.querySelector('table'),e._activeCell);
+    const actions=[...bar.querySelectorAll('button')], pairs=actions.every(b=>{
+      const twin=menu.querySelector('[data-ctx-tbl="'+b.dataset.tblAct+'"]');
+      const svg=el=>el.querySelector('use')?.getAttribute('href');
+      return twin && (b.classList.contains('danger') ||
+        (b.ariaLabel && b.title && svg(b) && document.querySelector(svg(b)) && svg(b)===svg(twin)));
+    });
+    bar.style.cssText='position:fixed;top:0;left:0';
+    document.body.append(bar);
+    const heights=[];
+    try {
+      let clipped=false;
+      for(const width of [230,303,364,420,510,630,738]){
+        bar.style.width=width+'px';
+        const box=bar.getBoundingClientRect();
+        heights.push(bar.offsetHeight);
+        clipped ||= bar.scrollWidth>bar.clientWidth+1||actions.some(b=>{
+          const r=b.getBoundingClientRect();
+          return r.width<24||r.height<24||r.left<box.left-1||r.right>box.right+1;
+        });
+      }
+      return {count:actions.length,pairs,heights,clipped};
+    } finally { bar.remove(); }
+  });
+  rec('nine readable table actions share their icons with the menu and lose rows as space grows',
+    layout.count===9&&layout.pairs&&!layout.clipped&&layout.heights[1]<=70&&layout.heights.at(-1)<=40&&
+    layout.heights.every((h,i,a)=>!i||h<=a[i-1]),layout);
+  const water='| 地点 | 读数 | 记事 |\r\n|:----|----|:----|\r\n| 西桥 | 二尺 | 轻舟 |\r\n| 北岸 | 四尺 | 潮生 |\r\n';
+  for(const [action,row,col,text,marker] of [
+    ['alignLeft',1,1,'二尺中',':---'],['alignCenter',1,1,'二尺中',':---:'],['alignRight',1,1,'二尺中','---:'],
+    ['rowAbove',1,1,'中'],['rowBelow',2,1,'中'],['colLeft',1,1,'中'],['colRight',1,2,'中'],
+    ['rowDel',1,1,'四尺中'],['colDel',1,1,'轻舟中']
+  ]){
+    await open(water,1,1);
+    const [x,y]=await call(action=>{
+      const b=__app.editor.activeView().querySelector('[data-tbl-act="'+action+'"]'),r=b.getBoundingClientRect();
+      return [r.x+r.width/2,r.y+r.height/2];
+    },action);
+    const z=win.webContents.getZoomFactor();
+    await sendMouseClick(Math.round(x*z),Math.round(y*z));
+    const after=await state();
+    await sendChars('中');const typed=await state();
+    await undo();const step=await state();
+    await undo();const back=await state();
+    rec('table '+action+' click, immediate 中 and two undos target the right cell',
+      after.active&&after.raw!==water&&String(after.pos)===String([row,col])&&
+      (!marker||after.raw.split('\n')[1].split('|')[2].trim()===marker)&&
+      typed.raw.split('\n')[row+1].split('|')[col+1].trim()===text&&typed.raw.replace('中','')===after.raw&&
+      step.raw===after.raw&&back.active&&back.raw===water&&String(back.pos)==='1,1',
+      {pos:after.pos,typed:typed.raw,step:step.raw===after.raw,back:back.pos});
+  }
   const one=['| 渡口 |','| --- |','| 石桥 |'];
   for(const [name,nl,first,last] of [['only','\n','',''],['between','\r\n','上文。\r\n\r\n','\r\n\r\n下文。  \n'],['last','\n','上文。\n\n','']]){
     const raw=first+one.join(nl)+last;

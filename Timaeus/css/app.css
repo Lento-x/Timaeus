@@ -475,22 +475,36 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-table tbody tr:nth-child(odd){background:transparent}
 .mf-table tbody tr:nth-child(even){background:var(--table-stripe,color-mix(in srgb,var(--fg) 5.5%,transparent))}
 .mf-table td:focus,.mf-table th:focus{outline:none}
-.mf-table-tools{display:flex;align-items:center;flex-wrap:wrap;gap:3px;padding:4px 8px;background:var(--panel);border-bottom:1px solid var(--border);font-family:var(--ui-font);font-size:11px;user-select:none}
+.mf-table-tools{
+  display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;padding:4px 7px;
+  background:var(--panel);border-bottom:1px solid var(--border);user-select:none;
+  font:500 12px/18px var(--system-font);font-variant-numeric:tabular-nums;letter-spacing:normal
+}
+.mf-tbl-tools{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;flex:1 1 auto;gap:2px 10px;max-width:100%}
+.mf-tbl-tools>div{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.mf-tbl-tools .mf-tbl-label{gap:8px;padding-inline:3px}
+.mf-tbl-dim{color:var(--ui-muted);white-space:nowrap}
+.mf-tbl-pos{color:var(--fg);white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
+.mf-tbl-btn{
+  display:flex;align-items:center;justify-content:center;gap:4px;height:28px;min-width:28px;padding:0 5px;border:0;border-radius:6px;
+  font:inherit;white-space:nowrap;cursor:pointer;background:transparent;color:var(--fg);transition:background-color .12s,color .12s
+}
+.mf-tbl-btn:hover{background:var(--hover-bg);color:var(--ui-accent)}
+.mf-tbl-btn.active{background:var(--accent-soft);color:var(--ui-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 20%,transparent)}
+.mf-tbl-btn.danger{color:var(--ui-muted)}
+.mf-tbl-btn[aria-disabled=true]{opacity:.55;cursor:default}
+/* Only insertion labels yield to long coordinates. Size their own group,
+   not the entire table, so exposing the labels never adds another row. */
+.mf-tbl-tools:last-child{flex-grow:2}
+.mf-tbl-add{container:add / inline-size;flex:1 0 118px;min-width:118px;max-width:230px}
+.mf-tbl-align span{display:none}
+@container add (width < 230px){.mf-tbl-add span{display:none}}
 .mf-table-wrap:has(>.mf-table-tools){display:flex;flex-direction:column}
 .mf-table-wrap>.mf-table-tools{order:-1;position:sticky;left:0}
 .mf-table-tools-ghost{visibility:hidden;pointer-events:none}
 .mf-table-tools-float.at-bottom{anchor-name:--table-tools}
 #editor-wrap:has(#table-tools-float.at-bottom:not(.hidden)) + #toast{bottom:calc(anchor(--table-tools top,44px) + 8px)}
 .mf-table-tools-float{position:absolute;top:8px;z-index:25;background:color-mix(in srgb,var(--panel) 94%,var(--bg));backdrop-filter:blur(12px);border:var(--ui-border);border-radius:var(--radius);box-shadow:var(--shadow)}
-.mf-tbl-dim{color:var(--muted);font-family:var(--mono-font);font-size:11px;padding:0 4px;white-space:nowrap}
-.mf-tbl-pos{white-space:nowrap;font-size:12px;color:var(--fg);font-variant-numeric:tabular-nums}
-.mf-table-tools button{white-space:nowrap}
-.mf-table-tools button[aria-disabled="true"]{opacity:.55;cursor:default}
-.mf-tbl-sep{width:1px;height:13px;background:var(--border);margin:0 3px}
-.mf-tbl-btn{border:1px solid transparent;background:transparent;color:var(--fg);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;transition:background-color .12s,color .12s,border-color .12s}
-.mf-tbl-btn:hover{background:var(--hover-bg);color:var(--accent)}
-.mf-tbl-btn.active{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 28%,transparent);font-weight:600}
-.mf-tbl-btn.danger:hover{background:rgba(207,34,46,.1);color:#cf222e}
 
 /* ---------- code blocks & interactive live-highlighted code editor ---------- */
 .mf-code-wrap{position:relative;margin:.75em 0 .85em;border:var(--border-w) var(--border-style) color-mix(in srgb,var(--border) 82%,transparent);border-radius:var(--code-radius);overflow:hidden;background:var(--code-bg)}
@@ -665,10 +679,12 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 .ctx-tbl-head{display:flex;align-items:center;justify-content:space-between}
 .ctx-tbl-dim{font:500 11px var(--system-font);font-variant-numeric:tabular-nums;letter-spacing:0}
 .ctx-tbl-align-row{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:2px 4px 5px}
-.ctx-tbl-chip{height:27px;border:1px solid color-mix(in srgb,var(--border) 82%,transparent);border-radius:6px;background:color-mix(in srgb,var(--bg) 76%,transparent);color:var(--fg);font-family:var(--ui-font);font-size:11.5px;font-weight:540;cursor:pointer;transition:background-color .12s,color .12s,border-color .12s}
+.ctx-tbl-chip{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;border:1px solid color-mix(in srgb,var(--border) 82%,transparent);border-radius:6px;background:color-mix(in srgb,var(--bg) 76%,transparent);color:var(--fg);font-family:var(--ui-font);font-size:11.5px;font-weight:540;cursor:pointer;transition:background-color .12s,color .12s,border-color .12s}
 .ctx-tbl-chip:hover{background:var(--hover-bg);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,var(--border))}
 .ctx-tbl-chip.active{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);font-weight:650}
-.ctx-menu .menu-item.ctx-danger:hover{background:rgba(207,34,46,.1);color:#cf222e}
+.mf-tbl-btn.danger:hover:not([aria-disabled=true]),.ctx-menu .menu-item.ctx-danger:hover:not([aria-disabled=true]){
+  background:rgba(207,34,46,.1);color:color-mix(in srgb,#e3303b 66%,var(--fg))
+}
 
 /* ---------- buttons ---------- */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:1px solid color-mix(in srgb,var(--border) 92%,transparent);background:var(--bg);color:var(--fg);border-radius:8.5px;padding:7px 16px;font-size:12.5px;font-weight:560;cursor:pointer;font-family:var(--ui-font);box-shadow:0 1px 2px rgba(15,23,42,.03);transition:background-color .13s,border-color .13s,color .13s,box-shadow .13s,transform .1s}
