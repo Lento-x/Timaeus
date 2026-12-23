@@ -1198,7 +1198,40 @@ async function runSmoke() {
   const src = await run('(async()=>{const a=window.__app;a.setMode("source");const isSrc=a.sourcePane.cm.hasFocus() && !a.sourcePane.root.classList.contains("hidden");a.setMode("live");const isLive=a.dom.content.innerHTML.indexOf("mf-view")>=0;return {isSrc,isLive};})()');
   rec('source/live toggle', src.isSrc && src.isLive, src);
 
-  const wys = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText(["# 标题","","普通文本 加粗这里。","","> 引用文本","","| A | B |","|---|---|","| 单元格 | 内容 |",""].join(nl),"wysiwyg.md",null);var hi=a.blocks.findIndex(b=>b.type==="heading");var hv=a.virt.nodes.get(hi).querySelector(".mf-view");var before={size:getComputedStyle(hv).fontSize,family:getComputedStyle(hv).fontFamily};a.editor.enter(hi);var after={size:getComputedStyle(hv).fontSize,family:getComputedStyle(hv).fontFamily};var rich=hv.contentEditable==="true"&&!a.virt.nodes.get(hi).querySelector(".mf-src");a.editor.selectText(hv,"标题");a.action("h2");var heading=a.serialize().indexOf("## 标题")===0;var pi=a.blocks.findIndex(b=>b.type==="paragraph");var count=a.blocks.length;var pv=a.virt.nodes.get(pi).querySelector(".mf-view");a.editor.enter(pi);a.editor.selectText(pv,"加粗这里");a.action("bold");var noAppend=a.blocks.length===count;var text=a.serialize();var bold=text.indexOf("**加粗这里**")>=0;var qi=a.blocks.findIndex(b=>b.type==="quote");var qv=a.virt.nodes.get(qi).querySelector(".mf-view");a.editor.enter(qi);a.editor.selectText(qv,"引用文本");a.action("bold");var quote=a.serialize().indexOf("> **引用文本**")>=0;var ti=a.blocks.findIndex(b=>b.type==="table");var tv=a.virt.nodes.get(ti).querySelector(".mf-view");a.editor.enter(ti);a.editor.selectText(tv,"单元格");a.action("bold");a.editor.selectText(tv,"内容");document.execCommand("insertText",false,"已修改");var tableText=a.serialize();var table=tableText.indexOf("**单元格**")>=0&&tableText.indexOf("已修改")>=0&&tableText.indexOf("| A | B |")>=0;return {rich,before,after,heading,bold,noAppend,quote,table,text,tableText};})()');
+  const wys = await run('(' + (async () => {
+    const app=window.__app, editor=app.editor;
+    const input=['# 标题','','普通文本 加粗这里。','','> 引用文本','','| A | B |','|---|---|','| 单元格 | 内容 |',''].join('\n');
+    await app.openText(input,'wysiwyg.md',null);
+    const index=type=>app.blocks.findIndex(b=>b.type===type);
+    const font=el=>({size:getComputedStyle(el).fontSize,family:getComputedStyle(el).fontFamily});
+    const hi=index('heading'), block=app.virt.nodes.get(hi);
+    const before=font(block.querySelector('.mf-view'));
+    editor.enter(hi);
+    const after=font(editor.activeView());
+    const rich=editor.activeView().contentEditable==='true'&&!block.querySelector('.mf-src');
+    const select=text=>editor.selectText(editor.activeView(),text)&&getSelection().toString()===text;
+    select('标题');
+    app.action('h2');
+    const heading=app.serialize().startsWith('## 标题');
+    const count=app.blocks.length;
+    function boldIn(type,text) {
+      editor.enter(index(type));
+      select(text);
+      app.action('bold');
+    }
+    boldIn('paragraph','加粗这里');
+    const noAppend=app.blocks.length===count, text=app.serialize();
+    const bold=text.includes('**加粗这里**');
+    boldIn('quote','引用文本');
+    const quote=app.serialize().includes('> **引用文本**');
+    boldIn('table','单元格');
+    // Formatting can remount the block. Address the second cell through
+    // the active view and verify where the actual selection landed.
+    const changed=select('内容')&&document.execCommand('insertText',false,'已修改');
+    const tableText=app.serialize();
+    const table=changed&&tableText.endsWith('| A | B |\n|---|---|\n| **单元格** | 已修改 |\n');
+    return {rich,before,after,heading,bold,noAppend,quote,table,text,tableText};
+  }).toString() + ')()');
   rec('ordinary blocks edit in place without font/layout switch', wys.rich && wys.before.size === wys.after.size && wys.before.family === wys.after.family, wys);
   rec('heading toolbar transforms selected block without template append', wys.heading && wys.noAppend, wys);
   rec('selection formatting writes back paragraph and quote Markdown', wys.bold && wys.quote, wys);

@@ -182,6 +182,19 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
         [applied,back,redone].every(s=>selected(s,expected))&&typed.raw===expected.replace('轻舟','中')&&
         [original,cleared].every(s=>selected(s,input)),{applied,typed,back,original,redone,cleared});
     }
+    const cells='| 地点 | 水位 |\r\n| --- | --- |\r\n| 轻舟 | 二尺 |'+tail;
+    await select(cells,'live');
+    await click('.tb-inline [data-act=bold]');
+    await sendKey('Tab');
+    await sendChars('中');
+    const second=await state();
+    await sendKey('Z',['control']);
+    const formatted=await state();
+    await sendKey('Z',['control']);
+    const original=await state();
+    rec('Tab after formatting a table moves typing into the next cell and both undo steps remain separate',
+      second.raw===cells.replace('轻舟 | 二尺','**轻舟** | 二尺中')&&
+      formatted.raw===cells.replace('轻舟','**轻舟**')&&selected(original,cells),{second,formatted,original});
     await select('**一叶**轻舟~~归来~~。'+tail,'live');
     await click('.tb-inline [data-act=strike]');
     const joined=await state();
