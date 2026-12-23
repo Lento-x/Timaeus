@@ -1,0 +1,2645 @@
+{
+  "descriptions": {
+    "coordinates": "CSS px",
+    "box": "x,y,width,height",
+    "colors": "[before,after] arrays of [text,background,ratio]",
+    "drag": "14 steps down, 14 steps back, three cycles. Each cycle also measured at both ends after settling. The test glyph is independent of the reading point."
+  },
+  "tones": {
+    "text": [
+      [
+        "#1b1f27",
+        "#ffffff",
+        16.51
+      ],
+      [
+        "#1b1f27",
+        "#ffffff",
+        16.51
+      ]
+    ],
+    "link": [
+      [
+        "#2f5fd0",
+        "#ffffff",
+        5.72
+      ],
+      [
+        "#3b599e",
+        "#ffffff",
+        6.76
+      ]
+    ],
+    "ref": [
+      [
+        "#2f5fd0",
+        "#ffffff",
+        5.72
+      ],
+      [
+        "#455374",
+        "#ffffff",
+        7.66
+      ]
+    ],
+    "comment": [
+      [
+        "#528971",
+        "#eef3f1",
+        3.62
+      ],
+      [
+        "#30574a",
+        "#f0f3f2",
+        7.27
+      ]
+    ],
+    "marker": [
+      [
+        "#bcc0c9",
+        "#ffffff",
+        1.82
+      ],
+      [
+        "#5a616f",
+        "#ffffff",
+        6.22
+      ]
+    ],
+    "url": [
+      [
+        "#7695e0",
+        "#ffffff",
+        2.94
+      ],
+      [
+        "#3b599e",
+        "#ffffff",
+        6.76
+      ]
+    ],
+    "copy": [
+      [
+        "#828a9b",
+        "#ffffff",
+        3.47
+      ],
+      [
+        "#495161",
+        "#ffffff",
+        7.98
+      ]
+    ],
+    "code": [
+      [
+        "#1b1f27",
+        "#f6f8fb",
+        15.52
+      ],
+      [
+        "#1b1f27",
+        "#eff1f5",
+        14.6
+      ]
+    ],
+    "lang": [
+      [
+        "#667085",
+        "#f1f3f8",
+        4.48
+      ],
+      [
+        "#404756",
+        "#f1f3f8",
+        8.39
+      ]
+    ],
+    "nordHighlight": [
+      [
+        "#eceff4",
+        "#ebcb8b",
+        1.35
+      ],
+      [
+        "#eceff4",
+        "#635638",
+        6.24
+      ]
+    ],
+    "nightFirstFrame": [
+      {
+        "theme": 1.09,
+        "copy": 1.42,
+        "t": 9
+      },
+      {
+        "theme": 8.76,
+        "copy": 7.36,
+        "t": 9
+      }
+    ]
+  },
+  "commands": [
+    {
+      "formatLookups": 71,
+      "distinct": 28,
+      "writesForTenUpdates": 210
+    },
+    {
+      "formatLookups": 28,
+      "distinct": 28,
+      "writesForTenUpdates": 0
+    }
+  ],
+  "selectionTools": [
+    {
+      "selection": [
+        878,
+        164,
+        32,
+        22
+      ],
+      "toolbar": [
+        699,
+        220,
+        403,
+        40
+      ],
+      "text": "轻舟",
+      "reverse": true,
+      "gap": 34
+    },
+    {
+      "selection": [
+        878,
+        164,
+        32,
+        22
+      ],
+      "toolbar": [
+        705,
+        124,
+        377,
+        34
+      ],
+      "text": "轻舟",
+      "reverse": true,
+      "gap": 6
+    }
+  ],
+  "expanded": {
+    "experiments": [
+      {
+        "id": "main-prior",
+        "margin": -5.66,
+        "overflow": 19,
+        "gap": 74
+      },
+      {
+        "id": "main-loose",
+        "margin": 13.57,
+        "overflow": 0,
+        "gap": 65
+      },
+      {
+        "id": "main-available",
+        "margin": 13.57,
+        "overflow": 0,
+        "gap": 65
+      },
+      {
+        "id": "laptop-prior",
+        "margin": -78.77,
+        "overflow": 92,
+        "gap": 82
+      },
+      {
+        "id": "laptop-loose",
+        "margin": -13.18,
+        "overflow": 26,
+        "gap": 49
+      },
+      {
+        "id": "laptop-available",
+        "margin": 13.57,
+        "overflow": 0,
+        "gap": 36
+      }
+    ],
+    "fit": [
+      {
+        "id": "main-available",
+        "margin": 13.57,
+        "overflow": 0,
+        "gap": 82
+      },
+      {
+        "id": "laptop-available",
+        "margin": 13.57,
+        "overflow": 0,
+        "gap": 36
+      }
+    ]
+  },
+  "resize": {
+    "before2x": [
+      {
+        "mode": "mainlong",
+        "focus": false,
+        "samples": 91,
+        "start": 114.2,
+        "min": 114.2,
+        "max": 776.4,
+        "returnY": [
+          544.2,
+          547.2,
+          550.2
+        ],
+        "maxReturnDelta": 436
+      },
+      {
+        "mode": "mainlong",
+        "focus": true,
+        "samples": 91,
+        "start": 81.2,
+        "min": 81.2,
+        "max": 90.2,
+        "returnY": [
+          84.2,
+          87.2,
+          90.2
+        ],
+        "maxReturnDelta": 9,
+        "selected": true
+      },
+      {
+        "mode": "normal",
+        "focus": false,
+        "samples": 91,
+        "start": 112,
+        "min": 112,
+        "max": 125.5,
+        "returnY": [
+          116.5,
+          121,
+          125.5
+        ],
+        "maxReturnDelta": 13.5
+      },
+      {
+        "mode": "normal",
+        "focus": true,
+        "samples": 91,
+        "start": 81,
+        "min": 81,
+        "max": 94.5,
+        "returnY": [
+          85.5,
+          90,
+          94.5
+        ],
+        "maxReturnDelta": 13.5,
+        "selected": true
+      },
+      {
+        "mode": "long",
+        "focus": false,
+        "samples": 91,
+        "start": 112.4,
+        "min": 111.8,
+        "max": 126.9,
+        "returnY": [
+          117.9,
+          122.9,
+          126.9
+        ],
+        "maxReturnDelta": 14.5
+      },
+      {
+        "mode": "long",
+        "focus": true,
+        "samples": 91,
+        "start": 81.4,
+        "min": 80.8,
+        "max": 121.2,
+        "returnY": [
+          86.9,
+          91.9,
+          97.4
+        ],
+        "maxReturnDelta": 16,
+        "selected": true
+      }
+    ],
+    "final2x": [
+      {
+        "mode": "mainlong",
+        "focus": false,
+        "samples": 91,
+        "start": 114.2,
+        "min": 85.9,
+        "max": 114.7,
+        "returnY": [
+          114.2,
+          114.2,
+          114.2
+        ],
+        "maxReturnDelta": 0
+      },
+      {
+        "mode": "mainlong",
+        "focus": true,
+        "samples": 91,
+        "start": 81.2,
+        "min": 81.2,
+        "max": 81.7,
+        "returnY": [
+          81.2,
+          81.2,
+          81.2
+        ],
+        "maxReturnDelta": 0,
+        "selected": true
+      },
+      {
+        "mode": "normal",
+        "focus": false,
+        "samples": 91,
+        "start": 112,
+        "min": 83.9,
+        "max": 112.5,
+        "returnY": [
+          112,
+          112,
+          112
+        ],
+        "maxReturnDelta": 0
+      },
+      {
+        "mode": "normal",
+        "focus": true,
+        "samples": 91,
+        "start": 81,
+        "min": 81,
+        "max": 81.5,
+        "returnY": [
+          81,
+          81,
+          81
+        ],
+        "maxReturnDelta": 0,
+        "selected": true
+      },
+      {
+        "mode": "long",
+        "focus": false,
+        "samples": 91,
+        "start": 112.4,
+        "min": 111.9,
+        "max": 141.2,
+        "returnY": [
+          112.9,
+          112.9,
+          112.9
+        ],
+        "maxReturnDelta": 0.5
+      },
+      {
+        "mode": "long",
+        "focus": true,
+        "samples": 91,
+        "start": 81.4,
+        "min": 80.9,
+        "max": 82,
+        "returnY": [
+          81.9,
+          81.9,
+          81.9
+        ],
+        "maxReturnDelta": 0.5,
+        "selected": true
+      }
+    ],
+    "final1x": [
+      {
+        "mode": "mainlong",
+        "focus": false,
+        "samples": 91,
+        "start": 114.2,
+        "min": 85.7,
+        "max": 115,
+        "returnY": [
+          114.2,
+          114.2,
+          114.2
+        ],
+        "maxReturnDelta": 0
+      },
+      {
+        "mode": "mainlong",
+        "focus": true,
+        "samples": 91,
+        "start": 81.2,
+        "min": 81.2,
+        "max": 82,
+        "returnY": [
+          81.2,
+          81.2,
+          81.2
+        ],
+        "maxReturnDelta": 0,
+        "selected": true
+      },
+      {
+        "mode": "normal",
+        "focus": false,
+        "samples": 91,
+        "start": 112.8,
+        "min": 85.1,
+        "max": 113.8,
+        "returnY": [
+          112.8,
+          112.8,
+          112.8
+        ],
+        "maxReturnDelta": 0
+      },
+      {
+        "mode": "normal",
+        "focus": true,
+        "samples": 91,
+        "start": 81.8,
+        "min": 81.8,
+        "max": 82.8,
+        "returnY": [
+          81.8,
+          81.8,
+          81.8
+        ],
+        "maxReturnDelta": 0,
+        "selected": true
+      },
+      {
+        "mode": "long",
+        "focus": false,
+        "samples": 91,
+        "start": 112.2,
+        "min": 111.7,
+        "max": 141.5,
+        "returnY": [
+          113.2,
+          113.2,
+          113.2
+        ],
+        "maxReturnDelta": 1
+      },
+      {
+        "mode": "long",
+        "focus": true,
+        "samples": 91,
+        "start": 81.2,
+        "min": 80.7,
+        "max": 82.5,
+        "returnY": [
+          82.2,
+          82.2,
+          82.2
+        ],
+        "maxReturnDelta": 1,
+        "selected": true
+      }
+    ]
+  },
+  "end": {
+    "rends1": {
+      "passed": 30,
+      "failed": 0,
+      "compact": [
+        {
+          "name": "small",
+          "visible": true,
+          "end": true,
+          "margin": 13,
+          "nodes": 3,
+          "mainScroll": 0
+        },
+        {
+          "name": "single",
+          "visible": true,
+          "end": true,
+          "margin": 15,
+          "nodes": 3,
+          "mainScroll": 0
+        },
+        {
+          "name": "many",
+          "visible": true,
+          "end": true,
+          "margin": 15,
+          "nodes": 9,
+          "mainScroll": 0
+        },
+        {
+          "name": "big",
+          "visible": true,
+          "end": true,
+          "margin": 15,
+          "nodes": 9,
+          "mainScroll": 0
+        },
+        {
+          "name": "deep",
+          "visible": true,
+          "end": true,
+          "margin": 16,
+          "nodes": 4,
+          "mainScroll": 0
+        },
+        {
+          "name": "plain",
+          "visible": true,
+          "end": true,
+          "margin": 3,
+          "nodes": 3,
+          "mainScroll": 0
+        }
+      ]
+    },
+    "rends2": {
+      "passed": 30,
+      "failed": 0,
+      "compact": [
+        {
+          "name": "small",
+          "visible": true,
+          "end": true,
+          "margin": 13,
+          "nodes": 3,
+          "mainScroll": 0
+        },
+        {
+          "name": "single",
+          "visible": true,
+          "end": true,
+          "margin": 15,
+          "nodes": 3,
+          "mainScroll": 0
+        },
+        {
+          "name": "many",
+          "visible": true,
+          "end": true,
+          "margin": 15,
+          "nodes": 9,
+          "mainScroll": 0
+        },
+        {
+          "name": "big",
+          "visible": true,
+          "end": true,
+          "margin": 15,
+          "nodes": 9,
+          "mainScroll": 0
+        },
+        {
+          "name": "deep",
+          "visible": true,
+          "end": true,
+          "margin": 16,
+          "nodes": 4,
+          "mainScroll": 0
+        },
+        {
+          "name": "plain",
+          "visible": true,
+          "end": true,
+          "margin": 4,
+          "nodes": 3,
+          "mainScroll": 0
+        }
+      ]
+    },
+    "rends3": {
+      "passed": 20,
+      "failed": 0,
+      "compact": [
+        {
+          "name": "regular",
+          "visible": true,
+          "end": true,
+          "margin": 13,
+          "nodes": 3,
+          "mainScroll": 0
+        },
+        {
+          "name": "multi",
+          "visible": true,
+          "end": true,
+          "margin": 13,
+          "nodes": 97,
+          "mainScroll": 0
+        },
+        {
+          "name": "room",
+          "visible": true,
+          "end": true,
+          "margin": 13,
+          "nodes": 3,
+          "mainScroll": 0
+        },
+        {
+          "name": "bounds",
+          "visible": true,
+          "end": true,
+          "margin": 13,
+          "nodes": 3,
+          "mainScroll": 0
+        }
+      ]
+    },
+    "rends4": {
+      "passed": 20,
+      "failed": 0,
+      "compact": [
+        {
+          "name": "regular",
+          "visible": true,
+          "end": true,
+          "margin": 14,
+          "nodes": 3,
+          "mainScroll": 0
+        },
+        {
+          "name": "multi",
+          "visible": true,
+          "end": true,
+          "margin": 13,
+          "nodes": 97,
+          "mainScroll": 0
+        },
+        {
+          "name": "room",
+          "visible": true,
+          "end": true,
+          "margin": 13,
+          "nodes": 3,
+          "mainScroll": 0
+        },
+        {
+          "name": "bounds",
+          "visible": true,
+          "end": true,
+          "margin": 14,
+          "nodes": 3,
+          "mainScroll": 0
+        }
+      ]
+    }
+  },
+  "stories": {
+    "story8": [
+      {
+        "label": "same copy",
+        "ok": true
+      },
+      {
+        "label": "fold nested section",
+        "ok": true
+      },
+      {
+        "label": "jump to table heading",
+        "ok": true
+      },
+      {
+        "label": "workspace lists trial copy",
+        "ok": true
+      },
+      {
+        "label": "heading, outline and file navigation keep bytes",
+        "ok": true
+      },
+      {
+        "label": "jump to actual definition",
+        "ok": true
+      },
+      {
+        "label": "return to precise line",
+        "ok": true
+      },
+      {
+        "label": "footnote hover, jump, return and click keep bytes",
+        "ok": true
+      },
+      {
+        "label": "reverse selection",
+        "ok": true
+      },
+      {
+        "label": "shortcut stays under pointer",
+        "ok": true
+      },
+      {
+        "label": "writing after bold",
+        "ok": true
+      },
+      {
+        "label": "undo typed text",
+        "ok": true
+      },
+      {
+        "label": "undo formatting",
+        "ok": true
+      },
+      {
+        "label": "original reverse selection restored",
+        "ok": true
+      },
+      {
+        "label": "reverse in source",
+        "ok": true
+      },
+      {
+        "label": "reverse in rich text",
+        "ok": true
+      },
+      {
+        "label": "writing after source",
+        "ok": true
+      },
+      {
+        "label": "undo source toggle writing",
+        "ok": true
+      },
+      {
+        "label": "settings return to selection",
+        "ok": true
+      },
+      {
+        "label": "writing on panel exit",
+        "ok": true
+      },
+      {
+        "label": "undo panel exit writing",
+        "ok": true
+      },
+      {
+        "label": "trial copy unchanged on disk",
+        "ok": true
+      }
+    ],
+    "blank8": [
+      {
+        "label": "can write the first phrase immediately",
+        "ok": true
+      },
+      {
+        "label": "undo direct text in order",
+        "ok": true
+      },
+      {
+        "label": "write after undo",
+        "ok": true
+      },
+      {
+        "label": "undo single character",
+        "ok": true
+      },
+      {
+        "label": "trial copy unchanged on disk",
+        "ok": true
+      }
+    ],
+    "rows8": [
+      {
+        "label": "table stays put",
+        "ok": true
+      },
+      {
+        "label": "fourth column of inserted row",
+        "ok": true
+      },
+      {
+        "label": "undo row text",
+        "ok": true
+      },
+      {
+        "label": "undo row",
+        "ok": true
+      },
+      {
+        "label": "typing in new column",
+        "ok": true
+      },
+      {
+        "label": "undo column",
+        "ok": true
+      },
+      {
+        "label": "Tab goes to next row",
+        "ok": true
+      },
+      {
+        "label": "undo typing after Tab",
+        "ok": true
+      },
+      {
+        "label": "find second",
+        "ok": true
+      },
+      {
+        "label": "only the table match changed",
+        "ok": true
+      },
+      {
+        "label": "undo single replace",
+        "ok": true
+      },
+      {
+        "label": "trial copy unchanged on disk",
+        "ok": true
+      }
+    ],
+    "math8": [
+      {
+        "label": "immediate input after local image",
+        "ok": true
+      },
+      {
+        "label": "undo near image",
+        "ok": true
+      },
+      {
+        "label": "preserve y on leaving formula",
+        "ok": true
+      },
+      {
+        "label": "single click second code line after formula",
+        "ok": true
+      },
+      {
+        "label": "same clicked letter accepts input",
+        "ok": true
+      },
+      {
+        "label": "revert code and formula",
+        "ok": true
+      },
+      {
+        "label": "after focus and full screen",
+        "ok": true
+      },
+      {
+        "label": "trial copy unchanged on disk",
+        "ok": true
+      }
+    ],
+    "notes6": [
+      {
+        "label": "short key near right edge",
+        "ok": true
+      },
+      {
+        "label": "long text preview",
+        "ok": true
+      },
+      {
+        "label": "opens long note from anchored button",
+        "ok": true
+      },
+      {
+        "label": "fits main screen",
+        "ok": true
+      },
+      {
+        "label": "independent wheel",
+        "ok": true
+      },
+      {
+        "label": "writing keys do not alter the note, editor or page",
+        "ok": true
+      },
+      {
+        "label": "read only",
+        "ok": true
+      },
+      {
+        "label": "reverse preserved",
+        "ok": true
+      },
+      {
+        "label": "中 replaces 纸页",
+        "ok": true
+      },
+      {
+        "label": "undo after reading",
+        "ok": true
+      },
+      {
+        "label": "Ctrl+click pops back to the note",
+        "ok": true
+      },
+      {
+        "label": "close and return",
+        "ok": true
+      },
+      {
+        "label": "trial copy unchanged on disk",
+        "ok": true
+      }
+    ]
+  },
+  "clipboard": {
+    "first": [
+      {
+        "name": "native Paste replaces a cross-block selection (internal Markdown preserves blank lines; external plain text stays strict Level-1)",
+        "detail": {
+          "replaced": "beforeLEFT\n\ncenter\n\nRIGHTafter\n",
+          "replacedPlain": "before\n\n\\## Pasted\n\n\n\n\\*\\*body\\*\\*\n\n\\> End\n\nafter\n",
+          "plainBlocks": [
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "paragraph"
+          ]
+        }
+      }
+    ],
+    "summaries": [
+      {
+        "count": 48,
+        "ok": 48,
+        "readBackBeforeOpening": true
+      },
+      {
+        "count": 48,
+        "ok": 48,
+        "readBackBeforeOpening": false
+      }
+    ],
+    "targeted": 16
+  },
+  "gallery": {
+    "start": [
+      1348,
+      1348,
+      2,
+      "脚注首行 · Timaeus 界面对照"
+    ],
+    "a": {
+      "total": 70,
+      "bad": [],
+      "groups": 14
+    },
+    "b": {
+      "total": 70,
+      "bad": [],
+      "groups": 14
+    },
+    "c": "深色"
+  },
+  "tests": {
+    "corePass": 1374,
+    "nodePass": 192,
+    "package": true,
+    "command": "test",
+    "code": 0,
+    "seconds": 30.605
+  },
+  "smoke": {
+    "pass": 2088,
+    "fail": 0,
+    "seconds": 469.159,
+    "table": [
+      {
+        "name": "table open, fold, reopen and exit keep the cell and manuscript still in paragraph",
+        "frames": 90,
+        "max": 0
+      },
+      {
+        "name": "table open, fold, reopen and exit keep the cell and manuscript still in heading",
+        "frames": 83,
+        "max": 0
+      },
+      {
+        "name": "table open, fold, reopen and exit keep the cell and manuscript still in quotation",
+        "frames": 80,
+        "max": 0
+      },
+      {
+        "name": "table open, fold, reopen and exit keep the cell and manuscript still in list inside quote",
+        "frames": 83,
+        "max": 0
+      },
+      {
+        "name": "table open, fold, reopen and exit keep the cell and manuscript still in small print",
+        "frames": 80,
+        "max": 0
+      },
+      {
+        "name": "table open, fold, reopen and exit keep the cell and manuscript still in small nested",
+        "frames": 80,
+        "max": 0
+      },
+      {
+        "name": "table open, fold, reopen and exit keep the cell and manuscript still in narrow",
+        "frames": 83,
+        "max": 0
+      },
+      {
+        "name": "table open, fold, reopen and exit keep the cell and manuscript still in top",
+        "frames": 77,
+        "max": 0
+      }
+    ],
+    "frames": 656,
+    "samples": [
+      {
+        "name": "native Paste replaces a cross-block selection and preserves internal Markdown blank lines",
+        "ok": true,
+        "detail": {
+          "source": "before\n\n## Pasted\n\n\n\n**body**\n\n> End\n\nafter\n",
+          "edits": 1,
+          "types": [
+            "paragraph",
+            "heading",
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "quote",
+            "paragraph"
+          ],
+          "unreadable": false
+        }
+      },
+      {
+        "name": "native Paste of external plain text keeps the same range literal in one edit",
+        "ok": true,
+        "detail": {
+          "source": "before\n\n\\## Pasted\n\n\n\n\\*\\*body\\*\\*\n\n\\> End\n\nafter\n",
+          "edits": 1,
+          "types": [
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "paragraph"
+          ],
+          "unreadable": false
+        }
+      },
+      {
+        "name": "small print, note references, code and table rows remain legible on every paper",
+        "ok": true,
+        "detail": {
+          "minimum": 4.55,
+          "low": []
+        }
+      },
+      {
+        "name": "fourteen paper samples match actual fonts, ink and paper, with one table perimeter",
+        "ok": true,
+        "detail": {
+          "light": true,
+          "dark": true,
+          "sepia": true,
+          "paper": true,
+          "gazette": true,
+          "newsprint": true,
+          "ivory": true,
+          "blueprint": true,
+          "pastel": true,
+          "folio": true,
+          "nord": true,
+          "night": true,
+          "terminal": true,
+          "ink": true
+        }
+      },
+      {
+        "name": "a short heading leaves a close slot above 轻舟 without hiding the next paragraph",
+        "ok": true,
+        "detail": {
+          "text": "轻舟",
+          "reverse": true,
+          "top": 129,
+          "left": 427,
+          "gap": 6.1484375,
+          "near": true,
+          "clear": true,
+          "x": 447,
+          "y": 146,
+          "raw": "# 水边的刻度\r\n\r\n傍晚到北岸，渡船还没有回来。码头上只拴着一叶轻舟，绳结松松地搁在第三层石阶上。\r\n\r\n外公让我找一道铅笔线。我摸着石栏向下找，才发现线就在手下。\n"
+        }
+      },
+      {
+        "name": "paragraph margins leave the title and neighbouring lines clear, then 中 and undo after 36 characters",
+        "ok": true,
+        "detail": {
+          "position": {
+            "shown": true,
+            "clear": true,
+            "y": [
+              169.1484375,
+              216.1484375,
+              263.1484375
+            ],
+            "bar": [
+              393,
+              129,
+              377,
+              34
+            ]
+          },
+          "typed": "“今夜是头一班，还是中？”我低头核对上月的船期，又去看北岸的水尺。",
+          "restored": "末一班",
+          "reverse": true
+        }
+      },
+      {
+        "name": "paragraph margins leave the title and neighbouring lines clear, then 中 and undo after 138 characters",
+        "ok": true,
+        "detail": {
+          "position": {
+            "shown": true,
+            "clear": true,
+            "y": [
+              259.921875,
+              307.1484375,
+              354.1484375
+            ],
+            "bar": [
+              216,
+              221,
+              377,
+              34
+            ]
+          },
+          "typed": "“今夜是头一班，还是中？”我低头核对上月的船期，又去看北岸的水尺。",
+          "restored": "末一班",
+          "reverse": true
+        }
+      },
+      {
+        "name": "selection tools stay clear of the heading through resize at 740 / 2",
+        "ok": true,
+        "detail": {
+          "bar": [
+            10,
+            178,
+            339,
+            34
+          ],
+          "text": "轻舟",
+          "heading": 126.69921875,
+          "paper": [
+            44,
+            228.5
+          ],
+          "sel": [
+            149.3984375,
+            171.8984375
+          ],
+          "size": 17,
+          "visible": true,
+          "clear": true,
+          "side": false,
+          "below": true
+        }
+      },
+      {
+        "name": "selection tools stay clear of the heading through resize at 1240 / 1",
+        "ok": true,
+        "detail": {
+          "bar": [
+            484,
+            164,
+            377,
+            34
+          ],
+          "text": "轻舟",
+          "heading": 146.6953125,
+          "paper": [
+            44,
+            729
+          ],
+          "sel": [
+            169.1484375,
+            192.1484375
+          ],
+          "size": 17,
+          "visible": true,
+          "clear": true,
+          "side": true,
+          "below": false
+        }
+      },
+      {
+        "name": "an ordinary 120-chapter book has only a viewport of controls and reports the full list size",
+        "ok": true,
+        "detail": {
+          "height": 561,
+          "row": 26,
+          "items": 120,
+          "mounted": 28,
+          "logical": "120"
+        }
+      },
+      {
+        "name": "reopened HTML uses the same type, ink, code colours and table surfaces, with a top-aligned footnote",
+        "ok": true,
+        "detail": {}
+      },
+      {
+        "name": "a nearly full note shows its last line above the footer on first opening",
+        "ok": true,
+        "detail": {
+          "lines": 21,
+          "overflow": 0,
+          "below": 13.953125,
+          "footer": 769.078125,
+          "height": 821
+        }
+      },
+      {
+        "name": "End keeps the final glyph in view through zoom and resize, continuous",
+        "ok": true,
+        "detail": {
+          "last": {
+            "visible": true,
+            "margin": 13.6484375,
+            "count": 3,
+            "reader": 0
+          },
+          "narrow": {
+            "visible": true,
+            "margin": 13.970925331115723,
+            "count": 3,
+            "reader": 0
+          },
+          "back": {
+            "visible": true,
+            "margin": 13.970925331115723,
+            "count": 3,
+            "reader": 0
+          }
+        }
+      },
+      {
+        "name": "End keeps the final glyph in view through zoom and resize, single long paragraph",
+        "ok": true,
+        "detail": {
+          "last": {
+            "visible": true,
+            "margin": 15.828125,
+            "count": 3,
+            "reader": 0
+          },
+          "narrow": {
+            "visible": true,
+            "margin": 16.101845741271973,
+            "count": 3,
+            "reader": 0
+          },
+          "back": {
+            "visible": true,
+            "margin": 16.101845741271973,
+            "count": 3,
+            "reader": 0
+          }
+        }
+      },
+      {
+        "name": "End keeps the final glyph in view through zoom and resize, virtual paragraphs",
+        "ok": true,
+        "detail": {
+          "last": {
+            "visible": true,
+            "margin": 15.828125,
+            "count": 18,
+            "reader": 0
+          },
+          "narrow": {
+            "visible": true,
+            "margin": 16.276955604553223,
+            "count": 9,
+            "reader": 0
+          },
+          "back": {
+            "visible": true,
+            "margin": 16.276955604553223,
+            "count": 9,
+            "reader": 0
+          }
+        }
+      },
+      {
+        "name": "PageUp releases the end across a second resize, continuous",
+        "ok": true,
+        "detail": {
+          "open": true,
+          "focus": true,
+          "top": 1793.7930908203125,
+          "length": 2317,
+          "atEnd": false,
+          "end": "边。回到岸边。回到岸边。回到岸边。回到岸边。这就是最后一行。",
+          "busy": false,
+          "safe": true,
+          "br": 0,
+          "list": 0
+        }
+      },
+      {
+        "name": "PageUp releases the end across a second resize, single long paragraph",
+        "ok": true,
+        "detail": {
+          "open": true,
+          "focus": true,
+          "top": 29842.068359375,
+          "length": 30364,
+          "atEnd": false,
+          "end": "的水尺。岸边的水尺。岸边的水尺。岸边的水尺。这就是最后一行。",
+          "busy": false,
+          "safe": true,
+          "br": 0,
+          "list": 0
+        }
+      },
+      {
+        "name": "PageUp releases the end across a second resize, virtual paragraphs",
+        "ok": true,
+        "detail": {
+          "open": true,
+          "focus": true,
+          "top": 91686.203125,
+          "length": 92209,
+          "atEnd": false,
+          "end": "岸边的水尺。岸边的水尺。岸边的水尺。岸边的水尺。岸边的水尺。",
+          "busy": false,
+          "safe": true,
+          "prologue": "水尺",
+          "br": 0,
+          "list": 0
+        }
+      },
+      {
+        "name": "the selected phrase in a note stays on its line while it rewraps",
+        "ok": true,
+        "detail": {
+          "before": {
+            "y": 80.30172157287598,
+            "reverse": true
+          },
+          "normal": {
+            "y": 80.5390625,
+            "reverse": true
+          },
+          "after": {
+            "y": 80.5390625,
+            "reverse": true
+          }
+        }
+      },
+      {
+        "name": "fractional window zoom keeps the selected line without rounding the scroll position away",
+        "ok": true,
+        "detail": {
+          "old": {
+            "y": 108,
+            "height": 690,
+            "selected": "山重水复",
+            "reverse": true,
+            "clean": true
+          },
+          "enlarged": {
+            "y": 109,
+            "height": 452.273681640625,
+            "selected": "山重水复",
+            "reverse": true,
+            "clean": true
+          },
+          "compact": {
+            "y": 109,
+            "height": 266.7618408203125,
+            "selected": "山重水复",
+            "reverse": true,
+            "clean": true
+          }
+        }
+      },
+      {
+        "name": "a continuous resize cannot drift down a long paragraph after returning to the original width",
+        "ok": true,
+        "detail": {
+          "start": 108,
+          "path": [
+            108,
+            108,
+            108,
+            108,
+            109,
+            109,
+            139,
+            109,
+            109,
+            108,
+            108,
+            108,
+            108,
+            108
+          ]
+        }
+      }
+    ],
+    "window": {
+      "frame": {
+        "pass": 16,
+        "fail": 0,
+        "names": [
+          "native menu is visible only with the system frame",
+          "title, menu and buttons share one safe area at 1350 / 1",
+          "title, menu and buttons share one safe area at 1278 / 1",
+          "title, menu and buttons share one safe area at 1110 / 1.15",
+          "title, menu and buttons share one safe area at 960 / 1",
+          "title, menu and buttons share one safe area at 800 / 1.25",
+          "title, menu and buttons share one safe area at 720 / 1",
+          "title, menu and buttons share one safe area at 720 / 1.5",
+          "title, menu and buttons share one safe area at 720 / 2",
+          "compact menus drill down by keyboard and Escape returns one level at a time",
+          "the caption buttons leave the dialog close target free at 200% #settings",
+          "the caption buttons leave the dialog close target free at 200% #help-modal",
+          "F10, arrows, recent files and dismissal give a reverse nested selection back",
+          "Alt+O in window menu, bold, 中 and two undos",
+          "mouse in window menu, bold, 中 and two undos",
+          "F11 exposes its own exit and the document stays selected on return"
+        ]
+      },
+      "uia": {
+        "pass": 13,
+        "fail": 0,
+        "names": [
+          "app booted",
+          "desktop startup ignores obsolete cached preferences and does not seed the profile",
+          "Paper is persisted after settings acknowledgement",
+          "Paper restores on reload and in a new window",
+          "Dark is persisted after settings acknowledgement",
+          "Remote theme updates preserve the active editor node and draft",
+          "Dark restores on reload and in a new window",
+          "Night restores on the first page without waiting for an import",
+          "desktop preferences do not write a second copy to browser storage",
+          "Windows UI Automation reads find, next and replace on a private manuscript",
+          "Windows exposes the line around the current word, not just a result number",
+          "Windows Value and Invoke change only the second match",
+          "Windows-initiated replace is a single undo"
+        ]
+      }
+    },
+    "book": {
+      "bytes": 1863813,
+      "saved": true,
+      "equal": true,
+      "states": 3
+    }
+  },
+  "bundle": {
+    "commit": "26f31f663c5b38d92bcc8915e7b15e3e58267477",
+    "checked": 83,
+    "version": "3.6.0",
+    "dependencies": {
+      "codemirror": "5.65.21",
+      "katex": "0.16.47",
+      "koffi": "3.5.0",
+      "mermaid": "10.9.8"
+    },
+    "bundle": {
+      "files": 3989,
+      "bytes": 341146160,
+      "sha256": "421063fc992fa667512223fa15e71c775431223ce2857864175b90b3147941b4"
+    },
+    "executable": "fb1e724ed1bbc2f8706b556b54e9cf94b1e79c550d5527c9851290b8f9b34534",
+    "extracted": {
+      "files": 3989,
+      "bytes": 341146160,
+      "sha256": "421063fc992fa667512223fa15e71c775431223ce2857864175b90b3147941b4"
+    },
+    "archive": {
+      "name": "Timaeus-UI-26f31f6-win32-x64.zip",
+      "bytes": 134833409,
+      "sha256": "fb3f97aaeb09a12a57876de93bf1d0af061e3ab9c08e9a90f47647a9ae650097"
+    }
+  },
+  "packageChecks": {
+    "clean": {
+      "app": true,
+      "blocks": 31175,
+      "nodes": 30,
+      "name": "stress-1MB.md",
+      "themes": 14,
+      "katex": true,
+      "mermaid": true,
+      "theme": "light",
+      "matchesFixture": true,
+      "roundTrip": true
+    },
+    "rich": {
+      "app": true,
+      "blocks": 155871,
+      "nodes": 30,
+      "name": "stress-5MB.md",
+      "roundTrip": true
+    },
+    "source": {
+      "openMs": 138,
+      "lines": 240891,
+      "nodes": 47,
+      "changed": true,
+      "restored": true,
+      "roundTrip": true
+    },
+    "steps": 423
+  },
+  "large": {
+    "middle": {
+      "states": 18,
+      "bytes": 20971520,
+      "blocks": 655361
+    },
+    "reach": {
+      "bytes": 20971759,
+      "blocks": 623482,
+      "checks": [
+        {
+          "name": "scroll-bottom",
+          "pass": true
+        },
+        {
+          "name": "find-end",
+          "pass": true
+        },
+        {
+          "name": "jump-first",
+          "pass": true
+        },
+        {
+          "name": "jump-middle",
+          "pass": true
+        },
+        {
+          "name": "jump-last",
+          "pass": true
+        },
+        {
+          "name": "edit-serialize",
+          "pass": true
+        },
+        {
+          "name": "save",
+          "pass": true
+        },
+        {
+          "name": "programmatic-page-change",
+          "pass": true
+        },
+        {
+          "name": "wheel-page-change",
+          "pass": true
+        },
+        {
+          "name": "reopen",
+          "pass": true
+        },
+        {
+          "name": "undo",
+          "pass": true
+        }
+      ]
+    }
+  },
+  "packagedTrial": {
+    "profile": "offline, system graphics defaults, independent APPDATA, LOCALAPPDATA and user-data",
+    "events": "mouse drag via CDP, Input.insertText, Ctrl+Z, repeated after explicit commit",
+    "checks": [
+      {
+        "where": "clean normal window",
+        "pass": true,
+        "info": {
+          "online": false,
+          "visible": "visible",
+          "overlay": true,
+          "size": [
+            1240,
+            840,
+            2
+          ],
+          "theme": "light",
+          "colors": 14,
+          "bar": 34,
+          "toolbar": 41,
+          "source": true
+        }
+      },
+      {
+        "where": "plain lead and no repeated name",
+        "pass": true,
+        "info": {
+          "little": "木尺固定在北岸。初七入夜时，水面正好齐到那道铅笔线。\n量的是石阶上的高度，和河心的水深无关。\n\n展开阅读"
+        }
+      },
+      {
+        "where": "expanded reading",
+        "pass": true,
+        "info": {
+          "body": "木尺固定在北岸。初七入夜时，水面正好齐到那道铅笔线。\n量的是石阶上的高度，和河心的水深无关。\n\n旧簿第二页有两处改笔。第一处记潮水，第二处记船期。\n\n先看石头上的水印，再看尺。",
+          "em": "北岸",
+          "readonly": true,
+          "label": "[水尺]\nCtrl + 单击跳到原文",
+          "hide": true
+        }
+      },
+      {
+        "where": "switch paper without editing",
+        "pass": true,
+        "info": {
+          "theme": "night",
+          "untouched": true
+        }
+      },
+      {
+        "where": "all lines clear on night",
+        "pass": true,
+        "info": {
+          "bar": [
+            558,
+            160,
+            377,
+            34
+          ],
+          "box": [
+            527.53125,
+            244.6953125,
+            48,
+            21.5
+          ],
+          "overlap": [],
+          "reverse": true
+        }
+      },
+      {
+        "where": "reverse selection",
+        "pass": true,
+        "info": {
+          "selected": "末一班"
+        }
+      },
+      {
+        "where": "immediate input on night",
+        "pass": true,
+        "info": {}
+      },
+      {
+        "where": "one undo restores text and selection",
+        "pass": true,
+        "info": {
+          "selected": "末一班",
+          "same": true,
+          "reverse": true,
+          "dirty": false
+        }
+      },
+      {
+        "where": "next input replaces the same range after undo",
+        "pass": true,
+        "info": {}
+      },
+      {
+        "where": "undo after commit also restores direction",
+        "pass": true,
+        "info": {}
+      },
+      {
+        "where": "source file unchanged",
+        "pass": true,
+        "info": {}
+      },
+      {
+        "where": "independent profile",
+        "pass": true,
+        "info": {}
+      }
+    ],
+    "positions": {
+      "selected": {
+        "selected": "末一班",
+        "anchor": 13,
+        "focus": 10,
+        "index": 4,
+        "dirty": false
+      },
+      "insert": {
+        "selected": "",
+        "anchor": 11,
+        "focus": 11,
+        "index": 4,
+        "dirty": true
+      },
+      "readDraft": {
+        "selected": "",
+        "anchor": 11,
+        "focus": 11,
+        "index": 4,
+        "dirty": true
+      },
+      "after": {
+        "selected": "末一班",
+        "anchor": 13,
+        "focus": 10,
+        "index": 4,
+        "dirty": false
+      },
+      "after500": {
+        "selected": "末一班",
+        "anchor": 13,
+        "focus": 10,
+        "index": 4,
+        "dirty": false
+      },
+      "second": {
+        "selected": "",
+        "anchor": 11,
+        "focus": 11,
+        "index": 4,
+        "dirty": true
+      },
+      "committed": {
+        "selected": "",
+        "anchor": 4,
+        "focus": 4,
+        "index": -1,
+        "dirty": true
+      },
+      "afterCommitUndo": {
+        "selected": "末一班",
+        "anchor": 13,
+        "focus": 10,
+        "index": 4,
+        "dirty": false
+      }
+    }
+  },
+  "neighbours": {
+    "description": "For each of 11 layouts, overlap with a neighbouring text rectangle above, the selection and a neighbouring rectangle below. CSS pixels. Keystrokes checked separately.",
+    "paths": {
+      "baseline": "2x",
+      "final2x": "2x",
+      "final1x": "1x"
+    },
+    "baseline": {
+      "layouts": 11,
+      "obstructed": [
+        "note",
+        "day",
+        "plain",
+        "top",
+        "narrow",
+        "multi",
+        "break",
+        "bottom",
+        "wide",
+        "zoom"
+      ],
+      "typedAndUndone": 11,
+      "rectangles": {
+        "note": {
+          "bar": [
+            363,
+            145,
+            377,
+            34
+          ],
+          "selection": [
+            527.5,
+            213.7,
+            48,
+            21.5
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        },
+        "day": {
+          "bar": [
+            363,
+            140,
+            377,
+            34
+          ],
+          "selection": [
+            527.5,
+            208.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        },
+        "plain": {
+          "bar": [
+            231,
+            140,
+            377,
+            34
+          ],
+          "selection": [
+            395.5,
+            208.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        },
+        "top": {
+          "bar": [
+            231,
+            71,
+            377,
+            34
+          ],
+          "selection": [
+            400,
+            139.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        },
+        "narrow": {
+          "bar": [
+            39,
+            120,
+            377,
+            34
+          ],
+          "selection": [
+            198.5,
+            188.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        },
+        "multi": {
+          "bar": [
+            231,
+            197,
+            377,
+            34
+          ],
+          "selection": [
+            395.5,
+            265.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        },
+        "inside": {
+          "bar": [
+            145,
+            225,
+            377,
+            34
+          ],
+          "selection": [
+            309.5,
+            293.6,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "break": {
+          "bar": [
+            216,
+            140,
+            377,
+            34
+          ],
+          "selection": [
+            380.5,
+            208.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        },
+        "bottom": {
+          "bar": [
+            216,
+            128,
+            377,
+            34
+          ],
+          "selection": [
+            395.5,
+            196.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        },
+        "wide": {
+          "bar": [
+            511,
+            140,
+            377,
+            34
+          ],
+          "selection": [
+            675.5,
+            208.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        },
+        "zoom": {
+          "bar": [
+            14,
+            120,
+            376.6,
+            33.6
+          ],
+          "selection": [
+            178,
+            188.8,
+            48,
+            21.2
+          ],
+          "hit": [
+            true,
+            false,
+            false
+          ]
+        }
+      }
+    },
+    "final2x": {
+      "layouts": 11,
+      "obstructed": [],
+      "typedAndUndone": 11,
+      "rectangles": {
+        "note": {
+          "bar": [
+            558,
+            129,
+            377,
+            34
+          ],
+          "selection": [
+            527.5,
+            213.7,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "day": {
+          "bar": [
+            542,
+            124,
+            377,
+            34
+          ],
+          "selection": [
+            527.5,
+            208.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "plain": {
+          "bar": [
+            410,
+            124,
+            377,
+            34
+          ],
+          "selection": [
+            395.5,
+            208.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "top": {
+          "bar": [
+            236,
+            55,
+            377,
+            34
+          ],
+          "selection": [
+            400,
+            139.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "narrow": {
+          "bar": [
+            213,
+            104,
+            377,
+            34
+          ],
+          "selection": [
+            198.5,
+            188.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "multi": {
+          "bar": [
+            231,
+            183,
+            377,
+            34
+          ],
+          "selection": [
+            395.5,
+            265.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "inside": {
+          "bar": [
+            145,
+            230,
+            377,
+            34
+          ],
+          "selection": [
+            309.5,
+            293.6,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "break": {
+          "bar": [
+            395,
+            124,
+            377,
+            34
+          ],
+          "selection": [
+            380.5,
+            208.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "bottom": {
+          "bar": [
+            231,
+            114,
+            377,
+            34
+          ],
+          "selection": [
+            395.5,
+            196.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "wide": {
+          "bar": [
+            690,
+            124,
+            377,
+            34
+          ],
+          "selection": [
+            675.5,
+            208.2,
+            48,
+            21.5
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "zoom": {
+          "bar": [
+            192,
+            105,
+            376.6,
+            33.6
+          ],
+          "selection": [
+            178,
+            188.8,
+            48,
+            21.2
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        }
+      }
+    },
+    "final1x": {
+      "layouts": 11,
+      "obstructed": [],
+      "typedAndUndone": 11,
+      "rectangles": {
+        "note": {
+          "bar": [
+            558,
+            128,
+            377,
+            34
+          ],
+          "selection": [
+            527.5,
+            213.2,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "day": {
+          "bar": [
+            542,
+            124,
+            377,
+            34
+          ],
+          "selection": [
+            527.5,
+            208.2,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "plain": {
+          "bar": [
+            410,
+            124,
+            377,
+            34
+          ],
+          "selection": [
+            395.5,
+            208.2,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "top": {
+          "bar": [
+            236,
+            55,
+            377,
+            34
+          ],
+          "selection": [
+            400,
+            139.2,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "narrow": {
+          "bar": [
+            213,
+            104,
+            377,
+            34
+          ],
+          "selection": [
+            198.5,
+            188.2,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "multi": {
+          "bar": [
+            231,
+            183,
+            377,
+            34
+          ],
+          "selection": [
+            395.5,
+            265.2,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "inside": {
+          "bar": [
+            145,
+            230,
+            377,
+            34
+          ],
+          "selection": [
+            309.5,
+            293.6,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "break": {
+          "bar": [
+            395,
+            124,
+            377,
+            34
+          ],
+          "selection": [
+            380.5,
+            208.2,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "bottom": {
+          "bar": [
+            231,
+            114,
+            377,
+            34
+          ],
+          "selection": [
+            395.5,
+            196.2,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "wide": {
+          "bar": [
+            690,
+            124,
+            377,
+            34
+          ],
+          "selection": [
+            675.5,
+            208.2,
+            48,
+            21
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        },
+        "zoom": {
+          "bar": [
+            192,
+            104,
+            376.6,
+            33.6
+          ],
+          "selection": [
+            178,
+            188.4,
+            48,
+            21.6
+          ],
+          "hit": [
+            false,
+            false,
+            false
+          ]
+        }
+      }
+    }
+  },
+  "longNote": {
+    "label": "13,200 bold paragraphs after opening and hovering, from readNote to second animation frame",
+    "timings": [
+      {
+        "version": "before",
+        "pixelRatio": 1,
+        "ms": 1973,
+        "elements": 26402
+      },
+      {
+        "version": "virtual",
+        "pixelRatio": 1,
+        "ms": 22,
+        "elements": 50
+      },
+      {
+        "version": "virtual",
+        "pixelRatio": 2,
+        "ms": 35,
+        "elements": 59
+      },
+      {
+        "version": "virtual",
+        "pixelRatio": 1,
+        "ms": 24,
+        "elements": 59
+      }
+    ]
+  },
+  "formula": {
+    "math-change": [
+      44,
+      44,
+      "\\Delta h = h_{\\mathrm{晚}} - h_{\\mathrm{午}}+1"
+    ],
+    "code": [
+      45,
+      45,
+      "const readings = [62, 65, 65]\nconst change = readings.at(-1) - readings[0]\nconsole.log(cha"
+    ],
+    "typing": [
+      46,
+      46,
+      "const readings = [62, 65, 65]\nconst change = 中readings.at(-1) - readings[0]\nconsole.log(ch"
+    ],
+    "undo-code": [
+      45,
+      45,
+      "const readings = [62, 65, 65]\nconst change = readings.at(-1) - readings[0]\nconsole.log(cha"
+    ],
+    "undo-formula": [
+      42,
+      42,
+      "\\Delta h = h_{\\mathrm{晚}} - h_{\\mathrm{午}}"
+    ]
+  },
+  "bench": {
+    "scope": "Maximum over positions and operations of 9-sample p95, milliseconds. Frame is time to second requestAnimationFrame. Durations are not additive.",
+    "machine": {
+      "platform": "win32",
+      "release": "10.0.26300",
+      "arch": "x64",
+      "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+      "electron": "33.4.11",
+      "window": {
+        "width": 1240,
+        "height": 840,
+        "visible": true,
+        "zoomFactor": 1
+      },
+      "mode": "live",
+      "theme": "light",
+      "sidebar": "open",
+      "viewport": {
+        "width": 1227,
+        "height": 805,
+        "devicePixelRatio": 2
+      },
+      "warmups": 1,
+      "samples": 9,
+      "lookup": "walk",
+      "profile": false,
+      "trace": false
+    },
+    "displayFrequency": 120,
+    "scaleFactor": 2,
+    "runs": [
+      [
+        {
+          "targetMiB": 5,
+          "bytes": 5242900,
+          "blockCount": 155871,
+          "headings": 14170,
+          "mountedHeadings": 32,
+          "samples": 81,
+          "ms": {
+            "modelMs": 0.9,
+            "viewportMs": 6.1,
+            "frameMs": 25,
+            "serializeMs": 5
+          },
+          "worstFrame": "start/charEdit"
+        },
+        {
+          "targetMiB": 20,
+          "bytes": 20971600,
+          "blockCount": 623481,
+          "headings": 56680,
+          "mountedHeadings": 32,
+          "samples": 81,
+          "ms": {
+            "modelMs": 1.6,
+            "viewportMs": 6.5,
+            "frameMs": 16.9,
+            "serializeMs": 19
+          },
+          "worstFrame": "middle/backspaceMerge"
+        }
+      ],
+      [
+        {
+          "targetMiB": 5,
+          "bytes": 5242900,
+          "blockCount": 155871,
+          "headings": 14170,
+          "mountedHeadings": 32,
+          "samples": 81,
+          "ms": {
+            "modelMs": 1.2,
+            "viewportMs": 5.7,
+            "frameMs": 16.9,
+            "serializeMs": 4.7
+          },
+          "worstFrame": "start/charEdit"
+        },
+        {
+          "targetMiB": 20,
+          "bytes": 20971600,
+          "blockCount": 623481,
+          "headings": 56680,
+          "mountedHeadings": 32,
+          "samples": 81,
+          "ms": {
+            "modelMs": 1.4,
+            "viewportMs": 5.2,
+            "frameMs": 16.8,
+            "serializeMs": 16.1
+          },
+          "worstFrame": "start/backspaceMerge"
+        }
+      ],
+      [
+        {
+          "targetMiB": 5,
+          "bytes": 5242900,
+          "blockCount": 155871,
+          "headings": 14170,
+          "mountedHeadings": 32,
+          "samples": 81,
+          "ms": {
+            "modelMs": 1,
+            "viewportMs": 5.7,
+            "frameMs": 17.7,
+            "serializeMs": 5.4
+          },
+          "worstFrame": "end/enterSplit"
+        },
+        {
+          "targetMiB": 20,
+          "bytes": 20971600,
+          "blockCount": 623481,
+          "headings": 56680,
+          "mountedHeadings": 32,
+          "samples": 81,
+          "ms": {
+            "modelMs": 1.7,
+            "viewportMs": 5.3,
+            "frameMs": 17.5,
+            "serializeMs": 17.3
+          },
+          "worstFrame": "start/charEdit"
+        }
+      ]
+    ]
+  }
+}
