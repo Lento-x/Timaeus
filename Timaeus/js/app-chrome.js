@@ -1835,6 +1835,26 @@
   App.prototype.aboutLarge = function () { this.toast('虚拟化渲染：仅渲染可视区块（约40个节点）；Fenwick 树增量管理高度；编辑只重排当前区块。'); };
 
 
+  // Horizontal movement follows reading order. Vertical movement follows
+  // rendered rows, including a short last row or a change of column count.
+  function adjacentButton(items, current, key) {
+    const index = items.indexOf(current);
+    if (index < 0) return;
+    if (key === 'Home') return items[0];
+    if (key === 'End') return items.at(-1);
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      const rows = Object.values(Object.groupBy(items, item => item.offsetTop));
+      const row = rows.findIndex(line => line.includes(current));
+      const column = rows[row].indexOf(current);
+      const step = key === 'ArrowDown' ? 1 : -1;
+      const next = rows[(row + step + rows.length) % rows.length];
+      return next[Math.min(column, next.length - 1)];
+    }
+    const rtl = getComputedStyle(current).direction === 'rtl';
+    const forward = (key === 'ArrowRight') !== rtl;
+    return items[(index + (forward ? 1 : -1) + items.length) % items.length];
+  }
+
   App.prototype.bindToolbar = function () {
     var self = this;
     document.addEventListener('mousedown', function (e) {
@@ -1887,21 +1907,19 @@
       if (down) showTools(true);
       const items = buttons.filter(b => !b.disabled && b.offsetParent !== null);
       if (expanded()) items.sort((a,b) => a.offsetTop-b.offsetTop);
-      const cur = items.indexOf(e.target);
-      if (cur < 0) return;
+      const next = down ? items.find(b => b.offsetTop > more.offsetTop) : adjacentButton(items,e.target,e.key);
       e.preventDefault();
-      const rtl = getComputedStyle(tb).direction === 'rtl';
-      const forward = down || (e.key === 'ArrowRight') !== rtl;
-      const dir = forward ? 1 : -1;
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length-1 : (cur+dir+items.length)%items.length;
-      items[next].focus();
+      next?.focus();
     });
   };
 
   App.prototype.bindMenus = function () {
     var self = this;
     global.addEventListener('resize', function () {
-      if (self.openMenu) self.positionMenu();
+      if (!self.openMenu) return;
+      self.positionMenu();
+      const active = document.activeElement;
+      if (byId(self.openMenu).contains(active)) active.scrollIntoView({block:'nearest'});
     });
     global.addEventListener('keydown', function (e) {
       // A pointer can open a menu without taking focus from a live draft or CodeMirror.
@@ -1916,19 +1934,14 @@
       if (trigger && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         e.preventDefault(); self.toggleMenu(trigger.getAttribute('aria-controls'), true); return;
       }
-      var menu = e.target.closest && e.target.closest('.dropdown'); if (!menu) return;
-      var items = Array.prototype.filter.call(menu.querySelectorAll('button:not(:disabled)'), function (b) {
-        return menu.id === 'theme-menu' ? b.getClientRects().length : b.offsetParent !== null;
-      });
-      var pos = items.indexOf(document.activeElement);
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
-        e.preventDefault();
-        if (!items.length) return;
-        var next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (pos + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-        items[next].focus();
-      } else if (e.key === 'Tab') {
-        self.closeMenus(true);
-      }
+      const menu = e.target.closest?.('.dropdown');
+      if (!menu) return;
+      if (e.key === 'Tab') return self.closeMenus(true);
+      if (!['ArrowDown','ArrowUp','Home','End'].includes(e.key) &&
+          !(menu.id === 'theme-menu' && ['ArrowLeft','ArrowRight'].includes(e.key))) return;
+      const items = Array.from(menu.querySelectorAll('button:enabled')).filter(b => b.getClientRects().length);
+      e.preventDefault();
+      adjacentButton(items,document.activeElement,e.key)?.focus();
     });
     document.addEventListener('click', function (e) {
       var trigger = e.target.closest('#toolbar [aria-haspopup="menu"]:not([data-act])');
@@ -1990,7 +2003,7 @@
     const menu = byId(this.openMenu);
     const trigger = this.menuTrigger?.getClientRects().length ? this.menuTrigger : byId('btn-tools');
     const anchor = trigger.getClientRects().length ? trigger.getBoundingClientRect() : null;
-    const margin = 10, gap = 7, width = menu.offsetWidth;
+    const margin = 10, gap = 10, width = menu.offsetWidth;
     const left = !anchor ? (global.innerWidth - width) / 2 :
       trigger.closest('.tb-view') ? anchor.right - width : anchor.left;
     var top = anchor ? Math.min(anchor.bottom + gap, global.innerHeight - margin) : margin;

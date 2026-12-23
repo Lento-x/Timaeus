@@ -19,6 +19,38 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
   await resize(1240,760);
   const initial=await call(()=>__app.settings.theme);
   try {
+    await call(()=>__app.dom.btnTheme.focus());
+    await sendKey('Down');
+    for(const dims of [[1240,760],[740,640,2]]){
+      await resize(...dims);
+      const at=()=>call(()=>{
+        const el=document.activeElement,r=el.getBoundingClientRect();
+        const m=document.getElementById('theme-menu').getBoundingClientRect();
+        return {id:el.dataset.themeValue,x:el.offsetLeft,y:el.offsetTop,
+          visible:r.top>=m.top&&r.bottom<=m.bottom+1&&r.left>=m.left&&r.right<=m.right+1&&m.bottom<=innerHeight+1};
+      });
+      const resized=await at();
+      await sendKey('Home');
+      const first=await at();
+      await sendKey('Right');
+      const right=await at();
+      await sendKey('Down');
+      const below=await at();
+      await sendKey('Up');
+      const back=await at();
+      await sendKey('Left');
+      const home=await at();
+      await sendKey('End');
+      const end=await at();
+      rec('theme arrows follow the visible grid, keeping focus on resize at '+dims,
+        [resized,first,right,below,back,home,end].every(p=>p.id&&p.visible)&&
+        first.id==='light'&&right.id==='dark'&&below.y>right.y&&below.x===right.x&&
+        back.id===right.id&&home.id===first.id,{resized,first,right,below,back,home,end});
+    }
+    await sendKey('Escape');
+    rec('keyboard theme picker returns to the toolbar after resize',
+      await call(()=>!__app.openMenu&&document.activeElement===__app.dom.btnTheme));
+    await resize(1240,760);
     for(const mode of ['live','source']){
       for(const button of ['block-format','insert','export','theme','theme-change']){
         await call(async(raw,mode)=>{

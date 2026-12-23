@@ -1467,12 +1467,17 @@ async function runSmoke() {
       bounds.top >= 0 && bounds.bottom <= innerHeight + 1;
     press('Home');
     const home = document.activeElement === light;
-    press('ArrowDown');
+    press('ArrowRight');
     const next = document.activeElement === item('dark');
+    press('ArrowDown');
+    const below = document.activeElement.offsetTop > item('dark').offsetTop &&
+      document.activeElement.offsetLeft === item('dark').offsetLeft;
+    press('ArrowUp');
+    const above = document.activeElement === item('dark');
     press('Escape');
     const returned = document.activeElement === trigger && menu.classList.contains('hidden') &&
       trigger.getAttribute('aria-expanded') === 'false';
-    return { focus, naming, preview, positioned, home, next, returned };
+    return { focus, naming, preview, positioned, home, next, below, above, returned };
   }).toString() + ')()');
   rec('theme menu focuses the current theme and shows accurate named swatches and keyboard navigation',
     Object.values(themePicker).every(Boolean), themePicker);
