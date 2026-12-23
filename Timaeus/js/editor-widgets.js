@@ -30,7 +30,7 @@
   }
   function menuButton([act,short,title,key]) {
     const ref = 'type="button" data-act="tbl:'+act+'" data-ctx-tbl="'+act+'"';
-    if (act.startsWith('align')) return '<button '+ref+' class="ctx-tbl-chip" title="'+title+'">'+icon(act)+short+'</button>';
+    if (act.startsWith('align')) return '<button '+ref+' class="ctx-tbl-chip" role="menuitemradio" title="'+title+'">'+icon(act)+short+'</button>';
     const danger = act.endsWith('Del');
     return '<button '+ref+' class="menu-item'+(danger ? ' ctx-danger' : '')+'">'+(danger ? '' : icon(act))+
       '<span>'+title+'</span>'+(key ? '<kbd>'+key+'</kbd>' : '')+'</button>';
@@ -115,7 +115,8 @@
       if (act.startsWith('align')) {
         const pressed = act.slice(5).toLowerCase() === align;
         button.classList.toggle('active',pressed);
-        if (button.ariaPressed !== String(pressed)) button.ariaPressed = String(pressed);
+        const state = button.dataset.ctxTbl ? 'ariaChecked' : 'ariaPressed';
+        if (button[state] !== String(pressed)) button[state] = String(pressed);
       } else if (act === 'rowDel' || act === 'colDel') {
         const row = act === 'rowDel', allRows = !headerOnly && !firstRow && lastRow === rows-1;
         const what = row ? '第 '+span(firstRow,lastRow)+' 行' : whole ? '整表' : '第 '+span(firstCol,lastCol)+' 列';

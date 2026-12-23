@@ -22,6 +22,7 @@
         { label: '新建文档', keys: ['Ctrl', 'N'] },
         { label: '新建独立窗口', keys: ['Ctrl', 'Shift', 'N'] },
         { label: '切换文档窗口', keys: ['Ctrl', 'F6'], altKeys: ['Ctrl', 'Shift', 'F6'] },
+        { label: '在正文与顶部工具栏之间切换', keys: ['F6'], note: '显示工具栏时可用。左右键选命令，下键展开菜单。Esc 逐层退出，F6 返回文稿。' },
         { label: '打开文件（可多选，分窗口打开）', keys: ['Ctrl', 'O'] },
         { label: '打开文件夹工作区', keys: ['Ctrl', 'Shift', 'O'] },
         { label: '保存当前文档', keys: ['Ctrl', 'S'] },
@@ -206,6 +207,7 @@
 
   // Return an explicit handoff to the current editing surface or the reader.
   App.prototype.focusDocument = function () {
+    if (this.dom.welcome.offsetHeight) return this.dom.welcome.querySelector('.primary').focus();
     if (this.mode === 'source') return this.sourcePane.cm.focus();
     const block = this.virt.getMountedElement(this.editor.editing);
     const field = this.editor.rawHistoryInput(block) || block?.querySelector('.mf-view');
@@ -2013,12 +2015,14 @@
       }
     });
     tb.addEventListener('keydown', e => {
-      if (e.isComposing || !buttons.includes(e.target)) return;
-      if (e.key === 'Escape' && !self.openMenu && expanded() && more.getClientRects().length) {
+      if (e.isComposing || e.keyCode === 229 || !buttons.includes(e.target)) return;
+      if (e.key === 'Escape' && !self.openMenu) {
         e.preventDefault();
         e.stopPropagation();
-        more.focus({preventScroll:true});
-        showTools(false);
+        if (expanded() && more.getClientRects().length) {
+          more.focus({preventScroll:true});
+          showTools(false);
+        } else self.focusDocument();
         return;
       }
       const down = e.target === more && e.key === 'ArrowDown';
@@ -2041,7 +2045,7 @@
         item.setAttribute('role','menuitemcheckbox');
         item.setAttribute('aria-checked',item.getAttribute('aria-pressed'));
         item.removeAttribute('aria-pressed');
-      } else item.setAttribute('role','menuitem');
+      } else if (!item.hasAttribute('role')) item.setAttribute('role','menuitem');
     }
     global.addEventListener('resize', function () {
       if (!self.openMenu) return;

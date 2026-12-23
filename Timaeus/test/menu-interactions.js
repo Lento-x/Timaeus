@@ -102,6 +102,33 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
         typed.raw===raw.replace('轻舟','中')&&selected(await state()),{ctx,right,back,typed});
     }
 
+    // Even with the right text highlighted, typing is lost if Escape
+    // leaves focus in the toolbar. Exercise the whole route by key.
+    for(const [kind,text] of [
+      ['live',raw],['source',raw],['nested','> - [x] 夜色中轻舟渐远。  \r\n'],
+      ['table','| 船 | 方位 |\r\n| --- | --- |\r\n| 轻舟 | 南 |\r\n']
+    ]){
+      await select(text,kind);
+      await sendKey('F6');
+      const atStart=await call(()=>document.activeElement===__app.dom.btnOutline);
+      await sendKey('F6');
+      const returned=await state();
+      for (const key of ['F6','End','Left','Down']) await sendKey(key);
+      const menu=await call(()=>document.activeElement.closest('.dropdown')?.id);
+      await sendKey('Escape');
+      const trigger=await call(()=>document.activeElement.id);
+      await sendKey('Escape');
+      const back=await state();
+      await sendChars('中');
+      const typed=await state();
+      await sendKey('Z',['control']);
+      const undo=await state();
+      rec(kind+' F6, toolbar navigation, Escape, immediate 中 and undo return to the reversed range',
+        atStart&&selected(returned,text)&&menu==='export-menu'&&trigger==='btn-export'&&
+        selected(back,text)&&typed.raw===text.replace('轻舟','中')&&selected(undo,text),
+        {atStart,returned,menu,trigger,back,typed,undo});
+    }
+
     // Settings may reparse the document more than once behind the dialog.
     // Its focus stays on the control until Escape, including in source mode.
     for(const mode of ['live','source']){
@@ -250,6 +277,7 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
         const d=__app.dom,m=d.ctxMenu;
         const actions=[...m.querySelectorAll('button')].filter(b=>b.offsetWidth).map(b=>b.dataset.act);
         return {list:!!d.ctxListSection.offsetWidth,cell:d.ctxTableSection.offsetWidth&&m.querySelector('.mf-tbl-pos').textContent,
+          align:[...m.querySelectorAll('[data-ctx-tbl][role=menuitemradio]')].map(b=>b.ariaChecked),
           indent:m.querySelector('[data-act=indent]').ariaDisabled,unique:new Set(actions).size===actions.length};
       });
       if(type==='list'){
@@ -262,7 +290,8 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
       }else{
         await sendKey('Escape');
         rec('keyboard context menu locates the active table cell',
-          !target.list&&target.unique&&/2.*2/.test(target.cell)&&(await state()).raw===nested,target);
+          !target.list&&target.unique&&target.align.join()==='false,false,true'&&
+          /2.*2/.test(target.cell)&&(await state()).raw===nested,target);
       }
     }
   } finally {

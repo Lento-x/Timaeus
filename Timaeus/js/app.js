@@ -612,6 +612,13 @@
               (mod && (/^(f|h|g|o|s|,)$/.test(key) || (e.shiftKey && key === 'l') ||
                 (MF.commands.source.matches(e) && target.matches('.mf-lang-input')))))) return;
       }
+      if (e.key === 'F6' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !self.openMenu &&
+          self.dom.toolbar.offsetHeight && target.closest('#toolbar .tb,#scroller,#source-pane,#welcome')) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (self.dom.toolbar.contains(target)) return self.focusDocument();
+        return self.dom.btnOutline.focus({preventScroll:true});
+      }
       for (var i = 0; i < map.length; i++) {
         if (map[i][0](e)) { if (!map[i][2]) e.preventDefault(); map[i][1](e); return; }
       }
