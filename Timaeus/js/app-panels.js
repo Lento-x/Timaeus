@@ -1,4 +1,4 @@
-/* One return location for preferences and the guide, even when switching
+/* One return location for preferences, the guide and long notes, even when switching
    directly between them. Keep menu and dialog focus on the same contract. */
 (function (global) {
   'use strict';
@@ -43,12 +43,23 @@
   }
   App._internal.markTab = markTab;
 
-  function bindPanel(app,layer,filter,update) {
-    const list = layer.querySelector('[role=tablist]');
-    tabKeys(list);
+  function bindLayer(app,layer) {
     layer.addEventListener('mousedown',e => { if (e.target === layer) e.preventDefault(); });
+    layer.addEventListener('click',e => { if (e.target === layer) app.closePanel(layer); });
+    layer.addEventListener('keydown',e => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Tab') return cycleModalFocus(layer,e);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        app.closePanel(layer);
+      }
+    });
+  }
+
+  function bindPanel(app,layer,filter,update) {
+    tabKeys(layer.querySelector('[role=tablist]'));
     layer.addEventListener('click',e => {
-      if (e.target === layer) return app.closePanel();
       const tab = e.target.closest('[role=tab]');
       if (tab) update(tab);
       if (e.target.closest('.panel-search .tb')) {
@@ -59,13 +70,8 @@
     });
     filter.addEventListener('input',() => update());
     layer.addEventListener('keydown',e => {
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Tab') return cycleModalFocus(layer,e);
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        app.closePanel();
-      } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && e.target !== filter) {
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing &&
+          e.keyCode !== 229 && e.target !== filter) {
         e.preventDefault();
         filter.focus();
         filter.select();
@@ -75,6 +81,7 @@
 
   App.prototype.bindPanels = function () {
     const {settings,helpModal,helpFilter,helpBody,outline} = this.dom;
+    for (const layer of [settings,helpModal,this.dom.noteReader]) bindLayer(this,layer);
     tabKeys(outline.querySelector('[role=tablist]'));
     const list = settings.querySelector('[role=tablist]');
     const horizontal = global.matchMedia('(max-width:640px)');
@@ -93,46 +100,58 @@
     document.addEventListener('focusin',e => {
       const layer = this._panel?.layer;
       if (!layer || this._modalResolve || layer.contains(e.target)) return;
-      layer.querySelector('[role=tab][aria-selected=true]').focus({preventScroll:true});
+      this._panel.focus();
     });
   };
 
-  function openPanel(app,layer) {
-    if (!layer || app._modalResolve) return false;
-    app.closeMenus(true);
-    if (app.finder?.isOpen()) app.closeFind();
-    const previous = app._panel?.previous || app.modalFocus();
-    app._panel?.layer.classList.add('hidden');
-    app._panel = {layer,previous};
+  function dismiss(panel) {
+    panel.layer.classList.add('hidden');
+    panel.layer.inert = false;
+    panel.dispose?.();
+  }
+
+  App.prototype.openPanel = function (layer,focus,dispose) {
+    if (!layer || this._modalResolve) return false;
+    this.closeMenus(true);
+    if (layer !== this.dom.noteReader && this.finder?.isOpen()) this.closeFind();
+    const previous = this._panel?.previous || this.modalFocus();
+    if (this._panel) dismiss(this._panel);
+    this._panel = {layer,previous,focus,dispose};
     byId('app').inert = true;
     layer.classList.remove('hidden');
-    if (layer === app.dom.settings) {
-      app.syncSettingsUI();
-      layer.querySelector('[role=tab][aria-selected=true]').focus();
-      layer.querySelector('.search-current')?.scrollIntoView({block:'nearest'});
-    } else {
-      app.renderHelp();
-      app.dom.helpFilter.focus();
-      app.dom.helpFilter.select();
-    }
-    app.updateChrome();
+    focus();
+    this.updateChrome();
     return true;
-  }
+  };
   App.prototype.closePanel = function (layer = this._panel?.layer) {
     if (!layer || this._panel?.layer !== layer) return false;
-    const {previous} = this._panel;
+    const panel = this._panel;
     this._panel = null;
-    layer.classList.add('hidden');
-    layer.inert = false;
+    dismiss(panel);
     byId('app').inert = false;
     this.updateChrome();
-    this.restoreChromeFocus(previous);
+    this.restoreChromeFocus(panel.previous);
+    this.hideReadingTip?.();
     return true;
   };
   App.prototype.isSettingsOpen = function () { return !!this._panel && this._panel.layer === this.dom.settings; };
-  App.prototype.toggleSettings = function () { return this.closeSettings() || openPanel(this,this.dom.settings); };
+  App.prototype.toggleSettings = function () {
+    const layer = this.dom.settings;
+    if (this.closeSettings()) return true;
+    this.syncSettingsUI();
+    return this.openPanel(layer,() => {
+      layer.querySelector('[role=tab][aria-selected=true]').focus();
+      layer.querySelector('.search-current')?.scrollIntoView({block:'nearest'});
+    });
+  };
   App.prototype.closeSettings = function () { return this.closePanel(this.dom.settings); };
-  App.prototype.openHelp = function () { return openPanel(this,this.dom.helpModal); };
+  App.prototype.openHelp = function () {
+    this.renderHelp();
+    return this.openPanel(this.dom.helpModal,() => {
+      this.dom.helpFilter.focus();
+      this.dom.helpFilter.select();
+    });
+  };
   App.prototype.closeHelp = function () { return this.closePanel(this.dom.helpModal); };
   App.prototype.toggleHelp = function () { return this.closeHelp() || this.openHelp(); };
 

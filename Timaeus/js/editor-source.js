@@ -43,7 +43,7 @@
 
   Editor.prototype.expandRefDef = function (card) {
     if (!card || !card.classList.contains('mf-refdef-data')) return false;
-    if (this.hideCommentTip) this.hideCommentTip();
+    this.ui.hideTip?.();
     card.classList.add('mf-refdef-expanded');
     var chip = card.querySelector(':scope > .mf-refdef-chip');
     if (chip) chip.setAttribute('aria-expanded', 'true');
@@ -54,7 +54,7 @@
 
   Editor.prototype.collapseRefDef = function (card) {
     if (!card || !card.classList.contains('mf-refdef-data')) return false;
-    if (this.hideCommentTip) this.hideCommentTip();
+    this.ui.hideTip?.();
     var idx = this.blockIndexFrom(card);
     if (idx >= 0 && this.editing === idx) {
       if (!this.commit(false)) return false;

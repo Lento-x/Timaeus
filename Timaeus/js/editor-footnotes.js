@@ -22,7 +22,6 @@
       if (legacyId) anchor.textContent = legacyId.textContent;
     }
     anchor.setAttribute('draggable', 'false');
-    if (!anchor.getAttribute('title')) anchor.setAttribute('title', '单击编辑脚注引用 · Ctrl+点击跳转到脚注');
     return anchor;
   };
 
@@ -96,7 +95,6 @@
     a.setAttribute('href', cleanId ? ('#fn-' + cleanId) : '#');
     a.setAttribute('aria-label',cleanId ? '查看脚注 '+cleanId : '脚注编号');
     a.setAttribute('draggable', 'false');
-    a.setAttribute('title', '单击编辑脚注引用 · Ctrl+点击跳转到脚注');
     a.textContent = cleanId || '\u200b';
     sup.appendChild(a);
     return sup;

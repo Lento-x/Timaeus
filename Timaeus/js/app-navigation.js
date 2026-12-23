@@ -123,6 +123,55 @@
 
   MF.headingSlug = text => text.toLowerCase().replace(/\s+/g,'-');
 
+  // Resolve real footnotes through the same container parser as the page.
+  // Do not render a whole quote or create active DOM just to find a note.
+  function nestedNote(li,block,id,opts,depth) {
+    if (block.type === 'footnote' && block.footnoteId === id) return {li,block};
+    if (depth > MF.containers.MAX_DEPTH || !/^(footnote|quote|list)$/.test(block.type)) return;
+    const source = MF.blockLinesT(li,block);
+    for (const item of block.items || [null]) {
+      const part = MF.containers.parse(block,source,opts,item);
+      for (const child of part.blocks) {
+        const hit = nestedNote(part.li,child,id,opts,depth+1);
+        if (hit) return hit;
+      }
+    }
+  }
+
+  // Hover can yield or defer an expensive container to an explicit read.
+  // Navigation commits first. A preview must leave the writer's draft intact.
+  function* noteSteps(app,id,peek = false) {
+    const needle = '[^'+id+']:', opts = app.renderOpts();
+    for (let i = 0; i < app.doc.blockCount(); i++) {
+      if (i && !(i%512)) yield;
+      const block = app.doc.getBlock(i);
+      if (!/^(footnote|quote|list)$/.test(block.type)) continue;
+      const draft = app.editor.editing === i && app.editor.changed;
+      const direct = block.footnoteId === id;
+      const possible = direct || MF.blockText(app.li,block).includes(needle);
+      if (!possible && !draft) continue;
+      if (peek && (draft || !direct) && MF.blockCharLen(app.li,block)>16384) {
+        if (possible) return {index:i,deferred:true};
+        continue;
+      }
+      let part = {li:app.li,blocks:[block]};
+      if (draft) {
+        const snapshot = app.editor.snapshotEdit();
+        if (!snapshot) return;
+        if (!snapshot.text.includes(needle)) continue;
+        part = MF.containers.parseLines(MF.blockLinesT(null,{raw:snapshot.text}),opts);
+      }
+      for (const child of part.blocks) {
+        const hit = nestedNote(part.li,child,id,opts,0);
+        if (hit) return {index:i,...hit};
+      }
+    }
+  }
+
+  App.prototype.locateNote = function (id,current,peek) {
+    if (id && this.settings.footnotes !== false) return MF.work.inSlices(noteSteps(this,id,peek),current);
+  };
+
   // Only a real definition/reference is a target. A matching string in a
   // code example or in a disabled extension must never steal a jump.
   function anchorIndex(app,anchor) {
@@ -132,14 +181,17 @@
     }
     const note = /^(fn|fnref)-(.+)$/.exec(anchor);
     if (note && app.settings.footnotes !== false) {
-      const definition = note[1] === 'fn';
-      const needle = '[^'+note[2]+']'+(definition ? ':' : '');
-      const renderedId = 'id="'+MF.escapeHtml(anchor)+'"', opts = app.renderOpts();
-      for (let i = 0; i < app.doc.blockCount(); ++i) {
-        const b = app.doc.getBlock(i);
-        if (definition && !/^(footnote|quote|list)$/.test(b.type)) continue;
-        if (/^(blank|code|html|refdef)$/.test(b.type) || !MF.blockText(app.li,b).includes(needle)) continue;
-        if (MF.renderBlock(app.li,b,opts,0).includes(renderedId)) return i;
+      if (note[1] === 'fn') {
+        const found = MF.work.finish(noteSteps(app,note[2]));
+        if (found) return found.index;
+      } else {
+        const needle = '[^'+note[2]+']';
+        const renderedId = 'id="'+MF.escapeHtml(anchor)+'"', opts = app.renderOpts();
+        for (let i = 0; i < app.doc.blockCount(); ++i) {
+          const b = app.doc.getBlock(i);
+          if (/^(blank|code|html|refdef)$/.test(b.type) || !MF.blockText(app.li,b).includes(needle)) continue;
+          if (MF.renderBlock(app.li,b,opts,0).includes(renderedId)) return i;
+        }
       }
     }
     let name;

@@ -312,9 +312,7 @@
 
   Virtualizer.prototype.requestRender = function () {
     if (this.scheduled) return;
-    this.scheduled = true;
-    var self = this;
-    requestAnimationFrame(function () { self.scheduled = false; self.render(false); });
+    this.scheduled = requestAnimationFrame(() => { this.scheduled = false; this.render(false); });
   };
 
   /** Top breathing margin of content inside the scroll container (e.g. #write margin-top). */
@@ -456,11 +454,7 @@
       }
     }
 
-    this.applyTotal();
-
-    // 4. Re-anchor after measurements and position every node in the same page.
-    if (changed) this._restoreAnchor(anchor,skipReanchor);
-    this._positionNodes();
+    this._layout(changed ? anchor : null,skipReanchor);
 
     if (this.first !== first || this.last !== last || force) {
       this.first = first; this.last = last;
@@ -485,6 +479,7 @@
     this._sampleFrame = requestAnimationFrame(() => {
       this._sampleFrame = 0;
       this._line = null;
+      const sampledEnd = this._endScroll;
       this._endScroll = null;
       const st = this.getScrollTop();
       if (!st || !this.nodes.size) return;
@@ -501,9 +496,11 @@
       if (sel?.rangeCount && sample(sel.focusNode,sel.focusOffset)) return;
       // At the physical end, the space after the last sentence is padding.
       // Its position is more meaningful than a point above a loading image.
-      if (!this._paged && this._atPhysicalEnd(st)) {
-        this._endScroll = st;
-        return;
+      if (!this._paged) {
+        // On a second resize a frame can run before ResizeObserver. Keep the
+        // same sample until layout settles or the reader actually moves.
+        if (sameScroll(st,sampledEnd)) { this._endScroll = sampledEnd; return; }
+        if (this._atPhysicalEnd(st)) { this._endScroll = st; return; }
       }
       const hit = doc.caretRangeFromPoint?.(box.left + box.width/2, box.top + box.height/6);
       if (hit) sample(hit.startContainer,hit.startOffset);
@@ -522,6 +519,10 @@
     return line?.st === st && line.block.contains(line.node) && line.offset <= line.node.length ? line : null;
   };
 
+  function sameScroll(st,saved) {
+    return saved != null && Math.abs(saved-st) <= SCROLL_TOLERANCE;
+  }
+
   // Both CSSOM heights are rounded, scrollTop is fractional. At 175% DPI
   // an actual bottom can differ from their difference by more than 1 px.
   Virtualizer.prototype._atPhysicalEnd = function (st) {
@@ -531,14 +532,14 @@
   // Both a new window of blocks and a late resource can change heights in
   // one frame. Carry the same anchor across both measurement passes.
   Virtualizer.prototype._measureAnchor = function (st,off,followLine,vh) {
-    const paged = this._paged, total = this.heights.total;
+    const paged = this._paged;
     let idx = this.heights.indexAt(Math.max(0,st-off));
     let delta = st - this.heights.prefix(idx);
     const line = followLine && this.currentLine(st);
     // A resize can arrive before the next line sample. Retain the sampled
     // end across temporary image overflow, but never override a live caret.
     const end = paged ? st === this.maxScrollTop(off,vh) :
-      !line && (this._endScroll === st || (followLine && this._atPhysicalEnd(st)));
+      !line && st > 0 && (sameScroll(st,this._endScroll) || (followLine && this._atPhysicalEnd(st)));
     if (line) {
       const rect = textRect(line.node,line.offset);
       if (rect.height) {
@@ -546,20 +547,31 @@
         delta = off + rect.top - line.block.getBoundingClientRect().top - Math.min(line.y,this.scroller.clientHeight-rect.height);
       }
     }
-    return {idx,delta,st,paged,end,total};
+    return {idx,delta,st,paged,end};
   };
 
-  Virtualizer.prototype._restoreAnchor = function ({idx,delta,st,paged,end,total},skip) {
+  // An old transform can temporarily extend scrollHeight beyond the new
+  // last line. Position measured blocks before sampling the native bottom.
+  // Paged books first need the logical anchor to choose the physical page.
+  Virtualizer.prototype._layout = function (anchor,skip) {
+    this.applyTotal();
+    if (this._paged && anchor) this._restoreAnchor(anchor,skip);
+    this._positionNodes();
+    if (!this._paged && anchor) this._restoreAnchor(anchor,skip);
+  };
+
+  Virtualizer.prototype._restoreAnchor = function ({idx,delta,st,paged,end},skip) {
     let target = this.heights.prefix(idx)+delta;
-    if (end) target = this._paged ? this.maxScrollTop() : st + this.heights.total - total;
+    // Both the viewport and the space after the last line can change.
+    // Re-evaluate the bottom after reflow instead of adding a height delta.
+    if (end && !skip) target = this._paged ? this.maxScrollTop() : this._maxPhysicalScrollTop(this.scroller.clientHeight);
     if (skip) target = st;
-    if (paged === this._paged && Math.abs(target-st) <= .5 && (!paged || st <= this.maxScrollTop())) return false;
+    if (paged === this._paged && Math.abs(target-st) <= .5 && (!paged || st <= this.maxScrollTop())) return;
     this.setScrollTop(target);
     if (!skip) {
       if (end && !this._paged) this._endScroll = this.getScrollTop();
       if (this._line?.st === st) this._line.st = this.getScrollTop();
     }
-    return true;
   };
 
   Virtualizer.prototype._remeasure = function (idx) {
@@ -572,8 +584,7 @@
     };
     if (idx == null) this.nodes.forEach(measure);
     else for (let i = idx; i <= idx+2; ++i) measure(this.nodes.get(i),i);
-    this.applyTotal();
-    if (this._restoreAnchor(anchor)) this._positionNodes();
+    this._layout(anchor);
     this.requestRender();
   };
 
@@ -603,6 +614,7 @@
             (top <= current && bottom >= current + vh)) return null;
         return top < current ? (idx === 0 ? 0 : Math.max(0,top - 12)) : bottom - vh + 12;
       }
+      if (align === 'end') return Math.max(0,top + height - vh);
       if (align === 'center') return Math.max(0,top - Math.max(0,(vh - height) / 2));
       return idx === 0 ? 0 : Math.max(0,top - inset);
     };
@@ -638,6 +650,7 @@
   Virtualizer.prototype.destroy = function () {
     this.content.ownerDocument?.removeEventListener('selectionchange',this._sampleLine);
     if (this._sampleFrame) cancelAnimationFrame(this._sampleFrame);
+    if (this.scheduled) cancelAnimationFrame(this.scheduled);
     if (this.scroller && this._onScroll) this.scroller.removeEventListener('scroll', this._onScroll);
     if (this._ro) { this._ro.disconnect(); this._ro = null; }
     this.releaseAll();

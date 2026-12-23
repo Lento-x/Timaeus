@@ -539,7 +539,13 @@ async function runSmoke() {
     await panelCases();
     return finishSmoke();
   }
+  const tipCases = () => require('./reading-tips')({run,rec,wait,win,sendKey,sendChars,sendMouseClick,sendMouseDrag,shot});
+  if (process.env.TIMAEUS_SMOKE_TIPS === '1') {
+    await tipCases();
+    return finishSmoke();
+  }
   async function readingCases() {
+    await tipCases();
     await require('./recent-files')({run,rec,wait,sendKey,win,shot});
     await require('./reading.js')({run,rec,sendKey,wait,win});
     await require('./chapter-location')({run,rec,sendKey,wait,win,shot});

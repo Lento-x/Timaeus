@@ -1496,6 +1496,12 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   mockScroller.scrollHeight += 180;
   ok('temporary overflow cannot erase the previously sampled bottom',
     endAt(1066.857) && !endAt(1059));
+  const resizedEnd = mockVirt._measureAnchor(1066.25,48,true);
+  mockScroller.clientHeight = 290;
+  mockVirt._restoreAnchor(resizedEnd);
+  eq('a fractional zoom and a shorter window retain the measured end', mockScroller.scrollTop,1648-290);
+  mockVirt.scrollToIndex(24,'end');
+  eq('end alignment puts the final line above the viewport edge', mockScroller.scrollTop,48+25*40-290);
 
   const longContent = { offsetTop: 48, style: {} };
   let physicalTop = 0;
@@ -1967,7 +1973,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     document: { readyState: 'loading', addEventListener() {} } };
   shell.window = shell;
   shell.globalThis = shell;
-  for (const mod of ['../js/document-model.js', '../js/document-session.js', '../js/commands.js', '../js/app.js', '../js/document-view.js', '../js/app-save.js', '../js/app-document.js', '../js/app-navigation.js', '../js/app-export.js', '../js/app-status.js', '../js/selection-tools.js', '../js/app-menus.js', '../js/app-window-bar.js', '../js/app-panels.js', '../js/app-settings.js', '../js/app-guide.js', '../js/app-chrome.js']) {
+  for (const mod of ['../js/document-model.js', '../js/document-session.js', '../js/commands.js', '../js/app.js', '../js/document-view.js', '../js/app-save.js', '../js/app-document.js', '../js/app-navigation.js', '../js/app-export.js', '../js/app-status.js', '../js/selection-tools.js', '../js/app-menus.js', '../js/app-window-bar.js', '../js/app-panels.js', '../js/app-settings.js', '../js/app-guide.js', '../js/app-tips.js', '../js/app-notes.js', '../js/app-chrome.js']) {
     vm.runInNewContext(fs.readFileSync(require.resolve(mod), 'utf8'), shell);
   }
   ok('MF.App and MF.Editor expose modular prototypes cleanly',

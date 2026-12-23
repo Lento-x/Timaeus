@@ -142,7 +142,7 @@
   function release(editor,target,applied,edit,cancel) {
     const {idx,b,el,view,ta} = target, rich = editor.rich;
     editor.endEditSession(() => {
-      editor.hideCommentTip();
+      editor.ui.hideTip?.();
       if (edit) {
         editor.clearDocSelection(true);
         editor.scheduleContext();

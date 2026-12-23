@@ -137,7 +137,7 @@
       const target = refs ? ' id="'+referenceId(id,n)+'"' : '';
       return '<sup class="mf-fnref"'+target+'><a href="#fn-'+encodeURIComponent(label)+'" aria-label="查看脚注 '+id+'">['+id+']</a></sup>';
     }
-    return '<sup class="mf-fnref" id="fnref-' + id + '" data-fn-id="' + id + '"><a href="#fn-' + id + '" draggable="false" aria-label="查看脚注 ' + id + '" title="单击编辑脚注引用 · Ctrl+点击跳转到脚注">' + id + '</a></sup>';
+    return '<sup class="mf-fnref" id="fnref-' + id + '" data-fn-id="' + id + '"><a href="#fn-' + id + '" draggable="false" aria-label="查看脚注 ' + id + '">' + id + '</a></sup>';
   }
 
   function isWrapper(tag) {

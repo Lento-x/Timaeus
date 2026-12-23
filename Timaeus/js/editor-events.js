@@ -173,7 +173,6 @@
       self._dragLastPoint = null;
       self._deferFocusOutCommit = false;
       self.stopDragScroll();
-      self.hideCommentTip();
       var target = e.target;
       if (target.closest('.mf-fn-back') ||
           ((e.ctrlKey || e.metaKey) && target.closest('.mf-fnref, a.mf-link[href^="#"]'))) {
@@ -312,7 +311,7 @@
       }
     });
 
-    c.addEventListener('keydown', function (e) { self.hideCommentTip(); self.onKey(e); });
+    c.addEventListener('keydown', e => self.onKey(e));
     document.addEventListener('paste', function (e) {
       if (c.contains(e.target) || self.activeDocSelectionBounds()) self.onPaste(e);
     });
@@ -326,24 +325,6 @@
     });
 
     this.bindTableTools();
-    this._commentTip = document.getElementById('comment-hover-tip');
-    this._commentTipTarget = null;
-    var hoverTipSelector = '.mf-comment:not(.mf-comment-expanded), .mf-comment-toggle, .mf-refdef-chip, .mf-refdef-toggle';
-    if (this._commentTip) {
-      c.addEventListener('mouseover', function (e) {
-        if (self.mouseSelecting) { self.hideCommentTip(); return; }
-        var ht = e.target && e.target.closest ? e.target.closest(hoverTipSelector) : null;
-        if (!ht) { self.hideCommentTip(); return; }
-        if (ht !== self._commentTipTarget) self.showCommentTip(ht);
-      });
-      c.addEventListener('mouseout', function (e) {
-        if (!self._commentTipTarget) return;
-        var next = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest(hoverTipSelector) : null;
-        if (next !== self._commentTipTarget) self.hideCommentTip();
-      });
-      c.addEventListener('mouseleave', function () { self.hideCommentTip(); });
-      scroller.addEventListener('scroll', function () { self.hideCommentTip(); }, { passive: true });
-    }
     c.addEventListener('toggle', function (e) {
       var details = e.target;
       if (!details || details.tagName !== 'DETAILS') return;
@@ -503,7 +484,6 @@
 
     var summary = e.target.closest('.mf-frontmatter > summary');
     if (summary) {
-      this.hideCommentTip();
       var fIdx = this.blockIndexFrom(summary);
       if (fIdx >= 0) {
         var self = this;
@@ -678,81 +658,6 @@
       var anchor = this.docPointFromDom(sel.anchorNode, sel.anchorOffset);
       if (anchor && anchor.blockIdx === idx) this._selAnchor = anchor;
     }
-  };
-
-  Editor.prototype.showCommentTip = function (target) {
-    var tip = this._commentTip;
-    if (!tip || !target || !target.isConnected) return;
-    var idText = 'HTML 注释';
-    var actText = '点击展开';
-    var isRefdef = false;
-    var anchorTarget = target;
-    if (target.classList.contains('mf-refdef-chip')) {
-      isRefdef = true;
-      idText = 'Base64 图片';
-      actText = '点击展开';
-    } else if (target.classList.contains('mf-refdef-toggle')) {
-      isRefdef = true;
-      idText = 'Base64 图片';
-      actText = '点击收起';
-    } else if (target.classList.contains('mf-comment-toggle')) {
-      actText = '点击收起';
-    } else {
-      var isEmpty = target.getAttribute('data-mf-comment-empty') === '1';
-      var lines = parseInt(target.getAttribute('data-mf-comment-lines') || '1', 10);
-      if (isEmpty) idText = '空 HTML 注释';
-      else if (lines > 1) idText = 'HTML 注释（' + lines + ' 行）';
-    }
-    tip.classList.toggle('mf-comment-tip-refdef', isRefdef);
-    tip.textContent = '';
-    var idSp = document.createElement('span');
-    idSp.className = 'mf-comment-tip-id';
-    idSp.textContent = idText;
-    var sepSp = document.createElement('span');
-    sepSp.className = 'mf-comment-tip-sep';
-    sepSp.textContent = '·';
-    var actSp = document.createElement('span');
-    actSp.className = 'mf-comment-tip-act';
-    actSp.textContent = actText;
-    tip.appendChild(idSp);
-    tip.appendChild(sepSp);
-    tip.appendChild(actSp);
-
-    var rect = anchorTarget.getBoundingClientRect();
-    if (!rect || (!rect.width && !rect.height)) { this.hideCommentTip(); return; }
-    var gap = 8;
-    var vw = global.innerWidth || document.documentElement.clientWidth || 1000;
-    var vh = global.innerHeight || document.documentElement.clientHeight || 700;
-    var tipW = tip.offsetWidth || 120;
-    var tipH = tip.offsetHeight || 24;
-    var flipLeft = false;
-    var left = rect.right + gap;
-    var top = rect.top + rect.height / 2;
-    if (left + tipW > vw - 12) {
-      left = rect.left - gap - tipW;
-      flipLeft = true;
-    }
-    if (left < 12) {
-      flipLeft = false;
-      left = Math.max(12, Math.min(vw - tipW - 12, rect.left));
-      top = Math.max(12 + tipH / 2, rect.top - gap - tipH / 2);
-    } else {
-      top = Math.max(12 + tipH / 2, Math.min(vh - 12 - tipH / 2, top));
-    }
-    tip.classList.toggle('flip-left', flipLeft);
-    tip.style.left = Math.round(left) + 'px';
-    tip.style.top = Math.round(top) + 'px';
-    tip.setAttribute('aria-hidden', 'false');
-    tip.classList.add('show');
-    this._commentTipTarget = target;
-  };
-
-  Editor.prototype.hideCommentTip = function () {
-    var tip = this._commentTip;
-    this._commentTipTarget = null;
-    if (!tip) return;
-    tip.classList.remove('show', 'flip-left', 'mf-comment-tip-refdef');
-    tip.setAttribute('aria-hidden', 'true');
   };
 
   Editor.prototype.toggleTask = function (idx, checkbox, keyboard) {

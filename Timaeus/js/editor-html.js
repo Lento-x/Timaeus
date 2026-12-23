@@ -312,7 +312,7 @@
   Editor.prototype.expandComment = function (comment, opts) {
     if (!comment || !comment.isConnected || !comment.classList.contains('mf-comment')) return false;
     opts = opts || {};
-    if (this.hideCommentTip) this.hideCommentTip();
+    this.ui.hideTip?.();
     var view = comment.closest('.mf-view');
     comment.classList.add('mf-comment-expanded');
     comment.removeAttribute('data-mf-find-expanded');
@@ -348,7 +348,7 @@
   Editor.prototype.collapseComment = function (comment, opts) {
     if (!comment || !comment.isConnected || !comment.classList.contains('mf-comment')) return false;
     opts = opts || {};
-    if (this.hideCommentTip) this.hideCommentTip();
+    this.ui.hideTip?.();
     var view = comment.closest('.mf-view');
     var bodyEl = comment.querySelector(':scope > .mf-comment-body');
     syncCommentMeta(comment, bodyEl ? commentFullText(bodyEl) : '');

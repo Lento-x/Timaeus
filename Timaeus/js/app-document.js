@@ -160,6 +160,8 @@
       if (this.editor) this.editor.hideFloatingTableTools();
       if (!this.dom.findbar.classList.contains('hidden')) this.finder.close(false);
       this.hideFloatingBar();
+      this.hideReadingTip?.();
+      this.closePanel(this.dom.noteReader);
       this.editor.clearDocSelection(false);
       // The editor and finder keep references to this model instance.
       this.flushScrollPosition();

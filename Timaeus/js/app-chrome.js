@@ -149,6 +149,8 @@
     const source = m === 'source';
     this.editor.clearDocSelection(false);
     this.hideFloatingBar();
+    this.hideReadingTip?.();
+    this.closePanel(this.dom.noteReader);
     this.mode = m;
     document.body.classList.toggle('source-mode', source);
     this.dom.stMode.textContent = source ? '源码' : '实时';

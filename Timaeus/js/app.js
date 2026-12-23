@@ -105,6 +105,7 @@
     d.floatBar = byId('float-bar'); d.ctxMenu = byId('ctx-menu'); d.statsPopover = byId('stats-popover');
     d.ctxTableSection = byId('ctx-table-section'); d.ctxBlockSection = byId('ctx-block-section');
     d.ctxListSection = byId('ctx-list-section'); d.ctxListDim = byId('ctx-list-dim');
+    d.noteReader = byId('note-reader');
     d.helpModal = byId('help-modal'); d.helpFilter = byId('help-filter'); d.helpBody = byId('help-body');
     d.stFile = byId('st-file'); d.stPath = byId('st-path'); d.stMode = byId('st-mode');
     d.stPosition = byId('st-position'); d.stWords = byId('st-words');
@@ -198,7 +199,8 @@
         updateTitle: function () { self.updateTitle(); },
         updateFormatButtons: function (formats) { self.updateFormatButtons(formats); },
         updateFloatingBar: sel => self.updateFloatingBar(sel),
-        hideFloatingBar: function () { self.hideFloatingBar(); }
+        hideFloatingBar: function () { self.hideFloatingBar(); },
+        hideTip: () => self.hideReadingTip?.()
       },
       window: {
         saveImage: async function (path, data, ext) {
@@ -278,6 +280,7 @@
     }, { passive: true });
 
     this.bindStatus();
+    this.bindReadingTips();
 
     this.buildThemeMenu();
     this.syncSettingsUI();
@@ -656,6 +659,7 @@
     this._unsubs = this._unsubs || [];
     var unsubMenu = PF.onMenu(function (a) {
       if (!a || !a.action) return;
+      if (self._panel?.layer === self.dom.noteReader && a.action !== 'closeWindow') return;
       if (self.openMenu === 'window-menu') self.closeMenus(true);
       self.dispatch(a.action, a.inNewWindow ? { inCurrentWindow: true } : undefined);
     });
@@ -732,6 +736,8 @@
     require('./app-panels.js');
     require('./app-settings.js');
     require('./app-guide.js');
+    require('./app-tips.js');
+    require('./app-notes.js');
     require('./app-chrome.js');
   }
 })(typeof window !== 'undefined' ? window : globalThis);
