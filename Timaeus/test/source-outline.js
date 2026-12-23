@@ -26,6 +26,9 @@ module.exports = async function ({run,rec,sendKey,sendChars,shot,sendMouseDrag,s
     const list = a.dom.outlineList, all = document.getElementById('outline-fold');
     const rows = () => list.querySelectorAll('.ol-item').length;
     const initial = rows(), h = list.querySelector('.ol-item').offsetHeight;
+    const step = parseFloat(getComputedStyle(list).getPropertyValue('--outline-row'));
+    const aligned = [...list.querySelectorAll('.ol-row')].every((row,i) =>
+      row.offsetTop === i*step && row.offsetHeight === h);
     list.querySelectorAll('button.ol-turn')[1].click();
     const one = rows();
     all.click();
@@ -39,10 +42,11 @@ module.exports = async function ({run,rec,sendKey,sendChars,shot,sendMouseDrag,s
     const restored = rows();
     all.click();
     const rect = a.dom.outline.getBoundingClientRect();
-    return {initial,h,one,none,found,restored,all:rows(),right:rect.right,top:rect.top,wide:innerWidth>900};
+    return {initial,h,step,aligned,one,none,found,restored,all:rows(),right:rect.right,top:rect.top,wide:innerWidth>900};
   },md);
   rec('dense collapsible outline and search through collapsed branches',
-    tree.initial===7 && tree.h===23 && tree.one===5 && tree.none===2 && tree.found==='秋水' &&
+    tree.initial===7 && tree.aligned && tree.h===tree.step && tree.h>=24 && tree.h<=28 &&
+    tree.one===5 && tree.none===2 && tree.found==='秋水' &&
     tree.restored===2 && tree.all===7 && !!tree.right===tree.wide,tree);
   if (tree.wide) {
     const x = Math.floor(tree.right)-3, y = Math.ceil(tree.top)+100;

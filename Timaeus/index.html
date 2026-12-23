@@ -433,8 +433,8 @@
 <div id="settings" class="modal-layer settings-layer hidden">
   <section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-describedby="settings-description">
     <header class="settings-head">
-      <span class="settings-icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg></span>
-      <div class="settings-heading">
+      <span class="panel-icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg></span>
+      <div class="panel-heading">
         <h2 id="settings-title">偏好设置</h2>
         <p id="settings-description">偏好更改即时生效 · 按 Esc 关闭</p>
         <p id="settings-error" role="status" hidden>偏好尚未写入磁盘，请检查配置目录。<button type="button" class="btn" data-act="retrySettings">重试</button></p>
@@ -534,27 +534,27 @@
 <!-- In-app Operations & Keyboard Shortcuts Reference Modal -->
 <div id="help-modal" class="modal-layer help-layer hidden">
   <section class="help-card" role="dialog" aria-modal="true" aria-labelledby="help-title">
-    <div class="help-head">
-      <div class="help-title-wrap">
-        <svg class="ic help-title-ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-help"/></svg>
-        <div>
-          <h2 id="help-title">操作指南与快捷键</h2>
-          <p class="help-sub">支持关键词实时检索 · 按 <kbd>F1</kbd> 或 <kbd>Ctrl</kbd>+<kbd>?</kbd> 随时唤出，<kbd>Esc</kbd> 关闭</p>
-        </div>
+    <header class="help-head">
+      <span class="panel-icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-help"/></svg></span>
+      <div class="panel-heading">
+        <h2 id="help-title">操作指南与快捷键</h2>
+        <p>按 F1 或 Ctrl + ? 打开 · 按 Esc 关闭</p>
       </div>
-      <div class="help-head-right">
-        <div class="help-search-box">
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
-          <input id="help-filter" type="text" placeholder="搜索快捷键、语法或操作…" spellcheck="false" autocomplete="off" aria-label="搜索操作指南与快捷键">
-        </div>
-        <button type="button" class="tb help-close" data-act="helpClose" title="关闭 (Esc)" aria-label="关闭操作指南"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <div class="help-search-box">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="help-filter" type="text" placeholder="搜索操作、快捷键或语法" spellcheck="false" autocomplete="off" aria-label="搜索操作指南与快捷键" aria-controls="help-body">
+        <button type="button" id="help-clear" class="tb" title="清空搜索" aria-label="清空指南搜索"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-    </div>
-    <div class="help-tabs" role="tablist" aria-label="指南分类">
-      <button type="button" class="help-tab active" data-help-cat="all" role="tab" aria-selected="true">全部</button>
-      <button type="button" class="help-tab" data-help-cat="shortcuts" role="tab" aria-selected="false">快捷键</button>
-      <button type="button" class="help-tab" data-help-cat="syntax" role="tab" aria-selected="false">实时语法</button>
-      <button type="button" class="help-tab" data-help-cat="tips" role="tab" aria-selected="false">操作技巧</button>
+      <button type="button" class="tb" data-act="helpClose" title="关闭 (Esc)" aria-label="关闭操作指南"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="help-nav">
+      <div class="help-tabs" role="tablist" aria-label="指南分类">
+        <button type="button" class="help-tab" data-help-cat="all" role="tab" aria-selected="true">全部</button>
+        <button type="button" class="help-tab" data-help-cat="shortcuts" role="tab" aria-selected="false">快捷键</button>
+        <button type="button" class="help-tab" data-help-cat="syntax" role="tab" aria-selected="false">实时语法</button>
+        <button type="button" class="help-tab" data-help-cat="tips" role="tab" aria-selected="false">操作技巧</button>
+      </div>
+      <span id="help-count" role="status" aria-atomic="true"></span>
     </div>
     <div id="help-body" class="help-body" role="tabpanel" tabindex="0" aria-label="操作说明"></div>
   </section>

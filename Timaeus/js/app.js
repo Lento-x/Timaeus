@@ -59,8 +59,7 @@
     this._outlineView = null;
     this.outlineQuery = '';
     this.filesQuery = '';
-    this.helpCat = 'all';
-    this.helpQuery = '';
+
     this.formatContext = {};
     this._menu = null;
     this._lastOpenMs = 0;

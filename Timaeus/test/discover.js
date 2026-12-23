@@ -19,7 +19,8 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     const fieldTop=()=>call(()=>__app.dom.helpFilter.getBoundingClientRect().top);
     const top=await fieldTop();
     const results=[];
-    for(const [purpose,needle] of [['回到刚才','Alt'],['只看源文','Ctrl'],['恢复稿件','副本']]){
+    for(const [purpose,needle] of [['回到刚才','Alt'],['只看源文','Ctrl'],['精简工具栏','更多'],
+      ['Ctrl + Shift + Z','重做'],['表格','跨单元格'],['恢复稿件','副本']]){
       await key('A','control');
       await sendChars(purpose);
       const rows=await call(()=>Array.from(__app.dom.helpBody.querySelectorAll('.help-row'),e=>e.innerText));
@@ -28,6 +29,18 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     rec('F1 finds a previous position, raw source and draft recovery by purpose',results.every(r=>r.found),results);
     rec('filtering many help entries down to one leaves the input still',Math.abs(top-await fieldTop())<1);
     await shot('help-recovery');
+    const active=await call(()=>{
+      const tabs=document.querySelector('.help-tabs'), count=()=>document.getElementById('help-count').textContent;
+      const rows=()=>document.querySelectorAll('.help-row').length, filtered=rows(), exact=count()===filtered+' 项';
+      return {filtered,exact,oneScroll:tabs.scrollHeight<=tabs.clientHeight};
+    });
+    await key('Tab');
+    const clear=await call(()=>document.activeElement.id);
+    await key('Space');
+    const cleared=await call(()=>document.activeElement===__app.dom.helpFilter&&!__app.dom.helpFilter.value&&
+      document.querySelectorAll('.help-row').length>40);
+    rec('F1 reports the match count, has one scroll pane and clears without losing the search field',
+      active.filtered>0&&active.exact&&active.oneScroll&&clear==='help-clear'&&cleared,{active,clear,cleared});
     await key('Escape');
     const selected=await call(()=>{const s=getSelection();return [s.toString(),s.anchorOffset>s.focusOffset]});
     await sendChars('中');

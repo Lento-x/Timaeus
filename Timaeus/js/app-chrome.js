@@ -20,13 +20,13 @@
       cat: 'shortcuts', title: '文件与工作区',
       items: [
         { label: '新建文档', keys: ['Ctrl', 'N'] },
-        { label: '新建独立窗口（同时编辑多个文档）', keys: ['Ctrl', 'Shift', 'N'] },
-        { label: '在已打开的多个窗口间切换', keys: ['Ctrl', 'F6'], altKeys: ['Ctrl', 'Shift', 'F6'] },
-        { label: '打开本地文件（支持多选并在新窗口同时打开）', keys: ['Ctrl', 'O'] },
+        { label: '新建独立窗口', keys: ['Ctrl', 'Shift', 'N'] },
+        { label: '切换文档窗口', keys: ['Ctrl', 'F6'], altKeys: ['Ctrl', 'Shift', 'F6'] },
+        { label: '打开文件（可多选，分窗口打开）', keys: ['Ctrl', 'O'] },
         { label: '打开文件夹工作区', keys: ['Ctrl', 'Shift', 'O'] },
         { label: '保存当前文档', keys: ['Ctrl', 'S'] },
         { label: '另存为', keys: ['Ctrl', 'Shift', 'S'], note: '保存成功后，当前窗口改用新文件。' },
-        { label: '恢复稿件', code: '偏好设置 → 隐私与恢复', note: '打开“管理恢复草稿”，选择“恢复为副本”。只有预先启用了崩溃恢复，且备份成功，才会有可用的恢复稿。' },
+        { label: '恢复稿件', code: '偏好设置 → 隐私与恢复', note: '打开「管理恢复草稿」，选择「恢复为副本」。需事先开启崩溃恢复并成功备份。' },
         { label: '打印文档', keys: ['Ctrl', 'P'] },
         { label: '打开偏好设置', keys: ['Ctrl', ','] },
         { label: '操作指南与快捷键', keys: ['F1'], altKeys: ['Ctrl', '?'] },
@@ -37,14 +37,14 @@
     {
       cat: 'shortcuts', title: '编辑与查找替换',
       items: [
-        { label: '撤销（含跨块拆分/合并/全篇替换）', keys: ['Ctrl', 'Z'] },
-        { label: '重做', keys: ['Ctrl', 'Shift', 'Z'], altKeys: ['Ctrl', 'Y'], note: '实时模式和源码模式均可使用这两组快捷键' },
+        { label: '撤销（含拆分、合并和全文替换）', keys: ['Ctrl', 'Z'] },
+        { label: '重做', keys: ['Ctrl', 'Shift', 'Z'], altKeys: ['Ctrl', 'Y'], note: '实时模式和源码模式均可使用这两组快捷键。' },
         { ...MF.commands.find, note:'大小写 Alt+C · 全字 Alt+W · 正则 Alt+R' },
         { ...MF.commands.replace, note:'Enter 替换单处 · Ctrl+Enter 预览全文匹配，确认后一次替换' },
         { label: '跳至下一处 / 上一处匹配', keys: ['F3'], altKeys: ['Shift', 'F3'] },
-        { label:'复制选区', keys:['Ctrl','C'], note:'实时模式同时提供文字和可用的富文本。粘回 Timaeus 时尽量保留 Markdown。' },
+        { label:'复制选区', keys:['Ctrl','C'], note:'同时复制文字和可用的富文本。粘回 Timaeus 时尽量保留 Markdown。' },
         { label:'复制为纯文本', code:'右键菜单或编辑菜单', note:'只复制选中文字。源码、代码和公式编辑框中的标记按原文保留。' },
-        { label:'复制为 Markdown', keys:['Ctrl','Shift','C'], note:'带上格式标记与链接地址。未选中时复制当前区块，连续源码中复制当前行。' },
+        { label:'复制为 Markdown', keys:['Ctrl','Shift','C'], note:'保留标记和链接地址。未选中时复制当前区块，源码模式下复制当前行。' },
         { label: '粘贴为纯文本', keys: ['Ctrl', 'Shift', 'V'] },
         { label: '作为 Markdown 粘贴（按源码解析渲染）', keys: ['Ctrl', 'Alt', 'V'] },
         { label: '段落内硬换行（不新建段落）', keys: ['Shift', 'Enter'] },
@@ -60,7 +60,7 @@
         { label: '有序列表', keys: ['Ctrl', 'Shift', '['] },
         { label: '任务列表 / 切换待办复选框', keys: ['Ctrl', 'Shift', 'X'] },
         { label: '列表增加缩进 / 嵌套子列表（一级 → 二级 → 三级…）', keys: ['Tab'], altKeys: ['Ctrl', ']'], note: '亦可使用顶部工具栏缩进按钮、「正文/列表」菜单或列表项右键菜单' },
-        { label: '列表减少缩进 / 提升列表层级', keys: ['Shift', 'Tab'], altKeys: ['Ctrl', '['], note: '顶层列表项执行减少缩进时，将取消列表格式退回正文' },
+        { label: '列表减少缩进 / 提升列表层级', keys: ['Shift', 'Tab'], altKeys: ['Ctrl', '['], note: '在最外层减少缩进，这一项就会退回正文。' },
         { label: '引用块（再按取消引用）', keys: ['Ctrl', 'Shift', 'Q'] },
         { label: '插入 / 转换表格', keys: ['Ctrl', 'T'] },
         { label: '插入代码块', keys: ['Ctrl', 'Shift', 'K'] },
@@ -95,28 +95,31 @@
         { label: '侧边栏：切换至「文件」树视图', keys: ['Ctrl', 'Shift', '2'] },
         { label: '专注模式（弱化非当前段落）', keys: ['F8'] },
         { label: '打字机模式（光标保持纵向居中）', keys: ['F9'] },
-        { label: '选择外观主题面板', keys: ['Ctrl', 'Shift', 'L'] },
+        { label: '切换阅读主题', keys: ['Ctrl', 'Shift', 'L'] },
         { label: '放大 / 缩小 / 重置正文字号', keys: ['Ctrl', '+ / - / 0'], note: '亦支持按住 Ctrl 滚动鼠标滚轮缩放' },
         { label: '跳至文档顶部 / 底部', keys: ['Ctrl', 'Home / End'] }
       ]
     },
     {
-      cat: 'syntax', title: '双层编辑原则（富文本直写 vs 淡色源码界定符）',
+      cat: 'syntax', title: '正文和 Markdown 标记',
       items: [
-        { label: '第一层：正文所见即所得直写（像 Word 一样）', code: '浓黑文字 = 字面内容', note: '在富文本正文中直接键入 *、_、~、==、#、>、-、[^1] 等符号时，始终作为可见字符保留并自动补全源码转义 \\，绝不会暗中吞并配对或误触发格式。' },
-        { label: '第二层：淡色源码界定符编辑', code: '光标触及即浮现淡色界定符', note: '光标接触任何带隐藏 Markdown 语法的元素时，界定符以淡色显现且可直接点击或方向键进入修改。只有编辑淡色界定符（或使用工具栏/快捷键/源码模式）才会改变 Markdown 语法结构。' },
-        { label: '转义符 \\ 的就地显现与取消', code: '\\* · \\# · \\~ · \\=', note: '光标触及已转义的符号时，前方浮现淡色 \\。在符号后按 Backspace 直接删去字符本身；进入淡色 \\ 并删除它，即可解除转义并按源码重新解析。' },
-        { label: '标题与引用前缀就地编辑', code: '### 标题 · > 引用', note: '光标进入标题或引用段落时，行首浮现淡色 ### 或 > ；增删 # 或 > 即可实时调整层级或退回普通段落。' }
+        { label: '直接写正文', code: '*  _  ~  ==  #  >  -  [^1]', note: '在正文中直接输入这些符号时，会按可见文字保留。需要时，源码会自动补上转义符 \\。' },
+        { label: '修改淡色标记', code: '把光标移进格式', note: '靠近粗体、链接或脚注时会显示 Markdown 标记。单击标记或用方向键移进去修改，也可用工具栏、快捷键或源码模式。' },
+        { label: '取消转义', code: '\\* · \\# · \\~ · \\=', note: '移到符号旁，删除淡色的 \\，这段文字会按 Markdown 重新解析。在符号后按 Backspace 则删除符号本身。' },
+        { label: '调整标题和引用层级', code: '### 标题 · > 引用', note: '进入段落后，在行首增删 # 或 >。删掉前缀可以退回普通段落。' }
       ]
     },
     {
-      cat: 'syntax', title: '光标触及时可编辑的淡色界定符范围',
+      cat: 'syntax', title: '常用格式与扩展语法',
       items: [
-        { label: '行内配对格式（保留原源码符号）', code: '** / __ · * / _ · ~~ / ~ · == · ` · <u>', note: '修改或删减淡色界定符可即时转换或解除格式，按 Ctrl+Z 可精确还原界定符与光标。' },
-        { label: '超链接、引用链接与自动链接', code: '[文本](URL) · [文本][标签] · <URL>', note: '尖括号自动链接忠实显示 < >；裸露网址无隐藏界定符，直接按文本修改；引用链接支持就地修改标签与风格。' },
-        { label: '图片与脚注引用', code: '![描述](路径) · ![描述][标签] · [^1]', note: '点击或光标触及图片时上方浮现淡色源码条（超长内嵌 Base64 自动折叠保护），删除 ! 可转为链接。' },
-        { label: '表格、多级列表、代码块、公式与扩展语法', code: '专属交互组件 + 工具栏/快捷键', note: '无序/有序/任务列表支持多级嵌套（Tab/Ctrl+] 缩进、Shift+Tab/Ctrl+[ 升级）；表格支持跨单元格拖选加格式与吸顶工具条；代码块、Mermaid 流程图、KaTeX 行内/块级公式、HTML 注释、脚注定义与 YAML 前置元数据均可由工具栏和快捷键直接创建与编辑。' },
-        { label: '中英文括号选区包裹（纯字面文本）', code: '选中文字后按 【 ( 「 《 “ [', note: '仅包裹可见括号字符，不会暗中套用 Markdown 样式。' }
+        { label: '行内格式', code: '** 或 __ · * 或 _ · ~~ 或 ~ · == · ` · <u>', note: '修改或删去淡色标记就能更改格式。按 Ctrl+Z 可恢复原标记和光标。' },
+        { label: '超链接和引用式链接', code: '[轻舟](地址) · [轻舟][标签]', note: '可以就地修改链接文字、地址或引用标签。尖括号自动链接会显示 < >，直接写出的网址可按普通文字编辑。' },
+        { label: '图片', code: '![描述](路径) · ![描述][标签]', note: '单击图片或把光标移到旁边，上方会显示源码。删除 ! 可转为链接。很长的内嵌 Base64 数据会折叠显示。' },
+        { label: '脚注引用和定义', code: '[^1] · [^1]: 注文', note: '按住 Ctrl 单击脚注序号可跳到定义。返回原句可使用底部的返回按钮。' },
+        { label: '有序、无序和任务列表', code: 'Tab · Shift+Tab', note: '用 Tab 或 Ctrl+] 缩进成子列表，用 Shift+Tab 或 Ctrl+[ 减少缩进。' },
+        { label: '编辑表格', code: 'Ctrl+T · 单元格右键菜单', note: '可跨单元格拖选文字加格式。滚动长表格时，表格工具会停在上方。' },
+        { label: '代码、Mermaid 图表和 KaTeX 公式', code: '工具栏 → 插入', note: '可以插入代码块、流程图、行内公式和公式块，也可以插入 HTML 注释、脚注定义和 YAML 前置元数据。' },
+        { label: '给选中文字加括号或引号', code: '【 ( 「 《 “ [', note: '选中文字后按左括号或左引号，成对插入可见符号，保留原有格式。' }
       ]
     },
     {
@@ -126,7 +129,7 @@
         { label: '跳转到标题并定位光标', code: '单击标题文字', note: '光标移到标题文字开头，源码模式会跳过行首的 # 和空格。窄窗口会自动收起侧边栏。' },
         { label: '用键盘浏览大纲', code: '↑ ↓ · Home / End · ← →', note: '上下移动，Home 和 End 到首末项。左右收起或展开分支，按 Enter 跳转。' },
         { label: '阅读时访问链接和任务', code: 'Tab · Enter · 空格', note: '从本页起用 Tab 选择，Enter 打开链接或脚注，空格勾选任务。' },
-        { label: '展开或收起子标题', code: '单击左侧三角形', note: '收起上级标题后，下级标题各自的折叠状态会保留。' },
+        { label: '展开或收起子标题', code: '单击标题左侧箭头', note: '收起上级标题后，下级标题各自的折叠状态会保留。' },
         { label: '全部收起 / 全部展开', code: '单击顶部双箭头', note: '有分支展开时全部收起。所有分支都收起时全部展开。' },
         { label: '查找折叠中的标题', code: '在大纲顶部筛选', note: '清空筛选框即可恢复原来的折叠状态。' }
       ]
@@ -144,16 +147,18 @@
       ]
     },
     {
-      cat: 'tips', title: '高效写作交互与鼠标技巧',
+      cat: 'tips', title: '工具栏与常用操作',
       items: [
-        { label: '打开超链接或跳转到脚注定义', code: 'Ctrl + 单击链接 / [序号]', note: '普通单击或光标移近脚注 [6] 自动展开 [^6] 界定符并可修改；按住 Ctrl + 单击跳转到对应脚注定义' },
+        { label: '精简工具栏', code: '偏好设置 → 阅读与排版', note: '宽窗也可用「更多」展开或收起次要命令。底部「工具栏」控制整行显示。' },
+        { label: '用键盘打开右键菜单', keys: ['Shift','F10'], note: '用方向键选择命令，按 Enter 执行，按 Esc 返回原来的选区。' },
+        { label: '打开超链接或跳转到脚注定义', code: 'Ctrl + 单击', note: '普通单击或移近脚注序号可修改 [^6] 等标记。按住 Ctrl 单击可跳转到对应定义。' },
         { label: '截图自动落盘', code: 'Ctrl + V 粘贴剪贴板图片', note: '自动存入文档同目录的 .assets/ 并插入相对路径' },
         { label: '修改已渲染格式源码或公式', code: '光标移近文本 / 双击行内公式', note: '光标靠近自动浮现源码定界符；双击公式弹窗编辑' },
-        { label: '跨单元格设置格式', code: '拖选后使用工具栏或快捷键', note: '加粗、斜体、高亮、删除线、下划线和行内代码只作用于各格内选中的文字。按 Ctrl+Z 一次撤销。' },
-        { label: '表格快捷导航与扩行', code: 'Tab / Shift+Tab / Enter / 右键菜单', note: '表尾按 Tab 或 Enter 自动新增一行；长表格滚动时顶部工具条自动吸顶悬浮，单元格右键同样提供全部表格操作' },
+        { label: '跨单元格设置格式', code: '拖选后使用工具栏或快捷键', note: '在表格中，加粗、斜体、高亮、删除线、下划线和行内代码只作用于各格内选中的文字。按 Ctrl+Z 一次撤销。' },
+        { label: '在表格内移动和添行', code: 'Tab · Shift+Tab · Enter', note: '用 Tab 前进，Shift+Tab 后退。在表尾按 Tab 或 Enter 会新增一行。单元格右键菜单中也有表格操作。' },
         { label: '拖放打开或插图', code: '拖入多个 .md 文件或图片', note: '拖入多个文档自动在多窗口同时打开；编辑中拖入图片直接插入正文' },
         { label: '多窗口同时阅读与编辑', code: 'Ctrl+O / 侧边栏 Ctrl+单击', note: '已打开文档时再打开其他文件自动新建窗口；文件树悬停按钮或中键也可新窗口打开' },
-        { label: '定位磁盘文件与查看性能统计', code: '点击底部路径 / 点击底部词数', note: '点击路径在资源管理器定位；点击词数查看行数与存活 DOM 节点' }
+        { label: '查看文件位置和文稿统计', code: '底部路径或字数', note: '单击路径在资源管理器中定位文件。单击统计数字可查看行数、阅读时间和当前渲染情况。' }
       ]
     }
   ];
@@ -1757,78 +1762,68 @@
     return true;
   };
   App.prototype.bindHelp = function () {
-    var self = this, layer = this.dom.helpModal;
+    const {helpModal:layer,helpFilter,helpBody} = this.dom;
     if (!layer) return;
-    tabKeys(layer.querySelector('[role=tablist]'));
-    for (const tab of layer.querySelectorAll('[role=tab]')) {
-      tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
-      tab.setAttribute('aria-controls','help-body');
+    const list = layer.querySelector('[role=tablist]'), tabs = [...list.querySelectorAll('[role=tab]')];
+    tabKeys(list);
+    for (const tab of tabs) {
+      tab.tabIndex = tab.ariaSelected === 'true' ? 0 : -1;
+      tab.setAttribute('aria-controls',helpBody.id);
     }
-    layer.addEventListener('mousedown', function (e) { if (e.target === layer) self.closeHelp(); });
-    layer.addEventListener('click', function (e) {
-      var tab = e.target.closest('[data-help-cat]');
-      if (tab) {
-        self.helpCat = tab.getAttribute('data-help-cat') || 'all';
-        var tabs = layer.querySelectorAll('.help-tab');
-        for (var i = 0; i < tabs.length; i++) {
-          var on = tabs[i] === tab;
-          tabs[i].tabIndex = on ? 0 : -1;
-          tabs[i].classList.toggle('active', on);
-          tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
-        }
-        self.renderHelp();
+    layer.addEventListener('mousedown', e => { if (e.target === layer) this.closeHelp(); });
+    list.addEventListener('click',e => {
+      const tab = e.target.closest('[role=tab]');
+      if (!tab) return;
+      for (const button of tabs) {
+        button.tabIndex = button === tab ? 0 : -1;
+        button.ariaSelected = String(button === tab);
       }
+      this.renderHelp();
     });
-    layer.addEventListener('keydown', function (e) {
+    layer.addEventListener('keydown',e => {
       if (e.isComposing) return;
       if (e.key === 'Tab') cycleModalFocus(layer,e);
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); self.closeHelp(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closeHelp(); }
     });
-    if (this.dom.helpFilter) {
-      this.dom.helpFilter.addEventListener('input', function () {
-        self.helpQuery = this.value.trim().toLowerCase();
-        self.renderHelp();
-      });
-    }
+    helpFilter.addEventListener('input',() => this.renderHelp());
+    byId('help-clear').addEventListener('click',() => {
+      helpFilter.value = '';
+      this.renderHelp();
+      helpFilter.focus();
+    });
   };
+
+  const helpText = value => value.trim().toLowerCase().replace(/\s*[+＋]\s*/g,'+');
+  function helpRow({label,keys,altKeys,code,note}) {
+    const esc = MF.escapeHtml;
+    const chord = keys => '<span class="help-chord">'+keys.map(key => '<kbd>'+esc(key)+'</kbd>').join('+')+'</span>';
+    const right = keys ? '<span class="help-key">'+chord(keys)+(altKeys ? ' / '+chord(altKeys) : '')+'</span>' :
+      code ? '<code class="help-code">'+esc(code)+'</code>' : '';
+    return '<div class="help-row"><span class="help-label">'+esc(label)+'</span>'+right+
+      (note ? '<span class="help-note">'+esc(note)+'</span>' : '')+'</div>';
+  }
+
   App.prototype.renderHelp = function () {
-    var body = this.dom.helpBody;
-    if (!body) return;
-    body.scrollTop = 0;
-    var cat = this.helpCat || 'all';
-    var q = this.helpQuery || '';
-    function fmtKeys(arr) {
-      return arr.map(function (k) { return '<kbd>' + MF.escapeHtml(k) + '</kbd>'; }).join('+');
+    const {helpModal,helpFilter,helpBody} = this.dom;
+    const cat = helpModal.querySelector('[role=tab][aria-selected=true]').dataset.helpCat;
+    const query = helpText(helpFilter.value);
+    const groups = [];
+    let count = 0;
+    for (const group of HELP_GROUPS) {
+      if (cat !== 'all' && group.cat !== cat) continue;
+      const rows = group.items.filter(it => !query ||
+        [group.title,it.label,it.note,it.code,it.keys?.join('+'),it.altKeys?.join('+')]
+          .some(text => text && helpText(text).includes(query)));
+      if (!rows.length) continue;
+      count += rows.length;
+      groups.push('<section class="help-group"><h3 class="help-group-title">'+MF.escapeHtml(group.title)+'</h3>'+
+        rows.map(helpRow).join('')+'</section>');
     }
-    var groupsHtml = [];
-    for (var g = 0; g < HELP_GROUPS.length; g++) {
-      var grp = HELP_GROUPS[g];
-      if (cat !== 'all' && grp.cat !== cat) continue;
-      var rows = [];
-      for (var i = 0; i < grp.items.length; i++) {
-        var it = grp.items[i];
-        var hay = (grp.title + ' ' + it.label + ' ' + (it.note || '') + ' ' + (it.code || '') + ' ' + (it.keys ? it.keys.join('+') : '') + ' ' + (it.altKeys ? it.altKeys.join('+') : '')).toLowerCase();
-        if (q && hay.indexOf(q) < 0) continue;
-        var right = '';
-        if (it.keys) {
-          right = '<span class="help-key">' + fmtKeys(it.keys) + (it.altKeys ? ' / ' + fmtKeys(it.altKeys) : '') + '</span>';
-        } else if (it.code) {
-          right = '<code class="help-code">' + MF.escapeHtml(it.code) + '</code>';
-        }
-        rows.push(
-          '<div class="help-row">' +
-            '<div class="help-label">' + MF.escapeHtml(it.label) + (it.note ? '<span class="help-note">' + MF.escapeHtml(it.note) + '</span>' : '') + '</div>' +
-            right +
-          '</div>'
-        );
-      }
-      if (rows.length) {
-        groupsHtml.push('<section class="help-group"><h3 class="help-group-title">' + MF.escapeHtml(grp.title) + '</h3>' + rows.join('') + '</section>');
-      }
-    }
-    body.innerHTML = groupsHtml.length
-      ? '<div class="help-grid">' + groupsHtml.join('') + '</div>'
-      : '<div class="help-empty">未找到与“' + MF.escapeHtml(this.dom.helpFilter ? this.dom.helpFilter.value : q) + '”匹配的操作或快捷键</div>';
+    byId('help-count').textContent = count+' 项';
+    helpBody.scrollTop = 0;
+    helpBody.innerHTML = count ? '<div class="help-grid">'+groups.join('')+'</div>' :
+      '<div class="help-empty">未找到“'+MF.escapeHtml(helpFilter.value.trim())+'”'+
+      (cat === 'all' ? '，请换个关键词。' : '，可切换到「全部」继续搜索。')+'</div>';
   };
   App.prototype.openHelp = function () {
     var layer = this.dom.helpModal;
