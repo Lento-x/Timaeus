@@ -3019,32 +3019,45 @@ async function runSmoke() {
 
     const replaceMd = 'beforeLEFT\n\ncenter\n\nRIGHTafter\n';
     const pasteMd = '## Pasted\n\n\n\n**body**\n\n> End';
-    // Copy internal multi-block Markdown (populating application/x-timaeus-markdown), then paste over cross-block selection
+    // Chromium publishes to the OS asynchronously. Verify the actual format
+    // before changing documents. Send one Copy and one Paste, never a retry.
+    const mdType = await run('MF.clipboardTypes.TIMAEUS_MARKDOWN');
+    async function pasteOnce(internal) {
+      const type = internal ? mdType : 'text/plain';
+      const name = internal ? 'replace-selection.md' : 'replace-selection-plain.md';
+      const start = Date.now();
+      let ready = false;
+      do {
+        ready = internal ? clipboard.availableFormats().includes(mdType) : readClipboardText() === pasteMd;
+        if (!ready) await wait(20);
+      } while (!ready && Date.now()-start < 1500);
+      if (!ready) return {ready,type};
+      await run(`window.__app.openText(${JSON.stringify(replaceMd)}, '${name}', null)`);
+      await afterPaint();
+      await clickParagraph('beforeLEFT', 6);
+      await clickParagraph('RIGHTafter', 5, ['shift']);
+      const {bounds} = await docSelectionState();
+      if (bounds?.start.charOffset !== 6 || bounds.end.charOffset !== 5 ||
+          bounds.start.blockIdx !== 0 || bounds.end.blockIdx !== 4) return {ready,type,bounds};
+      win.webContents.paste();
+      const issued = Date.now();
+      while (!await run('window.__app.dirty') && Date.now()-issued < 1500) await wait(20);
+      return run(`({source:__app.serialize(), edits:__app.doc.undoStack.length,
+        types:__app.blocks.filter(b=>b.type!=='blank').map(b=>b.type),
+        unreadable:__app.dom.toast.textContent.includes("未读到剪贴板")})`);
+    }
     await run(`window.__app.openText(${JSON.stringify(pasteMd + '\n')}, 'copy-source.md', null)`);
     await run('window.__app.editor.selectDocument()');
     clipboard.clear();
     win.webContents.copy();
-    await wait(60);
-    await run(`window.__app.openText(${JSON.stringify(replaceMd)}, 'replace-selection.md', null)`);
-    await clickParagraph('beforeLEFT', 6);
-    await clickParagraph('RIGHTafter', 5, ['shift']);
-    win.webContents.paste();
-    await wait(75);
-    const replaced = await run('window.__app.serialize()');
-    // External plain-text paste over a cross-block selection obeys strict Level-1 literal escaping
-    await run(`window.__app.openText(${JSON.stringify(replaceMd)}, 'replace-selection-plain.md', null)`);
-    await clickParagraph('beforeLEFT', 6);
-    await clickParagraph('RIGHTafter', 5, ['shift']);
+    const internal = await pasteOnce(true);
+    rec('native Paste replaces a cross-block selection and preserves internal Markdown blank lines',
+      internal.source === 'before\n\n' + pasteMd + '\n\nafter\n' && internal.edits === 1,internal);
     clipboard.writeText(pasteMd);
-    win.webContents.paste();
-    await wait(75);
-    const replacedPlain = await run('window.__app.serialize()');
-    const plainBlocks = await run('window.__app.blocks.filter(b => b.type !== "blank").map(b => b.type)');
-    rec('native Paste replaces a cross-block selection (internal Markdown preserves blank lines; external plain text stays strict Level-1)',
-      replaced === 'before\n\n' + pasteMd + '\n\nafter\n' &&
-      replacedPlain.includes('\\*\\*body\\*\\*') && replacedPlain.includes('\\> End') &&
-      plainBlocks.every(t => t === 'paragraph'),
-      { replaced, replacedPlain, plainBlocks });
+    const plain = await pasteOnce(false);
+    rec('native Paste of external plain text keeps the same range literal in one edit',
+      plain.source === 'before\n\n\\## Pasted\n\n\n\n\\*\\*body\\*\\*\n\n\\> End\n\nafter\n' &&
+      plain.edits === 1 && plain.types.every(t=>t==='paragraph'),plain);
   } finally {
     if (previousClipboardHtml) clipboard.write({ text: previousClipboardText, html: previousClipboardHtml });
     else if (previousClipboardText) clipboard.writeText(previousClipboardText);
