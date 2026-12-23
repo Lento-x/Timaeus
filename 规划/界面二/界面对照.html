@@ -146,6 +146,12 @@ const scenes = [
     ["定稿","floatd-first.png","距离约 6 个逻辑像素。12 个入口仍在，下一句可以完整读到。"],
     ["加粗后","floatd-bold.png","格式标记浮现，还能继续点原位置的按钮。"]
   ]],
+  ["distance","段间与邻行","“末一班”的上面还有一句","连续读两段。选中第二段的“末一班”，目光回到上一句，看看还能不能读清父亲的动作。",2,[
+    ["原先","neighbour-prior.png","按一行的高度退让，漏算了两段之间的空隙。浮条切过“傍晚，渡口又添了一盏灯”。"],
+    ["试过窄条","neighbour-small.png","把浮条收窄到 22 个逻辑像素高，刚好夹进段间。上下都太挤，也缩小了点击范围。"],
+    ["定稿","neighbour-fitted.png","把完整尺寸的按钮放在标题右下方。整句都能读清，离选字最近的是加粗。"],
+    ["密排长段","neighbour-dense.png","没有足够空白时优先保护紧邻的两行。浮条仍会盖住更远的文字，按一下 Shift 可以收起并保留选区。"]
+  ]],
   ["writing","写到一半","反选“轻舟”，然后写一个“中”","在《水边的刻度》里从右向左选。一次撤销文字，再撤销加粗。换到源码，选中的仍是那两个字。",0,[
     ["反选","story8-select.png","从“舟”往“轻”选，正文和侧栏仍留在原处。"],
     ["加粗","story8-bold.png","加粗之后浮条在原处，光标所在格式的标记可见。"],
@@ -265,7 +271,7 @@ function change() {
   const next = scenes[(i+1)%scenes.length];
   byId('next').textContent = (i===scenes.length-1?'回到':'下一组')+' · '+next[1]+' →';
   byId('next').href = '#'+next[0];
-  pair.checked = ['note','tone','comment','floating'].includes(id);
+  pair.checked = ['note','tone','comment','floating','distance'].includes(id);
   select(initial);
   window.scrollTo(0,0);
 }
