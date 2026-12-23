@@ -662,7 +662,7 @@
       self.dispatch(a.action, a.inNewWindow ? { inCurrentWindow: true } : undefined);
     });
     if (typeof unsubMenu === 'function') this._unsubs.push(unsubMenu);
-    if (PF.onSettingsUpdated) this._unsubs.push(PF.onSettingsUpdated(function (receipt) { self.syncDesktopSettings(receipt); }));
+    if (PF.onSettingsUpdated) this._unsubs.push(PF.onSettingsUpdated(function (receipt) { self.syncSettingsReceipt(receipt); }));
     if (PF.onRecentUpdated) this._unsubs.push(PF.onRecentUpdated(() => {
       if (self.openMenu === 'window-menu') self.closeMenus(true);
       if (!self.dom.welcome.classList.contains('hidden')) self.refreshRecent();

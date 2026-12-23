@@ -409,12 +409,14 @@ test('paper names come from a fixed catalogue, other preferences survive an unkn
   const app = await fixture();
   t.after(() => { delete PF.loadSettingsSync; });
   for (const theme of ['blueprint','gazette','night','folio','ivory','typora:night','constructor',null,['paper']]) {
-    PF.loadSettingsSync = () => ({theme,fontSize:21,lineWidth:846});
+    PF.loadSettingsSync = () => ({theme,fontSize:21,lineWidth:846,gfm:false});
     app.loadSettings();
     const accepted = ['blueprint','gazette','night','folio','ivory'].includes(theme);
     assert.equal(app.settings.theme,accepted ? theme : 'light');
     assert.equal(app.settings.fontSize,21);
     assert.equal(app.settings.lineWidth,846);
+    assert.equal(app.settings.tables,true);
+    assert.equal('gfm' in app.settings,false);
   }
 });
 
@@ -440,7 +442,7 @@ test('settings acknowledgements keep newer edits and retry failed keys', async t
   assert.equal(app._settingsPending.size, 1);
   requests[1].reply(true, 2);
   await second;
-  app.syncDesktopSettings({ settings: { fontSize: 22 }, version: 1 });
+  app.syncSettingsReceipt({ settings: { fontSize: 22 }, version: 1 });
   assert.equal(app.settings.fontSize, 16);
   app.settings.lineWidth = 1090;
   const failed = app.saveSettings();

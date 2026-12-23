@@ -291,6 +291,21 @@ test('picker cancellation and a download request do not mark the document as sav
   assert.deepEqual(downloads, ['draft.md']);
 });
 
+test('browser settings use one independent store and surface write failures', async () => {
+  const values = new Map([['markflow.settings','{"theme":"night"}']]);
+  const localStorage = {getItem:k=>values.get(k) ?? null,setItem:(k,v)=>values.set(k,v)};
+  const {PF}=browser({localStorage});
+  assert.equal(PF.loadSettingsSync(),null);
+  const request = {data:{theme:'paper'},changedKeys:['theme'],requestId:3};
+  const receipt = await PF.patchSettings(request);
+  assert.ok(receipt.ok && receipt.requestId===3 && receipt.settings.theme==='paper');
+  assert.equal(PF.loadSettingsSync().theme,'paper');
+  localStorage.setItem = () => { throw Error('quota'); };
+  await assert.rejects(PF.patchSettings({...request,data:{theme:'night'}}),/quota/);
+  assert.equal(PF.loadSettingsSync().theme,'paper');
+  assert.equal(values.get('markflow.settings'),'{"theme":"night"}');
+});
+
 test('offline formula pages use the local stylesheet, retry a missing font, and share one complete sheet', async () => {
   const mathSheet = require('../js/math-sheet');
   const page = '<head>'+mathSheet.marker+'</head><body>甲</body>';

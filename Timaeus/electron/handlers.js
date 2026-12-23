@@ -177,7 +177,7 @@ function registerSettingsHandlers() {
     const epoch = owner && windowManager.rendererEpoch(owner);
     const write = async () => {
       if (!owner || owner.isDestroyed() || windowManager.rendererEpoch(owner) !== epoch) return { ok: false, requestId: patch?.requestId };
-      const { data, seed, changedKeys, requestId } = patch || {};
+      const { data, changedKeys, requestId } = patch || {};
       if (!isSettingsObject(data)) return { ok: false, requestId };
       let current;
       try {
@@ -186,7 +186,6 @@ function registerSettingsHandlers() {
       } catch (error) {
         if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
       }
-      if (seed && current) return { ok: true, version, requestId, settings: current };
       const updates = current && Array.isArray(changedKeys)
         ? Object.fromEntries(Object.entries(data).filter(([key]) => changedKeys.includes(key))) : data;
       const settings = { ...current, ...updates };

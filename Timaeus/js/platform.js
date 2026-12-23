@@ -179,8 +179,11 @@
 
   global.PF = {
     isElectron: false,
-    loadSettingsSync: function () { return null; },
-    patchSettings: function () { return false; },
+    loadSettingsSync: () => JSON.parse(localStorage.getItem('timaeus.settings')),
+    async patchSettings({data,requestId}) {
+      localStorage.setItem('timaeus.settings', JSON.stringify(data));
+      return {ok:true,requestId,version:requestId,settings:data};
+    },
     onSettingsUpdated: function () { return function () {}; },
     open: pickOpen,
     read: async function () { return null; },

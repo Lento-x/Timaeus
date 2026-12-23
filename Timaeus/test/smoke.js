@@ -252,7 +252,7 @@ async function checkThemePersistence() {
     theme: document.documentElement.dataset.theme,
     label: document.getElementById('theme-current').textContent,
     preference: window.__app.settings.theme,
-    mirroredTheme: JSON.parse(localStorage.getItem('markflow.settings'))?.theme,
+    storedTheme: window.PF.loadSettingsSync()?.theme,
     mermaidTheme: window.mermaid?.mermaidAPI.getConfig().theme
   } : null`;
   const matches = (state, expected) => state && Object.keys(expected).every(key => state[key] === expected[key]);
@@ -266,17 +266,21 @@ async function checkThemePersistence() {
     return state;
   }
   async function reload() {
-    await run('localStorage.setItem("markflow.settings", JSON.stringify({ theme: "light" }))');
     const loaded = once(win.webContents, 'did-finish-load', { signal: AbortSignal.timeout(12000) });
     win.webContents.reload();
     await loaded;
   }
 
-  const paper = { theme: 'paper', label: '学术纸面', preference: 'paper', mirroredTheme: 'paper' };
-  const dark = { theme: 'dark', label: '深色', preference: 'dark', mirroredTheme: 'dark', mermaidTheme: 'dark' };
-  const night = { theme: 'night', label: '夜航', preference: 'night', mirroredTheme: 'night', mermaidTheme: 'dark' };
+  const paper = { theme: 'paper', label: '学术纸面', preference: 'paper', storedTheme: 'paper' };
+  const dark = { theme: 'dark', label: '深色', preference: 'dark', storedTheme: 'dark', mermaidTheme: 'dark' };
+  const night = { theme: 'night', label: '夜航', preference: 'night', storedTheme: 'night', mermaidTheme: 'dark' };
   let peer;
   try {
+    const old = JSON.stringify({theme:'ink', autoSave:true, gfm:false});
+    await run('localStorage.setItem("markflow.settings",'+JSON.stringify(old)+')');
+    await reload();
+    const clean = await run('!__app.settings.autoSave && __app.settings.tables && __app.settings.theme === "light"');
+    rec('desktop startup ignores obsolete cached preferences and does not seed the profile',clean && !diskTheme());
     const selectedPaper = await run('window.__app.setTheme("paper") && window.__app.flushSettings()');
     rec('Paper is persisted after settings acknowledgement', selectedPaper && diskTheme() === paper.preference);
     await reload();
@@ -317,6 +321,8 @@ async function checkThemePersistence() {
     const nightReload = await waitForTheme(win, night);
     rec('Night restores on the first page without waiting for an import', selectedNight && nightOnDisk === night.preference &&
       matches(nightReload, night), { nightOnDisk, nightReload });
+    rec('desktop preferences do not write a second copy to browser storage',
+      await run('localStorage.getItem("markflow.settings")') === old && !await run('localStorage.getItem("timaeus.settings")'));
   } finally {
     if (peer && !peer.isDestroyed()) peer.destroy();
     win.focus();
@@ -1435,7 +1441,7 @@ async function runSmoke() {
   rec('individual table/task toggles work', gfm.off && gfm.on, gfm);
   await run('(function(){var a=window.__app;a.settings.tables=false;a.settings.tasks=false;a.virt.setDocument(a.li,a.blocks);var ti=a.blocks.findIndex(b=>b.type==="table");a.virt.scrollToIndex(ti,"center");return 1;})()'); await wait(250); await shot('10-gfm-off');
   await run('(function(){var a=window.__app;a.settings.tables=true;a.settings.tasks=true;a.virt.setDocument(a.li,a.blocks);return 1;})()');
-  const settingsUI = await run('(' + (() => {
+  const settingsUI = await run('(' + (async () => {
     const app = window.__app, layer = app.dom.settings;
     const dialog = layer.querySelector('.settings-card');
     const opener = document.getElementById('btn-settings');
@@ -1458,10 +1464,10 @@ async function runSmoke() {
     const editing = selected('editing') && document.activeElement === tab('editing') && radio('single').checked;
     radio('double').closest('label').click();
     const double = radio('double').checked && !radio('single').checked && app.settings.clickMode === 'double' &&
-      JSON.parse(localStorage.getItem('markflow.settings')).clickMode === 'double';
+      await app.flushSettings() && PF.loadSettingsSync().clickMode === 'double';
     radio('single').closest('label').click();
     const single = radio('single').checked && !radio('double').checked && app.settings.clickMode === 'single' &&
-      JSON.parse(localStorage.getItem('markflow.settings')).clickMode === 'single';
+      await app.flushSettings() && PF.loadSettingsSync().clickMode === 'single';
     tab('reading').click();
     const reading = selected('reading') && document.activeElement === tab('reading');
     press(tab('reading'), 'ArrowDown');
@@ -1622,7 +1628,7 @@ async function runSmoke() {
       resetButton.click();
       byId('modal-actions').querySelector('[data-choice="reset"]').click();
       await Promise.resolve();
-      const stored = JSON.parse(localStorage.getItem('markflow.settings'));
+      const stored = await app.flushSettings() && PF.loadSettingsSync();
       const css = getComputedStyle(document.documentElement);
       const restored = radio('single').checked && !byId('set-autosave').checked && !byId('set-focus').checked &&
         !byId('set-typewriter').checked && byId('set-toolbar').checked && !byId('set-compact-toolbar').checked &&
@@ -1717,8 +1723,24 @@ async function runSmoke() {
   rec('in prose, format buttons show name+shortcut tooltips', tips.bad.length === 0, tips);
   const wz = await run('(function(){var a=window.__app;var before=a.settings.fontSize;document.getElementById("scroller").dispatchEvent(new WheelEvent("wheel",{ctrlKey:true,deltaY:-120,bubbles:true,cancelable:true}));return {before:before,after:a.settings.fontSize};})()');
   rec('ctrl+wheel zooms text', wz.after === wz.before + 1, wz);
-  const kb = await run('(async()=>{var a=window.__app;await a.openDemo();var idx=a.blocks.findIndex(b=>b.type==="paragraph");a.virt.scrollToIndex(idx,"center");a.editor.enter(idx);var view=a.virt.nodes.get(idx).querySelector(".mf-view");a.editor.selectText(view,"Markdown");document.dispatchEvent(new KeyboardEvent("keydown",{key:"b",code:"KeyB",ctrlKey:true,bubbles:true,cancelable:true}));var has=!!view.querySelector("strong,b");var raw=a.serialize();return {has:has,serialized:raw.indexOf("**Markdown**")>=0};})()');
-  rec('ctrl+B formats the rendered selection', kb.has && kb.serialized, kb);
+  const prose = '给一叶轻舟写一封信。\r\n';
+  const selectedWord = await run('(' + (async text => {
+    const a = window.__app;
+    await a.openText(text, 'shortcut.md', null);
+    a.editor.enter(0);
+    return a.editor.selectText(a.editor.activeView(), '轻舟') && getSelection().toString();
+  }).toString() + ')(' + JSON.stringify(prose) + ')');
+  await sendKey('B', ['control']);
+  const kb = await run('(' + (() => {
+    const a = window.__app;
+    const strong = a.dom.content.querySelector('strong,b')?.cloneNode(true);
+    strong?.querySelectorAll('.mf-delimiter').forEach(el => el.remove());
+    const raw = a.serialize();
+    a.undo();
+    return {bold: strong?.textContent, raw, undone: a.serialize()};
+  }).toString() + ')()');
+  rec('ctrl+B formats the rendered selection', selectedWord === '轻舟' && kb.bold === selectedWord &&
+    kb.raw === prose.replace('轻舟', '**轻舟**') && kb.undone === prose, {selectedWord, ...kb});
   const imageShortcut = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),oldPrompt=window.prompt;await a.openText("图片 选区"+nl,"shortcut.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");window.prompt=function(){return "https://example.com/a.png";};document.dispatchEvent(new KeyboardEvent("keydown",{key:"I",code:"KeyI",ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}));window.prompt=oldPrompt;var html=view.innerHTML,toast=a.dom.toast.textContent,raw=a.serialize();return {raw:raw,html:html,toast:toast,ok:raw.indexOf("![选区](https://example.com/a.png)")>=0&&raw.indexOf("*选区*")<0};})()');
   rec('ctrl+shift+I inserts an image instead of applying italic', imageShortcut.ok, imageShortcut);
   const tb = await run('(async()=>{var a=window.__app;await a.action("new");document.dispatchEvent(new KeyboardEvent("keydown",{key:"t",code:"KeyT",ctrlKey:true,bubbles:true,cancelable:true}));a.serialize();return {table:a.blocks.some(b=>b.type==="table")};})()');

@@ -120,11 +120,6 @@
     Object.keys(DEFAULTS).forEach(function (k) {
       if (typeof DEFAULTS[k] === 'boolean' && typeof s[k] === 'boolean') settings[k] = s[k];
     });
-    if (s.gfm === false) {
-      ['tables', 'tasks', 'strike', 'autolink'].forEach(function (k) {
-        if (typeof s[k] !== 'boolean') settings[k] = false;
-      });
-    }
     function boundedNumber(k, min, max) {
       var value = s[k];
       var number = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
@@ -137,27 +132,14 @@
     return settings;
   }
 
-  function readDesktopSettings() {
-    try { return validSettings(PF.loadSettingsSync()); } catch (e) { return null; }
-  }
-
   App.prototype.loadSettings = function () {
-    var raw = readDesktopSettings(), seed = false;
-    if (!raw) {
-      try { raw = validSettings(JSON.parse(localStorage.getItem('markflow.settings'))); } catch (e) {}
-      seed = !!raw && PF.isElectron;
-    }
+    let raw;
+    try { raw = validSettings(PF.loadSettingsSync()); } catch (_) {}
     this.settings = normalizeSettings(raw);
     this._settingsBaseline = Object.assign({}, this.settings);
     this._settingsPending = new Map();
     this._settingsVersion = -1;
     this._settingsRequest = 0;
-    if (raw) this.mirrorSettings();
-    this._settingsSeed = seed;
-    if (seed) this.saveSettings();
-  };
-  App.prototype.mirrorSettings = function () {
-    try { localStorage.setItem('markflow.settings', JSON.stringify(this.settings)); } catch (e) {}
   };
   // Compare each key to its latest pending or confirmed value. A successful
   // receipt for line width cannot confirm a failed font size in another patch.
@@ -175,18 +157,15 @@
   App.prototype.saveSettings = function () {
     clearTimeout(this._settingsTimer);
     this._settingsTimer = null;
-    this.mirrorSettings();
-    if (!PF.isElectron) return;
     const keys = changedSettings(this);
-    const seed = this._settingsSeed && !keys.length;
-    if (!keys.length && !seed) {
+    if (!keys.length) {
       if (!this._settingsPending.size) settingsWarning(this,false);
       return this._settingsWrite;
     }
     var requestId = ++this._settingsRequest;
     var data = Object.assign({}, this.settings);
     for (var key of keys) this._settingsPending.set(key, { requestId: requestId, value: data[key] });
-    return this._settingsWrite = PF.patchSettings({ data, changedKeys: keys, requestId, seed: !!seed })
+    return this._settingsWrite = PF.patchSettings({ data, changedKeys: keys, requestId })
       .catch(function () { return null; }).then(receipt => {
         var ok = receipt && receipt.ok && receipt.requestId === requestId;
         for (var key of keys) {
@@ -194,23 +173,20 @@
           this._settingsPending.delete(key);
           if (ok && receipt.version >= this._settingsVersion) this._settingsBaseline[key] = data[key];
         }
-        if (ok) {
-          this._settingsSeed = false;
-          this.syncDesktopSettings(receipt);
-        }
+        if (ok) this.syncSettingsReceipt(receipt);
         if (requestId === this._settingsRequest) this._settingsWrite = null;
         if (!this._settingsPending.size && !this._settingsTimer) {
-          settingsWarning(this,this._settingsSeed || changedSettings(this).length > 0);
+          settingsWarning(this,changedSettings(this).length > 0);
         }
         return !!ok;
       });
   };
   App.prototype.hasPendingSettings = function () {
-    return !!(this._settingsTimer || this._settingsWrite || this._settingsSeed ||
-      (PF.isElectron && this._settingsPending && (this._settingsPending.size || changedSettings(this).length)));
+    return !!(this._settingsTimer || this._settingsWrite ||
+      (this._settingsPending && (this._settingsPending.size || changedSettings(this).length)));
   };
   App.prototype.flushSettings = async function () {
-    if (!PF.isElectron || !this._settingsPending) return true;
+    if (!this._settingsPending) return true;
     if (this._settingsTimer || !this._settingsPending.size) this.saveSettings();
     var timer;
     try {
@@ -220,7 +196,7 @@
       ]);
     } finally { clearTimeout(timer); }
   };
-  App.prototype.syncDesktopSettings = function (receipt) {
+  App.prototype.syncSettingsReceipt = function (receipt) {
     if (!receipt || receipt.version < this._settingsVersion) return;
     var settings = normalizeSettings(receipt.settings);
     var previous = this._settingsBaseline;
@@ -234,7 +210,6 @@
     });
     const apply = () => {
       for (const key of changed) this.settings[key] = previous[key] = settings[key];
-      this.mirrorSettings();
       this.applySettings();
       if (changed.includes('theme')) this.applyTheme(this.settings.theme);
       if (changed.includes('recovery')) this.scheduleRecovery?.();

@@ -336,9 +336,9 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     t.after(() => { other.destroy(); blank.sent.length = 0; });
     const get = () => invokeSync('settings:getSync', undefined, blank);
     let seq = 0;
-    const persist = async (data, w = blank, seed, changedKeys) => {
+    const persist = async (data, w = blank, changedKeys) => {
       const requestId = ++seq;
-      const receipt = await invoke('settings:patch', { data, requestId, seed, changedKeys }, w);
+      const receipt = await invoke('settings:patch', { data, requestId, changedKeys }, w);
       assert.equal(receipt.requestId, requestId);
       return receipt.ok;
     };
@@ -368,13 +368,11 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.equal(renameMock.mock.callCount(), process.platform === 'win32' ? 4 : 1);
     assert.deepEqual(get(), dark);
     assert.deepEqual(disk(), dark);
-    assert.equal(await persist({ theme: 'light', fontSize: 16 }, other, true), true);
-    assert.deepEqual(disk(), dark);
     const night = { theme: 'night' };
     assert.equal(await persist(night), true);
     assert.deepEqual(get(), night);
     assert.deepEqual(disk(), night);
-    assert.equal(await persist({ theme: 'dark', fontSize: 22 }, other, false, ['fontSize']), true);
+    assert.equal(await persist({ theme: 'dark', fontSize: 22 }, other, ['fontSize']), true);
     const merged = { ...night, fontSize: 22 };
     assert.deepEqual(get(), merged);
     assert.deepEqual(disk(), merged);
