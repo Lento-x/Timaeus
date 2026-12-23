@@ -237,6 +237,21 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
         [applied,back,redone].every(s=>selected(s,expected))&&typed.raw===expected.replace('轻舟','中')&&
         [original,cleared].every(s=>selected(s,input)),{applied,typed,back,original,redone,cleared});
     }
+    const tableInItem='> - 北岸\r\n> - 南岸\r\n>\r\n>   | 地点 | 水位 |\r\n>   |:---|---:|\r\n>   | 一叶轻舟过江。 | 二尺 |'+tail;
+    await select(tableInItem,'live');
+    const tool=await call(()=>document.getElementById('btn-list-indent').ariaDisabled);
+    for(const k of [']','[']){
+      await sendKey(k,['control']);
+      const untouched=await state();
+      await sendChars('中');
+      const typed=await state();
+      await sendKey('Z',['control']);
+      const back=await state();
+      rec('Ctrl+'+k+' in a cell cannot change its enclosing list',
+        tool==='true'&&selected(untouched,tableInItem)&&typed.raw===tableInItem.replace('轻舟','中')&&
+        selected(back,tableInItem),{tool,untouched,typed,back});
+    }
+
     const cells='| 地点 | 水位 |\r\n| --- | --- |\r\n| 轻舟 | 二尺 |'+tail;
     await select(cells,'live');
     await click('.tb-inline [data-act=bold]');

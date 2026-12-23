@@ -794,7 +794,7 @@ function buildMenu() {
 
 function buildMenuTemplate() {
   function command(action) {
-    const {label, accelerator, shortcut} = commands[action];
+    const {label, accelerator, shortcut} = commands.format[action] || commands[action];
     return {label:accelerator ? label : label+'　'+shortcut, accelerator, click:() => send(action)};
   }
   const recent = getRecent();
@@ -849,45 +849,25 @@ function buildMenuTemplate() {
     },
     {
       label: '段落(&P)', submenu: [
-        { label: '一级标题', accelerator: 'CmdOrCtrl+1', click: () => send('h1') },
-        { label: '二级标题', accelerator: 'CmdOrCtrl+2', click: () => send('h2') },
-        { label: '三级标题', accelerator: 'CmdOrCtrl+3', click: () => send('h3') },
-        { label: '四级标题', accelerator: 'CmdOrCtrl+4', click: () => send('h4') },
-        { label: '五级标题', accelerator: 'CmdOrCtrl+5', click: () => send('h5') },
-        { label: '六级标题', accelerator: 'CmdOrCtrl+6', click: () => send('h6') },
-        { label: '普通段落', accelerator: 'CmdOrCtrl+Shift+0', click: () => send('paragraph') },
+        ...['h1','h2','h3','h4','h5','h6','paragraph'].map(command),
         { type: 'separator' },
-        { label: '表格', accelerator: 'CmdOrCtrl+T', click: () => send('table') },
-        { label: '代码块', accelerator: 'CmdOrCtrl+Shift+K', click: () => send('codeblock') },
+        command('table'), command('codeblock'),
         { label: 'Mermaid 图表', click: () => send('mermaid') },
-        { label: '数学公式块', accelerator: 'CmdOrCtrl+Shift+M', click: () => send('mathblock') },
-        { label: '引用', accelerator: 'CmdOrCtrl+Shift+Q', click: () => send('quote') },
+        command('mathblock'), command('quote'),
         { type: 'separator' },
-        { label: '有序列表', accelerator: 'CmdOrCtrl+Shift+[', click: () => send('olist') },
-        { label: '无序列表', accelerator: 'CmdOrCtrl+Shift+]', click: () => send('list') },
-        { label: '任务列表', accelerator: 'CmdOrCtrl+Shift+X', click: () => send('tasklist') },
-        { label: '增加缩进（子列表）', accelerator: 'CmdOrCtrl+]', click: () => send('indent') },
-        { label: '减少缩进（升级列表）', accelerator: 'CmdOrCtrl+[', click: () => send('outdent') },
+        ...['olist','list','tasklist','indent','outdent'].map(command),
         { type: 'separator' },
-        { label: '水平分割线', accelerator: 'CmdOrCtrl+Shift+-', click: () => send('hr') },
+        command('hr'),
         { label: '脚注定义', click: () => send('footnotedef') },
-        { label: 'HTML 注释', accelerator: 'CmdOrCtrl+Alt+/', click: () => send('comment') },
+        command('comment'),
         { label: '前置元数据 (YAML)', click: () => send('frontmatter') }
       ]
     },
     {
       label: '格式(&O)', submenu: [
-        { label: '加粗', accelerator: 'CmdOrCtrl+B', click: () => send('bold') },
-        { label: '斜体', accelerator: 'CmdOrCtrl+I', click: () => send('italic') },
-        { label: '下划线', accelerator: 'CmdOrCtrl+U', click: () => send('underline') },
-        { label: '行内代码', accelerator: 'CmdOrCtrl+Shift+`', click: () => send('code') },
-        { label: '删除线', accelerator: 'Alt+Shift+5', click: () => send('strike') },
-        { label: '高亮', accelerator: 'CmdOrCtrl+Shift+H', click: () => send('mark') },
-        { label: '行内公式', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('mathinline') },
+        ...['bold','italic','underline','strike','code','mark','mathinline'].map(command),
         { type: 'separator' },
-        { label: '超链接', accelerator: 'CmdOrCtrl+K', click: () => send('link') },
-        { label: '脚注引用', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('footnote') },
-        { label: '图像', accelerator: 'CmdOrCtrl+Shift+I', click: () => send('image') }
+        command('link'), command('footnote'), command('image')
       ]
     },
     {

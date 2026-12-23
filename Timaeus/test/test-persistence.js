@@ -203,7 +203,21 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     const back=items.find(item=>item.label?.startsWith('返回原处'));
     assert.match(back.label,/Alt\+←/);
     assert.equal(back.accelerator,undefined);
-    const {find,replace,source,back:previous}=require('../js/commands');
+    const {find,replace,source,back:previous,format}=require('../js/commands');
+    for(const [id,cmd] of Object.entries(format)){
+      const entry=items.find(item=>item.label===cmd.label);
+      assert.equal(entry?.accelerator,cmd.accelerator,id);
+      const keys=cmd.keys;
+      const chord={key:keys.at(-1),ctrlKey:keys.includes('Ctrl'),altKey:keys.includes('Alt'),shiftKey:keys.includes('Shift')};
+      assert.ok(cmd.matches(chord),id);
+      for(const modifier of ['altKey','ctrlKey','shiftKey'])
+        assert.ok(!cmd.matches({...chord,[modifier]:!chord[modifier]}),id+' '+modifier);
+    }
+    assert.ok(format.strike.matches({key:'%',code:'Digit5',altKey:true,shiftKey:true}));
+    assert.ok(format.code.matches({key:'~',code:'Backquote',ctrlKey:true,shiftKey:true}));
+    assert.ok(format.indent.matches({key:']',code:'Equal',ctrlKey:true}));
+    const alternate={key:'X',code:'KeyQ',ctrlKey:true,shiftKey:true};
+    assert.deepEqual(Object.keys(format).filter(id=>format[id].matches(alternate)),['quote']);
     for(const [action,key] of [[find,'F'],[replace,'h'],[source,'/']]){
       assert.ok(action.matches({key,ctrlKey:true}));
       assert.ok(action.matches({key,metaKey:true}));

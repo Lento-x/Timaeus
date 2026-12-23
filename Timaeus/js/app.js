@@ -118,12 +118,6 @@
     d.btnSave = byId('btn-save');
     d.back = byId('st-back');
     d.stSource = byId('st-btn-source');
-    for (const button of [d.btnFind,d.btnReplace,d.btnSource,d.stSource,d.back]) {
-      const command = MF.commands[button.dataset.act];
-      button.setAttribute('aria-keyshortcuts',command.aria);
-      button.setAttribute('aria-label',command.label);
-      button.title = command.label+' ('+command.shortcut+')';
-    }
     d.findPrev = d.findbar.querySelector('[data-act="findPrev"]');
     d.findNext = d.findbar.querySelector('[data-act="findNext"]');
 
@@ -494,7 +488,7 @@
       case 'helpClose': return this.closeHelp();
       default:
         if (act && act.indexOf('tbl:') === 0) return this.runTableAction(act.slice(4),context?.table);
-        if (MF.Editor && MF.Editor.prototype.FORMAT_ACTION.test(act)) {
+        if (MF.commands.isFormat(act)) {
           this.closeSettings();
           this.closeHelp();
           return this.fmt(act);
@@ -518,7 +512,7 @@
 
   App.prototype.keymap = function () {
     var self = this;
-    var mod = function (e) { return e.ctrlKey || e.metaKey; };
+    var mod = function (e) { return (e.ctrlKey || e.metaKey) && !e.altKey; };
     var low = function (e) { return (e.key || '').toLowerCase(); };
     var byCode = function (c, shift) { return function (e) { return mod(e) && e.code === c && !!e.shiftKey === !!shift; }; };
     var byKey = function (ch, shift) { return function (e) { return mod(e) && low(e) === ch && !!e.shiftKey === !!shift; }; };
@@ -530,7 +524,7 @@
       [MF.commands.replace.matches, dispatch('replace')],
       [MF.commands.source.matches, dispatch('source')],
       [byKey(','), function () { self.dispatch('settings'); }],
-      [function (e) { return e.key === 'F1' || (mod(e) && e.shiftKey && !e.altKey && (e.key === '?' || e.key === '/' || e.code === 'Slash')); }, function () { self.toggleHelp(); }],
+      [function (e) { return e.key === 'F1' || (mod(e) && e.shiftKey && (e.key === '?' || e.key === '/' || e.code === 'Slash')); }, function () { self.toggleHelp(); }],
       [byKey('l', true), function () { self.toggleTheme(); }],
       [byKey('n', true), function () { self.dispatch('newWindow'); }],
       [byKey('n'), function () { self.dispatch('new'); }],
@@ -539,36 +533,15 @@
       [byKey('s'), function () { self.dispatch('save'); }],
       [byKey('o', true), function () { self.dispatch('openFolder'); }],
       [byKey('o'), function () { self.dispatch('open'); }],
-      [byKey('f', true), dispatch('footnote')],
+      ...Object.entries(MF.commands.format).map(([action,command]) => [command.matches,dispatch(action)]),
       [byKey('p'), function () { self.dispatch('print'); }],
-      [byKey('k'), dispatch('link')],
       [byKey('c', true), function () { self.dispatch('copyMarkdown'); }],
-      [function (e) { return mod(e) && e.altKey && !e.shiftKey && low(e) === 'v'; }, function () { self.dispatch('pasteMarkdown'); }],
+      [function (e) { return (e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && low(e) === 'v'; }, function () { self.dispatch('pasteMarkdown'); }],
       [function (e) { return mod(e) && e.key === '\\'; }, function () { self.toggleOutline(); }],
-      [function (e) { return mod(e) && e.altKey && !e.shiftKey && (e.code === 'Slash' || e.key === '/'); }, dispatch('comment')],
       [function (e) { return e.key === 'F8'; }, function () { self.toggleFocusMode(); }],
       [function (e) { return e.key === 'F9'; }, function () { self.toggleTypewriter(); }],
-      [function (e) { return mod(e) && !e.shiftKey && low(e) === 'b'; }, dispatch('bold')],
-      [function (e) { return mod(e) && !e.shiftKey && low(e) === 'i'; }, dispatch('italic')],
-      [function (e) { return mod(e) && !e.shiftKey && low(e) === 'u'; }, dispatch('underline')],
-      [function (e) { return mod(e) && !e.altKey && !e.shiftKey && low(e) === 'z' && !editing(); }, function () { self.undo(); }],
-      [function (e) { return mod(e) && !e.altKey && ((!e.shiftKey && low(e) === 'y') || (e.shiftKey && low(e) === 'z')) && !editing(); }, function () { self.redo(); }],
-      [byCode('KeyT'), dispatch('table')],
-      [byCode('KeyK', true), dispatch('codeblock')],
-      [byCode('KeyQ', true), dispatch('quote')],
-      [byCode('KeyI', true), dispatch('image')],
-      [byCode('KeyM', true), dispatch('mathblock')],
-      [byCode('KeyE', true), dispatch('mathinline')],
-      [byCode('KeyH', true), dispatch('mark')],
-      [byCode('KeyX', true), dispatch('tasklist')],
-      [byCode('BracketRight', true), dispatch('list')],
-      [byCode('BracketLeft', true), dispatch('olist')],
-      [function (e) { return mod(e) && !e.shiftKey && !e.altKey && (e.code === 'BracketRight' || e.key === ']'); }, dispatch('indent')],
-      [function (e) { return mod(e) && !e.shiftKey && !e.altKey && (e.code === 'BracketLeft' || e.key === '['); }, dispatch('outdent')],
-      [byCode('Backquote', true), dispatch('code')],
-      [function (e) { return e.altKey && e.shiftKey && e.code === 'Digit5'; }, dispatch('strike')],
-      [function (e) { return mod(e) && e.shiftKey && !e.altKey && e.code === 'Digit0'; }, dispatch('paragraph')],
-      [function (e) { return mod(e) && !e.shiftKey && /^Digit[1-6]$/.test(e.code); }, function (e) { self.dispatch('h' + e.code.slice(5)); }],
+      [function (e) { return mod(e) && !e.shiftKey && low(e) === 'z' && !editing(); }, function () { self.undo(); }],
+      [function (e) { return mod(e) && ((!e.shiftKey && low(e) === 'y') || (e.shiftKey && low(e) === 'z')) && !editing(); }, function () { self.redo(); }],
       [byCode('Digit1', true), function () { self.showSidebarTab('outline',true); }],
       [byCode('Digit2', true), function () { self.showSidebarTab('files',true); }],
       [function (e) { return e.key === 'F3'; }, function (e) { if (e.shiftKey) self.findPrev(); else self.findNext(); }],
@@ -576,7 +549,6 @@
       [function (e) { return mod(e) && e.key === 'Home'; }, jump(0)],
       [function (e) { return mod(e) && e.key === 'End'; }, jump(function () { return self.blocks.length - 1; })],
       [function (e) { return mod(e) && e.code === 'Equal'; }, function () { self.zoomText(1); }],
-      [function (e) { return mod(e) && e.shiftKey && !e.altKey && e.code === 'Minus'; }, dispatch('hr')],
       [function (e) { return mod(e) && !e.shiftKey && e.code === 'Minus'; }, function () { self.zoomText(-1); }],
       [function (e) { return mod(e) && !e.shiftKey && e.code === 'Digit0'; }, function () { self.action('zoomReset'); }],
       [function (e) { return e.key === 'Escape'; }, function () {

@@ -1215,7 +1215,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     fnRefHtml.includes('<sup class="mf-fnref" id="fnref-6" data-fn-id="6">') &&
     fnRefHtml.includes('<a href="#fn-6" draggable="false"') &&
     fnRefHtml.includes('>6</a></sup>'), fnRefHtml);
-  ok('editor FORMAT_ACTION includes footnote', MF.Editor.prototype.FORMAT_ACTION.test('footnote'));
+  ok('format commands include footnote', MF.commands.isFormat('footnote') && !MF.commands.isFormat('constructor'));
   const makeClassList = (...cls) => ({ contains: c => cls.includes(c) });
   const makeFnMock = (body, attrs) => ({
     childNodes: [{
@@ -2626,8 +2626,8 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       MF.renderBlock(listSetextH1.li, listSetextH1.blocks[0], { live: true }, 0).includes('<h1'));
     const topSetextSingle = MF.lex('顶层标题\n-\n');
     eq('top-level single-hyphen Setext heading still parses as H2', topSetextSingle.blocks[0].type + ':' + topSetextSingle.blocks[0].level, 'heading:2');
-    ok('FORMAT_ACTION supports mathinline, comment, indent, outdent',
-      ['mathinline', 'comment', 'indent', 'outdent'].every(k => MF.Editor.prototype.FORMAT_ACTION.test(k)));
+    ok('format commands support mathinline, comment, indent, outdent',
+      ['mathinline', 'comment', 'indent', 'outdent'].every(MF.commands.isFormat));
   }
 
   /* ============ 9. No artificial size ceiling ============ */

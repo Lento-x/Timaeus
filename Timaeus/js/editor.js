@@ -4,7 +4,6 @@
 
   var MF = global.MF || (global.MF = {});
   var RAW_TYPES = { code: 1, math: 1, frontmatter: 1, html: 1, refdef: 1 };
-  var FORMAT_ACTION = /^(paragraph|bold|italic|underline|strike|code|link|footnote|mark|mathinline|comment|indent|outdent|h[1-6]|list|olist|tasklist|quote|table|codeblock|image|hr|mathblock)$/;
   var STRUCTURAL_HISTORY = { kind: 'structural', forceNew: true };
   var DRAFT_HISTORY_LIMIT = 200;
   var RICH_HISTORY_SKIP = '.mf-delimiter, .mf-table-tools, .mf-comment-toggle';
@@ -327,12 +326,12 @@
   Editor.prototype.hasUncommittedChanges = function () { return !!this.changed; };
 
   Editor.prototype.isEditing = function () { return this.editing >= 0; };
-  Editor.prototype.FORMAT_ACTION = FORMAT_ACTION;
   MF.editSession = Object.freeze({STRUCTURAL_HISTORY,DRAFT_HISTORY_LIMIT,
     RICH_HISTORY_SKIP,RICH_FIXED_CONTENT});
 
   MF.Editor = Editor;
   if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
+    MF.commands = require('./commands.js');
     require('./source-format.js');
     require('./inline.js');
     require('./editor-transaction.js');

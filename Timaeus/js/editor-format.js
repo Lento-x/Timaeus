@@ -654,7 +654,7 @@
   }
 
   Editor.prototype.applyFormat = function (kind) {
-    if (!this.FORMAT_ACTION.test(kind) || this.composing) return false;
+    if (!MF.commands.isFormat(kind) || this.composing) return false;
     var selectionIdx = this.selectionIndex();
     const selectedRange = selectionIdx >= 0 && this.currentRange();
     const info = selectedRange && this.inspectRange(selectedRange,true);

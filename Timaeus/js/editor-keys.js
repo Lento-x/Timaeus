@@ -130,6 +130,13 @@
       return;
     }
 
+    // Tab belongs to the field, cell or list under the caret. Ctrl+[/]
+    // go through the same format checks as the menu and toolbar.
+    if (!richView && e.key === 'Tab') {
+      e.preventDefault();
+      this.indentOutdent(t, e.shiftKey);
+      return;
+    }
     if (codeArea || mathArea) {
       this.onWidgetKey(e, t, codeArea);
       return;
@@ -141,12 +148,6 @@
     }
 
     // Raw .mf-src handling
-    if (e.key === 'Tab' || ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey &&
-        (e.key === '[' || e.key === ']' || e.code === 'BracketLeft' || e.code === 'BracketRight'))) {
-      e.preventDefault();
-      this.indentOutdent(t, e.key === 'Tab' ? e.shiftKey : (e.key === '[' || e.code === 'BracketLeft'));
-      return;
-    }
 
     if (this.handleRawSrcKey && this.handleRawSrcKey(e, t)) return;
 
@@ -311,33 +312,24 @@
       }
     }
 
-    // Tab / Shift+Tab / Ctrl+[ / Ctrl+]
-    if (e.key === 'Tab' || ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey &&
-        (e.key === '[' || e.key === ']' || e.code === 'BracketLeft' || e.code === 'BracketRight'))) {
+    if (e.key === 'Tab') {
       e.preventDefault();
-      var isTab = e.key === 'Tab';
-      var out = isTab ? e.shiftKey : (e.key === '[' || e.code === 'BracketLeft');
-      if (anchorEl && anchorEl.closest('li')) {
-        var indResult = this.indentListSelection(richView, out);
-        if (!indResult.ok && !isTab && indResult.reason === 'no-parent') {
-          this.ui.toast('当前列表项上方没有父级项，无法缩进为子列表');
-        }
-      } else if (isTab) {
-        // A text insertion would replace the selection, including inline objects.
-        if (!sel || !sel.isCollapsed || activeFnDelim || anchorEl?.closest('.mf-comment,.mf-raw-delim,.mf-inline-html-raw')) return;
-        if (out) {
-          if (anchor.nodeType !== 3 || !/^ {1,2}$/.test(anchor.data.slice(0, sel.anchorOffset)) ||
-              anchor !== anchorEl.closest('p')?.firstChild) return;
-          sel.setBaseAndExtent(anchor, 0, anchor, sel.anchorOffset);
-          this.exec('delete');
-        } else {
-          this.exec('insertText', '  ');
-        }
-        this.normalizeRichView(richView);
-        this.markChanged();
-      } else {
-        this.ui.toast('请先将光标移至列表项内（无序、有序或任务列表）再调整层级');
+      if (anchorEl?.closest('li')) {
+        this.indentListSelection(richView, e.shiftKey);
+        return;
       }
+      // A text insertion would replace the selection, including inline objects.
+      if (!sel?.isCollapsed || activeFnDelim || anchorEl?.closest('.mf-comment,.mf-raw-delim,.mf-inline-html-raw')) return;
+      if (e.shiftKey) {
+        if (anchor.nodeType !== 3 || !/^ {1,2}$/.test(anchor.data.slice(0, sel.anchorOffset)) ||
+            anchor !== anchorEl.closest('p')?.firstChild) return;
+        sel.setBaseAndExtent(anchor, 0, anchor, sel.anchorOffset);
+        this.exec('delete');
+      } else {
+        this.exec('insertText', '  ');
+      }
+      this.normalizeRichView(richView);
+      this.markChanged();
       return;
     }
 

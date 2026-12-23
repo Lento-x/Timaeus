@@ -56,6 +56,24 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     rec('menus and selection tools share their command pictograms',
       symbols.actions>=25&&!symbols.missing.length&&!symbols.conflicts.length,symbols);
 
+    const prompts=await call(()=>{
+      const missing=[],wrong=[];
+      for(const [id,cmd] of Object.entries(MF.commands.format)){
+        const controls=[...document.querySelectorAll('button[data-act="'+id+'"]')];
+        if(!controls.length)missing.push(id);
+        for(const b of controls){
+          const menu=b.classList.contains('menu-item');
+          if(!b.title.includes(cmd.shortcut)||b.getAttribute('aria-keyshortcuts')!==cmd.aria||
+              b.ariaLabel!==(b.dataset.label||cmd.label)||
+              (menu&&(!b.querySelector('kbd')||b.querySelector('span:not(.menu-h)')?.textContent!==b.ariaLabel)))
+            wrong.push([id,b.title,b.ariaLabel]);
+        }
+      }
+      return {missing,wrong};
+    });
+    rec('format actions share their menu labels, keyboard hints and accessibility shortcuts',
+      !prompts.missing.length&&!prompts.wrong.length,prompts);
+
     const indicator=await call(async()=>{
       const a=__app,block=document.getElementById('btn-block-format'),fold=document.getElementById('outline-fold');
       const icon=b=>b.querySelector('use').getAttribute('href');

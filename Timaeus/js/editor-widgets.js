@@ -549,11 +549,6 @@
   };
 
   Editor.prototype.onWidgetKey = function (e, ta, isCode) {
-    if (e.key === 'Tab' || ((e.ctrlKey || e.metaKey) && (e.key === '[' || e.key === ']'))) {
-      e.preventDefault();
-      this.indentOutdent(ta, e.key === 'Tab' ? e.shiftKey : e.key === '[');
-      return;
-    }
     if (isCode && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       var pos = ta.selectionStart;
       var line = ta.value.slice(pos ? ta.value.lastIndexOf('\n', pos - 1) + 1 : 0, pos);

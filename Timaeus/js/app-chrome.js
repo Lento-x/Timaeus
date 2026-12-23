@@ -15,6 +15,8 @@
   var TYPORA_THEME_NAMES = { github: 'GitHub', newsprint: 'Newsprint', night: 'Night', pixyll: 'Pixyll', whitey: 'Whitey' };
 
 
+  const formats = MF.commands.format;
+  const headings = Array.from({length:6}, (_, i) => formats['h'+(i+1)]);
   var HELP_GROUPS = [
     {
       cat: 'shortcuts', title: '文件与工作区',
@@ -55,35 +57,31 @@
     {
       cat: 'shortcuts', title: '段落与块级结构',
       items: [
-        { label: '普通段落（取消当前标题样式）', keys: ['Ctrl', 'Shift', '0'] },
-        { label: '一级至六级标题（再按退回正文）', keys: ['Ctrl', '1…6'] },
-        { label: '无序列表', keys: ['Ctrl', 'Shift', ']'] },
-        { label: '有序列表', keys: ['Ctrl', 'Shift', '['] },
-        { label: '任务列表 / 切换待办复选框', keys: ['Ctrl', 'Shift', 'X'] },
-        { label: '列表增加缩进 / 嵌套子列表（一级 → 二级 → 三级…）', keys: ['Tab'], altKeys: ['Ctrl', ']'], note: '亦可使用顶部工具栏缩进按钮、「正文/列表」菜单或列表项右键菜单' },
-        { label: '列表减少缩进 / 提升列表层级', keys: ['Shift', 'Tab'], altKeys: ['Ctrl', '['], note: '在最外层减少缩进，这一项就会退回正文。' },
-        { label: '引用块（再按取消引用）', keys: ['Ctrl', 'Shift', 'Q'] },
-        { label: '插入 / 转换表格', keys: ['Ctrl', 'T'] },
-        { label: '插入代码块', keys: ['Ctrl', 'Shift', 'K'] },
-        { label: '插入数学公式块（$$）', keys: ['Ctrl', 'Shift', 'M'] },
-        { label: '插入水平分隔线（---）', keys: ['Ctrl', 'Shift', '-'] },
-        { label: '插入 HTML 注释（<!-- -->）', keys: ['Ctrl', 'Alt', '/'] },
+        { label: '普通段落（取消当前标题样式）', keys: formats.paragraph.keys },
+        { label: '一级至六级标题（再按退回正文）', keys: ['Ctrl', '1…6'],
+          aliases: headings.map(h => h.label+' '+h.shortcut).join(' ') },
+        formats.list, formats.olist,
+        { label: '任务列表 / 切换待办复选框', keys: formats.tasklist.keys },
+        { label: '列表增加缩进 / 嵌套子列表（一级 → 二级 → 三级…）', keys: ['Tab'], altKeys: formats.indent.keys, note: '亦可使用顶部工具栏缩进按钮、「正文/列表」菜单或列表项右键菜单' },
+        { label: '列表减少缩进 / 提升列表层级', keys: ['Shift', 'Tab'], altKeys: formats.outdent.keys, note: '在最外层减少缩进，这一项就会退回正文。' },
+        { label: '引用块（再按取消引用）', keys: formats.quote.keys },
+        { label: '插入 / 转换表格', keys: formats.table.keys },
+        { label: '插入代码块', keys: formats.codeblock.keys },
+        { label: '插入数学公式块（$$）', keys: formats.mathblock.keys },
+        { label: '插入水平分隔线（---）', keys: formats.hr.keys },
+        { label: '插入 HTML 注释（<!-- -->）', keys: formats.comment.keys },
         { label: '插入 Mermaid 图表 / 脚注定义 / 前置元数据 (YAML)', code: '顶部「插入」菜单', note: '也可通过系统菜单栏「段落」快速插入上述扩展块级语法' }
       ]
     },
     {
       cat: 'shortcuts', title: '行内格式与多媒体',
       items: [
-        { label: '加粗', keys: ['Ctrl', 'B'] },
-        { label: '斜体', keys: ['Ctrl', 'I'] },
-        { label: '下划线', keys: ['Ctrl', 'U'] },
-        { label: '行内代码', keys: ['Ctrl', 'Shift', '`'] },
-        { label: '删除线', keys: ['Alt', 'Shift', '5'] },
-        { label: '高亮标记', keys: ['Ctrl', 'Shift', 'H'] },
-        { label: '行内数学公式（$...$）', keys: ['Ctrl', 'Shift', 'E'], note: '选中文本直接转为公式，未选中则弹窗输入 LaTeX；双击已有公式可编辑' },
-        { label: '插入或编辑超链接', keys: ['Ctrl', 'K'] },
-        { label: '插入脚注引用（光标触及时展开 [^ 和 ] 界定符）', keys: ['Ctrl', 'Shift', 'F'] },
-        { label: '插入图片地址', keys: ['Ctrl', 'Shift', 'I'] }
+        formats.bold, formats.italic, formats.underline, formats.strike, formats.code,
+        { label: '高亮标记', keys: formats.mark.keys },
+        { label: '行内数学公式（$...$）', keys: formats.mathinline.keys, note: '选中文本直接转为公式，未选中则弹窗输入 LaTeX。双击已有公式可编辑' },
+        { label: '插入或编辑超链接', keys: formats.link.keys },
+        { label: '插入脚注引用（光标触及时展开 [^ 和 ] 界定符）', keys: formats.footnote.keys },
+        { label: '插入图片地址', keys: formats.image.keys }
       ]
     },
     {
@@ -811,7 +809,7 @@
     // These controls move between toolbar layouts but are never recreated.
     // A disabled command can still explain why a click was refused.
     this._formatControls ??= Array.from(document.querySelectorAll('button[data-act]'))
-      .filter(button => this.editor.FORMAT_ACTION.test(button.dataset.act));
+      .filter(button => MF.commands.isFormat(button.dataset.act));
     for (const button of this._formatControls) {
       const act = button.dataset.act;
       const reason = this.editor.formatReason(act,state,opts);
@@ -1896,7 +1894,7 @@
     for (const group of HELP_GROUPS) {
       if (cat !== 'all' && group.cat !== cat) continue;
       const rows = group.items.filter(it => !query ||
-        [group.title,it.label,it.note,it.code,it.keys?.join('+'),it.altKeys?.join('+')]
+        [group.title,it.label,it.note,it.code,it.aliases,it.keys?.join('+'),it.altKeys?.join('+')]
           .some(text => text && helpText(text).includes(query)));
       if (!rows.length) continue;
       count += rows.length;
@@ -1966,7 +1964,30 @@
     return items[(index + (forward ? 1 : -1) + items.length) % items.length];
   }
 
+  // The native menu, keyboard, help and buttons share command definitions.
+  // A context menu may use a more specific verb, e.g. 插入表格.
+  function labelCommands() {
+    for (const button of document.querySelectorAll('button[data-act]')) {
+      const act = button.dataset.act;
+      const cmd = formats[act] || MF.commands[act];
+      if (!cmd?.shortcut) continue;
+      const tab = act === 'indent' ? 'Tab' : act === 'outdent' ? 'Shift+Tab' : '';
+      const name = button.dataset.label || cmd.label;
+      button.setAttribute('aria-keyshortcuts',cmd.aria);
+      button.setAttribute('aria-label',name);
+      const hint = act === 'footnote' ? ' [^]' : act === 'tasklist' ? ' / 切换复选框' : '';
+      button.title = name + hint + ' (' + (tab ? tab+' / ' : '') + cmd.shortcut + ')';
+      if (button.classList.contains('menu-item')) {
+        const label = document.createElement('span'), keys = document.createElement('kbd');
+        label.textContent = name;
+        keys.textContent = tab ? tab.replace('+',' ') : cmd.keys.join(' ');
+        button.append(label,keys);
+      }
+    }
+  }
+
   App.prototype.bindToolbar = function () {
+    labelCommands();
     var self = this;
     document.addEventListener('mousedown', function (e) {
       if (e.target.closest('#toolbar button, #float-bar button, #ctx-menu button')) e.preventDefault();
