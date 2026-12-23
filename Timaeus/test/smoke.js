@@ -274,7 +274,7 @@ async function checkThemePersistence() {
 
   const paper = { theme: 'paper', label: '学术纸面', preference: 'paper', mirroredTheme: 'paper' };
   const dark = { theme: 'dark', label: '深色', preference: 'dark', mirroredTheme: 'dark', mermaidTheme: 'dark' };
-  const night = { theme: 'typora', label: 'Night', preference: 'typora:night', mirroredTheme: 'typora:night' };
+  const night = { theme: 'night', label: '夜航', preference: 'night', mirroredTheme: 'night', mermaidTheme: 'dark' };
   let peer;
   try {
     const selectedPaper = await run('window.__app.setTheme("paper") && window.__app.flushSettings()');
@@ -311,15 +311,11 @@ async function checkThemePersistence() {
     const darkNew = await waitForTheme(peer, dark);
     rec('Dark restores on reload and in a new window', matches(darkReload, dark) && matches(darkNew, dark), { darkReload, darkNew });
 
-    for (let i = 0; i < 80; i++) {
-      if (await run('!!window.__app?.typoraThemes?.night')) break;
-      await wait(60);
-    }
-    const selectedNight = await run('window.__app.setTheme("typora:night") && window.__app.flushSettings()');
+    const selectedNight = await run('window.__app.setTheme("night") && window.__app.flushSettings()');
     const nightOnDisk = diskTheme();
     await reload();
     const nightReload = await waitForTheme(win, night);
-    rec('Typora Night restores after the theme list loads', selectedNight && nightOnDisk === night.preference &&
+    rec('Night restores on the first page without waiting for an import', selectedNight && nightOnDisk === night.preference &&
       matches(nightReload, night), { nightOnDisk, nightReload });
   } finally {
     if (peer && !peer.isDestroyed()) peer.destroy();
@@ -539,12 +535,18 @@ async function runSmoke() {
     await panelCases();
     return finishSmoke();
   }
+  const inkCases = () => require('./reading-ink')({run,rec,wait,win,sendKey,sendChars,sendMouseClick,shot});
+  if (process.env.TIMAEUS_SMOKE_INK === '1') {
+    await inkCases();
+    return finishSmoke();
+  }
   const tipCases = () => require('./reading-tips')({run,rec,wait,win,sendKey,sendChars,sendMouseClick,sendMouseDrag,shot});
   if (process.env.TIMAEUS_SMOKE_TIPS === '1') {
     await tipCases();
     return finishSmoke();
   }
   async function readingCases() {
+    await inkCases();
     await tipCases();
     await require('./recent-files')({run,rec,wait,sendKey,win,shot});
     await require('./reading.js')({run,rec,sendKey,wait,win});
@@ -1348,7 +1350,7 @@ async function runSmoke() {
   rec('drag selection suppresses marker churn until mouseup', dragMarkers.initial === 2 && dragMarkers.stable && dragMarkers.createdDuringDrag === 0 && dragMarkers.createdOnRelease === 1 && dragMarkers.restored === 2 && dragMarkers.active, dragMarkers);
   const firstCharacter = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("前缀 **粗体** 后缀"+nl,"first-character.md",null);a.editor.enter(0);var view=a.dom.content.querySelector(".mf-view"),strong=view.querySelector("strong"),p=strong.parentNode,prefix=p.firstChild,s=getSelection(),counts={};function at(name,node,offset){var r=document.createRange();r.setStart(node,offset);r.collapse(true);s.removeAllRanges();s.addRange(r);a.editor.updateContext();counts[name]=a.dom.content.querySelectorAll(".mf-delimiter").length;}at("textStart",strong.firstChild,0);at("parentBeforeStrong",p,Array.prototype.indexOf.call(p.childNodes,strong));at("precedingTextEnd",prefix,prefix.nodeValue.length);return {counts:counts};})()');
   rec('caret immediately before the first formatted character reveals delimiters', Object.keys(firstCharacter.counts).every(k => firstCharacter.counts[k] === 2), firstCharacter);
-  const menus = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("菜单 选区"+nl,"menus.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");document.getElementById("btn-block-format").click();var blockOpen=!document.getElementById("block-menu").classList.contains("hidden");document.querySelector("#block-menu [data-act=h2]").click();var blockApplied=a.serialize().indexOf("## 菜单 选区")===0&&document.getElementById("block-menu").classList.contains("hidden");a.setTheme("light");document.getElementById("btn-theme").click();var themeOpen=!document.getElementById("theme-menu").classList.contains("hidden")&&document.querySelectorAll("#theme-grid [data-theme-value]").length===9;document.querySelector("#theme-grid [data-theme-value=dark]").click();var direct=a.settings.theme==="dark"&&document.documentElement.getAttribute("data-theme")==="dark"&&document.getElementById("theme-current").textContent==="深色"&&document.getElementById("theme-menu").classList.contains("hidden");a.setTheme("light");return {blockOpen:blockOpen,blockApplied:blockApplied,themeOpen:themeOpen,direct:direct};})()');
+  const menus = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("菜单 选区"+nl,"menus.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");document.getElementById("btn-block-format").click();var blockOpen=!document.getElementById("block-menu").classList.contains("hidden");document.querySelector("#block-menu [data-act=h2]").click();var blockApplied=a.serialize().indexOf("## 菜单 选区")===0&&document.getElementById("block-menu").classList.contains("hidden");a.setTheme("light");document.getElementById("btn-theme").click();var themeOpen=!document.getElementById("theme-menu").classList.contains("hidden")&&document.querySelectorAll("#theme-grid [data-theme-value]").length===14;document.querySelector("#theme-grid [data-theme-value=dark]").click();var direct=a.settings.theme==="dark"&&document.documentElement.getAttribute("data-theme")==="dark"&&document.getElementById("theme-current").textContent==="深色"&&document.getElementById("theme-menu").classList.contains("hidden");a.setTheme("light");return {blockOpen:blockOpen,blockApplied:blockApplied,themeOpen:themeOpen,direct:direct};})()');
   rec('format menu preserves selection and applies the chosen block format', menus.blockOpen && menus.blockApplied, menus);
   rec('theme picker opens all themes and selects directly without cycling', menus.themeOpen && menus.direct, menus);
   await run('document.getElementById("btn-theme").click()'); await wait(150); await shot('18-theme-menu'); await run('window.__app.closeMenus()');
@@ -1538,10 +1540,10 @@ async function runSmoke() {
     await run('window.__app.setTheme("' + th + '")'); await wait(250); await shot('theme-' + th);
   }
   await run('window.__app.setTheme("light")');
-  const tlist = await run('Object.keys(window.__app.typoraThemes||{})');
-  rec('typora themes loaded', tlist.length >= 5, tlist);
-  const nightVars = await run('(function(){window.__app.setTheme("typora:night");var cs=getComputedStyle(document.documentElement);return {bg:cs.getPropertyValue("--bg").trim(),tok:cs.getPropertyValue("--tok-k").trim()};})()');
-  rec('typora theme compiles to native vars', nightVars.bg === '#363B40' && nightVars.tok === '#C88FD0', nightVars);
+  const tlist = await run('[...document.querySelectorAll("#theme-grid .theme-option")].map(b=>b.dataset.themeValue)');
+  rec('one menu offers fourteen built-in papers', tlist.length === 14 && new Set(tlist).size === 14, tlist);
+  const nightVars = await run('(function(){window.__app.setTheme("night");var cs=getComputedStyle(document.documentElement);return {bg:cs.getPropertyValue("--bg").trim(),tok:cs.getPropertyValue("--tok-k").trim()};})()');
+  rec('Night sets the page and syntax colours together', nightVars.bg === '#363B40' && nightVars.tok === '#C88FD0', nightVars);
   const themePicker = await run('(' + (() => {
     const app = window.__app;
     const trigger = app.dom.btnTheme, menu = document.getElementById('theme-menu');
@@ -1550,13 +1552,12 @@ async function runSmoke() {
     const label = option => option.querySelector('.theme-name').textContent;
     trigger.focus();
     trigger.click();
-    const night = item('typora:night'), light = item('light');
+    const night = item('night'), light = item('light');
     const focus = document.activeElement === night && night.getAttribute('role') === 'menuitemradio' &&
       night.getAttribute('aria-checked') === 'true' && trigger.getAttribute('aria-expanded') === 'true';
-    const imported = ['GitHub', 'Newsprint', 'Night', 'Pixyll', 'Whitey'].every(name =>
-      label(item('typora:' + name.toLowerCase())) === name);
-    const naming = imported && document.getElementById('theme-current').textContent === 'Night' &&
-      trigger.title.includes('Night') && app.themeName('typora:custom') === 'Custom';
+    const named = { blueprint:'蓝图', gazette:'旧刊', night:'夜航', folio:'扉页', ivory:'素白' };
+    const naming = Object.entries(named).every(([id,name]) => label(item(id)) === name) &&
+      document.getElementById('theme-current').textContent === '夜航' && trigger.title.includes('夜航');
     const preview = getComputedStyle(light.querySelector('.theme-swatch')).backgroundColor === 'rgb(255, 255, 255)' &&
       getComputedStyle(night.querySelector('.theme-swatch')).backgroundColor === 'rgb(54, 59, 64)';
     const bounds = menu.getBoundingClientRect();
@@ -1579,10 +1580,10 @@ async function runSmoke() {
   }).toString() + ')()');
   rec('theme menu focuses the current theme and shows accurate named swatches and keyboard navigation',
     Object.values(themePicker).every(Boolean), themePicker);
-  await wait(350); await shot('12-typora-night');
-  await run('window.__app.setTheme("typora:github")'); await wait(350); await shot('13-typora-github');
+  await wait(350); await shot('12-night');
+  await run('window.__app.setTheme("blueprint")'); await wait(350); await shot('13-blueprint');
   const reset = await run('(function(){var a=window.__app;a.action("settingsReset");return {theme:document.documentElement.getAttribute("data-theme"),inline:document.documentElement.style.getPropertyValue("--bg"),tables:a.settings.tables,font:a.settings.fontSize};})()');
-  rec('settings reset clears imported theme and restores defaults', reset.theme === 'light' && !reset.inline && reset.tables && reset.font === 16, reset);
+  rec('settings reset restores the default paper and type size', reset.theme === 'light' && !reset.inline && reset.tables && reset.font === 16, reset);
   const resetControls = await run('(' + (async () => {
     const app = window.__app, layer = app.dom.settings;
     const byId = id => document.getElementById(id);
@@ -1816,9 +1817,9 @@ async function runSmoke() {
   win.setSize(1200, 820); await wait(250);
   await run('window.__app.openDemo()'); await wait(300); await shot('05-final');
 
-  /* ---- Typora Seamless UX & Large-File Splice E2E Checks ---- */
-  const typoraVisual = await run('(async()=>{var a=window.__app;await a.openDemo();var hBlock=a.blocks.findIndex(b=>b.type==="heading");var hEl=a.virt.nodes.get(hBlock).querySelector(".mf-h");var idleBadgeOpacity=parseFloat(getComputedStyle(hEl,"::before").opacity);a.editor.enter(hBlock);var editBadgeOpacity=parseFloat(getComputedStyle(hEl,"::before").opacity);var pIdx=a.blocks.findIndex(b=>b.type==="paragraph");a.editor.enter(pIdx);var pView=a.virt.nodes.get(pIdx).querySelector(".mf-view");var boxShadow=getComputedStyle(pView).boxShadow;a.editor.commit(false);return {idleBadgeOpacity,editBadgeOpacity,boxShadow};})()');
-  rec('Typora clean paper: no focus box on edited prose and subtle gutter badge only when active', typoraVisual.boxShadow === 'none' && typoraVisual.idleBadgeOpacity === 0 && typoraVisual.editBadgeOpacity > 0, typoraVisual);
+  /* ---- Live editing & Large-File Splice E2E Checks ---- */
+  const liveVisual = await run('(async()=>{var a=window.__app;await a.openDemo();var hBlock=a.blocks.findIndex(b=>b.type==="heading");var hEl=a.virt.nodes.get(hBlock).querySelector(".mf-h");var idleBadgeOpacity=parseFloat(getComputedStyle(hEl,"::before").opacity);a.editor.enter(hBlock);var editBadgeOpacity=parseFloat(getComputedStyle(hEl,"::before").opacity);var pIdx=a.blocks.findIndex(b=>b.type==="paragraph");a.editor.enter(pIdx);var pView=a.virt.nodes.get(pIdx).querySelector(".mf-view");var boxShadow=getComputedStyle(pView).boxShadow;a.editor.commit(false);return {idleBadgeOpacity,editBadgeOpacity,boxShadow};})()');
+  rec('no focus box on edited prose and subtle gutter badge only when active', liveVisual.boxShadow === 'none' && liveVisual.idleBadgeOpacity === 0 && liveVisual.editBadgeOpacity > 0, liveVisual);
 
   const domOrder = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);var lines=[];for(var i=0;i<120;i++)lines.push("段落 "+i);await a.openText(lines.join(nl+nl)+nl,"order.md",null);a.virt.scrollToIndex(90,"start");await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));a.virt.scrollToIndex(10,"start");await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));var idxs=Array.from(a.dom.content.children).map(el=>+el.getAttribute("data-idx"));var sorted=idxs.every((v,i)=>i===0||v>idxs[i-1]);return {count:idxs.length,sorted,sample:idxs.slice(0,8)};})()');
   rec('virtualizer keeps DOM children strictly ordered after scrolling up and down', domOrder.sorted && domOrder.count > 5, domOrder);
@@ -1975,7 +1976,7 @@ async function runSmoke() {
     Math.abs(tableHeightAndZebra.hEmptyAfterCol - tableHeightAndZebra.hText) <= 1.5 &&
     Math.abs(tableHeightAndZebra.hEmptyCommitted - tableHeightAndZebra.hTextCommitted) <= 1.5,
     tableHeightAndZebra);
-  rec('table renders Typora-style alternating zebra row colors in light and dark themes',
+  rec('table renders alternating row colours in light and dark themes',
     tableHeightAndZebra.zebraLight && tableHeightAndZebra.zebraDark,
     tableHeightAndZebra);
 

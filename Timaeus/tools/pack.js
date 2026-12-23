@@ -26,9 +26,6 @@ const REQUIRED_FILES = [
   'resources/app/electron/publication.js', 'resources/app/node_modules/koffi/index.cjs',
   'resources/app/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node',
   'resources/app/assets/icon.ico', 'resources/app/assets/icon.png',
-  ...['github.css', 'newsprint.css', 'night.css', 'pixyll.css', 'whitey.css',
-    'codeblock.dark.css', 'mermaid.dark.css', 'sourcemode.dark.css']
-    .map(file => `resources/app/assets/typora-themes/${file}`),
   // HTML export reads this stylesheet directly as well.
   'resources/app/node_modules/katex/dist/katex.min.css',
 ];

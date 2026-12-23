@@ -288,22 +288,6 @@ function registerHandlers(options) {
   });
   handle('win:count', async () => windowManager ? windowManager.getWindows().length : BrowserWindow.getAllWindows().length);
   handle('app:info', async () => ({ electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, platform: process.platform, version: app.getVersion() }));
-  handle('typora:raw', async () => {
-    const live = path.join(process.env.APPDATA || '', 'Typora', 'themes');
-    const base = process.argv.includes('--smoke') || !fs.existsSync(live)
-      ? path.join(__dirname, '..', 'assets', 'typora-themes') : live;
-    const files = {};
-    (function walk(dir, rel) {
-      let ents = [];
-      try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
-      for (const e of ents) {
-        const p = path.join(dir, e.name); const r = rel ? rel + '/' + e.name : e.name;
-        if (e.isDirectory()) { if (e.name !== 'old-themes') walk(p, r); }
-        else if (/\.css$/i.test(e.name)) { try { files[r] = fs.readFileSync(p, 'utf8'); } catch (_) {} }
-      }
-    })(base, '');
-    return { base, files };
-  });
 const MD_EXT_RE = /\.(md|markdown|mdown|mkd|mkdn|mdx|txt)$/i;
 const IGNORE_DIRS = new Set(['node_modules', '.git', '.hg', '.svn', 'dist', 'build', 'release', '.next', 'target', '__pycache__']);
 

@@ -1,6 +1,6 @@
 'use strict';
 
-// Resolve CSS variables, color-mix() and layered opacity through Chromium.
+const contrast = require('./contrast');
 module.exports = async function({run,rec,sendKey,wait,win,shot}) {
   const call=(fn,...args)=>run('('+fn.toString()+')(...'+JSON.stringify(args)+')');
   const web=win.webContents, size=win.getContentSize(),zoom=web.getZoomFactor();
@@ -25,27 +25,8 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
       overflow:controls.filter(el=>!inside(el)).map(el=>el.id),overlap:warn&&!warn.hidden&&box(warn).bottom>box(tb).top+1,
       position:document.getElementById('st-position')?.innerText,source:__app.mode==='source'};
   });
-  const colors=()=>call(()=>{
-    const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
-    function paint(color,opacity=1) {
-      ctx.globalAlpha=opacity;ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
-      const [r,g,b]=ctx.getImageData(0,0,1,1).data.slice(0,3);
-      const v=x=>(x/=255)<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);
-      return .2126*v(r)+.7152*v(g)+.0722*v(b)+.05;
-    }
-    const read=selector=>{
-      const el=document.querySelector(selector);
-      if(!el?.getClientRects().length)return null;
-      const chain=[];for(let x=el;x;x=x.parentElement)chain.unshift(getComputedStyle(x));
-      let bg=paint('#fff'),alpha=1;
-      for(const item of chain){alpha*=Number(item.opacity);bg=paint(item.backgroundColor,alpha)}
-      const style=chain.at(-1),fg=paint(style.color,alpha);
-      return +Math.max(bg/fg,fg/bg).toFixed(2);
-    };
-    const selectors=['#st-file','#st-chars','#st-save','#st-mode','#st-scroll','#st-btn-tb','#st-words',
-      '#btn-save','#btn-block-format','#btn-find.active','#write p','#write .mf-link','#write .mf-fnref a','#find-count'];
-    return Object.fromEntries(selectors.map(s=>[s,read(s)]).filter(([,value])=>value!==null));
-  });
+  const colors=()=>call(contrast,['#st-file','#st-chars','#st-save','#st-mode','#st-scroll','#st-btn-tb','#st-words',
+      '#btn-save','#btn-block-format','#btn-find.active','#write p','#write .mf-link','#write .mf-fnref a','#find-count']);
   const original=await call(()=>__app.settings.theme);
   try {
     await setup(1210,800);
@@ -55,26 +36,14 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
       a.openFind(false);
     },raw,name);
     const readings={};
-    for(const theme of ['light','dark','sepia','paper','terminal','newsprint','pastel','nord','ink']) {
+    const themes=await call(()=>[...document.querySelectorAll('#theme-grid button')].map(b=>b.dataset.themeValue));
+    for(const theme of themes) {
       await call(t=>__app.setTheme(t),theme);await wait(160);
       readings[theme]=await colors();
     }
-    rec('nine themes keep status, controls and prose links legible',
-      Object.values(readings).every(row=>Object.keys(row).length>=9&&Object.values(row).every(n=>n>=4.5)),readings);
-    // Imported hover colours can be fine for pointing but too close to
-    // the ink of a selected command. Simulate such a theme on any machine.
-    await call(()=>{
-      const a=__app;
-      a.typoraThemes['test-contrast']=MF.Typora.compile(
-        ':root{--bg-color:#363b40;--text-color:#e8f2fb;--primary-color:#6ebfdc;--item-hover-bg-color:#70717d;}');
-      a.applyTheme('typora:test-contrast');
-    });
-    await wait(220);
-    const imported=await colors();
-    rec('imported hover colours and missing secondary ink keep toolbar and status legible',
-      imported['#btn-find.active']>=4.5&&imported['#st-btn-tb']>=4.5&&imported['#st-save']>=4.5&&
-      imported['#find-count']>=4.5,imported);
-    await call(()=>{delete __app.typoraThemes['test-contrast'];__app.closeFind();__app.setTheme('light')});
+    rec('all papers keep status, controls and prose links legible',
+      themes.length===14&&Object.values(readings).every(row=>Object.keys(row).length>=9&&Object.values(row).every(n=>n>=4.5)),readings);
+    await call(()=>{__app.closeFind();__app.setTheme('light')});
     await setup(740,630,1.5);
     const warning='磁盘上的原件已被修改，自动保存暂停。请比较两份稿件或另存副本。';
     await call(warning=>{

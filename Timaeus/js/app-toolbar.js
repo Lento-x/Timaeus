@@ -209,7 +209,7 @@
       attribute(button,'title',next+' ('+commands.source.shortcut+')');
       attribute(button,'aria-label',next);
     }
-    const theme = '主题：' + this.themeName(this.themeForDisplay());
+    const theme = '主题：' + this.themeName(this.settings.theme);
     attribute(d.btnTheme,'aria-label',theme);
     attribute(d.btnTheme,'title',theme + ' · 点击选择 (Ctrl+Shift+L)');
     if (this.openMenu) this.positionMenu();

@@ -1,11 +1,8 @@
 /*!
  * MarkFlow - virtualizer
  * ---------------------------------------------------------------------------
- * Only blocks intersecting the viewport (plus a small overscan) ever exist in
- * the DOM, so a 50 MB file and a 5 KB file carry the same ~40 live nodes.
- * This is the single change that removes Typora's size ceiling: Typora renders
- * the entire document into one tree, so both layout and memory grow with the
- * file, and it refuses to open past 2 MB at all.
+ * Keep the viewport and a small margin mounted, retaining extra blocks
+ * when an active draft or selection still needs them.
  *
  * Heights live in a Fenwick tree, giving O(log n) height updates, O(log n)
  * prefix sums and O(log n) offset-to-index lookup. A flat prefix-sum array

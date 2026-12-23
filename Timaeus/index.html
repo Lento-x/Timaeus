@@ -7,6 +7,7 @@
 <title>Timaeus</title>
 <link rel="stylesheet" href="node_modules/katex/dist/katex.min.css">
 <link rel="stylesheet" href="node_modules/codemirror/lib/codemirror.css">
+<link rel="stylesheet" href="css/themes.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -261,7 +262,7 @@
         <span id="find-guide" aria-hidden="true" hidden></span>
       </div>
 
-      <!-- Floating selection mini-bar (Typora quick formatting) -->
+      <!-- Selection tools -->
       <div id="float-bar" class="float-bar hidden" role="toolbar" aria-label="选区快捷格式">
         <span class="fb-sep" aria-hidden="true"></span>
         <button type="button" class="fb-btn fb-txt" data-act="h1">H1</button>
@@ -432,12 +433,7 @@
 </div>
 
 <div id="theme-menu" class="dropdown theme-menu hidden" role="menu" aria-label="选择主题">
-  <div class="menu-caption" id="theme-grid-title">内置主题</div>
-  <div id="theme-grid" class="theme-grid" role="group" aria-labelledby="theme-grid-title"></div>
-  <div id="typora-theme-section" class="hidden">
-    <div class="menu-caption submenu-caption" id="typora-theme-title">Typora 主题</div>
-    <div id="typora-theme-grid" class="theme-grid" role="group" aria-labelledby="typora-theme-title"></div>
-  </div>
+  <div id="theme-grid" class="theme-grid" role="presentation"></div>
 </div>
 
 <div id="settings" class="modal-layer settings-layer hidden">
@@ -653,7 +649,6 @@
 <script src="js/editor-format.js"></script>
 <script src="js/source-format.js"></script>
 <script src="js/platform.js"></script>
-<script src="js/typora-themes.js"></script>
 <script src="node_modules/mermaid/dist/mermaid.min.js"></script>
 <script src="js/find-replace.js"></script>
 <script src="js/document-session.js"></script>

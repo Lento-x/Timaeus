@@ -26,7 +26,7 @@ async function benchmarkRenderer({ warmups, samples, profile, trace, lookup }) {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())));
   });
   const sidebarClosed = () => a.dom.outline.classList.contains('hidden');
-  while (!window.__app?._typoraReady) await twoFrames();
+  while (!window.__app) await twoFrames();
   const a = window.__app;
   check(window.PF?.isElectron, 'Electron preload is unavailable');
   check(a.setTheme('light'), 'Could not set the light theme');

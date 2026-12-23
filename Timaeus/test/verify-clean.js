@@ -98,7 +98,7 @@ async function runChecks(send, expectedName, expectedText, attempts = 30) {
     metrics = await evaluate(() => {
       const app = window.__app;
       return { app: !!app, blocks: app?.blocks?.length || 0, nodes: app?.virt?.nodes?.size || 0,
-        name: app?.fileName || '', typora: Object.keys(app?.typoraThemes || {}).length,
+        name: app?.fileName || '', themes: window.document?.querySelectorAll('#theme-grid button').length,
         katex: !!window.katex, mermaid: !!window.mermaid, theme: app?.settings?.theme || '' };
     });
     if (metrics.app && metrics.blocks > 0 && metrics.nodes > 0 && metrics.name === expectedName

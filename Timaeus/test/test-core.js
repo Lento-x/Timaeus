@@ -7,7 +7,6 @@ require('../js/render.js');
 require('../js/height-map.js');
 require('../js/document-model.js');
 require('../js/virtualizer.js');
-require('../js/typora-themes.js');
 require('../js/find-replace.js');
 require('../js/serializer.js');
 require('../js/editor.js');
@@ -1092,18 +1091,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   ok('raw HTML and sanitize are independent', unfiltered.includes('onclick=""') &&
     R('行内 ' + safeTag, { html: false, sanitize: false }).includes('&lt;span'));
 
-  /* ============ 7d. Typora theme engine + extra rendering types ============ */
-  const T = MF.Typora;
-  const fakeFiles = { 'night.css': ':root{--bg-color:#363B40;--text-color:#b8bfc6;} @import "night/codeblock.dark.css"; body{color:#b8bfc6}', 'night/codeblock.dark.css': '.cm-s-inner .cm-keyword{color:#C88FD0}' };
-  const resolved = T.resolve(fakeFiles['night.css'], fakeFiles, 'night.css', 0);
-  ok('typora @import resolved', resolved.indexOf('.cm-s-inner .cm-keyword') >= 0);
-  ok('typora @include-when-export stripped', T.strip('@include-when-export url(x); a{color:red}').indexOf('@include') < 0);
-  const vv = T.extractVars(resolved);
-  eq('typora var extracted', vv['bg-color'], '#363B40');
-  const compiled = T.compile(resolved);
-  eq('typora compile bg', compiled['--bg'], '#363B40');
-  eq('typora compile fg', compiled['--fg'], '#b8bfc6');
-  eq('typora compile token', compiled['--tok-k'], '#C88FD0');
+  /* ============ 7d. Additional rendering types ============ */
   ok('code highlight carries cm class', MF.highlight('const a=1;', 'js').indexOf('cm-keyword') >= 0);
   ok('source tokenizer cm-header', MF.highlightSource('# T\n').indexOf('cm-header') >= 0);
   ok('source tokenizer cm-code', MF.highlightSource('\u0060x\u0060\n').indexOf('cm-code') >= 0);
@@ -1195,13 +1183,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     ED.extractHtmlFragment('<html>\n<body>\n<!--StartFragment--><span>汉语</span><!--EndFragment-->\n</body>\n</html>'),
     '<span>汉语</span>');
 
-  /* ============ 7g. Typora theme table tokens & empty table row round-trip ============ */
-  const ghCompiled = MF.Typora.compile('body{background:#fff;color:#333} table tr:nth-child(2n), thead{background-color:#f8f8f8}');
-  eq('Typora compiler extracts table head background', ghCompiled['--table-head-bg'], '#f8f8f8');
-  eq('Typora compiler extracts table zebra stripe background', ghCompiled['--table-stripe'], '#f8f8f8');
-  const npCompiled = MF.Typora.compile('thead{background-color:#dadada} tr:nth-child(even){background:#e8e7e7}');
-  eq('Typora compiler extracts newsprint thead bg', npCompiled['--table-head-bg'], '#dadada');
-  eq('Typora compiler extracts newsprint stripe bg', npCompiled['--table-stripe'], '#e8e7e7');
+  /* ============ 7g. Empty table row round-trip ============ */
   const emptyRowTable = '| A | B |\n| --- | --- |\n| 1 | 2 |\n|  |  |\n| 3 | 4 |\n';
   const emptyRowLex = MF.lex(emptyRowTable);
   eq('table with empty middle row lexes as one table block', emptyRowLex.blocks.filter(b => b.type === 'table').length, 1);
@@ -1882,10 +1864,6 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('HeightMap.splice keeps measured height of preserved block id', hmSplice.get(1), 520);
   eq('HeightMap.splice estimates newly inserted blocks', [hmSplice.get(2), hmSplice.get(3)].join(','), '0,44');
   eq('HeightMap.splice keeps prefix sum of trailing block accurate', hmSplice.prefix(4), 40 + 520 + 0 + 44);
-
-  /* ============ 7n. Typora theme compiler resolves prose font from #write and CSS vars ============ */
-  const compiledTheme = MF.Typora.compile(':root { --text-font: "Songti SC", serif; } #write { font-family: var(--text-font); }');
-  eq('Typora compiler resolves var() prose font from #write', compiledTheme['--prose-font'], '"Songti SC", serif');
 
   /* ============ 7o. Top-level blank line expansion & byte-exact round-trip ============ */
   const expandAndRoundTrip = (src) => {

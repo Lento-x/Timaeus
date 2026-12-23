@@ -23,7 +23,7 @@ const ENTRY_SCRIPTS = [
   'js/editor-html.js', 'js/editor-context.js', 'js/editor-keys.js', 'js/editor-range.js',
   'js/editor-structure.js', 'js/editor-quote.js', 'js/editor-footnotes.js', 'js/editor-source.js', 'js/editor-widgets.js',
   'js/editor-history.js', 'js/editor-selection.js', 'js/editor-positions.js', 'js/editor-clipboard.js', 'js/editor-paste.js', 'js/format-inline.js', 'js/editor-format.js', 'js/source-format.js',
-  'js/platform.js', 'js/typora-themes.js', 'node_modules/mermaid/dist/mermaid.min.js',
+  'js/platform.js', 'node_modules/mermaid/dist/mermaid.min.js',
   'js/find-replace.js', 'js/document-session.js', 'js/desktop-requests.js',
   'node_modules/codemirror/lib/codemirror.js', 'node_modules/codemirror/mode/xml/xml.js',
   'node_modules/codemirror/mode/markdown/markdown.js', 'node_modules/codemirror/addon/selection/active-line.js',
@@ -31,14 +31,15 @@ const ENTRY_SCRIPTS = [
   'js/extra entry.js',
 ];
 const ENTRY_FILES = [...ENTRY_SCRIPTS, 'node_modules/katex/dist/katex.min.css',
-  'node_modules/codemirror/lib/codemirror.css', 'css/app.css', 'css/imported.css', 'css/fonts/example.woff2'];
+  'node_modules/codemirror/lib/codemirror.css', 'css/app.css', 'css/themes.css', 'css/imported.css', 'css/fonts/example.woff2'];
 const RUNTIME_FILES = [...ENTRY_FILES, 'electron/preload.js', 'electron/print-preload.js', 'electron/handlers.js', 'electron/export.js',
   'electron/document-ipc.js', 'electron/managed-images.js', 'electron/recovery.js', 'electron/document-store.js', 'electron/text-codec.js', 'electron/quit-coordinator.js', 'electron/desktop-ipc.js', 'electron/window-frame.js',
-  'electron/publication.js', 'assets/icon.png', 'assets/typora-themes/night.css'];
+  'electron/publication.js', 'assets/icon.png'];
 const ENTRY_HTML = `<!doctype html>
 <!-- <script src="ignored-comment.js"></script> -->
 <link rel=stylesheet href=node_modules/katex/dist/katex.min.css>
 <link rel=stylesheet href=node_modules/codemirror/lib/codemirror.css>
+<link rel="stylesheet" href="css/themes.css">
 <LINK HREF='css/app.css?version=1' rel="alternate stylesheet">
 <link rel="preconnect" href="ignored-link">
 <link rel="stylesheet" href="//example.test/remote.css">

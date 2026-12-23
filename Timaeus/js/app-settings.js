@@ -7,8 +7,13 @@
   const {byId} = H;
 
   var DEFAULTS = H.DEFAULTS;
-  var THEME_NAMES = H.THEME_NAMES;
-  var TYPORA_THEME_NAMES = { github: 'GitHub', newsprint: 'Newsprint', night: 'Night', pixyll: 'Pixyll', whitey: 'Whitey' };
+  const themes = {
+    light:'浅色', dark:'深色', sepia:'护眼', paper:'学术纸面', gazette:'旧刊', newsprint:'报纸', ivory:'素白',
+    blueprint:'蓝图', pastel:'柔彩', folio:'扉页', nord:'冷灰', night:'夜航', terminal:'终端', ink:'高对比'
+  };
+  function themeId(value) {
+    return typeof value === 'string' && Object.hasOwn(themes,value) ? value : DEFAULTS.theme;
+  }
 
   App.prototype.toggleFocusMode = function () {
     this.settings.focusMode = !this.settings.focusMode;
@@ -28,8 +33,6 @@
   };
 
   App.prototype.setTheme = function (t) {
-    var imported = isTyporaTheme(t) && this.typoraThemes?.[t.slice(7)];
-    if (!imported && (typeof t !== 'string' || !Object.prototype.hasOwnProperty.call(THEME_NAMES, t))) t = DEFAULTS.theme;
     // A colour change needn't end the draft or collapse its selection. Keep
     // the same refusal for IME and drafts that cannot be read back safely.
     if (this.editor.composing || this.sourcePane?.composing) return false;
@@ -39,36 +42,27 @@
       this.toast('暂时无法读取正在编辑的内容，已保留当前主题。');
       return false;
     }
-    this.settings.theme = t;
+    this.settings.theme = themeId(t);
     this.saveSettings();
-    this.applyTheme(t);
+    this.applyTheme(this.settings.theme);
     this.syncSettingsUI();
     this.refreshSettingsView();
     return true;
   };
-  function isTyporaTheme(t) { return typeof t === 'string' && t.startsWith('typora:') && t.length > 7; }
 
-  App.prototype.themeForDisplay = function () {
-    var theme = this.settings.theme;
-    return this._typoraReady && isTyporaTheme(theme) && !this.typoraThemes?.[theme.slice(7)]
-      ? DEFAULTS.theme : theme;
-  };
   App.prototype.applyTheme = function (t) {
-    var vars = isTyporaTheme(t) && this.typoraThemes?.[t.slice(7)];
-    if (isTyporaTheme(t) && !vars) {
-      if (!this._typoraReady) return;
-      t = DEFAULTS.theme;
+    const root = document.documentElement;
+    if (t !== root.dataset.theme) {
+      root.dataset.theme = t;
+      // Paper and ink must change in one frame. Finish just the colour
+      // transitions, keeping focus, panel motion and ordinary hover intact.
+      for (const effect of document.getAnimations()) {
+        if (effect.transitionProperty?.endsWith('color')) effect.finish();
+      }
     }
-    var root = document.documentElement;
-    if (this._themeKeys) { this._themeKeys.forEach(function (k) { root.style.removeProperty(k); }); this._themeKeys = null; }
-    if (vars) {
-      this._themeKeys = Object.keys(vars);
-      this._themeKeys.forEach(function (k) { root.style.setProperty(k, vars[k]); });
-    }
-    root.setAttribute('data-theme', vars ? 'typora' : t);
     if (this.sourcePane?.active) this.sourcePane.layout();
     if (global.mermaid) {
-      var theme = vars ? vars['--mermaid-theme'] || 'default' : (/^(dark|nord|terminal)$/.test(t) ? 'dark' : 'default');
+      const theme = getComputedStyle(root).getPropertyValue('--diagram-theme').trim() || 'default';
       try { global.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme }); } catch (e) {}
     }
     if (PF.setThemeBg) {
@@ -79,87 +73,38 @@
       } catch (e) {}
     }
   };
-  App.prototype.loadTyporaThemes = async function () {
-    var raw;
-    try { raw = await PF.typoraRaw(); } catch (e) {}
-    if (raw && raw.files) {
-      this.typoraThemes = Object.create(null);
-      Object.keys(raw.files).forEach(function (key) {
-        if (key.indexOf('/') >= 0 || !/\.css$/.test(key) || /\.dark\.css$/.test(key)) return;
-        try {
-          this.typoraThemes[key.replace(/\.css$/, '')] = MF.Typora.compile(MF.Typora.resolve(raw.files[key], raw.files, key, 0));
-        } catch (e) {}
-      }, this);
-    }
-    this._typoraReady = true;
-    this.applyTheme(this.settings.theme);
-    this.buildThemeMenu();
-    this.syncSettingsUI();
-    this.refreshSettingsView();
-  };
-  App.prototype.themeName = function (t) {
-    if (Object.prototype.hasOwnProperty.call(THEME_NAMES, t)) return THEME_NAMES[t];
-    var name = t && t.indexOf('typora:') === 0 ? t.slice(7) : t;
-    if (!name) return THEME_NAMES.light;
-    var key = name.toLowerCase();
-    return Object.prototype.hasOwnProperty.call(TYPORA_THEME_NAMES, key)
-      ? TYPORA_THEME_NAMES[key] : name.charAt(0).toUpperCase() + name.slice(1);
-  };
+  App.prototype.themeName = function (value) { return themes[themeId(value)]; };
   App.prototype.toggleTheme = function () { this.toggleMenu('theme-menu', true); };
 
-  App.prototype.makeThemeOption = function (value, colors) {
-    var name = this.themeName(value);
-    var btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'theme-option'; btn.setAttribute('data-theme-value', value); btn.title = name;
-    btn.setAttribute('role', 'menuitemradio');
-    btn.tabIndex = -1;
-    var swatch = document.createElement('span'); swatch.className = 'theme-swatch'; swatch.textContent = 'Aa';
-    swatch.setAttribute('aria-hidden', 'true');
-    if (colors) {
-      ['--bg', '--fg', '--accent', '--bg-image'].forEach(function (name) {
-        var color = colors[name];
-        if (color) swatch.style.setProperty(name, color);
-      });
-    } else {
-      swatch.setAttribute('data-preview-theme', value);
-    }
-    var label = document.createElement('span'); label.className = 'theme-name'; label.textContent = name;
-    btn.appendChild(swatch); btn.appendChild(label);
-    return btn;
-  };
   App.prototype.buildThemeMenu = function () {
-    var menu = byId('theme-menu'), grid = byId('theme-grid'), tg = byId('typora-theme-grid');
-    var focused = document.activeElement;
-    var focusedImport = tg.contains(focused) ? focused.getAttribute('data-theme-value') : null;
-    var focusedFallback = focused === grid.firstElementChild && !menu.querySelector('.active');
-    var self = this;
-    if (!grid.firstElementChild) {
-      Object.keys(THEME_NAMES).forEach(function (name) { grid.appendChild(self.makeThemeOption(name)); });
-    }
-    var typora = this.typoraThemes || {};
-    var keys = Object.keys(typora);
-    tg.replaceChildren();
-    keys.forEach(function (key) { tg.appendChild(self.makeThemeOption('typora:' + key, typora[key])); });
-    byId('typora-theme-section').classList.toggle('hidden', !keys.length);
-    this.syncThemeMenu();
-    if (this.openMenu === 'theme-menu') {
-      this.positionMenu();
-      if (focusedImport || focusedFallback) {
-        var restored = Array.from(tg.children).find(function (btn) { return btn.getAttribute('data-theme-value') === focusedImport; });
-        (restored || menu.querySelector('.active') || grid.firstElementChild).focus();
-      }
+    const grid = byId('theme-grid');
+    for (const [id,name] of Object.entries(themes)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'theme-option';
+      btn.dataset.themeValue = id;
+      btn.setAttribute('role','menuitemradio');
+      btn.tabIndex = -1;
+      const swatch = document.createElement('span');
+      swatch.className = 'theme-swatch';
+      swatch.dataset.theme = id;
+      swatch.textContent = '轻舟';
+      swatch.setAttribute('aria-hidden','true');
+      const label = document.createElement('span');
+      label.className = 'theme-name';
+      label.textContent = name;
+      btn.append(swatch,label);
+      grid.appendChild(btn);
     }
   };
   App.prototype.syncThemeMenu = function () {
-    var current = this.themeForDisplay();
-    var options = byId('theme-menu').querySelectorAll('[data-theme-value]');
-    for (var i = 0; i < options.length; i++) {
-      var active = options[i].getAttribute('data-theme-value') === current;
-      options[i].classList.toggle('active', active);
-      options[i].setAttribute('aria-checked', String(active));
+    const current = this.settings.theme;
+    for (const btn of byId('theme-grid').children) {
+      const active = btn.dataset.themeValue === current;
+      btn.classList.toggle('active',active);
+      btn.setAttribute('aria-checked',String(active));
     }
-    var label = byId('theme-current');
-    if (label) label.textContent = this.themeName(current);
+    byId('theme-current').textContent = this.themeName(current);
   };
 
   /* ---------------- settings ---------------- */
@@ -188,7 +133,7 @@
     settings.fontSize = boundedNumber('fontSize', 12, 32);
     settings.lineWidth = boundedNumber('lineWidth', 560, 1400);
     if (s.clickMode === 'double') settings.clickMode = 'double';
-    if (typeof s.theme === 'string' && (Object.prototype.hasOwnProperty.call(THEME_NAMES, s.theme) || isTyporaTheme(s.theme))) settings.theme = s.theme;
+    settings.theme = themeId(s.theme);
     return settings;
   }
 

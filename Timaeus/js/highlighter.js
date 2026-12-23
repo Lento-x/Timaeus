@@ -246,7 +246,7 @@
     return { re: new RegExp(parts.join('|'), 'g'), types: types };
   })();
 
-  /* CodeMirror token classes so imported Typora codeblock themes apply. */
+  /* Include CodeMirror token classes for the editor and export. */
   var CM_CLASS = { k: 'cm-keyword', s: 'cm-string', c: 'cm-comment', n: 'cm-number', f: 'cm-def', t: 'cm-tag', b: 'cm-builtin', a: 'cm-attribute', v: 'cm-variable', d: 'cm-meta', h: 'cm-header' };
 
   var ALIAS = {
@@ -291,7 +291,7 @@
     return out.join('');
   }
 
-  /* Markdown-source tokenizer emitting CodeMirror classes (Typora sourcemode). */
+  /* Markdown-source tokenizer emitting CodeMirror classes. */
   var SQ = String.fromCharCode(39);
   var SRC_PARTS = [
     ['cm-header', '^ {0,3}#{1,6}[^\\n]*'],

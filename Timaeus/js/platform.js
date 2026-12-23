@@ -16,7 +16,7 @@
       setWindowFile: mf.setWindowFile, setThemeBg: mf.setThemeBg, focusWindowByFile: mf.focusWindowByFile,
       newWindow: mf.newWindow, openInWindows: mf.openInWindows,
       closeWindow: mf.closeWindow, windowCount: mf.windowCount,
-      info: mf.info, openExternal: mf.openExternal, revealInFolder: mf.revealInFolder, pathForFile: mf.pathForFile, typoraRaw: mf.typoraRaw,
+      info: mf.info, openExternal: mf.openExternal, revealInFolder: mf.revealInFolder, pathForFile: mf.pathForFile,
       recovery: mf.recovery,
       openFolder: mf.openFolder, listFolder: mf.listFolder, saveImage: mf.saveImage, pickImage: mf.pickImage,
       onMenu: mf.onMenu, registerDesktop: mf.registerDesktop
@@ -195,17 +195,6 @@
     closeWindow: async function () { global.close(); return true; },
     windowCount: async function () { return 1; },
     info: async function () { return { platform: 'browser', chrome: (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '?' }; },
-    typoraRaw: async function () {
-      var names = ['github.css', 'newsprint.css', 'night.css', 'pixyll.css', 'whitey.css', 'codeblock.dark.css', 'mermaid.dark.css', 'sourcemode.dark.css'];
-      var files = {};
-      await Promise.all(names.map(async function (n) {
-        try {
-          var r = await fetch('assets/typora-themes/' + n);
-          if (r.ok) files[n] = await r.text();
-        } catch (e) {}
-      }));
-      return Object.keys(files).length ? { base: 'bundled', files: files } : null;
-    },
     openExternal: async function (u) { global.open(u, '_blank', 'noopener'); return true; },
     revealInFolder: async function () { return { error: '仅桌面版支持在文件夹中显示' }; },
     openFolder: async function () { return null; },

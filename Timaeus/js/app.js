@@ -1,5 +1,5 @@
 /* Timaeus - application controller.
- * Wires the block lexer, Fenwick virtualizer and Typora-grade WYSIWYG editor.
+ * Wires the block lexer, Fenwick virtualizer and live Markdown editor.
  * The document model is a list of blocks over an immutable original text:
  * untouched blocks index the original, edited blocks carry their own raw
  * source, so edits are O(block) and 10MB+ documents stay instant. */
@@ -22,7 +22,6 @@
     extGFM: { tables: true, tasks: true, strike: true, autolink: true, mark: false, footnotes: true, math: false, frontmatter: false, html: true },
     extAll: { tables: true, tasks: true, strike: true, autolink: true, mark: true, footnotes: true, math: true, frontmatter: true, html: true }
   };
-  var THEME_NAMES = { light: '浅色', dark: '深色', sepia: '护眼', paper: '学术纸面', terminal: '终端', newsprint: '报纸', pastel: '柔彩', nord: '冷灰', ink: '高对比' };
   var BT = String.fromCharCode(96); var FENCE = BT + BT + BT;
 
 
@@ -284,7 +283,6 @@
 
     this.buildThemeMenu();
     this.syncSettingsUI();
-    this.loadTyporaThemes();
     this.refreshRecent();
     this.updateStatus();
     this.updateTitle();
@@ -709,7 +707,6 @@
   App._internal = {
     byId: byId,
     DEFAULTS: DEFAULTS,
-    THEME_NAMES: THEME_NAMES,
     EXTENSION_PRESETS: EXTENSION_PRESETS,
     BT: BT,
     FENCE: FENCE

@@ -405,6 +405,19 @@ test('ordinary save updates file size and time without rescanning or changing th
   assert.equal(app.folderData.root, '/');
 });
 
+test('paper names come from a fixed catalogue, other preferences survive an unknown name', async t => {
+  const app = await fixture();
+  t.after(() => { delete PF.loadSettingsSync; });
+  for (const theme of ['blueprint','gazette','night','folio','ivory','typora:night','constructor',null,['paper']]) {
+    PF.loadSettingsSync = () => ({theme,fontSize:21,lineWidth:846});
+    app.loadSettings();
+    const accepted = ['blueprint','gazette','night','folio','ivory'].includes(theme);
+    assert.equal(app.settings.theme,accepted ? theme : 'light');
+    assert.equal(app.settings.fontSize,21);
+    assert.equal(app.settings.lineWidth,846);
+  }
+});
+
 test('settings acknowledgements keep newer edits and retry failed keys', async t => {
   const app = await fixture();
   const requests = [];

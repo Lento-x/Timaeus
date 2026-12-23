@@ -1,0 +1,167 @@
+/* Timaeus | Shared paper, interface and code colours.
+   A swatch and the page use the same theme. All type sizes follow the manuscript. */
+:root{
+  --system-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+  --ui-font: var(--system-font);
+  --reading-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Roboto, Helvetica, Arial, sans-serif;
+  --mono-font: "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, "Microsoft YaHei", "PingFang SC", monospace;
+  --heading-font: var(--prose-font);
+  --font-size: 16px; --line-width: 740px;
+  --line-height: 1.78; --letter-spacing: 0; --heading-weight: 650;
+  --radius: 6px; --code-radius: 8px; --quote-border-w:3px;
+  --border-w: 1px; --border-style: solid; --table-border-w: 1px;
+  --heading-rule: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+  --h1-size:1.95em; --h2-size:1.5em; --h3-size:1.25em; --h4-size:1.08em; --h5-size:.98em; --h6-size:.92em;
+  --tok-k:#cf222e; --tok-s:#0a3069; --tok-c:#6e7781; --tok-n:#0550ae; --tok-f:#8250df; --tok-t:#953800; --tok-b:#0550ae; --tok-a:#116329; --tok-v:#953800; --tok-d:#8250df; --tok-h:#0550ae;
+  --link-underline: underline; --muted:#667085; --comment-fg:color-mix(in srgb,#4b9f77 70%,var(--fg)); --accent-soft:#eef3ff;
+  --border:#e6e9f0; --panel:#f7f8fb; --code-bg:#f6f8fb; --code-bar:#eef1f6; --quote:#535d6b;
+  --mark:color-mix(in srgb,#ffdf00 27%,var(--bg)); --shadow:0 12px 32px rgba(15,23,42,.09),0 2px 6px rgba(15,23,42,.04); --sel:#c4dbfd;
+  --control-radius:8px; --panel-radius:14px; --ui-border:1px solid color-mix(in srgb,var(--border) 90%,transparent);
+  --hover-bg:color-mix(in srgb,var(--fg) 5.5%,transparent);
+  --focus-ring:0 0 0 2.5px color-mix(in srgb,var(--accent) 24%,transparent);
+  --ui-muted:color-mix(in srgb,var(--muted) 62%,var(--fg));
+  --ui-accent:color-mix(in srgb,var(--accent) 68%,var(--fg));
+  --ui-selected:var(--accent-soft);
+  /* Links, references and editable punctuation recede in that order. */
+  --link-ink:color-mix(in srgb,var(--accent) 55%,var(--ui-muted));
+  --note-ink:color-mix(in srgb,var(--link-ink) 30%,var(--ui-muted));
+  --syntax-ink:color-mix(in srgb,var(--ui-muted) 91%,var(--bg));
+  --table-head-bg:color-mix(in srgb,var(--fg) 6%,transparent);
+  --table-stripe:color-mix(in srgb,var(--fg) 2.8%,transparent);
+  --inline-code:color-mix(in srgb,var(--code-bg) 97%,var(--fg));
+  --code-tint:70%;
+  --code-keyword:color-mix(in srgb,var(--tok-k) var(--code-tint),var(--fg));
+  --code-heading:color-mix(in srgb,var(--tok-h) var(--code-tint),var(--fg));
+  --code-string:color-mix(in srgb,var(--tok-s) var(--code-tint),var(--fg));
+  --code-comment:color-mix(in srgb,var(--tok-c) var(--code-tint),var(--fg));
+  --code-number:color-mix(in srgb,var(--tok-n) var(--code-tint),var(--fg));
+  --code-function:color-mix(in srgb,var(--tok-f) var(--code-tint),var(--fg));
+  --code-tag:color-mix(in srgb,var(--tok-t) var(--code-tint),var(--fg));
+  --code-builtin:color-mix(in srgb,var(--tok-b) var(--code-tint),var(--fg));
+  --code-attribute:color-mix(in srgb,var(--tok-a) var(--code-tint),var(--fg));
+  --code-variable:color-mix(in srgb,var(--tok-v) var(--code-tint),var(--fg));
+  --code-meta:color-mix(in srgb,var(--tok-d) var(--code-tint),var(--fg));
+  --code-label:color-mix(in srgb,var(--ui-muted) 80%,var(--fg));
+}
+/* Reset the preview defaults before applying the sample paper. */
+:root,.theme-swatch{--prose-font:var(--reading-font);--bg:#ffffff;--bg-image:none;--fg:#1b1f27;--accent:#2f5fd0}
+:is(html,.theme-swatch)[data-theme="dark"]{
+  --bg:#16181d; --fg:#e1e5ed; --muted:#8c95a6; --comment-fg:#68b392; --accent:#6ea8fe; --accent-soft:#1d304c;
+  --border:#292e39; --panel:#1c1f26; --code-bg:#20242d; --code-bar:#262b36; --quote:#9aa2af;
+  --mark:#5c4d00; --shadow:0 18px 46px rgba(0,0,0,.48),0 2px 10px rgba(0,0,0,.28); --sel:#264f78;
+  --hover-bg:color-mix(in srgb,#ffffff 7.5%,transparent);
+}
+:is(html,.theme-swatch)[data-theme="sepia"]{
+  --bg:#f8f3e6; --fg:#3b3529; --muted:#7d7461; --comment-fg:#4d7a5b; --accent:#9a6b2f; --accent-soft:#ece0c8;
+  --border:#e2d8c3; --panel:#f1e9d7; --code-bg:#efe7d4; --code-bar:#e6dcc4; --quote:#6d6450;
+  --mark:#f3e2a9; --shadow:0 8px 30px rgba(90,70,30,.18); --sel:#e2cfa4;
+}
+:is(html,.theme-swatch)[data-theme="paper"]{
+  --prose-font: Georgia, "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --heading-font: Georgia, "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --bg:#fbf9f4; --fg:#2b2620; --muted:#8a8172; --comment-fg:#4b785c; --accent:#8a5a2b; --accent-soft:#f0e7d8;
+  --border:#ded7c8; --panel:#f5f1e8; --code-bg:#f3efe6; --code-bar:#ece6d9; --quote:#6d6450;
+  --mark:#f3e2a9; --sel:#e2cfa4; --shadow:0 8px 30px rgba(90,70,30,.14);
+  --radius:2px; --code-radius:3px; --heading-rule:none; --heading-weight:600;
+  --letter-spacing:.01em; --line-height:1.9;
+}
+:is(html,.theme-swatch)[data-theme="terminal"]{
+  --prose-font: "Cascadia Code", Consolas, "Liberation Mono", Menlo, monospace;
+  --heading-font: "Cascadia Code", Consolas, "Liberation Mono", Menlo, monospace;
+  --ui-font: "Cascadia Code", Consolas, "Liberation Mono", Menlo, monospace;
+  --bg:#0a100a; --fg:#9fef9f; --muted:#5f8f5f; --comment-fg:#c9a65b; --accent:#4af04a; --accent-soft:#123312;
+  --border:#2f4f2f; --panel:#0e160e; --code-bg:#0f1a0f; --code-bar:#122012; --quote:#7fbf7f;
+  --mark:#3a4a00; --sel:#1f4f1f; --shadow:0 8px 30px rgba(0,0,0,.6);
+  --radius:0; --code-radius:0; --heading-rule:1px dashed var(--border);
+  --heading-weight:700; --letter-spacing:.02em; --line-height:1.65;
+  --bg-image: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px);
+}
+:is(html,.theme-swatch)[data-theme="newsprint"]{
+  --prose-font: Georgia, "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --heading-font: Georgia, "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --bg:#f4f1ea; --fg:#141414; --muted:#5a5a5a; --comment-fg:#3c6b54; --accent:#141414; --accent-soft:#e6e1d5;
+  --border:#141414; --panel:#ece8df; --code-bg:#ece8df; --code-bar:#e0dbd0; --quote:#3a3a3a;
+  --mark:#e8e0c0; --sel:#d8d2c0; --shadow:0 8px 30px rgba(0,0,0,.18);
+  --radius:0; --code-radius:0; --border-w:2px; --table-border-w:2px;
+  --heading-rule:3px double var(--border); --heading-weight:700; --line-height:1.8;
+}
+:is(html,.theme-swatch)[data-theme="pastel"]{
+  --prose-font: "Segoe UI", system-ui, "Microsoft YaHei", sans-serif;
+  --heading-font: "Segoe UI", system-ui, "Microsoft YaHei", sans-serif;
+  --bg:#fdf6ff; --fg:#4a3f63; --muted:#9a8fb8; --comment-fg:#478b73; --accent:#8b5cf6; --accent-soft:#efe6ff;
+  --border:#e3d9f5; --panel:#f8f2ff; --code-bg:#f4edff; --code-bar:#ece2fb; --quote:#7a6f9a;
+  --mark:#ffe9a8; --sel:#e0d0ff; --shadow:0 10px 34px rgba(139,92,246,.16);
+  --radius:14px; --code-radius:12px; --border-w:2px;
+  --heading-rule:none; --heading-weight:700; --line-height:1.8;
+  --bg-image: linear-gradient(160deg,#fdf6ff 0%,#f0f7ff 60%,#f2fbf4 100%);
+}
+:is(html,.theme-swatch)[data-theme="nord"]{
+  --bg:#2e3440; --fg:#eceff4; --muted:#9aa5b8; --comment-fg:#a3be8c; --accent:#88c0d0; --accent-soft:#3b4252;
+  --border:#434c5e; --panel:#3b4252; --code-bg:#3b4252; --code-bar:#434c5e; --quote:#d8dee9;
+  --mark:#635638; --sel:#4c566a; --shadow:0 8px 30px rgba(0,0,0,.4);
+  --radius:6px; --code-radius:6px; --heading-rule:1px solid var(--border);
+}
+:is(html,.theme-swatch)[data-theme="ink"]{
+  --bg:#ffffff; --fg:#000000; --muted:#444444; --comment-fg:#2c6b4f; --accent:#000000; --accent-soft:#eeeeee;
+  --border:#000000; --panel:#f5f5f5; --code-bg:#f0f0f0; --code-bar:#e6e6e6; --quote:#222222;
+  --mark:#ffff00; --sel:#cccccc; --shadow:0 8px 30px rgba(0,0,0,.2);
+  --radius:0; --code-radius:0; --border-w:2px; --table-border-w:2px;
+  --heading-rule:3px solid var(--border); --heading-weight:800; --line-height:1.7;
+}
+
+/* 蓝图 · a compact sans face and cool rules for technical notes. */
+:is(html,.theme-swatch)[data-theme="blueprint"]{
+  --bg:#fbfdff; --fg:#233045; --muted:#63748a; --accent:#25689e; --accent-soft:#e2eef9;
+  --border:#d4e0eb; --panel:#f1f6fb; --code-bg:#eff5fa; --code-bar:#e4edf5; --quote:#435c71;
+  --sel:#c3dbf4; --mark:#ffefb4; --table-head-bg:#e6f0f9; --table-stripe:#f2f7fb;
+  --heading-rule:1px solid var(--border); --h1-size:2.05em; --h2-size:1.55em;
+  --line-height:1.72; --radius:4px; --code-radius:5px
+}
+/* 旧刊 · warm type and fine rules, separate from the bold 报纸 theme. */
+:is(html,.theme-swatch)[data-theme="gazette"]{
+  --prose-font:Georgia,"Times New Roman","Songti SC",SimSun,serif;
+  --bg:#f5f1ea; --fg:#362826; --muted:#756660; --accent:#8e4637; --accent-soft:#efe1d8;
+  --border:#d5c8bc; --panel:#f1ebe2; --code-bg:#eee8df; --code-bar:#e8dfd4; --quote:#644f49;
+  --sel:#e4ccbf; --mark:#f0dfa4; --table-head-bg:#e6dbce; --table-stripe:#efe9e0;
+  --heading-rule:1px solid color-mix(in srgb,var(--fg) 50%,transparent);
+  --h1-size:1.9em; --h2-size:1.42em; --h3-size:1.2em; --heading-weight:600;
+  --line-height:1.86; --letter-spacing:.01em; --radius:1px; --code-radius:2px
+}
+/* 夜航 · light on charcoal, with the same relative scale as the page. */
+:is(html,.theme-swatch)[data-theme="night"]{
+  --bg:#363B40; --fg:#e8f2fb; --muted:#b2bfc8; --accent:#8bcbe3; --accent-soft:#415161; --comment-fg:#a1cdb6;
+  --border:#505960; --panel:#30353a; --code-bg:#30353a; --code-bar:#2a2f34; --quote:#c4cdd4;
+  --sel:#485f76; --mark:#65562f; --shadow:0 8px 30px rgba(0,0,0,.32);
+  --heading-rule:none; --h1-size:2.16em; --h2-size:1.57em; --h3-size:1.22em;
+  --line-height:1.8; --radius:5px; --code-radius:6px
+}
+/* 扉页 · generous heading scale with a quieter measure on narrow pages. */
+:is(html,.theme-swatch)[data-theme="folio"]{
+  --heading-font:Georgia,"Microsoft YaHei",sans-serif;
+  --bg:#fcfbfe; --fg:#292637; --muted:#716985; --accent:#624f87; --accent-soft:#ebe6f5;
+  --border:#e2ddec; --panel:#f6f3fb; --code-bg:#f3f0f8; --code-bar:#ede9f4; --quote:#5b536f;
+  --sel:#ded4f2; --mark:#ffedbd;
+  --heading-rule:none; --h1-size:2.48em; --h2-size:1.74em; --h3-size:1.4em; --heading-weight:700;
+  --line-height:1.84; --radius:8px; --code-radius:8px
+}
+/* 素白 · serif text on uncoated white with very little ornament. */
+:is(html,.theme-swatch)[data-theme="ivory"]{
+  --prose-font:Cambria,Georgia,"Songti SC",SimSun,serif;
+  --bg:#fefefe; --fg:#303739; --muted:#68767a; --accent:#346d75; --accent-soft:#e8f2f2;
+  --border:#dce5e5; --panel:#f8fafa; --code-bg:#f5f8f8; --code-bar:#eff4f4; --quote:#536469;
+  --sel:#cce2e2; --mark:#faf0ba;
+  --heading-rule:none; --h1-size:2.16em; --h2-size:1.51em; --heading-weight:600;
+  --line-height:1.91; --letter-spacing:.012em; --radius:3px; --code-radius:4px
+}
+
+/* Interface contrast is independent of the author's prose colour. */
+html[data-theme="pastel"]{--ui-muted:color-mix(in srgb,var(--muted) 46%,var(--fg));--link-ink:var(--ui-accent);--syntax-ink:var(--ui-muted)}
+html:is([data-theme="ink"],[data-theme="newsprint"]){--link-ink:var(--fg)}
+html:is([data-theme="dark"],[data-theme="nord"],[data-theme="night"],[data-theme="terminal"]){--diagram-theme:dark}
+html[data-theme="dark"],html[data-theme="nord"]{--tok-k:#ff7b72;--tok-s:#a5d6ff;--tok-c:#8b949e;--tok-n:#79c0ff;--tok-f:#d2a8ff;--tok-t:#ffa657;--tok-b:#79c0ff;--tok-a:#7ee787;--tok-v:#ffa657;--tok-d:#d2a8ff;--tok-h:#79c0ff}
+html[data-theme="terminal"]{--tok-k:#4af04a;--tok-s:#b8e986;--tok-c:#5f8f5f;--tok-n:#7fdfff;--tok-f:#e0ff70;--tok-t:#7fdfff;--tok-b:#7fdfff;--tok-a:#b8e986;--tok-v:#e0ff70;--tok-d:#e0ff70;--tok-h:#4af04a}
+html[data-theme="newsprint"],html[data-theme="ink"]{--tok-k:#000;--tok-s:#333;--tok-c:#777;--tok-n:#000;--tok-f:#000;--tok-t:#000;--tok-b:#000;--tok-a:#333;--tok-v:#333;--tok-d:#000;--tok-h:#000}
+html[data-theme="night"]{
+  --tok-k:#C88FD0; --tok-s:#e49a94; --tok-c:#d49b69; --tok-n:#85c6ab; --tok-f:#a4aff4; --tok-t:#a9d790;
+  --tok-b:#e2ade9; --tok-a:#b0bdfa; --tok-v:#c1cbd4; --tok-d:#c7c1c3; --tok-h:#b9bdf9
+}

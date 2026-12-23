@@ -2409,7 +2409,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c || '');
       return m ? [+m[1] / 255, +m[2] / 255, +m[3] / 255] : null;
     };
-    const themes = ['light', 'dark', 'sepia', 'paper', 'terminal', 'newsprint', 'pastel', 'nord', 'ink'];
+    const themes = [...document.querySelectorAll('#theme-grid button')].map(b => b.dataset.themeValue);
     const checks = {};
     for (const t of themes) {
       a.applyTheme(t);
@@ -2425,8 +2425,8 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     a.applyTheme(prevTheme);
     return checks;
   });
-  rec('HTML comment color avoids blue link collision across all 9 built-in themes',
-    Object.values(commentColorRes).every(c => c.distinctFromLink && c.distinctFromDelim && c.notBlue),
+  rec('HTML comment color avoids blue link collision across every built-in paper',
+    Object.keys(commentColorRes).length === 14 && Object.values(commentColorRes).every(c => c.distinctFromLink && c.distinctFromDelim && c.notBlue),
     commentColorRes);
 
   // 22c. Heading level shortcuts (Ctrl+1..6 / Ctrl+0) transition delimiters cleanly (# -> ## -> ### -> none) with zero stacking + Undo/Redo

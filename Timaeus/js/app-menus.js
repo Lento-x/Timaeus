@@ -105,7 +105,11 @@
     menu.scrollTop = 0;
     this.positionMenu();
     if (context) (focus ? menu.querySelector('button') : menu).focus({preventScroll:true});
-    else if (focus) (menu.querySelector('.active:enabled') || menu.querySelector('button:enabled') || menu).focus({preventScroll:true});
+    else {
+      const active = menu.querySelector('.active:enabled');
+      if (focus) (active || menu.querySelector('button:enabled') || menu).focus({preventScroll:true});
+      if (menu.id === 'theme-menu') active?.scrollIntoView({block:'nearest'});
+    }
     return this._menu;
   };
   App.prototype.closeMenus = function (restoreFocus) {

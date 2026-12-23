@@ -370,7 +370,7 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.deepEqual(disk(), dark);
     assert.equal(await persist({ theme: 'light', fontSize: 16 }, other, true), true);
     assert.deepEqual(disk(), dark);
-    const night = { theme: 'typora:night' };
+    const night = { theme: 'night' };
     assert.equal(await persist(night), true);
     assert.deepEqual(get(), night);
     assert.deepEqual(disk(), night);

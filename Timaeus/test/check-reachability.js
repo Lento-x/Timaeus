@@ -23,7 +23,7 @@ function fixturePrefix(unit) {
 }
 
 async function openFixture(file) {
-  while (!window.__app?._typoraReady) {
+  while (!window.__app) {
     await new Promise(resolve => requestAnimationFrame(resolve));
   }
   const a = window.__app;
