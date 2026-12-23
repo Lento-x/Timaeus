@@ -90,6 +90,24 @@ module.exports = async function ({run,rec,wait,win}) {
   win.setContentSize(...size);
   await wait(140);
 
+  // Width and height change on successive frames during a native drag.
+  // The reference glyph is independent of the point sampled by the reader.
+  win.setContentSize(1190,760);
+  const reference=await open('岸边的水尺。'.repeat(2050)+mark+'回到岸边。'.repeat(2050));
+  const path=[];
+  try {
+    for (const step of [2,4,6,8,10,12,14,12,10,8,6,4,2,0]) {
+      win.setContentSize(1190-step*44,760-step*14);
+      path.push(await frame());
+    }
+    rec('a continuous resize cannot drift down a long paragraph after returning to the original width',
+      path.every(p=>close(reference,p,40)) && close(reference,path.at(-1),2),
+      {start:reference.y,path:path.map(p=>p.y)});
+  } finally {
+    win.setContentSize(...size);
+    await wait(140);
+  }
+
   const page = lead + '![图]()\r\n\r\n$$\r\nx\r\n$$\r\n\r\n' + mark + around.repeat(4) + '\r\n\r\n' + lead;
   const before = await open(page);
   const imageHeight = await call(async () => {
@@ -202,6 +220,20 @@ module.exports = async function ({run,rec,wait,win}) {
   rec('End immediately followed by an image resize keeps the final sentence',
     settled.clean && Math.abs(nextY-immediate.y)<=2,{immediate,nextY});
   const old = await open(body,true);
+  const zoom=win.webContents.getZoomFactor();
+  try {
+    win.webContents.setZoomFactor(1.45);
+    const enlarged=await frame();
+    win.setContentSize(790,496);
+    const compact=await frame();
+    rec('fractional window zoom keeps the selected line without rounding the scroll position away',
+      [enlarged,compact].every(p=>close(old,p,2) && p.reverse && p.selected===mark.slice(0,4)),
+      {old,enlarged,compact});
+  } finally {
+    win.webContents.setZoomFactor(zoom);
+    win.setContentSize(...size);
+    await wait(190);
+  }
   await call(() => { __app.setTheme('dark'); __app.zoomText(3); });
   const changed = await frame();
   await win.webContents.insertText('中');

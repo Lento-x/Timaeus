@@ -89,7 +89,7 @@
       for (const child of blocks) out.append(typography(li,child,opts));
       body.replaceChildren(out);
       if (!body.textContent.trim()) body.textContent = empty;
-      return;
+      return MF.watchReadingPosition(page,body);
     }
     body.classList.add('note-book');
     const view = new MF.Virtualizer({

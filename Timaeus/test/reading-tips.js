@@ -296,13 +296,10 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
   await sendChars('中');
   rec('immediate 中 continues the same footnote after the reader closes',await source()===live.replace('北岸','北岸正中'));
 
-  const many = note+'\n\n'+'远处。\n\n'.repeat(140)+'[^水尺]: 第一行。\n\n'+
-    '    岸边的**水尺**。\n\n'.repeat(2300)+'    这就是最后一行。';
-  await open(many);
-  await expand();
   const tail=()=>call(() => {
     const body=document.querySelector('.note-text'), view=body.closest('.note-page').getBoundingClientRect();
-    const node=body.lastElementChild?.querySelector('p')?.lastChild;
+    const last=body.lastElementChild;
+    const node=(last?.matches('p') ? last : last?.querySelector('p'))?.lastChild;
     if (node?.data!=='这就是最后一行。') return {visible:false};
     const glyph=new Range();
     glyph.setStart(node,node.length-1);
@@ -312,27 +309,72 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
       count:body.childElementCount,reader:__app.dom.scroller.scrollTop};
   });
   const zoom=win.webContents.getZoomFactor(), size=win.getContentSize();
-  try {
-    await sendKey('End');await wait(240);
-    const last=await tail();
-    win.webContents.setZoomFactor(1.45);
-    win.setContentSize(790,496);
-    await wait(385);
-    const narrow=await tail();
-    await sendKey('Home');await wait(180);
-    const start=await opened();
-    await sendKey('End');await wait(240);
-    const back=await tail();
-    rec('even after zoom and resize End exposes the final glyph without mounting the whole note',
-      !start.top && [last,narrow,back].every(p=>p.visible && !p.reader && p.count<80),{last,narrow,back});
-  } finally {
-    await sendKey('Escape');
-    win.webContents.setZoomFactor(zoom);
-    win.setContentSize(...size);
-    await wait(235);
+  const readingLine = set => call(set => {
+    const page=document.querySelector('.note-page'), sel=getSelection();
+    const node=Array.from(page.querySelectorAll('p')).find(p=>p.textContent.includes('半途停船'))?.firstChild;
+    if (!node) return {};
+    const i=node.data.indexOf('半途停船'), range=new Range();
+    range.setStart(node,i);
+    range.setEnd(node,i+1);
+    const y=()=>range.getBoundingClientRect().top-page.getBoundingClientRect().top;
+    if (set) {
+      page.scrollTop += y()-80;
+      sel.setBaseAndExtent(node,i+4,node,i);
+    }
+    return {y:y(),reverse:sel.anchorOffset>sel.focusOffset && sel.toString()==='半途停船'};
+  },set);
+  for (const [name,body] of [
+    ['continuous','    '+'岸边的水尺。'.repeat(180)+'半途停船。'+'回到岸边。'.repeat(175)+'\n\n'],
+    ['single long paragraph','    '+'岸边的水尺。'.repeat(4500)+'\n\n'],
+    ['virtual paragraphs','    岸边的**水尺**。\n\n'.repeat(2300)]
+  ]) {
+    const text = note+'\n\n'+'远处。\n\n'.repeat(140)+'[^水尺]: 第一行。\n\n'+body+'    这就是最后一行。';
+    try {
+      win.setContentSize(1170,756);
+      await open(text);
+      await expand();
+      await sendKey('End');await wait(260);
+      const last=await tail();
+      // Force two separate layouts. Coalescing them can hide an intermediate
+      // clamp that used to move the bottom before the page got shorter.
+      win.webContents.setZoomFactor(1.45);
+      await wait(200);
+      win.setContentSize(790,496);
+      await wait(280);
+      const narrow=await tail();
+      await sendKey('Home');await wait(230);
+      const start=await opened();
+      await sendKey('End');await wait(270);
+      const back=await tail();
+      rec('End keeps the final glyph in view through zoom and resize, '+name,
+        !start.top && [last,narrow,back].every(p=>p.visible && !p.reader && p.count<80),{last,narrow,back});
+      await sendKey('PageUp');await wait(260);
+      win.setContentSize(790,445);
+      await wait(150);
+      const away=await opened();
+      rec('PageUp releases the end across a second resize, '+name,
+        away.top>0 && !away.atEnd && !(await tail()).visible && !(await current()).top,away);
+      if (name==='continuous') {
+        const before=await readingLine(true);
+        await wait(165);
+        win.webContents.setZoomFactor(1);
+        await wait(200);
+        const normal=await readingLine(false);
+        win.setContentSize(1070,570);
+        await wait(250);
+        const after=await readingLine(false);
+        rec('the selected phrase in a note stays on its line while it rewraps',
+          before.reverse && [normal,after].every(p=>p.reverse && Math.abs(before.y-p.y)<=2),{before,normal,after});
+      }
+    } finally {
+      await sendKey('Escape');
+      win.webContents.setZoomFactor(zoom);
+      win.setContentSize(...size);
+      await wait(235);
+    }
+    rec('closing releases the reader and preserves the manuscript, '+name,
+      !(await opened()).end && await source()===text && await run('!document.querySelector(".note-book")'));
   }
-  rec('a closed reader cannot remount a previous note on the next frame',
-    !(await opened()).end && await source()===many && await run('!document.querySelector(".note-book")'));
 
   const huge = note+'\n\n'+'远处。\n\n'.repeat(140)+'[^水尺]: 第一行。\n\n'+'    一条多段长注。\n\n'.repeat(1800);
   await open(huge);

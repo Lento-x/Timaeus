@@ -109,7 +109,7 @@
 
   Virtualizer.prototype._recycle = function (el) {
     this._ro?.unobserve(el);
-    if (this._line?.block === el) this._line = null;
+    if (this._point?.block === el) this._point = null;
     el.remove();
     el.innerHTML = '';
     el.removeAttribute('style');
@@ -302,7 +302,7 @@
 
   Virtualizer.prototype.releaseAll = function () {
     var self = this;
-    this._endScroll = null;
+    this._point = null;
     this.nodes.forEach(function (el) { self._recycle(el); });
     this.nodes.clear();
   };
@@ -467,63 +467,113 @@
 
   Virtualizer.prototype.domNodes = function () { return this.nodes.size; };
 
-  // A resize notification arrives *after* line breaks have changed. Keep one
-  // visible text point from the previous frame, only while its block is live.
-  // No selection changes, text walks or document serialization while scrolling.
-  Virtualizer.prototype.rememberLine = function () {
-    const doc = this.content.ownerDocument;
-    if (!doc || this._sampleFrame) return;
-    this._sampleFrame = requestAnimationFrame(() => {
-      this._sampleFrame = 0;
-      this._line = null;
-      const sampledEnd = this._endScroll;
-      this._endScroll = null;
-      const st = this.getScrollTop();
-      if (!st || !this.nodes.size) return;
-      const box = this.scroller.getBoundingClientRect(), sel = doc.getSelection();
-      const sample = (node,offset) => {
-        if (node?.nodeType !== 3 || !this.content.contains(node)) return false;
-        const block = node.parentElement.closest('.mf-block');
-        if (!block) return false;
-        const rect = textRect(node,offset);
-        if (!rect.height || rect.top < box.top || rect.top >= box.bottom) return false;
-        this._line = {block,node,offset,y:rect.top-box.top,st};
-        return true;
-      };
-      if (sel?.rangeCount && sample(sel.focusNode,sel.focusOffset)) return;
-      // At the physical end, the space after the last sentence is padding.
-      // Its position is more meaningful than a point above a loading image.
-      if (!this._paged) {
-        // On a second resize a frame can run before ResizeObserver. Keep the
-        // same sample until layout settles or the reader actually moves.
-        if (sameScroll(st,sampledEnd)) { this._endScroll = sampledEnd; return; }
-        if (this._atPhysicalEnd(st)) { this._endScroll = st; return; }
-      }
-      const hit = doc.caretRangeFromPoint?.(box.left + box.width/2, box.top + box.height/6);
-      if (hit) sample(hit.startContainer,hit.startOffset);
-    });
-  };
-
-  function textRect(node,offset) {
-    const range = node.ownerDocument.createRange();
-    range.setStart(node,offset);
-    range.collapse(true);
-    return range.getBoundingClientRect();
-  }
-
-  Virtualizer.prototype.currentLine = function (st = this.getScrollTop()) {
-    const line = this._line;
-    return line?.st === st && line.block.contains(line.node) && line.offset <= line.node.length ? line : null;
-  };
-
-  function sameScroll(st,saved) {
-    return saved != null && Math.abs(saved-st) <= SCROLL_TOLERANCE;
+  // Zoom rounds the previous scroll offset to a new device pixel. This
+  // affects the middle of a line just as much as the bottom of a page.
+  function retainedPoint(point,st) {
+    if (!point || !st || Math.abs(point.st-st) > SCROLL_TOLERANCE) return null;
+    if (point.end) return point;
+    return point.block.contains(point.node) && point.offset <= point.node.length ? point : null;
   }
 
   // Both CSSOM heights are rounded, scrollTop is fractional. At 175% DPI
   // an actual bottom can differ from their difference by more than 1 px.
-  Virtualizer.prototype._atPhysicalEnd = function (st) {
-    return st > 0 && st >= this._maxPhysicalScrollTop(this.scroller.clientHeight) - SCROLL_TOLERANCE;
+  function atEnd(scroller,st) {
+    return st > 0 && st >= scroller.scrollHeight-scroller.clientHeight-SCROLL_TOLERANCE;
+  }
+
+  // A resize is delivered after line breaks change. Keep the original
+  // character and its height across the whole drag. Sampling a fresh word
+  // (or even rounding the same y) on every frame can drift by many lines.
+  function readingPoint(scroller,content,st,previous,paged) {
+    if (!st) return null;
+    const doc = content.ownerDocument, sel = doc.getSelection();
+    const saved = retainedPoint(previous,st);
+    const edge = sel?.rangeCount && focusEdge(sel);
+    if (edge && saved?.edge === edge && sel.focusNode === saved.node && sel.focusOffset === saved.offset) return saved;
+    const box = scroller.getBoundingClientRect();
+    const sample = (node,offset,edge) => {
+      if (node?.nodeType !== 3 || !content.contains(node)) return null;
+      const rect = textRect(node,offset,edge);
+      if (!rect.height || rect.top < box.top || rect.top >= box.bottom) return null;
+      const block = node.parentElement.closest('.mf-block') || content;
+      return {block,node,offset,edge,y:rect.top-box.top,st};
+    };
+    const focus = edge && sample(sel.focusNode,sel.focusOffset,edge);
+    if (focus) return focus;
+    // A second resize or a late image can change scrollHeight before
+    // ResizeObserver runs. Keep the end until the reader actually moves.
+    if (!paged) {
+      if (saved?.end) return saved;
+      if (atEnd(scroller,st)) return {end:true,st};
+    }
+    if (saved?.node && !saved.edge) return saved;
+    const hit = doc.caretRangeFromPoint?.(box.left + box.width/2, box.top + box.height/6);
+    return hit ? sample(hit.startContainer,hit.startOffset) : null;
+  }
+
+  function focusEdge(sel) {
+    if (sel.isCollapsed) return 'caret';
+    const range = sel.getRangeAt(0);
+    return range.startContainer === sel.focusNode && range.startOffset === sel.focusOffset ? 'start' : 'end';
+  }
+
+  // At a soft wrap a collapsed range can sit on the previous line.
+  // Measure inside a selection, keeping its original endpoint for editing.
+  function textRect(node,offset,edge) {
+    const range = node.ownerDocument.createRange();
+    range.setStart(node,offset);
+    range.collapse(true);
+    if (edge === 'end' && offset) range.setStart(node,offset-1);
+    if ((!edge || edge === 'start') && offset < node.length) range.setEnd(node,offset+1);
+    return range.getBoundingClientRect();
+  }
+
+  function lineTop(line,scroller) {
+    const rect = textRect(line.node,line.offset,line.edge);
+    return rect.height ? rect.top - Math.min(line.y,scroller.clientHeight-rect.height) : null;
+  }
+
+  // A short note stays a single selectable DOM tree. Its origin is simply
+  // the viewport edge, with no estimates or recycled blocks to account for.
+  MF.watchReadingPosition = function (scroller,content) {
+    let point;
+    const remember = () => { point = readingPoint(scroller,content,scroller.scrollTop,point); };
+    const resize = new ResizeObserver(() => {
+      const saved = retainedPoint(point,scroller.scrollTop);
+      if (saved?.end) {
+        scroller.scrollTop = scroller.scrollHeight;
+      } else if (saved) {
+        const top = lineTop(saved,scroller);
+        if (top != null) {
+          scroller.scrollTop += top-scroller.getBoundingClientRect().top;
+          saved.st = scroller.scrollTop;
+        }
+      }
+      remember();
+    });
+    resize.observe(scroller);
+    resize.observe(content);
+    scroller.addEventListener('scroll',remember,{passive:true});
+    content.ownerDocument.addEventListener('selectionchange',remember);
+    return () => {
+      resize.disconnect();
+      scroller.removeEventListener('scroll',remember);
+      content.ownerDocument.removeEventListener('selectionchange',remember);
+    };
+  };
+
+  Virtualizer.prototype.rememberLine = function () {
+    if (!this.content.ownerDocument || this._sampleFrame) return;
+    this._sampleFrame = requestAnimationFrame(() => {
+      this._sampleFrame = 0;
+      this._point = this.nodes.size ?
+        readingPoint(this.scroller,this.content,this.getScrollTop(),this._point,this._paged) : null;
+    });
+  };
+
+  Virtualizer.prototype.currentLine = function (st = this.getScrollTop()) {
+    const point = retainedPoint(this._point,st);
+    return point?.node && point.block !== this.content ? point : null;
   };
 
   // Both a new window of blocks and a late resource can change heights in
@@ -536,13 +586,11 @@
     // A resize can arrive before the next line sample. Retain the sampled
     // end across temporary image overflow, but never override a live caret.
     const end = paged ? st === this.maxScrollTop(off,vh) :
-      !line && st > 0 && (sameScroll(st,this._endScroll) || (followLine && this._atPhysicalEnd(st)));
-    if (line) {
-      const rect = textRect(line.node,line.offset);
-      if (rect.height) {
-        idx = Number(line.block.dataset.idx);
-        delta = off + rect.top - line.block.getBoundingClientRect().top - Math.min(line.y,this.scroller.clientHeight-rect.height);
-      }
+      !line && (retainedPoint(this._point,st)?.end || (followLine && atEnd(this.scroller,st)));
+    const top = line ? lineTop(line,this.scroller) : null;
+    if (top != null) {
+      idx = Number(line.block.dataset.idx);
+      delta = off + top - line.block.getBoundingClientRect().top;
     }
     return {idx,delta,st,paged,end};
   };
@@ -566,8 +614,8 @@
     if (paged === this._paged && Math.abs(target-st) <= .5 && (!paged || st <= this.maxScrollTop())) return;
     this.setScrollTop(target);
     if (!skip) {
-      if (end && !this._paged) this._endScroll = this.getScrollTop();
-      if (this._line?.st === st) this._line.st = this.getScrollTop();
+      if (end && !this._paged) this._point = {end:true,st:this.getScrollTop()};
+      else if (this.currentLine(st)) this._point.st = this.getScrollTop();
     }
   };
 
