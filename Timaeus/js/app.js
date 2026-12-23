@@ -189,7 +189,7 @@
         getRenderOpts: function () { return self.renderOpts(); },
         getSettings: function () { return self.settings; },
         isDocumentOpen: function () { return d.welcome.classList.contains('hidden'); },
-        isModalOpen: function () { return !!self._modalResolve || self.isSettingsOpen() || !d.helpModal.classList.contains('hidden'); },
+        isModalOpen: function () { return !!(self._modalResolve || self._panel); },
         isMenuOpen: function () { return !!self.openMenu; },
         toast: function (msg, type) { self.toast(msg, type); },
         promptInput: function (opts) { return self.promptInput(opts); },
@@ -246,7 +246,7 @@
           btnReplaceOne: d.btnReplaceOne, btnReplaceAll: d.btnReplaceAll
         },
         getMode: function () { return self.mode; },
-        prepareOpen: function () { self.closeMenus(); self.closeSettings(); self.closeOverlaySidebar(); },
+        prepareOpen: function () { self.closeMenus(); self.closePanel(); self.closeOverlaySidebar(); },
         describeMatch: match => self.describeMatch(match),
         review: async (count,samples) => {
           if (self._modalResolve || self._transitioning) return false;
@@ -265,7 +265,7 @@
       }
     });
 
-    this.bindDialog(); this.bindHelp(); this.bindToolbar(); this.bindMenus(); this.bindContextMenu();
+    this.bindDialog(); this.bindPanels(); this.bindToolbar(); this.bindMenus(); this.bindContextMenu();
     this.bindLoading(); this.bindKeys(); this.bindDrop(); this.bindFind(); this.bindSidebar(); this.bindZoom();
     this.bindSettings(); this.bindPlatform();
 
@@ -465,7 +465,7 @@
       case 'extCM':
       case 'extGFM':
       case 'extAll': return this.setExtensions(EXTENSION_PRESETS[act]);
-      case 'settingsReset': return this.resetSettings();
+      case 'settingsReset': return this.isSettingsOpen() ? this.confirmReset() : this.resetSettings();
       case 'retrySettings': return this.flushSettings();
       case 'export': return this.toggleMenu('export-menu');
       case 'exportHtml': return this.exportHtml();
@@ -489,8 +489,7 @@
       default:
         if (act && act.indexOf('tbl:') === 0) return this.runTableAction(act.slice(4),context?.table);
         if (MF.commands.isFormat(act)) {
-          this.closeSettings();
-          this.closeHelp();
+          this.closePanel();
           return this.fmt(act);
         }
     }
@@ -553,10 +552,9 @@
       [function (e) { return mod(e) && !e.shiftKey && e.code === 'Digit0'; }, function () { self.action('zoomReset'); }],
       [function (e) { return e.key === 'Escape'; }, function () {
         if (self.openMenu) self.closeMenus(true);
-        else if (self.dom.helpModal && !self.dom.helpModal.classList.contains('hidden')) self.closeHelp();
+        else if (self._panel) self.closePanel();
         else if (self.dom.statsPopover.matches(':popover-open')) self.dom.statsPopover.hidePopover();
         else if (!self.dom.findbar.classList.contains('hidden')) self.closeFind();
-        else self.closeSettings();
       }, true]
     ];
   };
@@ -730,6 +728,9 @@
     require('./selection-tools.js');
     require('./app-menus.js');
     require('./app-window-bar.js');
+    require('./app-panels.js');
+    require('./app-settings.js');
+    require('./app-guide.js');
     require('./app-chrome.js');
   }
 })(typeof window !== 'undefined' ? window : globalThis);

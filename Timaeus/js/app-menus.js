@@ -197,8 +197,7 @@
     var opening = menu.classList.contains('hidden');
     this.closeMenus(isTheme && !opening);
     if (!opening) return;
-    this.closeSettings();
-    this.closeHelp();
+    this.closePanel();
     if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
     this.showMenu(menu,{focus});
   };

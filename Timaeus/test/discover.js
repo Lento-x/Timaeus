@@ -60,6 +60,67 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
       /偏好更改即时生效/.test(info.description)&&info.tabs.includes('隐私与恢复')&&info.tabs.includes('快捷键与辅助')&&
       info.scope?.includes('文稿')&&info.auto.includes('原件'),info);
     await shot('preferences');
+    const setting=()=>call(()=>{
+      const a=__app,layer=a.dom.settings,active=layer.querySelector('.search-current');
+      return {status:document.getElementById('settings-count').textContent,focus:document.activeElement.id,
+        tab:layer.querySelector('[role=tab][aria-selected=true]').id,
+        hit:active?.querySelector('input')?.id,shown:!!active?.offsetHeight,
+        matches:layer.querySelectorAll('.search-hit').length,saved:JSON.stringify(a.settings)};
+    });
+    const prior=await setting();
+    await key('/');
+    await sendChars('工具栏');
+    const search=await setting();
+    await key('Down');
+    const next=await setting();
+    await key('Tab');
+    const cycle=await call(()=>document.activeElement.id);
+    await key('Space');
+    const wrapped=await setting();
+    rec('settings count is a next-result button and wraps without changing the option',
+      cycle==='settings-next'&&wrapped.hit===search.hit&&wrapped.focus==='settings-filter'&&wrapped.saved===prior.saved,
+      {cycle,wrapped:wrapped.hit,focus:wrapped.focus});
+    await key('Down');
+    await shot('preferences-toolbar');
+    await key('Enter');
+    const target=await setting();
+    rec('settings search keeps both toolbar options in context and Enter locates without changing',
+      search.matches===2&&search.hit==='set-toolbar'&&search.tab==='settings-tab-reading'&&search.shown&&
+      next.hit==='set-compact-toolbar'&&next.focus==='settings-filter'&&target.focus===next.hit&&
+      target.saved===prior.saved,{first:search.hit,next:next.hit,focus:target.focus,count:search.status});
+    await key('/');
+    await sendChars('没这个偏好');
+    const empty=await setting();
+    await key('A','control');
+    await sendChars('脚注');
+    const note=await setting();
+    await key('Tab');
+    await key('Space');
+    const clearSettings=await setting();
+    rec('a missing preference, syntax search and clear never toggle an option',
+      empty.status==='无匹配'&&!empty.matches&&note.hit==='set-footnotes'&&note.shown&&
+      clearSettings.focus==='settings-filter'&&!clearSettings.matches&&clearSettings.saved===prior.saved,
+      {empty:empty.status,note:note.hit,focus:clearSettings.focus});
+    await call(()=>document.querySelector('#settings [data-act=settingsReset]').focus());
+    await key('Space');await wait(185);
+    const confirm=await call(()=>({choice:document.activeElement.dataset.choice,
+      detail:document.getElementById('modal-message').textContent,held:__app.dom.settings.inert}));
+    await shot('preferences-reset');
+    await key('Escape');
+    const cancel=await setting();
+    rec('reset disclosure names both save options, defaults to Cancel and stays on the original tab',
+      confirm.choice==='cancel'&&confirm.held&&confirm.detail.includes('自动保存')&&confirm.detail.includes('崩溃恢复')&&
+      cancel.tab===note.tab&&cancel.saved===prior.saved&&await call(()=>document.activeElement.dataset.act==='settingsReset'),
+      {confirm,tab:cancel.tab});
+    await key('F1');await sendChars('工具栏');await key('Escape');
+    const back=await call(()=>{const s=getSelection();return [s.toString(),s.anchorOffset>s.focusOffset,!!__app._panel]});
+    await sendChars('中');
+    const after=await current();
+    await key('Z','control');
+    rec('a switch from preferences to the guide returns straight to the original reverse selection',
+      back[0]==='轻舟'&&back[1]&&!back[2]&&after===raw.replace('轻舟','中')&&await current()===raw,{back,after});
+    await key(',','control');
+    await call(()=>document.getElementById('settings-tab-editing').click());
     const fail=await call(async()=>{
       const a=__app,orig=PF.patchSettings;
       await a.flushSettings();

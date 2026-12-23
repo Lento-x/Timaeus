@@ -1,5 +1,5 @@
 /*!
- * Timaeus - UI chrome, sidebar, settings, dialogs & menus
+ * Timaeus - document surfaces, sidebar and editing context
  */
 (function (global) {
   'use strict';
@@ -10,159 +10,6 @@
   if (!App) return;
   var H = App._internal;
   var byId = H.byId;
-  var DEFAULTS = H.DEFAULTS;
-  var THEME_NAMES = H.THEME_NAMES;
-  var TYPORA_THEME_NAMES = { github: 'GitHub', newsprint: 'Newsprint', night: 'Night', pixyll: 'Pixyll', whitey: 'Whitey' };
-
-
-  const formats = MF.commands.format;
-  const headings = Array.from({length:6}, (_, i) => formats['h'+(i+1)]);
-  var HELP_GROUPS = [
-    {
-      cat: 'shortcuts', title: '文件与工作区',
-      items: [
-        { label: '新建文档', keys: ['Ctrl', 'N'] },
-        { label: '新建独立窗口', keys: ['Ctrl', 'Shift', 'N'] },
-        { label: '切换文档窗口', keys: ['Ctrl', 'F6'], altKeys: ['Ctrl', 'Shift', 'F6'] },
-        { label: '在正文与顶部工具栏之间切换', keys: ['F6'], note: '显示工具栏时可用。左右键选命令，下键展开菜单。Esc 逐层退出，F6 返回文稿。' },
-        { label: '打开文件（可多选，分窗口打开）', keys: ['Ctrl', 'O'] },
-        { label: '打开文件夹工作区', keys: ['Ctrl', 'Shift', 'O'] },
-        { label: '保存当前文档', keys: ['Ctrl', 'S'] },
-        { label: '另存为', keys: ['Ctrl', 'Shift', 'S'], note: '保存成功后，当前窗口改用新文件。' },
-        { label: '恢复稿件', code: '偏好设置 → 隐私与恢复', note: '打开「管理恢复草稿」，选择「恢复为副本」。需事先开启崩溃恢复并成功备份。' },
-        { label: '打印文档', keys: ['Ctrl', 'P'] },
-        { label: '打开偏好设置', keys: ['Ctrl', ','] },
-        { label: '操作指南与快捷键', keys: ['F1'], altKeys: ['Ctrl', '?'] },
-        { label: '关闭当前窗口', keys: ['Ctrl', 'W'] },
-        { label: '退出程序', keys: ['Ctrl', 'Q'] }
-      ]
-    },
-    {
-      cat: 'shortcuts', title: '编辑与查找替换',
-      items: [
-        { label: '撤销（含拆分、合并和全文替换）', keys: ['Ctrl', 'Z'] },
-        { label: '重做', keys: ['Ctrl', 'Shift', 'Z'], altKeys: ['Ctrl', 'Y'], note: '实时模式和源码模式均可使用这两组快捷键。' },
-        { ...MF.commands.find, note:'大小写 Alt+C · 全字 Alt+W · 正则 Alt+R' },
-        { ...MF.commands.replace, note:'Enter 替换单处 · Ctrl+Enter 预览全文匹配，确认后一次替换' },
-        { label: '跳至下一处 / 上一处匹配', keys: ['F3'], altKeys: ['Shift', 'F3'] },
-        { label:'复制选区', keys:['Ctrl','C'], note:'同时复制文字和可用的富文本。粘回 Timaeus 时尽量保留 Markdown。' },
-        { label:'复制为纯文本', code:'右键菜单或编辑菜单', note:'只复制选中文字。源码、代码和公式编辑框中的标记按原文保留。' },
-        { label:'复制为 Markdown', keys:['Ctrl','Shift','C'], note:'保留标记和链接地址。未选中时复制当前区块，源码模式下复制当前行。' },
-        { label: '粘贴为纯文本', keys: ['Ctrl', 'Shift', 'V'] },
-        { label: '作为 Markdown 粘贴（按源码解析渲染）', keys: ['Ctrl', 'Alt', 'V'] },
-        { label: '段落内硬换行（不新建段落）', keys: ['Shift', 'Enter'] },
-        { label: '完成代码块/公式块编辑并续写新段', keys: ['Ctrl', 'Enter'] }
-      ]
-    },
-    {
-      cat: 'shortcuts', title: '段落与块级结构',
-      items: [
-        { label: '普通段落（取消当前标题样式）', keys: formats.paragraph.keys },
-        { label: '一级至六级标题（再按退回正文）', keys: ['Ctrl', '1…6'],
-          aliases: headings.map(h => h.label+' '+h.shortcut).join(' ') },
-        formats.list, formats.olist,
-        { label: '任务列表 / 切换待办复选框', keys: formats.tasklist.keys },
-        { label: '列表增加缩进 / 嵌套子列表（一级 → 二级 → 三级…）', keys: ['Tab'], altKeys: formats.indent.keys, note: '亦可使用顶部工具栏缩进按钮、「正文/列表」菜单或列表项右键菜单' },
-        { label: '列表减少缩进 / 提升列表层级', keys: ['Shift', 'Tab'], altKeys: formats.outdent.keys, note: '在最外层减少缩进，这一项就会退回正文。' },
-        { label: '引用块（再按取消引用）', keys: formats.quote.keys },
-        { label: '插入 / 转换表格', keys: formats.table.keys },
-        { label: '插入代码块', keys: formats.codeblock.keys },
-        { label: '插入数学公式块（$$）', keys: formats.mathblock.keys },
-        { label: '插入水平分隔线（---）', keys: formats.hr.keys },
-        { label: '插入 HTML 注释（<!-- -->）', keys: formats.comment.keys },
-        { label: '插入 Mermaid 图表 / 脚注定义 / 前置元数据 (YAML)', code: '顶部「插入」菜单', note: '也可通过系统菜单栏「段落」快速插入上述扩展块级语法' }
-      ]
-    },
-    {
-      cat: 'shortcuts', title: '行内格式与多媒体',
-      items: [
-        formats.bold, formats.italic, formats.underline, formats.strike, formats.code,
-        { label: '高亮标记', keys: formats.mark.keys },
-        { label: '行内数学公式（$...$）', keys: formats.mathinline.keys, note: '选中文本直接转为公式，未选中则弹窗输入 LaTeX。双击已有公式可编辑' },
-        { label: '插入或编辑超链接', keys: formats.link.keys },
-        { label: '插入脚注引用（光标触及时展开 [^ 和 ] 界定符）', keys: formats.footnote.keys },
-        { label: '插入图片地址', keys: formats.image.keys }
-      ]
-    },
-    {
-      cat: 'shortcuts', title: '视图、主题与阅读模式',
-      items: [
-        { ...MF.commands.source, note:'只看源文或直接修改 Markdown 标记。支持跨段选取、删除和粘贴。Ctrl+A 全选源码，再按 '+MF.commands.source.shortcut+' 返回实时模式。' },
-        { ...MF.commands.back, note:'从大纲、脚注、文内链接或查找回到刚才读到的原句。Esc 关闭查找会停在当前结果。同一次查找只需返回一次。' },
-        { label: '显示 / 隐藏侧边栏', keys: ['Ctrl', '\\'], note: '宽度超过 900 像素时，有章节的文稿会自动展开大纲。无标题或只有开篇标题时可手动展开。' },
-        { label: '在大纲中筛选和跳转', keys: ['Ctrl', 'Shift', '1'], note: '输入标题中的文字，按 ↓ 进入结果，按 Enter 跳转。Esc 回到原处。' },
-        { label: '侧边栏：切换至「文件」树视图', keys: ['Ctrl', 'Shift', '2'] },
-        { label: '专注模式（弱化非当前段落）', keys: ['F8'] },
-        { label: '打字机模式（光标保持纵向居中）', keys: ['F9'] },
-        { label: '切换阅读主题', keys: ['Ctrl', 'Shift', 'L'] },
-        { label: '放大 / 缩小 / 重置正文字号', keys: ['Ctrl', '+ / - / 0'], note: '亦支持按住 Ctrl 滚动鼠标滚轮缩放' },
-        { label: '跳至文档顶部 / 底部', keys: ['Ctrl', 'Home / End'] }
-      ]
-    },
-    {
-      cat: 'syntax', title: '正文和 Markdown 标记',
-      items: [
-        { label: '直接写正文', code: '*  _  ~  ==  #  >  -  [^1]', note: '在正文中直接输入这些符号时，会按可见文字保留。需要时，源码会自动补上转义符 \\。' },
-        { label: '修改淡色标记', code: '把光标移进格式', note: '靠近粗体、链接或脚注时会显示 Markdown 标记。单击标记或用方向键移进去修改，也可用工具栏、快捷键或源码模式。' },
-        { label: '取消转义', code: '\\* · \\# · \\~ · \\=', note: '移到符号旁，删除淡色的 \\，这段文字会按 Markdown 重新解析。在符号后按 Backspace 则删除符号本身。' },
-        { label: '调整标题和引用层级', code: '### 标题 · > 引用', note: '进入段落后，在行首增删 # 或 >。删掉前缀可以退回普通段落。' }
-      ]
-    },
-    {
-      cat: 'syntax', title: '常用格式与扩展语法',
-      items: [
-        { label: '行内格式', code: '** 或 __ · * 或 _ · ~~ 或 ~ · == · ` · <u>', note: '修改或删去淡色标记就能更改格式。按 Ctrl+Z 可恢复原标记和光标。' },
-        { label: '超链接和引用式链接', code: '[轻舟](地址) · [轻舟][标签]', note: '可以就地修改链接文字、地址或引用标签。尖括号自动链接会显示 < >，直接写出的网址可按普通文字编辑。' },
-        { label: '图片', code: '![描述](路径) · ![描述][标签]', note: '单击图片或把光标移到旁边，上方会显示源码。删除 ! 可转为链接。很长的内嵌 Base64 数据会折叠显示。' },
-        { label: '脚注引用和定义', code: '[^1] · [^1]: 注文', note: '按住 Ctrl 单击脚注序号可跳到定义。返回原句可使用底部的返回按钮。' },
-        { label: '有序、无序和任务列表', code: 'Tab · Shift+Tab', note: '用 Tab 或 Ctrl+] 缩进成子列表，用 Shift+Tab 或 Ctrl+[ 减少缩进。' },
-        { label: '编辑表格', code: 'Ctrl+T · 单元格右键菜单', note: '可跨单元格拖选文字加格式。滚动长表格时，表格工具会停在上方。' },
-        { label: '代码、Mermaid 图表和 KaTeX 公式', code: '工具栏 → 插入', note: '可以插入代码块、流程图、行内公式和公式块，也可以插入 HTML 注释、脚注定义和 YAML 前置元数据。' },
-        { label: '给选中文字加括号或引号', code: '【 ( 「 《 “ [', note: '选中文字后按左括号或左引号，成对插入可见符号，保留原有格式。' }
-      ]
-    },
-    {
-      cat: 'tips', title: '侧边栏与大纲',
-      items: [
-        { label: '浏览文件和最近文稿', code: '↑ ↓ · Home / End · ← →', note: '在侧边栏文件列表或首页最近记录中，上下键换行，左右键选择当前窗口或新窗口，Enter 打开。' },
-        { label: '调整侧边栏宽度', code: '拖动右边缘', note: '软件会记住调整后的宽度。双击分界线恢复默认宽度。' },
-        { label: '跳转到标题并定位光标', code: '单击标题文字', note: '光标移到标题文字开头，源码模式会跳过行首的 # 和空格。窄窗口会自动收起侧边栏。' },
-        { label: '用键盘浏览大纲', code: '↑ ↓ · Home / End · ← →', note: '上下移动，Home 和 End 到首末项。左右收起或展开分支，按 Enter 跳转。' },
-        { label: '阅读时访问链接和任务', code: 'Tab · Enter · 空格', note: '从本页起用 Tab 选择，Enter 打开链接或脚注，空格勾选任务。' },
-        { label: '展开或收起子标题', code: '单击标题左侧箭头', note: '收起上级标题后，下级标题各自的折叠状态会保留。' },
-        { label: '全部收起 / 全部展开', code: '单击顶部双箭头', note: '有分支展开时全部收起。所有分支都收起时全部展开。' },
-        { label: '查找折叠中的标题', code: '在大纲顶部筛选', note: '清空筛选框即可恢复原来的折叠状态。' }
-      ]
-    },
-    {
-      cat: 'tips', title: '实时模式下的段落、列表与引用',
-      items: [
-        { label: '创建与调整多级嵌套列表（二级、三级及更深层级）', keys: ['Tab'], altKeys: ['Shift', 'Tab'], note: '在非首项的列表项中按 Tab 或 Ctrl+] 缩进为下一级子列表，按 Shift+Tab 或 Ctrl+[ 升级回上一级；顶部工具栏与右键菜单也提供直观的缩进/升级入口，块级按钮会实时显示当前层级（如「无序 · 2级」）。' },
-        { label: '退出列表与删除空行', keys: ['Backspace'], altKeys: ['Enter'], note: '清空列表项后按 Backspace 或 Enter：子列表会先提升一级，顶层列表项会转为独立正文空行；再按 Backspace 即可自然删除该空行并回到上方区块。' },
-        { label: '为多个段落设置格式', code: '跨段选取后应用格式', note: '选中多段正文按 Ctrl+Shift+Q，合成一个引用块，保留段落间隔。转换为代码块也会合并所选段落。' },
-        { label: '在引用中另起一段', keys: ['Enter'], note: '新段落保留当前引用层级。连续回车可以留出空段。按 Shift+Enter 可在段内换行。' },
-        { label: '逐层退出引用', keys: ['Backspace'], note: '在段首按一次退格键，只退出一层引用。回到正文后再按一次，可接到上一段末尾。空段也可以移出引用，留作批注。' },
-        { label: '将下段接入引用', keys: ['Delete'], note: '在段末按删除键，下一段文字接到光标处，沿用当前引用层级。遇到表格、列表或代码块时会保留其结构。' },
-        { label: '在代码块内换行', keys: ['Enter'], note: '按 Ctrl+Enter 离开代码块，在下方另起一段。' }
-      ]
-    },
-    {
-      cat: 'tips', title: '工具栏与常用操作',
-      items: [
-        { label: '精简工具栏', code: '偏好设置 → 阅读与排版', note: '宽窗也可用「更多」展开或收起次要命令。底部「工具栏」控制整行显示。' },
-        { label: '用键盘打开右键菜单', keys: ['Shift','F10'], note: '用方向键选择命令，按 Enter 执行，按 Esc 返回原来的选区。' },
-        { label: '打开超链接或跳转到脚注定义', code: 'Ctrl + 单击', note: '普通单击或移近脚注序号可修改 [^6] 等标记。按住 Ctrl 单击可跳转到对应定义。' },
-        { label: '截图自动落盘', code: 'Ctrl + V 粘贴剪贴板图片', note: '自动存入文档同目录的 .assets/ 并插入相对路径' },
-        { label: '修改已渲染格式源码或公式', code: '光标移近文本 / 双击行内公式', note: '光标靠近自动浮现源码定界符；双击公式弹窗编辑' },
-        { label: '展开或收起表格工具', code: '单击工具栏右端', note: '光标进入表格时，工具栏浮在表格上方。空间不足时会移到下方或视口边缘。点右端箭头临时收起，再点小表格图标展开。离开表格后自动隐藏。' },
-        { label: '跨单元格设置格式', code: '拖选后使用工具栏或快捷键', note: '在表格中，加粗、斜体、高亮、删除线、下划线和行内代码只作用于各格内选中的文字。按 Ctrl+Z 一次撤销。' },
-        { label: '在表格内移动和添行', code: 'Tab · Shift+Tab · Enter', note: '用 Tab 前进，Shift+Tab 后退。在表尾按 Tab 或 Enter 会新增一行。单元格右键菜单中也有表格操作。' },
-        { label: '拖放打开或插图', code: '拖入多个 .md 文件或图片', note: '拖入多个文档自动在多窗口同时打开；编辑中拖入图片直接插入正文' },
-        { label: '多窗口同时阅读与编辑', code: 'Ctrl+O / 侧边栏 Ctrl+单击', note: '已打开文档时再打开其他文件自动新建窗口；文件树悬停按钮或中键也可新窗口打开' },
-        { label: '查看文件位置和文稿统计', code: '底部路径或字数', note: '单击路径在资源管理器中定位文件。单击统计数字可查看行数、阅读时间和当前渲染情况。' }
-      ]
-    }
-  ];
 
   function formatBytes(bytes) {
     if (!bytes) return '0 B';
@@ -176,7 +23,7 @@
   // Commit and translate the live endpoints under the old grammar. A modal
   // can outlive several reparses, so keep only the first source position.
   App.prototype.changeSyntax = function (apply) {
-    const previous = this._settingsPrevious || this._helpPrevious;
+    const previous = this._panel?.previous;
     const point = previous ? previous.position : livePosition(this);
     if (!this.commitActiveEdit()) return false;
     const source = point && this.editor.sourcePosition(point);
@@ -322,141 +169,13 @@
     if (this.finder?.isOpen()) this.finder.paintHighlights();
   };
   App.prototype.toggleSource = function () {
-    this.closeSettings();
-    this.closeHelp();
+    this.closePanel();
     return this.setMode(this.mode === 'live' ? 'source' : 'live');
   };
-
-  App.prototype.toggleFocusMode = function () {
-    this.settings.focusMode = !this.settings.focusMode;
-    this.applySettings(); this.saveSettings(); this.syncSettingsUI();
-    this.toast(this.settings.focusMode ? '已开启专注模式 (F8)' : '已关闭专注模式');
-  };
-  App.prototype.toggleTypewriter = function () {
-    this.settings.typewriter = !this.settings.typewriter;
-    this.applySettings(); this.saveSettings(); this.syncSettingsUI();
-    if (this.settings.typewriter && this.editor) this.editor.keepTypewriterScroll();
-    this.toast(this.settings.typewriter ? '已开启打字机模式 (F9)' : '已关闭打字机模式');
-  };
-  App.prototype.toggleToolbar = function () {
-    this.settings.showToolbar = this.settings.showToolbar === false;
-    this.applySettings(); this.saveSettings(); this.syncSettingsUI();
-    this.virt.invalidateAll();
-  };
-
-  App.prototype.setTheme = function (t) {
-    var imported = isTyporaTheme(t) && this.typoraThemes?.[t.slice(7)];
-    if (!imported && (typeof t !== 'string' || !Object.prototype.hasOwnProperty.call(THEME_NAMES, t))) t = DEFAULTS.theme;
-    // A colour change needn't end the draft or collapse its selection. Keep
-    // the same refusal for IME and drafts that cannot be read back safely.
-    if (this.editor.composing || this.sourcePane?.composing) return false;
-    try {
-      if (this.editor.hasUncommittedChanges() && !this.editor.snapshotEdit()) return false;
-    } catch (_) {
-      this.toast('暂时无法读取正在编辑的内容，已保留当前主题。');
-      return false;
-    }
-    this.settings.theme = t;
-    this.saveSettings();
-    this.applyTheme(t);
-    this.syncSettingsUI();
-    this.refreshSettingsView();
-    return true;
-  };
-  function isTyporaTheme(t) { return typeof t === 'string' && t.startsWith('typora:') && t.length > 7; }
-
-  App.prototype.themeForDisplay = function () {
-    var theme = this.settings.theme;
-    return this._typoraReady && isTyporaTheme(theme) && !this.typoraThemes?.[theme.slice(7)]
-      ? DEFAULTS.theme : theme;
-  };
-  App.prototype.applyTheme = function (t) {
-    var vars = isTyporaTheme(t) && this.typoraThemes?.[t.slice(7)];
-    if (isTyporaTheme(t) && !vars) {
-      if (!this._typoraReady) return;
-      t = DEFAULTS.theme;
-    }
-    var root = document.documentElement;
-    if (this._themeKeys) { this._themeKeys.forEach(function (k) { root.style.removeProperty(k); }); this._themeKeys = null; }
-    if (vars) {
-      this._themeKeys = Object.keys(vars);
-      this._themeKeys.forEach(function (k) { root.style.setProperty(k, vars[k]); });
-    }
-    root.setAttribute('data-theme', vars ? 'typora' : t);
-    if (this.sourcePane?.active) this.sourcePane.layout();
-    if (global.mermaid) {
-      var theme = vars ? vars['--mermaid-theme'] || 'default' : (/^(dark|nord|terminal)$/.test(t) ? 'dark' : 'default');
-      try { global.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme }); } catch (e) {}
-    }
-    if (PF.setThemeBg) {
-      try {
-        var rgb = getComputedStyle(document.body).backgroundColor.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
-        var bg = rgb ? '#' + rgb.slice(1).map(function (n) { return Number(n).toString(16).padStart(2, '0'); }).join('') : null;
-        Promise.resolve(PF.setThemeBg(bg)).catch(function () {});
-      } catch (e) {}
-    }
-  };
-  App.prototype.loadTyporaThemes = async function () {
-    var raw;
-    try { raw = await PF.typoraRaw(); } catch (e) {}
-    if (raw && raw.files) {
-      this.typoraThemes = Object.create(null);
-      Object.keys(raw.files).forEach(function (key) {
-        if (key.indexOf('/') >= 0 || !/\.css$/.test(key) || /\.dark\.css$/.test(key)) return;
-        try {
-          this.typoraThemes[key.replace(/\.css$/, '')] = MF.Typora.compile(MF.Typora.resolve(raw.files[key], raw.files, key, 0));
-        } catch (e) {}
-      }, this);
-    }
-    this._typoraReady = true;
-    this.applyTheme(this.settings.theme);
-    this.buildThemeMenu();
-    this.syncSettingsUI();
-    this.refreshSettingsView();
-  };
-  App.prototype.themeName = function (t) {
-    if (Object.prototype.hasOwnProperty.call(THEME_NAMES, t)) return THEME_NAMES[t];
-    var name = t && t.indexOf('typora:') === 0 ? t.slice(7) : t;
-    if (!name) return THEME_NAMES.light;
-    var key = name.toLowerCase();
-    return Object.prototype.hasOwnProperty.call(TYPORA_THEME_NAMES, key)
-      ? TYPORA_THEME_NAMES[key] : name.charAt(0).toUpperCase() + name.slice(1);
-  };
-  App.prototype.toggleTheme = function () { this.toggleMenu('theme-menu', true); };
-
-  // Sidebar, settings and help expose the same tablist keyboard contract.
-  function tabKeys(list) {
-    list.addEventListener('keydown',e => {
-      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-      const vertical = list.getAttribute('aria-orientation') === 'vertical';
-      const tabs = [...list.querySelectorAll('[role=tab]')];
-      let i = tabs.indexOf(e.target);
-      if (i < 0) return;
-      if (e.key === 'Home') i = 0;
-      else if (e.key === 'End') i = tabs.length-1;
-      else if (e.key === (vertical ? 'ArrowUp' : 'ArrowLeft')) i = (i+tabs.length-1)%tabs.length;
-      else if (e.key === (vertical ? 'ArrowDown' : 'ArrowRight')) i = (i+1)%tabs.length;
-      else return;
-      e.preventDefault();
-      tabs[i].focus();
-      tabs[i].click();
-    });
-  }
-
-  function cycleModalFocus(layer,e) {
-    const controls = [...layer.querySelectorAll('button:enabled,input:enabled,select:enabled,[tabindex="0"]')]
-      .filter(el => el.tabIndex >= 0 && el.getClientRects().length && (el.type !== 'radio' || el.checked));
-    if (document.activeElement === controls[e.shiftKey ? 0 : controls.length-1] ||
-        !controls.includes(document.activeElement)) {
-      e.preventDefault();
-      controls[e.shiftKey ? controls.length-1 : 0]?.focus();
-    }
-  }
 
   App.prototype.bindSidebar = function () {
     var self = this, d = this.dom;
     this._folded = new Set();
-    tabKeys(d.outline.querySelector('[role=tablist]'));
     document.addEventListener('focusout', e => {
       if (d.outline.contains(e.relatedTarget) && !d.outline.contains(e.target) && !e.target.closest('.modal-layer,#settings')) {
         this._beforeSidebar = this.chromeFocus(e.target);
@@ -669,22 +388,14 @@
   };
 
   App.prototype.showSidebarTab = function (tab,focus) {
-    if (focus) {
-      this.closeSettings();
-      this.closeHelp();
-    }
+    if (focus) this.closePanel();
     this.sidebarTab = tab === 'files' ? 'files' : 'outline';
     this.dom.outline.classList.remove('hidden');
     var isFiles = this.sidebarTab === 'files';
     byId('outline-fold').classList.toggle('hidden', isFiles);
     this.dom.paneOutline.classList.toggle('hidden', isFiles);
     this.dom.paneFiles.classList.toggle('hidden', !isFiles);
-    this.dom.tabOutline.classList.toggle('active', !isFiles);
-    this.dom.tabOutline.setAttribute('aria-selected', !isFiles ? 'true' : 'false');
-    this.dom.tabFiles.classList.toggle('active', isFiles);
-    this.dom.tabFiles.setAttribute('aria-selected', isFiles ? 'true' : 'false');
-    this.dom.tabOutline.tabIndex = isFiles ? -1 : 0;
-    this.dom.tabFiles.tabIndex = isFiles ? 0 : -1;
+    H.markTab(isFiles ? this.dom.tabFiles : this.dom.tabOutline);
     if (!isFiles) this.renderOutline();
     else this.renderFilesList();
     if (focus) {
@@ -914,8 +625,7 @@
   App.prototype.bindFind = function () { if (this.finder) this.finder.bind(); };
   App.prototype.openFind = function (withReplace) {
     this.closeMenus();
-    this.closeSettings();
-    this.closeHelp();
+    this.closePanel();
     if (this.finder) this.finder.open(withReplace);
   };
   App.prototype.toggleReplaceRow = function () { if (this.finder) this.finder.toggleReplaceRow(); };
@@ -1144,304 +854,6 @@
     return this.insertBlock('![' + alt + '](' + picked.src + ')');
   };
 
-  /* ---------------- settings ---------------- */
-  function validSettings(value) {
-    if (!value || typeof value !== 'object') return null;
-    var prototype = Object.getPrototypeOf(value);
-    return (prototype === Object.prototype || prototype === null) && Object.keys(value).length ? value : null;
-  }
-
-  function normalizeSettings(raw) {
-    var s = raw || {};
-    var settings = Object.assign({}, DEFAULTS);
-    Object.keys(DEFAULTS).forEach(function (k) {
-      if (typeof DEFAULTS[k] === 'boolean' && typeof s[k] === 'boolean') settings[k] = s[k];
-    });
-    if (s.gfm === false) {
-      ['tables', 'tasks', 'strike', 'autolink'].forEach(function (k) {
-        if (typeof s[k] !== 'boolean') settings[k] = false;
-      });
-    }
-    function boundedNumber(k, min, max) {
-      var value = s[k];
-      var number = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
-      return Math.max(min, Math.min(max, number || DEFAULTS[k]));
-    }
-    settings.fontSize = boundedNumber('fontSize', 12, 32);
-    settings.lineWidth = boundedNumber('lineWidth', 560, 1400);
-    if (s.clickMode === 'double') settings.clickMode = 'double';
-    if (typeof s.theme === 'string' && (Object.prototype.hasOwnProperty.call(THEME_NAMES, s.theme) || isTyporaTheme(s.theme))) settings.theme = s.theme;
-    return settings;
-  }
-
-  function readDesktopSettings() {
-    try { return validSettings(PF.loadSettingsSync()); } catch (e) { return null; }
-  }
-
-  App.prototype.loadSettings = function () {
-    var raw = readDesktopSettings(), seed = false;
-    if (!raw) {
-      try { raw = validSettings(JSON.parse(localStorage.getItem('markflow.settings'))); } catch (e) {}
-      seed = !!raw && PF.isElectron;
-    }
-    this.settings = normalizeSettings(raw);
-    this._settingsBaseline = Object.assign({}, this.settings);
-    this._settingsPending = new Map();
-    this._settingsVersion = -1;
-    this._settingsRequest = 0;
-    if (raw) this.mirrorSettings();
-    this._settingsSeed = seed;
-    if (seed) this.saveSettings();
-  };
-  App.prototype.mirrorSettings = function () {
-    try { localStorage.setItem('markflow.settings', JSON.stringify(this.settings)); } catch (e) {}
-  };
-  // Compare each key to its latest pending or confirmed value. A successful
-  // receipt for line width cannot confirm a failed font size in another patch.
-  function changedSettings(app) {
-    return Object.keys(DEFAULTS).filter(key => {
-      const pending = app._settingsPending.get(key);
-      return app.settings[key] !== (pending ? pending.value : app._settingsBaseline[key]);
-    });
-  }
-  function settingsWarning(app,failed) {
-    const el = app.dom?.settings?.querySelector('#settings-error');
-    if (el) el.hidden = !failed;
-    if (failed) app.toast('偏好设置尚未写入磁盘，请检查配置目录权限后重试。','error');
-  }
-  App.prototype.saveSettings = function () {
-    clearTimeout(this._settingsTimer);
-    this._settingsTimer = null;
-    this.mirrorSettings();
-    if (!PF.isElectron) return;
-    const keys = changedSettings(this);
-    const seed = this._settingsSeed && !keys.length;
-    if (!keys.length && !seed) {
-      if (!this._settingsPending.size) settingsWarning(this,false);
-      return this._settingsWrite;
-    }
-    var requestId = ++this._settingsRequest;
-    var data = Object.assign({}, this.settings);
-    for (var key of keys) this._settingsPending.set(key, { requestId: requestId, value: data[key] });
-    return this._settingsWrite = PF.patchSettings({ data, changedKeys: keys, requestId, seed: !!seed })
-      .catch(function () { return null; }).then(receipt => {
-        var ok = receipt && receipt.ok && receipt.requestId === requestId;
-        for (var key of keys) {
-          if (this._settingsPending.get(key)?.requestId !== requestId) continue;
-          this._settingsPending.delete(key);
-          if (ok && receipt.version >= this._settingsVersion) this._settingsBaseline[key] = data[key];
-        }
-        if (ok) {
-          this._settingsSeed = false;
-          this.syncDesktopSettings(receipt);
-        }
-        if (requestId === this._settingsRequest) this._settingsWrite = null;
-        if (!this._settingsPending.size && !this._settingsTimer) {
-          settingsWarning(this,this._settingsSeed || changedSettings(this).length > 0);
-        }
-        return !!ok;
-      });
-  };
-  App.prototype.hasPendingSettings = function () {
-    return !!(this._settingsTimer || this._settingsWrite || this._settingsSeed ||
-      (PF.isElectron && this._settingsPending && (this._settingsPending.size || changedSettings(this).length)));
-  };
-  App.prototype.flushSettings = async function () {
-    if (!PF.isElectron || !this._settingsPending) return true;
-    if (this._settingsTimer || !this._settingsPending.size) this.saveSettings();
-    var timer;
-    try {
-      return await Promise.race([
-        Promise.resolve(this._settingsWrite).then(ok => ok !== false && !this.hasPendingSettings()),
-        new Promise(resolve => { timer = setTimeout(() => resolve(false), 2000); })
-      ]);
-    } finally { clearTimeout(timer); }
-  };
-  App.prototype.syncDesktopSettings = function (receipt) {
-    if (!receipt || receipt.version < this._settingsVersion) return;
-    var settings = normalizeSettings(receipt.settings);
-    var previous = this._settingsBaseline;
-    var changed = Object.keys(settings).filter(function (k) {
-      return settings[k] !== previous[k] && !this._settingsPending.has(k) && this.settings[k] === previous[k];
-    }, this);
-    this._settingsVersion = receipt.version;
-    if (!changed.length) return;
-    var syntaxChanged = changed.some(function (key) {
-      return /^(tables|tasks|strike|autolink|mark|footnotes|math|frontmatter|html|sanitize)$/.test(key);
-    });
-    const apply = () => {
-      for (const key of changed) this.settings[key] = previous[key] = settings[key];
-      this.mirrorSettings();
-      this.applySettings();
-      if (changed.includes('theme')) this.applyTheme(this.settings.theme);
-      if (changed.includes('recovery')) this.scheduleRecovery?.();
-      if (changed.includes('autoSave')) this.scheduleAutoSave();
-      if (changed.includes('autoSave') || changed.includes('recovery')) this.updateFileStatus();
-      this.syncSettingsUI();
-    };
-    if (syntaxChanged) this.changeSyntax(apply);
-    else {
-      apply();
-      this.refreshSettingsView(changed.includes('theme'));
-    }
-  };
-  App.prototype.refreshSettingsView = function (theme = true) {
-    // The live page is styled by CSS. Only Mermaid bakes colours into its SVG.
-    if (theme) this.virt.forEachMounted((el,i) => {
-      const b = this.doc.getBlock(i);
-      if (i !== this.editor.editing && b?.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el,b);
-    });
-    this.virt.invalidateAll();
-  };
-  App.prototype.applySettings = function () {
-    var r = document.documentElement.style;
-    r.setProperty('--font-size', this.settings.fontSize + 'px');
-    r.setProperty('--line-width', this.settings.lineWidth + 'px');
-    if (this.sourcePane?.active) this.sourcePane.layout();
-    document.body.classList.toggle('focus-mode', !!this.settings.focusMode);
-    document.body.classList.toggle('typewriter-mode', !!this.settings.typewriter);
-    if (this.dom.toolbar) {
-      this.dom.toolbar.classList.toggle('hidden', this.settings.showToolbar === false);
-      this.dom.toolbar.classList.toggle('compact', this.settings.compactToolbar);
-    }
-    if (this.openMenu) this.positionMenu();
-  };
-  const sliders = { 'set-font':'fontSize', 'set-width':'lineWidth' };
-  function showSlider(input) {
-    document.querySelector('output[for="'+input.id+'"]').textContent = input.value + 'px';
-    const fraction = (input.valueAsNumber - input.min)/(input.max - input.min);
-    input.style.setProperty('--filled',fraction*100+'%');
-  }
-
-  App.prototype.syncSettingsUI = function () {
-    var s = this.settings;
-    for (const [id,key] of Object.entries(sliders)) {
-      const input = byId(id);
-      input.value = s[key];
-      showSlider(input);
-    }
-    this.dom.settings.querySelectorAll('input[name="click-mode"]').forEach(function (radio) { radio.checked = radio.value === s.clickMode; });
-    if (byId('set-recovery')) byId('set-recovery').checked = !!s.recovery;
-    byId('set-hide-recent').checked = s.hideRecent;
-    if (byId('set-autosave')) byId('set-autosave').checked = !!s.autoSave;
-    if (byId('set-smart-paste-spaces')) byId('set-smart-paste-spaces').checked = s.smartPasteSpaces !== false;
-    if (byId('set-focus')) byId('set-focus').checked = !!s.focusMode;
-    if (byId('set-typewriter')) byId('set-typewriter').checked = !!s.typewriter;
-    byId('set-toolbar').checked = s.showToolbar !== false;
-    byId('set-compact-toolbar').checked = s.compactToolbar;
-    ['tables', 'tasks', 'strike', 'autolink', 'mark', 'footnotes', 'math', 'frontmatter', 'html'].forEach(function (k) { byId('set-' + k).checked = s[k] !== false; });
-    byId('set-sanitize').checked = s.sanitize !== false;
-    byId('set-sanitize').disabled = s.html === false;
-    byId('sanitize-note').textContent = s.html === false ? '开启原始 HTML 渲染后可用。' : '渲染原始 HTML 时过滤不安全的内容。';
-    this.syncExtensionPresets();
-    this.syncThemeMenu();
-    this.updateChrome();
-  };
-  App.prototype.syncExtensionPresets = function () {
-    var s = this.settings;
-    var presets = H.EXTENSION_PRESETS;
-    Object.keys(presets).forEach(function (name) {
-      var expected = presets[name];
-      var active = Object.keys(expected).every(function (k) { return (s[k] !== false) === expected[k]; });
-      var btn = document.querySelector('[data-act="' + name + '"]');
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
-  };
-  App.prototype.bindSettings = function () {
-    var self = this, layer = this.dom.settings;
-    var tabs = Array.from(layer.querySelectorAll('[role="tab"]'));
-    var tablist = layer.querySelector('[role="tablist"]');
-    var horizontal = global.matchMedia('(max-width:640px)');
-    function updateOrientation() { tablist.setAttribute('aria-orientation', horizontal.matches ? 'horizontal' : 'vertical'); }
-    function selectTab(tab) {
-      tabs.forEach(function (button) {
-        var selected = button === tab;
-        button.tabIndex = selected ? 0 : -1;
-        button.setAttribute('aria-selected', String(selected));
-        byId(button.getAttribute('aria-controls')).hidden = !selected;
-      });
-      layer.querySelector('.settings-body').scrollTop = 0;
-      tab.focus();
-    }
-    updateOrientation();
-    tabKeys(tablist);
-    horizontal.addEventListener('change', updateOrientation);
-    layer.addEventListener('mousedown', function (e) { if (e.target === layer) e.preventDefault(); });
-    layer.addEventListener('click', function (e) {
-      if (e.target === layer) self.closeSettings();
-      var tab = e.target.closest('[role="tab"]');
-      if (tab) selectTab(tab);
-    });
-    document.addEventListener('focusin', function (e) {
-      if (self.isSettingsOpen() && !layer.contains(e.target)) {
-        tablist.querySelector('[aria-selected="true"]').focus({ preventScroll: true });
-      }
-    });
-    document.addEventListener('keydown', function (e) {
-      if (!self.isSettingsOpen() || e.isComposing) return;
-      if (e.key === 'Escape') {
-        e.preventDefault(); e.stopPropagation(); self.closeSettings(); return;
-      }
-      if (e.key === 'Tab') cycleModalFocus(layer,e);
-    }, true);
-    for (const [id,key] of Object.entries(sliders)) {
-      const input = byId(id);
-      input.addEventListener('input', function () {
-        self.settings[key] = input.valueAsNumber;
-        showSlider(input);
-        self.applySettings();
-        self.virt.invalidateAll();
-        clearTimeout(self._settingsTimer);
-        self._settingsTimer = setTimeout(() => self.saveSettings(), 180);
-      });
-      input.addEventListener('change', () => self.saveSettings());
-    }
-    byId('recent-controls').hidden = !PF.isElectron;
-    byId('set-hide-recent').onchange = function () {
-      self.settings.hideRecent = this.checked;
-      self.saveSettings();
-    };
-    layer.querySelectorAll('input[name="click-mode"]').forEach(function (radio) {
-      radio.addEventListener('change', function () {
-        if (!this.checked) return;
-        self.settings.clickMode = this.value;
-        self.saveSettings();
-      });
-    });
-    if (byId('set-autosave')) byId('set-autosave').addEventListener('change', function () {
-      self.settings.autoSave = this.checked;
-      self.saveSettings();
-      self.scheduleAutoSave();
-      self.updateFileStatus();
-    });
-    if (byId('set-smart-paste-spaces')) byId('set-smart-paste-spaces').addEventListener('change', function () { self.settings.smartPasteSpaces = this.checked; self.saveSettings(); });
-    byId('set-focus').addEventListener('change', function () { if (this.checked !== self.settings.focusMode) self.toggleFocusMode(); });
-    byId('set-typewriter').addEventListener('change', function () { if (this.checked !== self.settings.typewriter) self.toggleTypewriter(); });
-    byId('set-toolbar').addEventListener('change', function () { if (this.checked !== self.settings.showToolbar) self.toggleToolbar(); });
-    byId('set-compact-toolbar').addEventListener('change', function () {
-      self.settings.compactToolbar = this.checked;
-      self.applySettings();
-      self.saveSettings();
-    });
-    ['tables', 'tasks', 'strike', 'autolink', 'mark', 'footnotes', 'math', 'frontmatter', 'html'].forEach(function (k) {
-      byId('set-' + k).addEventListener('change', function () { self.setExtensions({ [k]: this.checked }); });
-    });
-    byId('set-sanitize').addEventListener('change', function () { self.setExtensions({ sanitize: this.checked }); });
-  };
-  App.prototype.isSettingsOpen = function () { return !this.dom.settings.classList.contains('hidden'); };
-  App.prototype.toggleSettings = function () {
-    if (this._modalResolve) return;
-    if (this.isSettingsOpen()) return this.closeSettings();
-    this.closeMenus();
-    this.closeHelp();
-    if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
-    this._settingsPrevious = this.modalFocus();
-    this.dom.settings.classList.remove('hidden');
-    byId('app').inert = true;
-    this.syncSettingsUI();
-    this.dom.settings.querySelector('[role="tab"][aria-selected="true"]').focus();
-  };
   // An input's select() can replace Chromium's selection in the underlying
   // contenteditable. Reuse the history coordinates only on the same live draft.
   App.prototype.chromeFocus = function (el = document.activeElement) {
@@ -1475,36 +887,6 @@
     }
     this.dom.scroller.focus({ preventScroll: true });
   };
-  App.prototype.closeSettings = function () {
-    if (!this.isSettingsOpen()) return;
-    this.dom.settings.classList.add('hidden');
-    byId('app').inert = false;
-    this.updateChrome();
-    this.restoreChromeFocus(this._settingsPrevious);
-    this._settingsPrevious = null;
-  };
-  App.prototype.resetSettings = function () {
-    const ok = this.changeSyntax(() => {
-      this.settings = Object.assign({}, DEFAULTS, {hideRecent:this.settings.hideRecent});
-      this.saveSettings();
-      this.scheduleAutoSave();
-      this.applyTheme(this.settings.theme);
-      this.applySettings();
-      this.syncSettingsUI();
-    });
-    if (ok) this.toast('已恢复默认设置');
-    return ok;
-  };
-  App.prototype.setExtensions = function (map) {
-    const ok = this.changeSyntax(() => {
-      Object.assign(this.settings, map);
-      this.saveSettings();
-      this.syncSettingsUI();
-    });
-    if (!ok) this.syncSettingsUI();
-    return ok;
-  };
-
 
   /* ---------------- dialogs / chrome ---------------- */
   // Search, replacement review and conflicting versions all describe the
@@ -1560,30 +942,11 @@
     parent.append(row);
   }
 
-  App.prototype.bindDialog = function () {
-    var self = this, layer = byId('modal');
-    layer.addEventListener('mousedown', function (e) { if (e.target === layer) self.closeDialog('cancel'); });
-    layer.addEventListener('keydown', function (e) {
-      e.stopPropagation();
-      if (e.key === 'Escape') { e.preventDefault(); self.closeDialog('cancel'); return; }
-      if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && self._modalDefault) { e.preventDefault(); self.closeDialog(self._modalDefault); return; }
-      if (e.key === 'Tab') {
-        var focusables = Array.prototype.filter.call(
-          byId('modal').querySelectorAll('[tabindex="0"], input:not(.hidden), button'),
-          function (el) { return el.offsetParent !== null && !el.disabled; }
-        );
-        if (!focusables.length) return;
-        var first = focusables[0], last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-      }
-    });
-  };
   App.prototype.showDialog = function (opts) {
     var self = this;
     if (this._modalResolve) this.closeDialog('cancel');
     this.closeMenus();
-    this.closeSettings();
+    if (!opts.keepPanel) this.closePanel();
     var card = byId('modal').querySelector('.modal-card');
     var tone = opts.tone || (opts.input ? 'info' : 'neutral');
     if (card) card.setAttribute('data-tone', tone);
@@ -1619,7 +982,8 @@
       btn.addEventListener('click', function () { self.closeDialog(spec.id); });
       actions.appendChild(btn);
     });
-    this._modalPrevious = document.activeElement;
+    this._modalPrevious = this.chromeFocus();
+    if (this._panel) this._panel.layer.inert = true;
     byId('modal').classList.remove('hidden');
     const body = card.querySelector('.modal-body');
     body.scrollTop = 0;
@@ -1661,7 +1025,8 @@
     var resolve = this._modalResolve; this._modalResolve = null;
     byId('modal').classList.add('hidden'); resolve(choice);
     var previous = this._modalPrevious; this._modalPrevious = null;
-    if (previous && previous.isConnected && previous.focus) previous.focus({ preventScroll: true });
+    if (this._panel) this._panel.layer.inert = false;
+    if (previous) this.restoreChromeFocus(previous);
     this._resumeAutoSave();
   };
   App.prototype.bindLoading = function () {
@@ -1759,163 +1124,9 @@
     if (r && r.error) { this.toast(r.error, 'error'); return false; }
     return true;
   };
-  App.prototype.bindHelp = function () {
-    const {helpModal:layer,helpFilter,helpBody} = this.dom;
-    if (!layer) return;
-    const list = layer.querySelector('[role=tablist]'), tabs = [...list.querySelectorAll('[role=tab]')];
-    tabKeys(list);
-    for (const tab of tabs) {
-      tab.tabIndex = tab.ariaSelected === 'true' ? 0 : -1;
-      tab.setAttribute('aria-controls',helpBody.id);
-    }
-    layer.addEventListener('mousedown', e => { if (e.target === layer) this.closeHelp(); });
-    list.addEventListener('click',e => {
-      const tab = e.target.closest('[role=tab]');
-      if (!tab) return;
-      for (const button of tabs) {
-        button.tabIndex = button === tab ? 0 : -1;
-        button.ariaSelected = String(button === tab);
-      }
-      this.renderHelp();
-    });
-    layer.addEventListener('keydown',e => {
-      if (e.isComposing) return;
-      if (e.key === 'Tab') cycleModalFocus(layer,e);
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closeHelp(); }
-    });
-    helpFilter.addEventListener('input',() => this.renderHelp());
-    byId('help-clear').addEventListener('click',() => {
-      helpFilter.value = '';
-      this.renderHelp();
-      helpFilter.focus();
-    });
-  };
-
-  const helpText = value => value.trim().toLowerCase().replace(/\s*[+＋]\s*/g,'+');
-  function helpRow({label,keys,altKeys,code,note}) {
-    const esc = MF.escapeHtml;
-    const chord = keys => '<span class="help-chord">'+keys.map(key => '<kbd>'+esc(key)+'</kbd>').join('+')+'</span>';
-    const right = keys ? '<span class="help-key">'+chord(keys)+(altKeys ? ' / '+chord(altKeys) : '')+'</span>' :
-      code ? '<code class="help-code">'+esc(code)+'</code>' : '';
-    return '<div class="help-row"><span class="help-label">'+esc(label)+'</span>'+right+
-      (note ? '<span class="help-note">'+esc(note)+'</span>' : '')+'</div>';
-  }
-
-  App.prototype.renderHelp = function () {
-    const {helpModal,helpFilter,helpBody} = this.dom;
-    const cat = helpModal.querySelector('[role=tab][aria-selected=true]').dataset.helpCat;
-    const query = helpText(helpFilter.value);
-    const groups = [];
-    let count = 0;
-    for (const group of HELP_GROUPS) {
-      if (cat !== 'all' && group.cat !== cat) continue;
-      const rows = group.items.filter(it => !query ||
-        [group.title,it.label,it.note,it.code,it.aliases,it.keys?.join('+'),it.altKeys?.join('+')]
-          .some(text => text && helpText(text).includes(query)));
-      if (!rows.length) continue;
-      count += rows.length;
-      groups.push('<section class="help-group"><h3 class="help-group-title">'+MF.escapeHtml(group.title)+'</h3>'+
-        rows.map(helpRow).join('')+'</section>');
-    }
-    byId('help-count').textContent = count+' 项';
-    helpBody.scrollTop = 0;
-    helpBody.innerHTML = count ? '<div class="help-grid">'+groups.join('')+'</div>' :
-      '<div class="help-empty">未找到“'+MF.escapeHtml(helpFilter.value.trim())+'”'+
-      (cat === 'all' ? '，请换个关键词。' : '，可切换到「全部」继续搜索。')+'</div>';
-  };
-  App.prototype.openHelp = function () {
-    var layer = this.dom.helpModal;
-    if (!layer) return false;
-    this.closeMenus();
-    this.closeSettings();
-    if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
-    this._helpPrevious = this.modalFocus();
-    byId('app').inert = true;
-    layer.classList.remove('hidden');
-    this.renderHelp();
-    this.updateChrome();
-    if (this.dom.helpFilter) {
-      this.dom.helpFilter.focus();
-      this.dom.helpFilter.select();
-    }
-    return true;
-  };
-  App.prototype.closeHelp = function () {
-    var layer = this.dom.helpModal;
-    if (!layer || layer.classList.contains('hidden')) return false;
-    layer.classList.add('hidden');
-    this.updateChrome();
-    var prev = this._helpPrevious; this._helpPrevious = null;
-    byId('app').inert = false;
-    this.restoreChromeFocus(prev);
-    return true;
-  };
-  App.prototype.toggleHelp = function () {
-    var layer = this.dom.helpModal;
-    if (!layer) return false;
-    return layer.classList.contains('hidden') ? this.openHelp() : this.closeHelp();
-  };
-
   App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.6.0') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
   App.prototype.aboutLarge = function () { this.toast('虚拟化渲染：仅渲染可视区块（约40个节点）；Fenwick 树增量管理高度；编辑只重排当前区块。'); };
 
-
-  App.prototype.makeThemeOption = function (value, colors) {
-    var name = this.themeName(value);
-    var btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'theme-option'; btn.setAttribute('data-theme-value', value); btn.title = name;
-    btn.setAttribute('role', 'menuitemradio');
-    btn.tabIndex = -1;
-    var swatch = document.createElement('span'); swatch.className = 'theme-swatch'; swatch.textContent = 'Aa';
-    swatch.setAttribute('aria-hidden', 'true');
-    if (colors) {
-      ['--bg', '--fg', '--accent', '--bg-image'].forEach(function (name) {
-        var color = colors[name];
-        if (color) swatch.style.setProperty(name, color);
-      });
-    } else {
-      swatch.setAttribute('data-preview-theme', value);
-    }
-    var label = document.createElement('span'); label.className = 'theme-name'; label.textContent = name;
-    btn.appendChild(swatch); btn.appendChild(label);
-    return btn;
-  };
-  App.prototype.buildThemeMenu = function () {
-    var menu = byId('theme-menu'), grid = byId('theme-grid'), tg = byId('typora-theme-grid');
-    var focused = document.activeElement;
-    var focusedImport = tg.contains(focused) ? focused.getAttribute('data-theme-value') : null;
-    var focusedFallback = focused === grid.firstElementChild && !menu.querySelector('.active');
-    var self = this;
-    if (!grid.firstElementChild) {
-      Object.keys(THEME_NAMES).forEach(function (name) { grid.appendChild(self.makeThemeOption(name)); });
-    }
-    var typora = this.typoraThemes || {};
-    var keys = Object.keys(typora);
-    tg.replaceChildren();
-    keys.forEach(function (key) { tg.appendChild(self.makeThemeOption('typora:' + key, typora[key])); });
-    byId('typora-theme-section').classList.toggle('hidden', !keys.length);
-    this.syncThemeMenu();
-    if (this.openMenu === 'theme-menu') {
-      this.positionMenu();
-      if (focusedImport || focusedFallback) {
-        var restored = Array.from(tg.children).find(function (btn) { return btn.getAttribute('data-theme-value') === focusedImport; });
-        (restored || menu.querySelector('.active') || grid.firstElementChild).focus();
-      }
-    }
-  };
-  App.prototype.syncThemeMenu = function () {
-    var current = this.themeForDisplay();
-    var options = byId('theme-menu').querySelectorAll('[data-theme-value]');
-    for (var i = 0; i < options.length; i++) {
-      var active = options[i].getAttribute('data-theme-value') === current;
-      options[i].classList.toggle('active', active);
-      options[i].setAttribute('aria-checked', String(active));
-    }
-    var label = byId('theme-current');
-    if (label) label.textContent = this.themeName(current);
-  };
-
-  /* Data-driven keymap: [predicate, handler, noPreventDefault?]; first match wins. */
 
   if (typeof document !== 'undefined' && document.addEventListener && typeof App.boot === 'function') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', App.boot);

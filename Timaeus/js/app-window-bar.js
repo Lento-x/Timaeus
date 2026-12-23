@@ -46,7 +46,7 @@
     const app = this, nav = byId('window-menus'), menu = byId('window-menu');
     const compact = button('菜单');
     const open = () => app._menu?.menu === menu;
-    const blocked = () => byId('app').inert || app.editor?.composing || app.sourcePane?.composing;
+    const blocked = () => app._modalResolve || app._panel || app.editor?.composing || app.sourcePane?.composing;
     byId('window-bar').classList.remove('hidden');
 
     function add(label,key,el=button(label)) {

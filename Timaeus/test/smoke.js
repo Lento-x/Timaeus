@@ -528,6 +528,11 @@ async function runSmoke() {
     await statusCases();
     return finishSmoke();
   }
+  const panelCases = () => require('./discover')({run,rec,sendKey,sendChars,wait,shot,win});
+  if (process.env.TIMAEUS_SMOKE_PANELS === '1') {
+    await panelCases();
+    return finishSmoke();
+  }
   async function readingCases() {
     await require('./recent-files')({run,rec,wait,sendKey,win,shot});
     await require('./reading.js')({run,rec,sendKey,wait,win});
@@ -538,7 +543,7 @@ async function runSmoke() {
     await require('./title-layout')({run,rec,sendKey,sendChars,wait,win,shot});
     await toolbarCases();
     await statusCases();
-    await require('./discover')({run,rec,sendKey,sendChars,wait,shot,win});
+    await panelCases();
     await searchCases();
   }
   async function searchCases() {
@@ -667,8 +672,28 @@ async function runSmoke() {
     branding);
   const welcomeBtns = await run('Array.from(document.querySelectorAll("#welcome [data-act]")).map(b=>b.getAttribute("data-act"))');
   rec('welcome has no stress button', welcomeBtns.indexOf('largeDemo') < 0, welcomeBtns);
-  const chrome = await run('(function(){var uses=Array.from(document.querySelectorAll("#toolbar use"));var buttons=Array.from(document.querySelectorAll("#toolbar [data-act]"));return {actions:buttons.length,missing:uses.filter(function(u){return !document.querySelector(u.getAttribute("href"));}).length,strokes:buttons.filter(function(b){var i=b.querySelector("svg");return i&&getComputedStyle(i).strokeWidth!=="1.7px";}).length};})()');
-  rec('all toolbar actions and icon references preserved', chrome.actions === 51 && chrome.missing === 0, chrome);
+  const chrome = await run('(' + (() => {
+    const uses = [...document.querySelectorAll('#toolbar use')];
+    const buttons = [...document.querySelectorAll('#toolbar [data-act]')];
+    const actions = wide => buttons.filter(b => !!b.closest('.tb-structure') === wide)
+      .map(b => b.dataset.act).sort().join(' ');
+    return {
+      original:actions(false), wide:actions(true),
+      missing:uses.filter(u => !document.querySelector(u.getAttribute('href'))).length,
+      strokes:buttons.filter(b => {
+        const icon = b.querySelector('svg');
+        return icon && getComputedStyle(icon).strokeWidth !== '1.7px';
+      }).length
+    };
+  }).toString() + ')()');
+  const originalActions = [
+    'outline new open save undo redo paragraph h1 h2 h3 h4 h5 h6 list olist tasklist indent outdent quote codeblock',
+    'outdent indent bold italic underline strike code mark mathinline link footnote',
+    'table mermaid mathblock mathinline image hr footnote footnotedef comment frontmatter',
+    'find replace source theme export exportHtml exportPdf print revealExport settings'
+  ].join(' ').split(' ').sort().join(' ');
+  rec('all toolbar actions and icon references preserved',
+    chrome.original === originalActions && chrome.wide === 'list olist quote tasklist' && chrome.missing === 0, chrome);
   rec('toolbar icons use one stroke style', chrome.strokes === 0, chrome);
 
   const ioTests = {run,rec,sendChars,dialog,dir:SHOTS};
@@ -1429,8 +1454,9 @@ async function runSmoke() {
     const markdown = selected('markdown') && document.activeElement === tab('markdown');
     done.focus();
     press(done, 'Tab');
-    const forwardWrap = document.activeElement === headerClose;
-    press(headerClose, 'Tab', { shiftKey: true });
+    const search = layer.querySelector('#settings-filter');
+    const forwardWrap = document.activeElement === search;
+    press(search, 'Tab', { shiftKey: true });
     const backwardWrap = document.activeElement === done;
     opener.focus();
     const trapped = layer.contains(document.activeElement);
@@ -1545,7 +1571,7 @@ async function runSmoke() {
   await run('window.__app.setTheme("typora:github")'); await wait(350); await shot('13-typora-github');
   const reset = await run('(function(){var a=window.__app;a.action("settingsReset");return {theme:document.documentElement.getAttribute("data-theme"),inline:document.documentElement.style.getPropertyValue("--bg"),tables:a.settings.tables,font:a.settings.fontSize};})()');
   rec('settings reset clears imported theme and restores defaults', reset.theme === 'light' && !reset.inline && reset.tables && reset.font === 16, reset);
-  const resetControls = await run('(' + (() => {
+  const resetControls = await run('(' + (async () => {
     const app = window.__app, layer = app.dom.settings;
     const byId = id => document.getElementById(id);
     const select = name => byId('settings-tab-' + name).click();
@@ -1575,6 +1601,14 @@ async function runSmoke() {
       const resetButton = layer.querySelector('[data-act="settingsReset"]');
       resetButton.focus();
       resetButton.click();
+      const cancelFirst = document.activeElement.dataset.choice === 'cancel' &&
+        byId('modal-message').textContent.includes('自动保存') && byId('modal-message').textContent.includes('崩溃恢复');
+      document.activeElement.click();
+      await Promise.resolve();
+      const cancelled = app.settings.autoSave && app.settings.fontSize===32 && document.activeElement===resetButton;
+      resetButton.click();
+      byId('modal-actions').querySelector('[data-choice="reset"]').click();
+      await Promise.resolve();
       const stored = JSON.parse(localStorage.getItem('markflow.settings'));
       const css = getComputedStyle(document.documentElement);
       const restored = radio('single').checked && !byId('set-autosave').checked && !byId('set-focus').checked &&
@@ -1588,7 +1622,7 @@ async function runSmoke() {
         stored.fontSize === 16 && stored.lineWidth === 740;
       const pageAndFocus = app.isSettingsOpen() && byId('settings-tab-markdown').getAttribute('aria-selected') === 'true' &&
         document.activeElement === resetButton;
-      return { changed, restored, persisted, pageAndFocus, autosaveCleared: app._autoSaveT == null && !app._autoSavePending };
+      return { changed, cancelFirst, cancelled, restored, persisted, pageAndFocus, autosaveCleared: app._autoSaveT == null && !app._autoSavePending };
     } finally {
       app.closeSettings();
     }
