@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="152" viewBox="0 0 540 152" role="img" aria-label="初六至初八的午班水位，分别为六尺二寸、六尺五寸、六尺五寸">
+  <rect width="540" height="152" fill="#f2f6fc" rx="8"/>
+  <g stroke="#cad6e6"><path d="M32 36H508M32 68H508M32 100H508"/></g>
+  <path d="M76 85 270 36H464" fill="none" stroke="#245bab" stroke-width="2.5"/>
+  <g stroke="#245bab" stroke-width="3" fill="white"><circle cx="76" cy="85" r="5"/><circle cx="270" cy="36" r="5"/><circle cx="464" cy="36" r="5"/></g>
+  <g font-family="Microsoft YaHei UI,sans-serif" font-size="13" text-anchor="middle" fill="#335276">
+    <text x="76" y="67">6.2</text><text x="270" y="22">6.5</text><text x="464" y="22">6.5</text>
+    <text x="76" y="131">初六</text><text x="270" y="131">初七</text><text x="464" y="131">初八</text>
+  </g>
+</svg>
