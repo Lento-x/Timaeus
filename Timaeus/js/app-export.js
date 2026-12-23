@@ -119,9 +119,7 @@ del{color:var(--ui-muted)}
     const body = MF.renderDocument(this.li,this.doc.blocks,{
       ...this.renderOpts(),live:false,forExport:true,anchorUrl:anchors(this),...options
     });
-    const katex = !body.includes('class="katex') ? '' : PF.isElectron
-      ? '<!-- MARKFLOW_KATEX -->'
-      : '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">';
+    const katex = body.includes('class="katex') ? MF.mathSheet.marker : '';
     return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+
       '<meta name="viewport" content="width=device-width,initial-scale=1"><title>'+MF.escapeHtml(this.fileName)+'</title>'+
       katex+'<style>:root{'+theme()+'}'+CSS+'</style></head><body class="markdown-body">'+body+'</body></html>';

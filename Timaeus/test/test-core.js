@@ -1951,7 +1951,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     document: { readyState: 'loading', addEventListener() {} } };
   shell.window = shell;
   shell.globalThis = shell;
-  for (const mod of ['../js/document-model.js', '../js/document-session.js', '../js/commands.js', '../js/app.js', '../js/document-view.js', '../js/app-save.js', '../js/app-document.js', '../js/app-navigation.js', '../js/app-export.js', '../js/app-status.js', '../js/selection-tools.js', '../js/app-menus.js', '../js/app-window-bar.js', '../js/app-panels.js', '../js/app-settings.js', '../js/app-guide.js', '../js/app-tips.js', '../js/app-notes.js', '../js/app-toolbar.js', '../js/app-chrome.js']) {
+  for (const mod of ['../js/document-model.js', '../js/document-session.js', '../js/commands.js', '../js/app.js', '../js/document-view.js', '../js/app-save.js', '../js/app-document.js', '../js/app-navigation.js', '../js/math-sheet.js', '../js/app-export.js', '../js/app-status.js', '../js/selection-tools.js', '../js/app-menus.js', '../js/app-window-bar.js', '../js/app-panels.js', '../js/app-settings.js', '../js/app-guide.js', '../js/app-tips.js', '../js/app-notes.js', '../js/app-toolbar.js', '../js/app-chrome.js']) {
     vm.runInNewContext(fs.readFileSync(require.resolve(mod), 'utf8'), shell);
   }
   ok('MF.App and MF.Editor expose modular prototypes cleanly',

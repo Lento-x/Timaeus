@@ -11,7 +11,7 @@ function source(name) {
   return fs.readFileSync(path.join(__dirname, '..', 'js', name), 'utf8');
 }
 
-const platform = source('platform.js');
+const platform = source('math-sheet.js') + '\n' + source('platform.js');
 const documentModule = source('app-document.js');
 
 function browser(overrides = {}) {
@@ -289,4 +289,78 @@ test('picker cancellation and a download request do not mark the document as sav
   assert.equal(app.dirty, true);
   assert.equal(app.filePath, undefined);
   assert.deepEqual(downloads, ['draft.md']);
+});
+
+test('offline formula pages use the local stylesheet, retry a missing font, and share one complete sheet', async () => {
+  const mathSheet = require('../js/math-sheet');
+  const page = '<head>'+mathSheet.marker+'</head><body>甲</body>';
+  const folder = path.join(__dirname,'..','node_modules','katex','dist');
+  const reads = new Map();
+  let fail = true;
+  const prepare = mathSheet(async file => {
+    reads.set(file,(reads.get(file)||0)+1);
+    if (fail && file.endsWith('.woff2')) throw new Error('missing font');
+    return fs.promises.readFile(path.join(folder,file),file.endsWith('.css') ? 'utf8' : 'base64');
+  });
+  assert.equal(await prepare('无公式'),'无公式');
+  assert.equal(reads.size,0);
+  await assert.rejects(prepare(page),/missing font/);
+  fail=false;
+  reads.clear();
+  const [a,b]=await Promise.all([prepare(page),prepare(page.replace('甲','乙'))]);
+  assert.equal(a.replace('甲','乙'),b);
+  assert.equal(await prepare(page),a);
+  assert.match(a,/url\(data:font\/woff2;base64,d09GMg/);
+  assert.doesNotMatch(a,/MARKFLOW_KATEX|url\((?!data:)|https?:\/\//);
+  assert.ok(reads.size>1 && [...reads.values()].every(n=>n===1));
+});
+
+test('browser HTML and print share local fonts and leave the destination closed on resource failure', async () => {
+  let ok=false, printed='';
+  const requests=[];
+  const {PF,state}=browser({
+    fetch: async (file,opts)=>{
+      requests.push(file);
+      assert.equal(opts.mode,'same-origin');
+      if(file==='node_modules/katex/dist/katex.min.css')
+        return {ok:true,text:async()=>'@font-face{src:url("fonts/Test.woff2")}'};
+      assert.equal(file,'node_modules/katex/dist/fonts/Test.woff2');
+      return {ok,blob:async()=>new Blob(['font'])};
+    },
+    FileReader:class {
+      readAsDataURL() { this.result='data:font/woff2;base64,Zm9udA=='; this.onload(); }
+    },
+    open:()=>({document:{write:value=>{printed=value;},close(){},fonts:{ready:Promise.resolve()}},focus(){},print(){}})
+  });
+  const target=new Handle('旧校样','校样.html');
+  const page='<head><!-- MARKFLOW_KATEX --></head><body>正文</body>';
+  state.save.push(target,target);
+  assert.match((await PF.export(target.name,page)).error,/Test.woff2/);
+  assert.equal(target.opens,0);
+  assert.equal(target.text,'旧校样');
+  ok=true;
+  assert.equal((await PF.export(target.name,page)).name,target.name);
+  assert.equal(target.opens,1);
+  const html=target.text;
+  assert.match(html,/url\(data:font\/woff2;base64,Zm9udA==\)/);
+  assert.ok((await PF.print(page)).printed);
+  assert.equal(printed,html);
+  assert.equal(requests.length,4);
+});
+
+test('browser export preserves the open draft and aborts if the destination changes', async () => {
+  const { PF, state } = browser();
+  const draft = new Handle('原稿'), page = new Handle('旧校样','稿.html');
+  state.open.push(draft);
+  await PF.setWindowFile(await PF.open());
+  state.save.push(draft,page,page);
+  assert.match((await PF.export(page.name,'html')).error,/原稿/);
+  assert.equal(draft.opens,0);
+  page.onStage = () => { page.text = '另一份'; };
+  assert.equal((await PF.export(page.name,'html')).code,'external-modified');
+  delete page.onStage;
+  page.closeError = new Error('写入未完成');
+  assert.equal((await PF.export(page.name,'html')).error,'写入未完成');
+  assert.equal(page.aborts,2);
+  assert.equal(page.text,'另一份');
 });

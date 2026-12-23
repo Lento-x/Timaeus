@@ -158,8 +158,21 @@
       return await write(null);
     } catch (err) { return failure(err); }
   }
-  function downloadBlob(name, text) {
-    var blob = new Blob([text], { type: 'text/markdown' });
+  const prepareHtml = global.MF.mathSheet(async file => {
+    const res = await fetch('node_modules/katex/dist/'+file,{mode:'same-origin'});
+    if (!res.ok) throw new Error('无法读取本地公式资源 '+file);
+    if (file.endsWith('.css')) return res.text();
+    const font = await res.blob();
+    return new Promise((resolve,reject)=>{
+      const reader = new FileReader();
+      reader.onerror = () => reject(reader.error);
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.readAsDataURL(font);
+    });
+  });
+
+  function downloadBlob(name, text, type='text/markdown') {
+    var blob = new Blob([text], { type });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name || 'document.md';
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
@@ -174,12 +187,32 @@
     save: save,
     saveAs: pickSave,
     export: async function (name, text) {
-      if (typeof global.showSaveFilePicker !== 'function') { downloadBlob(name, text); return { path: name, name: name }; }
-      var h = await global.showSaveFilePicker({ suggestedName: name });
-      var w = await h.createWritable(); await w.write(text); await w.close();
-      return { path: h.name, name: h.name };
+      try {
+        if (typeof global.showSaveFilePicker !== 'function') {
+          downloadBlob(name,await prepareHtml(text),'text/html');
+          return {path:name,name};
+        }
+        const source = handles.get(activePath);
+        const target = await global.showSaveFilePicker({suggestedName:name});
+        if (source && await target.isSameEntry(source.handle)) return {error:'请将 HTML 导出到原稿以外的文件'};
+        // Pin the destination before fonts load, as in the desktop exporter.
+        const current = await snapshot(target);
+        if (!current) return conflict(null,current);
+        const saved = await commit(target,await prepareHtml(text),current.version);
+        return saved.error ? saved : {path:target.name,name:target.name};
+      } catch (err) { return failure(err); }
     },
-    print: async function (html) { var w = global.open('', '_blank'); w.document.write(html); w.document.close(); w.focus(); w.print(); return { printed: true }; },
+    print: async function (html) {
+      const page = global.open('','_blank');
+      if (!page) return {error:'无法打开打印窗口'};
+      try {
+        page.document.write(await prepareHtml(html));
+        page.document.close();
+        await page.document.fonts.ready;
+        page.focus(); page.print();
+        return {printed:true};
+      } catch (err) { page.close(); return failure(err); }
+    },
     pdf: async function () { alert('PDF 导出需要桌面版。请使用打印并选择“另存为 PDF”。'); return null; },
     stat: async function () { return { exists: false }; },
     recent: async function () { return []; },

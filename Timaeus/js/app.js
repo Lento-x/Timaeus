@@ -725,6 +725,7 @@
     require('./app-navigation.js');
     require('./app-recovery.js');
     require('./outline.js');
+    MF.mathSheet = require('./math-sheet.js');
     require('./app-export.js');
     require('./app-status.js');
     require('./selection-tools.js');

@@ -7,28 +7,11 @@ const os = require('node:os');
 const path = require('node:path');
 const {fileURLToPath,pathToFileURL} = require('node:url');
 const {randomUUID} = require('node:crypto');
-let katexCssPromise = null;
-
-async function prepareHtml(html) {
-  if (!html || html.indexOf('<!-- MARKFLOW_KATEX -->') < 0) return html;
-  if (!katexCssPromise) {
-    katexCssPromise = (async () => {
-      const base = path.join(__dirname, '..', 'node_modules', 'katex', 'dist');
-      let css = await fsp.readFile(path.join(base, 'katex.min.css'), 'utf8');
-      const matches = Array.from(css.matchAll(/url\((['"]?)(fonts\/[^)'"\s]+)\1\)/g));
-      const seen = new Set();
-      for (const m of matches) {
-        if (seen.has(m[0])) continue;
-        seen.add(m[0]);
-        const data = await fsp.readFile(path.join(base, m[2]));
-        const mime = /\.woff2$/i.test(m[2]) ? 'font/woff2' : /\.woff$/i.test(m[2]) ? 'font/woff' : 'font/ttf';
-        css = css.split(m[0]).join('url(data:' + mime + ';base64,' + data.toString('base64') + ')');
-      }
-      return css;
-    })().catch(e => { katexCssPromise = null; throw e; });
-  }
-  return html.replace('<!-- MARKFLOW_KATEX -->', '<style>' + await katexCssPromise + '</style>');
-}
+const mathSheet = require('../js/math-sheet');
+const prepareHtml = mathSheet(file => fsp.readFile(
+  path.join(__dirname,'..','node_modules','katex','dist',file),
+  file.endsWith('.css') ? 'utf8' : 'base64'
+));
 
 // Only the renderer's per-export base is substituted. Relative URL tails
 // already contain the original escaping, query and fragment.
