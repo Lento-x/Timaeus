@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>渡口的旧簿 · Timaeus 界面对照</title>
+<style>
+  :root { color-scheme:light dark; --paper:#f5f6f9; --surface:white; --ink:#1a2234; --dim:#58647a;
+    --rule:#d9dfe9; --blue:#244fae; --soft:#e4ebfb; }
+  @media(prefers-color-scheme:dark) {
+    :root { --paper:#171a20; --surface:#242930; --ink:#eff2fb; --dim:#b6bfd1; --rule:#3d4656;
+      --blue:#aacaff; --soft:#243955; }
+  }
+  * {box-sizing:border-box}
+  body {margin:0 auto; max-width:1550px; padding:0 clamp(14px,3vw,46px) 18px; background:var(--paper); color:var(--ink);
+    font:14px/1.65 "Segoe UI","Microsoft YaHei UI",sans-serif}
+  header,.controls,footer {display:flex; align-items:center; gap:.7rem; flex-wrap:wrap}
+  header {min-height:62px; border-bottom:1px solid var(--rule)}
+  header b {font:600 22px/1.1 "Segoe UI",sans-serif; letter-spacing:-.04em}
+  header span,footer {color:var(--dim); font-size:13px}
+  header a {margin-left:auto}
+  a {color:var(--blue); text-underline-offset:4px; text-decoration-thickness:1px}
+  a:hover {text-decoration-thickness:2px}
+  main {display:grid; grid-template-columns:145px minmax(0,1fr); column-gap:clamp(18px,2.6vw,44px); margin-top:20px}
+  fieldset {margin:0; padding:0; min-width:0; border:0}
+  label {cursor:pointer; position:relative; flex:none}
+  input {opacity:0; position:absolute; inset:0; width:100%; height:100%; margin:0; cursor:pointer}
+  label span {display:block; padding:7px 12px; border-radius:6px; white-space:nowrap}
+  input:checked+span {background:var(--soft); color:var(--blue); font-weight:600}
+  input:focus-visible+span,a:focus-visible {outline:2px solid var(--blue); outline-offset:2px}
+  label:hover input:not(:checked)+span {background:var(--surface)}
+  #groups label {display:block; margin:3px 0}
+  #groups small {font:12px/1.5 Consolas,monospace; color:var(--dim); margin-right:12px}
+  #groups input:checked+span small {color:inherit}
+  .controls {justify-content:space-between; margin-bottom:10px}
+  h1 {font-size:19px; margin:0; font-weight:630; letter-spacing:.02em}
+  #states {display:flex; border:1px solid var(--rule); border-radius:9px; background:var(--surface); padding:3px; flex-wrap:wrap; gap:2px}
+  #states span {padding:4px 12px; font-size:13px}
+  #states label:hover input:not(:checked)+span {background:var(--paper)}
+  .frame {display:grid; place-items:center; position:relative; width:fit-content; max-width:100%; margin:0 auto;
+    border-radius:8px; box-shadow:0 0 0 1px var(--rule),0 8px 24px #1423440c}
+  img {display:block; max-width:100%; max-height:calc(100svh - 235px); height:auto; width:auto; border-radius:inherit}
+  figure {margin:0}
+  figcaption {margin:0 0 14px; color:var(--dim); min-height:1.65em; font-variant-numeric:tabular-nums}
+  footer {margin:17px auto 0; gap:6px 18px}
+  footer a {margin-left:auto}
+  @media(max-width:1050px) {
+    main {display:block; margin-top:12px}
+    #groups {display:flex; gap:3px; overflow:auto; padding:4px; margin:0 -4px 8px; scrollbar-width:thin}
+    #groups small {display:none}
+    img {max-height:calc(100svh - 298px)}
+    header {min-height:48px}
+  }
+  @media(max-width:900px) {
+    figure {display:flex; flex-direction:column}
+    .frame {order:-1}
+    figcaption {margin:10px 0 0}
+    footer {margin-top:10px}
+  }
+  @media(max-width:700px),(max-height:550px) {
+    img {max-height:none}
+    h1 {font-size:17px}
+    header span {display:none}
+    .controls {gap:8px}
+    #states span {padding:5px 10px}
+  }
+  @media(max-width:570px) {
+    header {min-height:42px}
+    main {margin-top:4px}
+    #groups {margin-bottom:6px}
+    #groups label {margin:0}
+    #groups span {padding:4px 8px}
+    .controls {gap:4px}
+    h1 {font-size:16px}
+    #states span {padding:5px; font-size:12px}
+  }
+  @media(forced-colors:active){input:checked+span{outline:2px solid Highlight}}
+</style>
+<header>
+  <b>Timaeus</b><span>界面对照　·　Windows 本地试用</span>
+  <a href="渡口的旧簿.md">打开试读原稿</a>
+</header>
+<main>
+  <fieldset id="groups" aria-label="选择场景"></fieldset>
+  <section>
+    <div class="controls">
+      <h1 id="title">点进表格，仍在原处</h1>
+      <fieldset id="states" aria-label="选择画面"></fieldset>
+    </div>
+    <figure>
+      <figcaption id="caption" aria-live="polite">《渡口的旧簿》</figcaption>
+      <div class="frame"><img id="shot" src="实拍/点入.png" alt="工具栏浮在表头上方，光标位于初六的旁记中"></div>
+    </figure>
+    <footer>
+      <span>用 Tab 切换分组，方向键换图。截图中的按钮仅作展示。</span>
+      <a id="full" href="实拍/点入.png" target="_blank" rel="noopener">查看原图</a>
+    </footer>
+  </section>
+</main>
+<script>
+const scenes = [
+  ['表格定位','点进表格，仍在原处',3,[
+    ['原先阅读','阅读前版','留意“初六”一行。含“轻舟”的单元格上沿位于 328.55 像素。'],
+    ['原先点入','点入前版','旧工具栏挤进了表格。单元格上沿移到 363.13 像素，下方的段落也移动了。'],
+    ['现在阅读','阅读','默认字号下，表前多留了约 5 像素。含“轻舟”的单元格上沿位于 333.75 像素。'],
+    ['现在点入','点入','试着在“现在阅读”和“现在点入”之间切换。“初六”一行的上沿始终在 333.75 像素。'],
+    ['暂时收起','收起','点工具栏最右端的箭头，把空间让给上文。插入点还在同一格。']
+  ]],
+  ['连续写作','在原来的位置接着写',0,[
+    ['反选轻舟','反选','从右向左选中“轻舟”。上面的工具改表格，下面的工具改选中文字。'],
+    ['加粗后写中','写入','点加粗后直接输入“中”，两个星号留在两边。分两步撤销，回到原反选。'],
+    ['引用中的表格','引用','这张表在引用中的第二个列表项里。“四点”一格居右，正文仍能直接写。']
+  ]],
+  ['长链接','留住眼前这一行',1,[
+    ['仅悬浮','长地址前版','中间版本已悬浮工具栏。展开地址时，其他列被挤窄，刚点过的“渡口”掉出了视野。'],
+    ['稳定列宽','长地址','同一窗口、同一滚动位置。列宽比例保持不变，地址在格内折行，当前行上沿保持在 186.05 像素。']
+  ]],
+  ['拼音组字','候选还在，行也在原处',1,[
+    ['修复前','长拼音前版','用 Chromium 模拟连续拼音。临时文字撑宽中间一列，右边的旧内容纷纷换行，当前格上沿由 212 移到了 391.8 像素。'],
+    ['现在','长拼音','同一段模拟拼音在当前格内折行，右侧的文字留在原处。当前行可以变高，上沿仍在 212 像素。'],
+    ['微软拼音','微软拼音','解压版的第 15 行第 2 列。在“水尺”前实际输入整句拼音，九项表格命令暂时停用。截图只含应用内容。'],
+    ['取消再写','确认中','先按 Esc 取消长拼音，再打 zhong、按空格。原文里的“水尺”变成了“中水尺”，上一行的粗体链接仍在。']
+  ]],
+  ['正文与大纲','正文、目录与阅读位置',1,[
+    ['原先','主界面前版','以同一篇《江畔随笔》比较标题层次、侧栏缩进、正文宽度和底栏。'],
+    ['现在','主界面','大纲页签有细下划线，当前节有竖线。读到哪里、字数和写作模式仍可一眼查看。']
+  ]],
+  ['工具图标','主栏图标与文字',1,[
+    ['原先 100%','主栏前版','在工具栏原来的位置，看看“正文”“插入”和“浅色”前面的图标。点“查看原图”可按原尺寸检查。'],
+    ['现在 100%','主栏','主栏仍高 44 像素。加大图标的可见轮廓，调整笔画和图标旁的文字高度。'],
+    ['原先 175%','放大主栏前版','同一组按钮，按 175% 显示比例截取。可点右下角的链接查看原尺寸。'],
+    ['现在 175%','放大主栏','沿用 13 像素标签，文字下沿留 1 像素。对照“正文”与两旁图标的高度。'],
+    ['图标一览','图标','应用内的 65 个 SVG 符号按同一尺寸放大排印。英文为内部标识。']
+  ]],
+  ['窄窗口','展开时常用按钮留在原处',2,[
+    ['原先收起','窄窗前版','740 像素宽。注意右上角搜索、主题和“更多”的位置。'],
+    ['原先展开','更多前版','原先展开后，首排的一部分按钮也会换位置。'],
+    ['现在收起','窄窗','同样宽度，链接、脚注、查找和替换可以直接点。'],
+    ['现在展开','更多','次要命令在下面展开。首排不动，明确展开时正文区域会相应变矮。']
+  ]],
+  ['设置与主题','宽窗口也可以少放一些按钮',1,[
+    ['偏好设置','设置','打开“阅读与排版”里的“精简工具栏”。这张图截于勾选之前。'],
+    ['深色精简','深色','在宽窗口留下 15 个常用命令和“更多”。精简是可选偏好。'],
+    ['深色展开','深色展开','第一排位置不变。剩余 10 个命令可在第二排找到。'],
+    ['纸色','纸色','切换颜色后沿用相同的工具布局。']
+  ]],
+  ['右键菜单','看清将要改动的对象',1,[
+    ['原先','右键前版','同一张表的第二行第二列。'],
+    ['现在','右键','右键或 Shift+F10 可以打开表格命令。对齐、插入与悬浮栏共用图标，删除项写明行列。']
+  ]],
+  ['查找替换','从“轻舟”找到“小舟”',1,[
+    ['原先','查找前版','同一篇中文长文，在标题中找到“轻舟”。'],
+    ['现在','查找','查找选项收到输入框旁边，替换栏可以收起。“返回原处”仍在底栏。']
+  ]],
+  ['打开文稿','从上一次读到的地方开始',1,[
+    ['原先','首页前版','同样六份示例文稿，两份同名文稿分属不同目录。'],
+    ['现在','首页','打开、新建和目录入口集中在左侧。右侧用文件名与目录区分最近的文稿。']
+  ]]
+];
+const get = id => document.getElementById(id);
+function radio(root, text, index, selected, action) {
+  const label = document.createElement('label'), input = document.createElement('input');
+  const span = document.createElement('span');
+  input.type = 'radio';
+  input.name = root.id;
+  input.checked = selected;
+  if (root.id === 'groups') {
+    const order = document.createElement('small');
+    order.textContent = String(index + 1).padStart(2,'0');
+    order.setAttribute('aria-hidden','true');
+    span.append(order);
+  }
+  span.append(text);
+  input.onchange = () => { if (input.checked) action(index); };
+  label.append(input,span);
+  root.append(label);
+}
+function scene(index) {
+  const [name,title,active,frames] = scenes[index];
+  get('title').textContent = title;
+  const states = get('states');
+  states.replaceChildren();
+  function show(i) {
+    const [label,file,note] = frames[i];
+    get('shot').alt = name + ' · ' + label + '。' + note;
+    get('caption').textContent = note;
+    get('full').href = get('shot').src = '实拍/' + file + '.png';
+  }
+  frames.forEach(([text],i) => radio(states,text,i,i===active,show));
+  show(active);
+}
+scenes.forEach(([name],i) => radio(get('groups'),name,i,!i,scene));
+scene(0);
+</script>
+</html>
