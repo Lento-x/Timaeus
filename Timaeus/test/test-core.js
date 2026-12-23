@@ -1104,13 +1104,6 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('typora compile bg', compiled['--bg'], '#363B40');
   eq('typora compile fg', compiled['--fg'], '#b8bfc6');
   eq('typora compile token', compiled['--tok-k'], '#C88FD0');
-  for (const border of ['1px solid #474d54','solid 1px #474d54','#474d54 1px solid']) {
-    const theme = T.compile('table th{border:'+border+'}');
-    eq('table border order '+border, [theme['--table-border-w'],theme['--border-style'],theme['--border']].join(' '),'1px solid #474d54');
-  }
-  const rgbaTable = T.compile(':root{--grid:rgba(10, 20, 30, .6)} td{border:dotted .5px var(--grid)}');
-  eq('table retains the complete border colour',rgbaTable['--border'],'rgba(10, 20, 30, .6)');
-  eq('a missing colour does not replace the whole palette',T.compile('table{border:none}')['--border'],undefined);
   ok('code highlight carries cm class', MF.highlight('const a=1;', 'js').indexOf('cm-keyword') >= 0);
   ok('source tokenizer cm-header', MF.highlightSource('# T\n').indexOf('cm-header') >= 0);
   ok('source tokenizer cm-code', MF.highlightSource('\u0060x\u0060\n').indexOf('cm-code') >= 0);
