@@ -696,15 +696,16 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 
 /* ---------- Floating Selection Bar & Right-Click Context Menu ---------- */
 .float-bar{
-  position:absolute;z-index:45;display:flex;align-items:center;gap:2px;padding:4px 5px;
+  position:absolute;z-index:45;display:flex;align-items:center;gap:0;padding:2px 4px;
   background:color-mix(in srgb,var(--bg) 96%,transparent);backdrop-filter:blur(10px);user-select:none;
-  border:1px solid color-mix(in srgb,var(--border) 80%,var(--muted));border-radius:11px;
+  border:1px solid color-mix(in srgb,var(--border) 80%,var(--muted));border-radius:9px;
   box-shadow:0 3px 12px rgba(0,0,0,.09),0 1px 3px rgba(0,0,0,.04)
 }
 .fb-btn,.ctx-icon-btn{
   display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;
   border-radius:7px;background:transparent;color:var(--fg);font:650 12px/18px var(--system-font);cursor:pointer
 }
+.fb-btn{height:28px}
 :is(.fb-btn,.ctx-icon-btn):hover{background:var(--hover-bg);color:var(--ui-accent)}
 :is(.fb-btn,.ctx-icon-btn).active{background:var(--accent-soft);color:var(--ui-accent)}
 .ctx-icon-btn[aria-disabled=true]{opacity:.46}
@@ -712,7 +713,7 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 .fb-btn[aria-disabled=true],.fb-sep:not(:has(~button:not([aria-disabled=true]))){display:none}
 .fb-sep{width:1px;height:16px;background:var(--border);margin:0 3px}
 @media(width < 440px){
-  .float-bar{gap:0;padding:3px}
+  .float-bar{padding-inline:3px}
   .fb-btn{width:27px}
 }
 

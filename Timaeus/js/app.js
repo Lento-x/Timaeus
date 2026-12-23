@@ -271,7 +271,7 @@
 
     d.scroller.addEventListener('scroll', function () {
       self.updateScrollStatus();
-      if (d.floatBar && !d.floatBar.classList.contains('hidden')) d.floatBar.classList.add('hidden');
+      self.hideFloatingBar();
       if (self.editor) self.editor.scheduleFloatingTableTools();
       self.saveScrollPosition();
     }, { passive: true });
@@ -567,6 +567,8 @@
       if (e.defaultPrevented || self._modalResolve || e.isComposing || e.keyCode === 229 ||
           self.editor?.composing || self.sourcePane?.composing) return;
       var target = e.target, tag = target && target.tagName;
+      // Clear any overlaid line before the next Shift+click.
+      if (e.key === 'Shift' || e.key === 'Escape') self.hideFloatingBar();
       if (e.key === 'Tab' && target === self.dom.scroller) return self.tabFromPage(e);
       var isEditorTextarea = target && target.classList && (target.classList.contains('mf-src') || target.classList.contains('mf-code-area') || target.classList.contains('mf-math-area'));
       var formInput = /^(INPUT|SELECT|TEXTAREA)$/.test(tag) && !isEditorTextarea && !target.closest('#source-pane,.mf-task');
@@ -723,6 +725,7 @@
     require('./outline.js');
     require('./app-export.js');
     require('./app-status.js');
+    require('./selection-tools.js');
     require('./app-chrome.js');
   }
 })(typeof window !== 'undefined' ? window : globalThis);

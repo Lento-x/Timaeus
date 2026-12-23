@@ -1,6 +1,6 @@
 'use strict';
 
-module.exports=async function({run,rec,sendKey,sendChars,wait,shot}){
+module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,wait,shot}){
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
   const prose='桥上几片树叶慢慢落下来，江心的渔舟却已经走远。';
   const raw=Array.from({length:25},(_,i)=>'第'+(i+1)+'日，'+prose.repeat(4)).join('\n\n');
@@ -48,5 +48,49 @@ module.exports=async function({run,rec,sendKey,sendChars,wait,shot}){
     rec('inline shortcut and 中 still restore the reverse selection at '+top,
       typed.line===raw.split('\n\n')[4].replace('树叶','**中**')&&back.line===raw.split('\n\n')[4]&&back.reverse,
       {typed,back});
+  }
+
+  const note = '# 水边的刻度\r\n\r\n傍晚到北岸，渡船还没有回来。码头上只拴着一叶轻舟，绳结松松地搁在第三层石阶上。\r\n\r\n外公让我找一道铅笔线。我摸着石栏向下找，才发现线就在手下。\n';
+  await call(async text => {
+    const a=__app;
+    await a.openText(text,'水边的刻度.md',null);
+    a.editor.enter(2,{placeCaret(view) {
+      a.editor.selectText(view,'轻舟');
+      const s=getSelection();
+      s.setBaseAndExtent(s.focusNode,s.focusOffset,s.anchorNode,s.anchorOffset);
+    }});
+    a.editor.updateContext();
+  },note);
+  await wait(150);
+  const inspect = () => call(() => {
+    const a=__app,s=getSelection();
+    const bar=a.dom.floatBar.getBoundingClientRect();
+    const btn=a.dom.floatBar.querySelector('[data-act=bold]').getBoundingClientRect();
+    const range=document.createRange();
+    range.selectNodeContents(a.dom.content.querySelector('.mf-h'));
+    const title=range.getBoundingClientRect(),selected=s.getRangeAt(0).getBoundingClientRect();
+    const gap=selected.top-bar.bottom;
+    return {text:s.toString(),reverse:s.anchorOffset>s.focusOffset,top:bar.top,left:bar.left,
+      gap,near:bar.width>0&&gap>=4&&gap<=8,clear:bar.left>title.right||bar.top>title.bottom,
+      x:Math.round(btn.left+btn.width/2),y:Math.round(btn.top+btn.height/2),
+      raw:a.doc.serializeDraft(a.editor.snapshotEdit())};
+  });
+  const before=await inspect();
+  rec('a short heading leaves a close slot above 轻舟 without hiding the next paragraph',
+    before.near&&before.clear&&before.text==='轻舟'&&before.reverse&&before.raw===note,before);
+  if (before.x && before.y) {
+    await sendMouseClick(before.x,before.y);
+    const after=await inspect();
+    rec('revealing ** keeps the next target in place even across a transient render',
+      after.near&&after.clear&&after.raw===note.replace('轻舟','**轻舟**')&&after.reverse&&
+      after.left===before.left&&after.top===before.top,{before,after});
+    await sendChars('中');
+    const typed=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    await sendKey('Z',['control']);await sendKey('Z',['control']);
+    const restored=await inspect();
+    await sendKey('Shift');
+    const clear=await call(()=>!__app.dom.floatBar.offsetWidth&&getSelection().toString()==='轻舟');
+    rec('immediate 中, two undos and Shift preserve the mixed line endings and reverse selection',
+      typed===note.replace('轻舟','**中**')&&restored.raw===note&&restored.reverse&&clear,{typed,restored,clear});
   }
 };

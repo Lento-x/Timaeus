@@ -505,6 +505,11 @@ async function runSmoke() {
     await tableCases();
     return finishSmoke();
   }
+  const selectionTools = () => require('./float-placement.js')({run,rec,sendKey,sendChars,sendMouseClick,wait,shot});
+  if (process.env.TIMAEUS_SMOKE_SELECTION === '1') {
+    await selectionTools();
+    return finishSmoke();
+  }
   const toolbarCases = () => require('./toolbar-layout')({run,rec,sendKey,sendChars,sendMouseClick,wait,win,shot});
   if (process.env.TIMAEUS_SMOKE_TOOLBAR === '1') {
     await toolbarCases();
@@ -564,7 +569,7 @@ async function runSmoke() {
     await require('./editing-phases.js')({run, sendKey, rec});
     await require('./content-boundaries.js')({run, sendKey, rec});
     await tableCases();
-    await require('./float-placement.js')({run,rec,sendKey,sendChars,wait,shot});
+    await selectionTools();
     await sourceCases();
     await require('./writing-flow.js')({run, sendKey, rec});
     await require('./mixed-editing.js')({run, sendKey, rec});
