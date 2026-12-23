@@ -40,6 +40,43 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
       if(!a.settings.showToolbar)a.toggleToolbar();
       if(!a.dom.outline.classList.contains('hidden'))a.toggleOutline();
     },raw);
+    const symbols=await call(()=>{
+      const uses=[...document.querySelectorAll('svg use[href^="#i-"]')];
+      const missing=uses.map(u=>u.getAttribute('href')).filter(ref=>!document.querySelector(ref));
+      const shared={};
+      for(const use of document.querySelectorAll(':is(#toolbar,#float-bar,#ctx-menu) [data-act] .ic:not(.caret) use')){
+        const action=use.closest('button').dataset.act;
+        (shared[action]??=new Set()).add(use.getAttribute('href'));
+      }
+      const conflicts=Object.keys(shared).filter(k=>shared[k].size>1);
+      return {missing,conflicts,total:uses.length,actions:Object.keys(shared).length};
+    });
+    rec('menus and selection tools share their command pictograms',
+      symbols.actions>=25&&!symbols.missing.length&&!symbols.conflicts.length,symbols);
+
+    const indicator=await call(async()=>{
+      const a=__app,block=document.getElementById('btn-block-format'),fold=document.getElementById('outline-fold');
+      const icon=b=>b.querySelector('use').getAttribute('href');
+      const cases=[[{},'正文','paragraph'],[{h2:true},'H2','heading'],[{quote:true},'引用','quote'],
+        [{list:true,innerListKind:'tasklist',listDepth:2},'任务 · 2级','task'],[{codeblock:true},'代码块','codeblock']];
+      const labels=cases.every(([context,label,name])=>{
+        a.updateFormatButtons(context);
+        return document.getElementById('block-format-label').textContent===label &&
+          icon(block)==='#i-'+name && block.ariaLabel.includes(label);
+      });
+      a.updateFormatButtons({});
+      const text='# 江岸\n\n## 渡口\n\n舟。\n';
+      await a.openText(text,'江岸.md',null);
+      const initial=icon(fold);
+      fold.click();
+      const closed=icon(fold);
+      fold.click();
+      return {labels,initial,closed,reopened:icon(fold),same:a.doc.serialize()===text&&!a.dirty};
+    });
+    rec('block labels follow context and both outline fold states keep the manuscript intact',
+      indicator.labels&&indicator.same&&indicator.initial==='#i-fold'&&indicator.closed==='#i-unfold'&&
+      indicator.reopened===indicator.initial,indicator);
+    await call(raw=>__app.openText(raw,'江畔.md',null),raw);
     for(const dims of [[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5]]) {
       await resize(...dims);
       const initial=await measure();

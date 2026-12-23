@@ -693,7 +693,7 @@
               (f.folderLabel || f.dir ? '<small>' + MF.escapeHtml(f.folderLabel || f.dir) + '</small>' : '') + '</span>' +
             '<span class="file-size' + (large ? ' large' : '') + '">' + formatBytes(f.size) + '</span>' +
           '</button>' +
-          '<button type="button" class="file-newwin" data-open-new-win="' + MF.escapeHtml(f.path) + '" title="在新窗口中打开" aria-label="在新窗口中打开 ' + MF.escapeHtml(f.rel) + '">↗</button>' +
+          '<button type="button" class="file-newwin" data-open-new-win="' + MF.escapeHtml(f.path) + '" title="在新窗口中打开" aria-label="在新窗口中打开 ' + MF.escapeHtml(f.rel) + '"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-outside"/></svg></button>' +
         '</div>'
       );
     }
@@ -718,7 +718,7 @@
     fold.disabled = !branches.length;
     fold.title = collapse ? '全部收起' : '全部展开';
     fold.setAttribute('aria-label',fold.title);
-    fold.querySelector('path').setAttribute('d',collapse ? 'm7 4 5 5 5-5M7 20l5-5 5 5' : 'm7 9 5-5 5 5M7 15l5 5 5-5');
+    fold.querySelector('use').setAttribute('href',collapse ? '#i-fold' : '#i-unfold');
     const heading = this.virt && this.syncChapter();
     this._outlineView.reset(this.outline,this.outlineQuery,this._folded,heading,keepScroll);
   };
@@ -785,24 +785,29 @@
       if (button.hasAttribute('aria-pressed') && button.getAttribute('aria-pressed') !== String(active))
         button.setAttribute('aria-pressed',String(active));
     }
-    var blockLabel = '正文';
-    var blockKeys = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
-    for (var j = 0; j < blockKeys.length; j++) if (this.formatContext[blockKeys[j]]) blockLabel = blockKeys[j].toUpperCase();
-    var listKind = this.formatContext.innerListKind ||
-      (this.formatContext.tasklist ? 'tasklist' : (this.formatContext.list ? 'list' : (this.formatContext.olist ? 'olist' : '')));
-    var listDepth = this.formatContext.listDepth || 0;
-    if (listKind) {
-      if (listDepth > 1) {
-        blockLabel = (listKind === 'tasklist' ? '任务' : (listKind === 'olist' ? '有序' : '无序')) + ' · ' + listDepth + '级';
-      } else {
-        blockLabel = listKind === 'tasklist' ? '任务列表' : (listKind === 'olist' ? '有序列表' : '无序列表');
-      }
-    } else if (this.formatContext.quote) blockLabel = '引用';
-    else if (this.formatContext.codeblock) blockLabel = '代码块';
-    var blockBtn = byId('btn-block-format');
-    if (blockBtn) {
-      byId('block-format-label').textContent = blockLabel;
-      blockBtn.classList.toggle('active', blockLabel !== '正文');
+    // The label and pictogram always describe the same innermost block.
+    const ctx = this.formatContext;
+    const list = ctx.innerListKind || (ctx.tasklist ? 'tasklist' : ctx.list ? 'list' : ctx.olist ? 'olist' : '');
+    const heading = ['h1','h2','h3','h4','h5','h6'].find(key => ctx[key]);
+    let label = heading ? heading.toUpperCase() : '正文';
+    let icon = heading ? 'heading' : 'paragraph';
+    if (list) {
+      const kind = list === 'tasklist' ? '任务' : list === 'olist' ? '有序' : '无序';
+      label = kind + (ctx.listDepth > 1 ? ' · ' + ctx.listDepth + '级' : '列表');
+      icon = list === 'tasklist' ? 'task' : list;
+    } else if (ctx.quote) {
+      label = '引用';
+      icon = 'quote';
+    } else if (ctx.codeblock) {
+      label = '代码块';
+      icon = 'codeblock';
+    }
+    const block = byId('btn-block-format');
+    if (block && byId('block-format-label').textContent !== label) {
+      byId('block-format-label').textContent = label;
+      block.querySelector('use').setAttribute('href','#i-' + icon);
+      block.setAttribute('aria-label','正文格式与列表，当前' + label);
+      block.classList.toggle('active',icon !== 'paragraph');
     }
     var insertBtn = byId('btn-insert');
     if (insertBtn) insertBtn.classList.toggle('active', !!(this.formatContext.table || this.formatContext.mathblock || this.formatContext.mathinline || this.formatContext.image));
@@ -1692,7 +1697,7 @@
             '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-doc"/></svg>' +
             '<bdi class="recent-name"></bdi><span class="rpath">' + MF.escapeHtml(parent) + '</span>' +
           '</button>' +
-          '<button type="button" class="recent-newwin" title="在新窗口中打开" aria-label="在新窗口中打开 ' + label + '">↗</button>' +
+          '<button type="button" class="recent-newwin" title="在新窗口中打开" aria-label="在新窗口中打开 ' + label + '"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-outside"/></svg></button>' +
         '</li>';
     }).join('');
     rows.forEach((item,i) => H.labelEnds(recentList.children[i].querySelector('.recent-name'),item.name));
