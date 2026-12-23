@@ -59,10 +59,18 @@
     var m = /^var\(\s*--([A-Za-z0-9-]+)\s*\)$/.exec(val.trim());
     return m ? (v[m[1]] || val) : val;
   }
-  function borderParts(val) {
-    if (!val) return null;
-    var p = val.trim().split(/\s+/);
-    return { w: p[0], style: p[1] || 'solid', color: p[p.length - 1] };
+  function borderParts(value, vars) {
+    // A border shorthand may put the style first. Keep rgb() and var()
+    // together so their components never become widths or line styles.
+    const parts = {};
+    const tokens = (deref(value,vars) || '').match(/[\w-]+\([^()]*\)|\S+/g) || [];
+    for (const token of tokens) {
+      const part = deref(token,vars);
+      if (/^(none|hidden|solid|dotted|dashed|double|groove|ridge|inset|outset)$/i.test(part)) parts.style = part;
+      else if (/^(?:thin|medium|thick|0|(?:\d*\.)?\d+[a-z]+)$/i.test(part)) parts.w = part;
+      else if (part !== '!important') parts.color = part;
+    }
+    return parts;
   }
 
   /** Compile resolved Typora CSS into MarkFlow theme variables. */
@@ -97,14 +105,14 @@
 
     var codeBg = deref(v['rawblock-edit-panel-bd'] || pick(['pre', '.md-fences', 'code'], 'background'), v);
     set('--code-bg', codeBg); set('--code-bar', codeBg);
-    var tb = borderParts(pick(['table th', 'th', 'table td', 'td', 'table'], 'border'));
-    if (tb) { set('--border', tb.color); set('--table-border-w', tb.w); set('--border-style', tb.style); }
+    var tb = borderParts(pick(['table th', 'th', 'table td', 'td', 'table'], 'border'), v);
+    set('--border', tb.color); set('--table-border-w', tb.w); set('--border-style', tb.style);
     var tblHead = deref(pick(['thead', 'table thead', 'table th', 'th'], 'background-color') || pick(['thead', 'table thead', 'table th', 'th'], 'background'), v);
     if (tblHead && tblHead !== 'transparent') set('--table-head-bg', tblHead);
     var tblStripe = deref(pick(['table tr:nth-child(2n)', 'table tbody tr:nth-child(2n)', 'tbody tr:nth-child(even)', 'tr:nth-child(even)'], 'background-color') || pick(['table tr:nth-child(2n)', 'table tbody tr:nth-child(2n)', 'tbody tr:nth-child(even)', 'tr:nth-child(even)'], 'background'), v);
     if (tblStripe && tblStripe !== 'transparent') set('--table-stripe', tblStripe);
-    var qb = borderParts(pick(['blockquote'], 'border-left'));
-    if (qb) set('--quote-border-w', qb.w);
+    var qb = borderParts(pick(['blockquote'], 'border-left'), v);
+    set('--quote-border-w', qb.w);
     set('--quote', pick(['blockquote'], 'color'));
     set('--radius', '4px'); set('--code-radius', '4px');
     set('--mermaid-theme', v['mermaid-theme']);
