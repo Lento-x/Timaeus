@@ -16,6 +16,9 @@ let win = null;
 function rec(name, ok, detail) { results.push({ name, ok: !!ok, detail }); console.log((ok ? '  PASS ' : '  FAIL ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); }
 const run = (js) => win.webContents.executeJavaScript(js, true);
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
+// Measure click targets after paint. Earlier presses belong to the loader
+// and are tested separately in open-progress.js.
+const afterPaint = () => run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
 async function shot(name) { try { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(SHOTS, name + '.png'), img.toPNG()); return name + '.png'; } catch (e) { return 'shot-error:' + e.message; } }
 function makeDoc(bytes) {
   const unit = ['## Section heading', '', 'A paragraph of **prose** with a [link](https://e.com), some \u0060inline code\u0060 and a trailing clause that keeps the line a plausible length.', '',
@@ -1256,6 +1259,7 @@ async function runSmoke() {
   const taskList = [];
   for (const editing of [false, true]) {
     await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("- [ ] 第一项"+nl+"  - 子项一"+nl+"  - 子项二"+nl+"- [ ] 第二项"+nl+"- [x] 已完成"+nl,"task-list.md",null);if(' + editing + ')a.editor.enter(0);})()');
+    await afterPaint();
     const point = await run('(function(){var r=window.__app.dom.content.querySelectorAll(".mf-task")[1].getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()');
     win.webContents.sendInputEvent({ type: 'mouseDown', x: point.x, y: point.y, button: 'left', clickCount: 1 });
     win.webContents.sendInputEvent({ type: 'mouseUp', x: point.x, y: point.y, button: 'left', clickCount: 1 });
@@ -1266,6 +1270,7 @@ async function runSmoke() {
   const expectedTasks = '- [ ] 第一项\n  - 子项一\n  - 子项二\n- [x] 第二项\n- [x] 已完成\n';
   rec('real mouse click preserves every task and its rendered text', taskList.every(x => x.state.raw === expectedTasks && x.state.items === 5 && x.state.checked && ['第一项', '子项一', '子项二', '第二项', '已完成'].every(t => x.state.text.indexOf(t) >= 0)), taskList);
   await run('(async()=>{var a=window.__app;await a.openDemo();var li=a.blocks.findIndex(function(b){return b.type==="list";});if(li>=0)a.virt.scrollToIndex(li,"center");})()');
+  await afterPaint();
   const demoTaskPoint = await run('(function(){var r=window.__app.dom.content.querySelector(".mf-task").getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()');
   win.webContents.sendInputEvent({ type: 'mouseDown', x: demoTaskPoint.x, y: demoTaskPoint.y, button: 'left', clickCount: 1 });
   win.webContents.sendInputEvent({ type: 'mouseUp', x: demoTaskPoint.x, y: demoTaskPoint.y, button: 'left', clickCount: 1 });
@@ -2340,7 +2345,7 @@ async function runSmoke() {
     }
     // Chromium coalesces moves until the next frame. Allow the renderer
     // to consume the final point before releasing the button, even under load.
-    await run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+    await afterPaint();
     win.webContents.sendInputEvent({ type: 'mouseUp', x: x2, y: y2, button: 'left', clickCount: 1 });
     await wait(35);
     return run('(function(){ var s=window.getSelection(); return { text: s ? s.toString() : "", collapsed: s ? s.isCollapsed : true, editing: window.__app.editor.editing }; })()');
@@ -2379,12 +2384,10 @@ async function runSmoke() {
   async function checkDelimiterHistory(tag, delimiter, role, label = 'text') {
     const prefix = '前置文本', suffix = '后续';
     const md = prefix + delimiter + label + delimiter + suffix + '\n';
-    const coords = await run(`(async () => {
-      const a = window.__app;
-      await a.openText(${JSON.stringify(md)}, 'rich-history.md', null);
-      // A press queued before the new page paints belongs to the loading screen.
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const rect = a.content.querySelector(${JSON.stringify(tag)}).getBoundingClientRect();
+    await run(`window.__app.openText(${JSON.stringify(md)}, 'rich-history.md', null)`);
+    await afterPaint();
+    const coords = await run(`(() => {
+      const rect = window.__app.content.querySelector(${JSON.stringify(tag)}).getBoundingClientRect();
       return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
     })()`);
     await sendMouseClick(coords.x, coords.y);
@@ -2671,7 +2674,7 @@ async function runSmoke() {
     ''
   ].join('\n');
   await run('window.__app.openText(' + JSON.stringify(selMd) + ', "cross-select.md", null)');
-  await wait(120);
+  await afterPaint();
   const selCoords = await run('(function(){ var out=[]; document.querySelectorAll("#write .mf-block").forEach(function(b){ var p=b.querySelector(".mf-p"); if(!p)return; var r=p.getBoundingClientRect(); out.push({idx:Number(b.getAttribute("data-idx")),x:Math.round(r.left+40),y:Math.round(r.top+r.height/2),left:Math.round(r.left)}); }); return out; })()');
   await sendMouseClick(selCoords[0].x, selCoords[0].y);
   const crossDown = await sendMouseDrag(selCoords[0].x + 70, selCoords[0].y, selCoords[0].x + 70, selCoords[1].y, false);
@@ -2733,6 +2736,7 @@ async function runSmoke() {
   try {
     const shiftMd = 'Alpha start\n\nBravo anchor\n\nCharlie middle\n\nDelta final\n';
     await run(`window.__app.settings.clickMode = "single"; window.__app.openText(${JSON.stringify(shiftMd)}, "shift-click.md", null)`);
+    await afterPaint();
     await clickParagraph('Bravo', 6);
     const originalAnchor = await docSelectionState();
     await clickParagraph('Bravo', 'end', ['shift']);
@@ -2805,6 +2809,7 @@ async function runSmoke() {
       })()`);
       await wait(70);
     }
+    await afterPaint();
     await clickParagraph(label(1), 7);
     const bookAnchor = await docSelectionState();
     const bar = await run(`(() => {
@@ -3000,7 +3005,7 @@ async function runSmoke() {
   for (let fi = 0; fi < 45; fi++) fnParts.push('脚注测试填充段落 ' + fi + ' 用于验证单击编辑不跳转与 Ctrl+单击精准跳转。');
   fnParts.push('[^6]: 第 6 号脚注说明。\n[^9]: 第 9 号脚注说明。\n[^10]: 第 10 号脚注说明。');
   await run('window.__app.openText(' + JSON.stringify(fnParts.join('\n\n') + '\n') + ', "fn-jump.md", null)');
-  await wait(100);
+  await afterPaint();
   const fn6Pt = await run('(function(){ var el=document.querySelector("#write .mf-fnref"); var r=el.getBoundingClientRect(); return {x:Math.round(r.right-2),y:Math.round(r.top+r.height/2)}; })()');
   await sendMouseClick(fn6Pt.x, fn6Pt.y);
   const fnPlainClick = await run('(function(){ var s=window.getSelection(),anc=s&&s.anchorNode&&(s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement),open=document.querySelector("#write .mf-delimiter-open"),close=document.querySelector("#write .mf-delimiter-close"); return {scrollTop:Math.round(window.__app.dom.scroller.scrollTop),inFn:!!(anc&&anc.closest(".mf-fnref")),open:open&&open.textContent,close:close&&close.textContent}; })()');
@@ -3137,7 +3142,7 @@ async function runSmoke() {
   const delBlurred = await run('(function(){ var a=window.__app; var ed=a.editor.editing; a.editor.commit(false); return { ed:ed, type:a.blocks[0].type, empty:!!a.blocks[0].empty, raw:a.serialize() }; })()');
 
   await run('window.__app.openText("第一段前半 后半\\n\\n第二段中间\\n\\n第三段前半 保留尾巴\\n","multi-del.md",null)');
-  await wait(60);
+  await afterPaint();
   const mCoords = await run('(function(){ var out=[]; document.querySelectorAll("#write .mf-block .mf-p").forEach(function(p){ var r=p.getBoundingClientRect(); out.push({ left:Math.round(r.left), midY:Math.round(r.top+r.height/2) }); }); return out; })()');
   await sendMouseDrag(mCoords[0].left + 64, mCoords[0].midY, mCoords[2].left + 80, mCoords[2].midY, true);
   await sendKey('Backspace');
