@@ -119,6 +119,37 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
     await wait(205);
     return opened();
   };
+  // Compare the actual lines, including browser line breaking and font
+  // fallback. A descriptive key must never take a line above the prose.
+  const lineLayout = selector => call(selector=>{
+    const root=document.querySelector(selector);
+    const label=root.querySelector('.note-number'), r=label.getBoundingClientRect();
+    const p=root.querySelector('p'), range=new Range();
+    if (!p || !p.offsetWidth) return {};
+    range.selectNodeContents(p);
+    const lines=[...range.getClientRects()].filter(x=>x.width>0);
+    const first=lines[0];
+    return {
+      hanging:lines.length>=2 && lines.every(x=>Math.abs(x.left-first.left)<1),
+      beside:r.right<first.left && r.top<first.bottom && r.bottom>first.top,
+      smaller:parseFloat(getComputedStyle(label).fontSize)<parseFloat(getComputedStyle(p).fontSize),
+      key:label.hidden ? '' : label.textContent, footer:root.querySelector('.note-name')?.textContent
+    };
+  },selector);
+  for (const id of ['水尺','初七傍晚的水位记录']) {
+    const text='渡口。[^'+id+']\n\n[^'+id+']: '+'此处的尺是石栏上的木尺。零点取最下面一级石阶，和河道测站的水位不同。'.repeat(2);
+    await open(text);
+    await sendKey('Tab');await wait(200);
+    const peek=await lineLayout('#note-peek');
+    await sendKey('Space');await wait(205);
+    const page=await lineLayout('#note-reader');
+    await sendKey('Escape');
+    rec('the first sentence leads in both note views for '+id,
+      peek.hanging && page.hanging && (id==='水尺' ?
+        [peek,page].every(view=>view.key==='[水尺]' && view.beside && view.smaller) && !page.footer :
+        !peek.key && !page.key && page.footer==='['+id+']') && await source()===text,{peek,page});
+  }
+
   const longText = note+'\n\n[^水尺]: 先看**水线**。  \n再量一次。\n\n'+
     '    > 看石头。\n\n    1. 午班\n    2. 晚班\n\n'+
     '    | 岸 | 读数 |\n    | --- | ---: |\n    | 左岸 | 62 |\n\n'+
@@ -169,6 +200,8 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
   });
   const before=await selection();
   const reading=await expand();
+  rec('reading a note leaves no editing tools visible behind the page',
+    await run('!__app.dom.floatBar.checkVisibility({visibilityProperty:true})'));
   await shot('tip-long');
   const from=await point('.note-text p',2,0);
   move(from[0],from[1]);
