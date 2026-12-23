@@ -106,6 +106,24 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     await click('#st-btn-tb');
     await click('#st-btn-tb');
     const compact=await measure();
+    const labels=await call(()=>{
+      const a=__app,theme=document.getElementById('theme-current'),name=theme.textContent;
+      try {
+        a.updateFormatButtons({list:true,innerListKind:'tasklist',listDepth:100});
+        theme.textContent='Newsprint';
+        return [...a.dom.toolbar.querySelectorAll('.tb-label')].map(label=>{
+          const icon=label.parentElement.querySelector('.ic').getBoundingClientRect();
+          const r=label.getBoundingClientRect();
+          return {text:label.textContent,fit:r.width>0&&label.scrollWidth<=label.clientWidth,
+            offset:Math.abs(r.y+r.height/2-icon.y-icon.height/2)};
+        });
+      } finally {
+        a.updateFormatButtons({});
+        theme.textContent=name;
+      }
+    });
+    rec('long list levels, insert, theme and disclosure labels fit beside their icons',
+      labels.length===4&&labels[0].text==='任务 · 100级'&&labels.every(l=>l.fit&&l.offset<.6),labels);
     if(compact.toggle)await click('#btn-tools');
     const all=await measure();
     if(compact.toggle)await click('#btn-tools');

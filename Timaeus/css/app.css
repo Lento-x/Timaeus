@@ -143,8 +143,12 @@ button:disabled{cursor:default}
 .tb:disabled,.tb[aria-disabled=true]{opacity:.38}
 .tb[aria-disabled=true]:hover{background:var(--hover-bg);color:var(--muted)}
 .tb-menu,#btn-tools{padding:0 2px;gap:4px}
-.tb-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tb-label,#btn-tools{font:500 13px/20px var(--system-font)}
+/* Centre the ink of the Chinese labels against the icons. Keep the line
+   box and targets intact as Windows rounds glyphs at fractional scales. */
+.tb-label{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:500 13px/20px var(--system-font);padding-block-end:1px
+}
 .tb .caret{width:12px;height:12px;color:var(--muted);stroke-width:2.3}
 .tb[aria-expanded=true] .caret{transform:rotate(180deg);color:inherit}
 #btn-block-format{width:114px}
