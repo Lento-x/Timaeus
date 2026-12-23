@@ -31,7 +31,6 @@
   function noteTip(tip,el,r,note) {
     const available = Math.max(r.top,global.innerHeight-r.bottom)-gap*2;
     const body = tip.querySelector('.note-head'), open = tip.querySelector('button');
-    App._internal.noteNumber(tip,el.parentElement.dataset.fnId);
     body.replaceChildren(note.lead);
     open.hidden = true;
     const line = parseFloat(getComputedStyle(body).lineHeight);

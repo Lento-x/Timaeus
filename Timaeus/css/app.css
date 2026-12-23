@@ -479,18 +479,14 @@ body.focus-mode #write .mf-block:hover{opacity:1}
 .mf-comment-tip.mf-comment-tip-refdef .mf-comment-tip-id{color:color-mix(in srgb,var(--fg) 76%,var(--muted))}
 .mf-comment-tip-sep{color:var(--muted);opacity:.45}
 .mf-comment-tip-act{color:var(--muted);font-weight:450}
-/* Match the page's bracketed note number without adding a second title. */
+/* The reference already identifies the note. Keep the first line for
+   the prose and put the key in the expanded reader's footer. */
 .note-slip{color:var(--fg);background:var(--bg);border:var(--ui-border);border-radius:9px;box-shadow:var(--shadow);
   font-family:var(--prose-font);font-weight:400;letter-spacing:var(--letter-spacing);overflow-wrap:anywhere}
-.note-line{display:grid;grid-template-columns:fit-content(23%) minmax(0,1fr);align-items:baseline;column-gap:.58em}
-.note-line:has(.note-number[hidden]){display:block}
 .note-head p{margin:0;text-wrap:pretty}
-.note-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:38%}
-.note-name:empty{display:none}
-#note-reader footer .tb{margin-left:auto}
-.note-number{font-size:.8em;line-height:1.5;color:var(--muted);font-variant-numeric:tabular-nums;
-  text-overflow:ellipsis;white-space:nowrap;overflow:hidden;user-select:none}
-#note-peek{position:fixed;left:0;top:0;z-index:65;max-width:min(28em,100vw - 16px);padding:10px 14px;
+/* A fixed element with auto width shrinks at the last note's x coordinate. */
+#note-peek{position:fixed;left:0;top:0;z-index:65;width:max-content;max-width:min(28em,100vw - 16px);
+  padding:9px 13px 10px;border-radius:7px;box-shadow:0 2px 7px rgba(0,0,0,.045),0 5px 20px rgba(0,0,0,.045);
   font-size:clamp(14px,calc(var(--font-size) * .9),21px);line-height:1.72;
   user-select:none;pointer-events:none;visibility:hidden;opacity:0;transition:opacity .1s}
 #note-peek.show{visibility:visible;opacity:1;pointer-events:auto;cursor:pointer}
@@ -505,12 +501,8 @@ body.focus-mode #write .mf-block:hover{opacity:1}
   font-size:var(--font-size);line-height:var(--line-height);overflow:hidden}
 .note-page{position:relative;overflow-anchor:none;overflow:auto;overscroll-behavior:contain;padding:clamp(12px,3.6vh,30px) clamp(16px,4vw,36px) 0;
   outline:none;cursor:text;user-select:text}
-.note-page .note-line{grid-template-columns:fit-content(20%) minmax(0,1fr)}
-.note-page .note-number{white-space:normal;text-align:right;user-select:text}
 .note-page:has(.note-book){contain:strict;width:100%;height:100%}
 .note-slip:has(.note-book){width:100%;height:80vh}
-.note-slip:has(.note-book) .note-line{align-items:start}
-.note-slip:has(.note-book) .note-number{line-height:calc(var(--line-height) / .8)}
 .note-book{position:relative;--page-gutter:0}
 .note-book>.mf-block{padding-bottom:.75em}
 .note-book>.mf-block>:first-child{margin-top:0}
@@ -534,7 +526,8 @@ body.focus-mode #write .mf-block:hover{opacity:1}
 .note-text mark{color:inherit;background:var(--mark)}
 #note-reader footer{display:flex;gap:1em;align-items:center;justify-content:space-between;margin:0 clamp(16px,4vw,36px);
   padding:5px 0 9px;font:12px/1.4 var(--ui-font);letter-spacing:normal;color:var(--muted);user-select:none}
-#note-reader .tb{margin-right:-7px;width:28px;height:28px;color:inherit}
+.note-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(38%,16em);font-variant-numeric:tabular-nums}
+#note-reader .tb{margin-left:auto;margin-right:-7px;width:28px;height:28px;color:inherit}
 .mf-comment-block{margin:.42em 0}
 .mf-comment-delim{font-family:var(--mono-font);font-variant-ligatures:none;font-size:.82em;font-weight:400;font-style:normal;color:color-mix(in srgb,var(--comment-fg,color-mix(in srgb,#2f855a 56%,var(--muted))) 56%,var(--muted));opacity:.76;text-decoration:none;background:none;transition:color .14s ease}
 .mf-comment-body{font-family:var(--ui-font);font-size:.88em;font-weight:400;font-style:normal;line-height:1.62;color:color-mix(in srgb,var(--comment-fg,color-mix(in srgb,#2f855a 56%,var(--muted))) 90%,transparent);white-space:pre-wrap;text-decoration:none;background:none}

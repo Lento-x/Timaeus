@@ -597,22 +597,16 @@
 </div>
 <div id="comment-hover-tip" class="mf-comment-tip" role="tooltip" aria-hidden="true"></div>
 <div id="note-peek" class="note-slip" aria-hidden="true">
-  <div class="note-line">
-    <span class="note-number" aria-hidden="true"></span>
-    <div class="note-head" role="tooltip" id="note-summary"></div>
-  </div>
+  <div class="note-head" role="tooltip" id="note-summary"></div>
   <button class="note-open" type="button" tabindex="-1" aria-haspopup="dialog" aria-controls="note-reader" hidden>展开阅读<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></button>
 </div>
 <div id="note-reader" class="modal-layer hidden">
   <section role="dialog" aria-modal="true" class="note-slip">
     <div class="note-page" tabindex="0" role="document" aria-label="脚注正文" contenteditable="false">
-      <div class="note-line">
-        <span class="note-number" aria-hidden="true"></span>
-        <div class="note-text"></div>
-      </div>
+      <div class="note-text"></div>
     </div>
     <footer>
-      <span class="note-name"></span>
+      <span class="note-name" aria-hidden="true"></span>
       <span>Ctrl + 单击跳到原文</span>
       <button type="button" class="tb" title="收起 (Esc)" aria-label="收起脚注"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
     </footer>

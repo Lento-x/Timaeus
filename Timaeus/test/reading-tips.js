@@ -119,21 +119,22 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
     await wait(205);
     return opened();
   };
-  // Compare the actual lines, including browser line breaking and font
-  // fallback. A descriptive key must never take a line above the prose.
+  // A key, whatever its length, belongs to the reference and the reader's
+  // footer. The first line and every continuation get the full text area.
   const lineLayout = selector => call(selector=>{
     const root=document.querySelector(selector);
-    const label=root.querySelector('.note-number'), r=label.getBoundingClientRect();
-    const p=root.querySelector('p'), range=new Range();
+    const page=root.querySelector('.note-page')||root;
+    const p=page.querySelector('p'), range=new Range();
     if (!p || !p.offsetWidth) return {};
     range.selectNodeContents(p);
     const lines=[...range.getClientRects()].filter(x=>x.width>0);
-    const first=lines[0];
+    const left=page.getBoundingClientRect().left+page.clientLeft+parseFloat(getComputedStyle(page).paddingLeft);
+    const key=root.querySelector('.note-name');
     return {
-      hanging:lines.length>=2 && lines.every(x=>Math.abs(x.left-first.left)<1),
-      beside:r.right<first.left && r.top<first.bottom && r.bottom>first.top,
-      smaller:parseFloat(getComputedStyle(label).fontSize)<parseFloat(getComputedStyle(p).fontSize),
-      key:label.hidden ? '' : label.textContent, footer:root.querySelector('.note-name')?.textContent
+      flush:lines.length>=2 && lines.every(x=>Math.abs(x.left-left)<1),
+      first:page.innerText.trimStart().startsWith('此处的尺'),
+      title:root.querySelector('[role=dialog]')?.ariaLabel,
+      footer:key?.textContent, below:key?.getBoundingClientRect().top>=page.getBoundingClientRect().bottom
     };
   },selector);
   for (const id of ['水尺','初七傍晚的水位记录']) {
@@ -144,11 +145,32 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
     await sendKey('Space');await wait(205);
     const page=await lineLayout('#note-reader');
     await sendKey('Escape');
-    rec('the first sentence leads in both note views for '+id,
-      peek.hanging && page.hanging && (id==='水尺' ?
-        [peek,page].every(view=>view.key==='[水尺]' && view.beside && view.smaller) && !page.footer :
-        !peek.key && !page.key && page.footer==='['+id+']') && await source()===text,{peek,page});
+    rec('both note views start with the sentence and keep the key in the footer for '+id,
+      peek.first && peek.flush && page.first && page.flush && page.below && page.footer==='['+id+']' &&
+      page.title==='脚注 '+id && await source()===text,{peek,page});
   }
+
+  const pair='我问他，北岸的水位，到底是从哪儿量起的？[^水尺]\n\n他说，先把手放在石栏上。[^1]\n\n'+
+    '[^1]: 左手。\n\n[^水尺]: 木尺固定在北岸。初七入夜时，水面正好齐到那道铅笔线。量的是石阶上的高度。\n';
+  await open(pair);
+  await run('document.querySelectorAll(".mf-fnref")[1].closest("p").style.textAlign="right"');
+  const visit=async index=>{
+    move(8,10);await wait(200);
+    const xy=await call(i=>{
+      const r=document.querySelectorAll('.mf-fnref a')[i].getBoundingClientRect();
+      return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)];
+    },index);
+    move(...xy);await wait(440);
+    return call(()=>{
+      const t=document.querySelector('#note-peek'), r=t.getBoundingClientRect();
+      return {shown:t.classList.contains('show'),x:r.x,y:r.y,width:r.width,height:r.height};
+    });
+  };
+  const first=await visit(0), right=await visit(1), again=await visit(0);
+  rec('a previous short note near the right edge cannot displace the next one',
+    first.shown && right.shown && right.width<first.width/2 && again.shown &&
+    ['x','y','width','height'].every(k=>Math.abs(first[k]-again[k])<1) && await source()===pair,
+    {first,right,again});
 
   const longText = note+'\n\n[^水尺]: 先看**水线**。  \n再量一次。\n\n'+
     '    > 看石头。\n\n    1. 午班\n    2. 晚班\n\n'+

@@ -50,14 +50,6 @@
     return {li:part.li,blocks,length:raw.length};
   }
 
-  // Long descriptive labels belong in the footer, away from the first line.
-  App._internal.noteNumber = function (container,id) {
-    const number = container.querySelector('.note-number');
-    number.hidden = Array.from(id).length > 6;
-    number.textContent = number.hidden ? '' : '['+id+']';
-    return number.hidden ? '['+id+']' : '';
-  };
-
   App.prototype.noteSummary = async function (id,current) {
     const note = await this.locateNote(id,current,true);
     if (!current()) return;
@@ -129,11 +121,11 @@
   }
 
   App.prototype.bindNoteReader = function () {
-    const layer = this.dom.noteReader, page = layer.querySelector('.note-page');
+    const layer = this.dom.noteReader, slip = layer.querySelector('.note-slip');
     layer.querySelector('button').addEventListener('click',() => this.closePanel(layer));
-    page.addEventListener('mousedown',e => { if (e.ctrlKey || e.metaKey) e.preventDefault(); });
-    page.addEventListener('click',e => {
-      if ((e.ctrlKey || e.metaKey) && e.button === 0) {
+    slip.addEventListener('mousedown',e => { if (e.ctrlKey || e.metaKey) e.preventDefault(); });
+    slip.addEventListener('click',e => {
+      if ((e.ctrlKey || e.metaKey) && e.button === 0 && !e.target.closest('button')) {
         const id = layer.dataset.note;
         this.closePanel(layer);
         this.scrollToAnchor('fn-'+id);
@@ -152,7 +144,7 @@
   App.prototype.readNote = async function (id) {
     if (!id || this._panel || this._modalResolve || this.mode !== 'live' || this.editor.composing) return;
     const layer = this.dom.noteReader, page = layer.querySelector('.note-page');
-    const body = page.querySelector('.note-text'), label = page.querySelector('.note-number');
+    const body = page.querySelector('.note-text'), name = layer.querySelector('.note-name');
     this.hideReadingTip();
     let release;
     const dispose = () => {
@@ -161,17 +153,15 @@
       body.classList.remove('note-book');
       body.removeAttribute('style');
       body.removeAttribute('aria-busy');
-      label.textContent = '';
-      layer.querySelector('.note-name').textContent = '';
+      name.textContent = '';
       layer.querySelector('[role=dialog]').removeAttribute('aria-label');
       delete layer.dataset.note;
     };
     if (!this.openPanel(layer,() => page.focus({preventScroll:true}),dispose)) return;
     const panel = this._panel, current = () => this._panel === panel;
     layer.dataset.note = id;
-    const name = layer.querySelector('.note-name');
     layer.querySelector('[role=dialog]').setAttribute('aria-label','脚注 '+id);
-    name.textContent = App._internal.noteNumber(page,id);
+    name.textContent = '['+id+']';
     page.scrollTop = 0;
     body.setAttribute('aria-busy','true');
     try {
