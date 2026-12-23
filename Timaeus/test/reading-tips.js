@@ -172,6 +172,33 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
     ['x','y','width','height'].every(k=>Math.abs(first[k]-again[k])<1) && await source()===pair,
     {first,right,again});
 
+  // The footer and last line both fit. No wheel movement should be
+  // necessary just because the content fills most of the window.
+  const bounds = win.getContentSize();
+  try {
+    win.setContentSize(1110,820);
+    await wait(170);
+    const ledger = note+'\n\n[^水尺]: '+'记录北岸的刻度。  \n'.repeat(20)+'记得把尺收回来。';
+    await open(ledger);
+    await sendKey('Tab');await sendKey('Space');await wait(205);
+    const fit = await call(()=>{
+      const page=document.querySelector('.note-page'), box=page.getBoundingClientRect();
+      const p=page.querySelector('p'), range=new Range();
+      if (!p) return {};
+      range.selectNodeContents(p);
+      const last=[...range.getClientRects()].filter(r=>r.width).at(-1);
+      return {lines:p.querySelectorAll('br').length+1, overflow:page.scrollHeight-page.clientHeight,
+        below:box.bottom-last.bottom,footer:document.querySelector('#note-reader footer').getBoundingClientRect().bottom,
+        height:innerHeight};
+    });
+    rec('a nearly full note shows its last line above the footer on first opening',
+      fit.lines===21 && fit.overflow===0 && fit.below>0 && fit.footer<fit.height && await source()===ledger,fit);
+    await sendKey('Escape');
+  } finally {
+    win.setContentSize(...bounds);
+    await wait(170);
+  }
+
   const longText = note+'\n\n[^水尺]: 先看**水线**。  \n再量一次。\n\n'+
     '    > 看石头。\n\n    1. 午班\n    2. 晚班\n\n'+
     '    | 岸 | 读数 |\n    | --- | ---: |\n    | 左岸 | 62 |\n\n'+
