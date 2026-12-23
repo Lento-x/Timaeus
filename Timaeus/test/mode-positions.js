@@ -228,4 +228,39 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
   });
   rec('scrolling past a stale cursor returns to the visible item inside one tall quoted list',
     scrolled.line >= 220 && scrolled.y >= -10 && scrolled.y < 80 && scrolled.reader && scrolled.same,scrolled);
+
+  const opening = '# 水边的刻度\n\n码头上只拴着一叶轻舟，借泊北岸。' + '\n\n路旁的水尺。'.repeat(100);
+  await call(async text => {
+    const a = window.__app;
+    await a.openText(text,'北岸.md',null);
+    a.editor.enter(2,{placeCaret(view) {
+      const node = view.querySelector('p').firstChild, i = node.data.indexOf('轻舟');
+      getSelection().setBaseAndExtent(node,i+2,node,i);
+    }});
+  },opening);
+  const above = await live();
+  await toggle();
+  const edge = await call(() => {
+    const p = window.__app.sourcePane, cm = p.cm;
+    return {top:cm.getScrollInfo().top,y:cm.cursorCoords().top,selected:cm.getSelection()};
+  });
+  await toggle();
+  const sameLine = await live();
+  rec('a shorter source heading cannot pull the selected opening sentence up on return',
+    !edge.top && edge.selected === '轻舟' && sameLine.reverse && sameLine.text === '轻舟' &&
+    Math.abs(above.y-sameLine.y)<2,{above,edge,sameLine});
+  await sendChars('中');
+  rec('return from the clamped first page replaces only the selected phrase',
+    await call(raw => window.__app.doc.serializeDraft(window.__app.editor.snapshotEdit()) === raw,opening.replace('轻舟','中')));
+  await undo();
+  await toggle();
+  const moved = await call(() => {
+    const cm = window.__app.sourcePane.cm;
+    cm.scrollTo(null,30);
+    return cm.cursorCoords().top;
+  });
+  await toggle();
+  const shifted = await live();
+  rec('scrolling the source page explicitly takes precedence over the saved line height',
+    shifted.reverse && Math.abs(moved-shifted.y)<4 && Math.abs(above.y-shifted.y)>10,{moved,shifted});
 };

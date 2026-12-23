@@ -192,6 +192,11 @@
       cm.scrollTo(null,top);
       const measured = target();
       if (Math.abs(measured-top)>1) cm.scrollTo(null,measured);
+      // Near either end CodeMirror can run out of page before reaching
+      // the requested height. That limit is not a scroll by the author.
+      const actual = cm.getScrollInfo().top;
+      this.clamped = Math.abs(measured-actual)>1 ?
+        {line:pos.line,local:measured+y,top:actual,y} : null;
     }
 
     selectionCheck() {
@@ -239,6 +244,7 @@
       this.cm.clearHistory();
     }
     releaseDocument() {
+      this.clamped = null;
       clearTimeout(this.timer);
       this.clearHits();
       const cm = this.cm;
@@ -352,7 +358,9 @@
         // a short document are dictated by the source pane's own padding.
         const fixed = height <= clientHeight ||
           (!top && !cm.getCursor().line && Math.abs(caret.top-cm.heightAtLine(0,'local')) < 1);
-        const y = fixed ? undefined : caret.top-top;
+        const edge = this.clamped;
+        const sameRow = edge && edge.top === top && edge.line === cm.getCursor().line && Math.abs(edge.local-caret.top) < 1;
+        const y = sameRow ? edge.y : fixed ? undefined : caret.top-top;
         return {...bookmark(cm),y,reading:this.reading};
       }
       if (cm.somethingSelected()) return bookmark(cm);
