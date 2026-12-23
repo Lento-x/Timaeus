@@ -1,0 +1,415 @@
+{
+  "measuredLocalDate": "2026-12-23",
+  "baseline": "4db3779",
+  "application": "25452ee88345daba666b5247feca26571c819046",
+  "tests": "8f18e11",
+  "environment": {
+    "os": "win32 10.0.26300 x64",
+    "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+    "electron": "33.4.11"
+  },
+  "units": "CSS px for geometry, absolute differences unless signed. Runtime samples include animation callbacks and input events.",
+  "story1250x790": {
+    "before": {
+      "entryCell": [751.03125, 328.5546875, 369.96875, 44.0546875],
+      "ySequence": [328.5546875, 363.1328125, 328.5546875],
+      "deltaY": 34.578125
+    },
+    "now": {
+      "entryCell": [751.03125, 333.75, 369.96875, 44.0546875],
+      "ySequence": [333.75, 333.75, 333.75, 333.75],
+      "deltaY": 0
+    },
+    "expandedHeight": 26
+  },
+  "tables": {
+    "measurementKeys": "x,y,w,h cell. x0,y0,tw,th table. top vertical document scroll, left horizontal table scroll.",
+    "same32Before": {
+      "cases": 32,
+      "samples": 1030,
+      "animationFrameCallbacks": 742,
+      "movedOverHalfPx": 32,
+      "maxAbs": {
+        "x": 0,
+        "y": 125.59375,
+        "w": 0,
+        "h": 0,
+        "x0": 0,
+        "y0": 125.59375,
+        "tw": 0,
+        "th": 0,
+        "top": 0,
+        "left": 0
+      },
+      "textAndExitOk": 32,
+      "visibleBarsExactlyOne": 32,
+      "headerCollisions": 0
+    },
+    "same32Now": {
+      "cases": 32,
+      "samples": 1022,
+      "animationFrameCallbacks": 734,
+      "movedOverHalfPx": 0,
+      "maxAbs": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "x0": 0,
+        "y0": 0,
+        "tw": 0,
+        "th": 0,
+        "top": 0,
+        "left": 0
+      },
+      "textAndExitOk": 32,
+      "visibleBarsExactlyOne": 32,
+      "headerCollisions": 0
+    },
+    "allNow": {
+      "cases": 106,
+      "samples": 3408,
+      "animationFrameCallbacks": 2454,
+      "movedOverHalfPx": 0,
+      "maxAbs": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "x0": 0,
+        "y0": 0,
+        "tw": 0,
+        "th": 0,
+        "top": 0,
+        "left": 0
+      },
+      "textAndExitOk": 106,
+      "visibleBarsExactlyOne": 106,
+      "headerCollisions": 0
+    },
+    "openingInline": {
+      "floatingOnly": {
+        "cases": 36,
+        "hidden": 2,
+        "maxAbsXYWH": [114.80469, 324.60938, 267.63281, 108.20313],
+        "linkAt722": [
+          [182.525, 186.05, 153.325, 44.05],
+          [118, 508.25, 312.331, 97.95]
+        ]
+      },
+      "now": {
+        "cases": 36,
+        "hidden": 3,
+        "maxAbsXYWH": [0, 0, 0, 162.30469],
+        "linkAt722": [
+          [182.525, 186.05, 153.325, 44.05],
+          [182.525, 186.05, 153.325, 125]
+        ]
+      }
+    },
+    "cdpPreedit": {
+      "before": {
+        "cases": 16,
+        "stable": 0,
+        "maxAbsXYW": [51.75, 185.95834, 167.85938]
+      },
+      "now": {
+        "cases": 32,
+        "stable": 32,
+        "maxAbsXYW": [0.01251, 0, 0.0125]
+      }
+    },
+    "adjacentTables": 18,
+    "actionsThenTypeAndUndo": 36
+  },
+  "systemPinyin": {
+    "revision": "25452ee",
+    "counts": {
+      "nested": 17,
+      "link": 16
+    },
+    "deleteWhileComposing": {
+      "disabled": 9,
+      "focused": true,
+      "reverseRestored": true
+    },
+    "linkWrap": {
+      "reverseRestored": true,
+      "cellBeforeClick": [635.0234375, 373.2890625, 203.53125, 44.0546875],
+      "cellAfterClick": [635.0234375, 373.515625, 203.53125, 44.0546875],
+      "candidate": "qing'zhou'yi'guo'wan'zhong'shan",
+      "candidateDisabledButtons": 9,
+      "cellInComposition": [635.0234375, 373.515625, 203.53125, 71.109375],
+      "cellAfterCancel": [635.0234375, 373.515625, 203.53125, 44.0546875]
+    }
+  },
+  "icons": {
+    "pairedLabels": [
+      "正文",
+      "插入",
+      "浅色"
+    ],
+    "before": {
+      "medianIconHeight100": 13,
+      "meanAbs": 1.114,
+      "worst": 1.772,
+      "byScale": {
+        "100": [0.671, 0.787, 1.297],
+        "125": [1.126, 1.498, 1.772],
+        "150": [0.613, 0.741, 1.136],
+        "175": [0.986, 1.352, 1.481],
+        "200": [0.836, 1.061, 1.351]
+      }
+    },
+    "now": {
+      "medianIconHeight100": 16,
+      "meanAbs": 0.343,
+      "worst": 0.875,
+      "byScale": {
+        "100": [0.04, 0.396, 0.623],
+        "125": [0.089, 0.48, 0.12],
+        "150": [0.066, 0.175, 0.026],
+        "175": [0.875, 0.752, 0.492],
+        "200": [0.569, 0.319, 0.118]
+      }
+    }
+  },
+  "layout": {
+    "toolbar": {
+      "widths": 4484,
+      "issues": 0,
+      "keyboardAndPlacement": 18
+    },
+    "tableLabels": {
+      "measurements": 21330,
+      "anomalies": 0
+    },
+    "beforeTableText": {
+      "cases": 4928,
+      "leftAfter26": 0.09,
+      "overlaps": 0
+    },
+    "sampledColours": {
+      "pairs": 1302,
+      "minRatio": 4.51,
+      "belowCut": 0
+    }
+  },
+  "clickTiming": {
+    "cdp": [
+      {
+        "waitFrames": 0,
+        "presses": 40,
+        "downPrevented": 40,
+        "entered": 0
+      },
+      {
+        "waitFrames": 2,
+        "presses": 40,
+        "downPrevented": 0,
+        "entered": 40
+      }
+    ],
+    "electron": [
+      {
+        "waitFrames": 0,
+        "presses": 40,
+        "downPrevented": 40,
+        "entered": 40
+      },
+      {
+        "waitFrames": 2,
+        "presses": 40,
+        "downPrevented": 0,
+        "entered": 40
+      }
+    ],
+    "shiftClickSequence": [
+      {
+        "kind": "cdp",
+        "waitForPaint": false,
+        "sequences": 20,
+        "prevented": 20,
+        "anchorAndRangeOk": 0
+      },
+      {
+        "kind": "cdp",
+        "waitForPaint": true,
+        "sequences": 20,
+        "prevented": 0,
+        "anchorAndRangeOk": 20
+      },
+      {
+        "kind": "electron",
+        "waitForPaint": false,
+        "sequences": 20,
+        "prevented": 20,
+        "anchorAndRangeOk": 20
+      },
+      {
+        "kind": "electron",
+        "waitForPaint": true,
+        "sequences": 20,
+        "prevented": 0,
+        "anchorAndRangeOk": 20
+      }
+    ]
+  },
+  "regression": {
+    "beforeTimingRefinement": {
+      "pass": 2003,
+      "fail": 0,
+      "failures": [],
+      "tableEntries": 8,
+      "observations": 648,
+      "maxXYW": 0,
+      "candidate": {
+        "frames": 33,
+        "max": 0
+      }
+    },
+    "intermediate": {
+      "pass": 2002,
+      "fail": 1,
+      "failures": [
+        "real Shift+Click preserves rich single-block selection and extends, shrinks and reverses a cross-block selection"
+      ],
+      "tableEntries": 8,
+      "observations": 651,
+      "maxXYW": 0,
+      "candidate": {
+        "frames": 35,
+        "max": 0
+      }
+    },
+    "npmTest": {
+      "exit": 0,
+      "core": 1383,
+      "nodePassed": 185,
+      "packageTests": true
+    },
+    "full": {
+      "pass": 2004,
+      "fail": 0,
+      "failures": [],
+      "tableEntries": 8,
+      "observations": 656,
+      "maxXYW": 0,
+      "candidate": {
+        "frames": 34,
+        "max": 0
+      }
+    },
+    "tableOverlayByDeviceRatio": {
+      "1": 21,
+      "2": 21
+    },
+    "toolbar": 74,
+    "windowsUIA": 11,
+    "middle": "Middle edits verified: 18 states, 20971520 bytes, 655361 blocks",
+    "reachability": {
+      "bytes": 20971759,
+      "blocks": 623482,
+      "passed": 11
+    },
+    "packaged": 413,
+    "gallery": {
+      "windows": 14,
+      "images": 490,
+      "failures": 0
+    }
+  },
+  "bench20MiB": {
+    "warmups": 1,
+    "samplesPerCell": 9,
+    "window": {
+      "width": 1240,
+      "height": 840,
+      "visible": true,
+      "zoomFactor": 1
+    },
+    "viewport": {
+      "width": 1227,
+      "height": 805,
+      "devicePixelRatio": 2
+    },
+    "sidebar": "open",
+    "bytes": 20971600,
+    "blockCount": 623481,
+    "headings": 56680,
+    "mountedHeadings": 32,
+    "metric": "ms. pairs [p50, p95]. frameMs goes from app edit to second animation callback, serialization measured separately.",
+    "positions": {
+      "start": {
+        "charEdit": {
+          "modelMs": [0.3, 0.5],
+          "viewportMs": [3.8, 4.8],
+          "frameMs": [16.7, 16.8],
+          "serializeMs": [12.8, 14.6]
+        },
+        "enterSplit": {
+          "modelMs": [1.3, 1.8],
+          "viewportMs": [4, 5.6],
+          "frameMs": [16.6, 16.8],
+          "serializeMs": [12, 14.7]
+        },
+        "backspaceMerge": {
+          "modelMs": [1.2, 1.7],
+          "viewportMs": [4.1, 6.2],
+          "frameMs": [16.6, 16.8],
+          "serializeMs": [6.6, 7.8]
+        }
+      },
+      "middle": {
+        "charEdit": {
+          "modelMs": [0.3, 0.4],
+          "viewportMs": [4, 5],
+          "frameMs": [16.7, 16.8],
+          "serializeMs": [11.9, 12.4]
+        },
+        "enterSplit": {
+          "modelMs": [0.8, 1.4],
+          "viewportMs": [4.4, 5.3],
+          "frameMs": [16.7, 16.8],
+          "serializeMs": [11.8, 12.6]
+        },
+        "backspaceMerge": {
+          "modelMs": [0.9, 1],
+          "viewportMs": [5.1, 5.4],
+          "frameMs": [16.8, 16.9],
+          "serializeMs": [6.2, 6.8]
+        }
+      },
+      "end": {
+        "charEdit": {
+          "modelMs": [0.2, 0.3],
+          "viewportMs": [3.3, 3.7],
+          "frameMs": [16.7, 16.8],
+          "serializeMs": [11.4, 11.6]
+        },
+        "enterSplit": {
+          "modelMs": [0.4, 0.6],
+          "viewportMs": [3.6, 5.9],
+          "frameMs": [16.6, 24.9],
+          "serializeMs": [11.4, 11.5]
+        },
+        "backspaceMerge": {
+          "modelMs": [0.4, 0.8],
+          "viewportMs": [3.7, 3.9],
+          "frameMs": [16.6, 16.8],
+          "serializeMs": [6.1, 7.2]
+        }
+      }
+    }
+  },
+  "localTrial": {
+    "version": "3.6.0",
+    "sourceFilesCompared": 81,
+    "extractedFilesMatched": 3987,
+    "archive": {
+      "name": "Timaeus-local-25452ee-win32-x64.zip",
+      "bytes": 173377921,
+      "sha256": "2cfa8788427e652f5744f1c28c16e1ae046524213decbdfaa47fe9f0c0944753"
+    }
+  }
+}
