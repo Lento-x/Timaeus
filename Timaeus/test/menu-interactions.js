@@ -83,6 +83,50 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
           !!opened&&selected(back)&&back.theme===(change?'dark':'light')&&
           typed.raw===raw.replace('轻舟','中')&&selected(undo),{opened,back,typed,undo});
       }
+      await sendKey('F10',['shift']);
+      const ctx=await call(()=>{
+        const m=__app.dom.ctxMenu;
+        return {act:document.activeElement.dataset.act,scroll:m.scrollHeight-m.clientHeight};
+      });
+      await sendKey('Right');
+      const right=await call(()=>document.activeElement.dataset.act);
+      await sendKey('Escape');
+      const back=await state();
+      await sendChars('中');
+      const typed=await state();
+      await sendKey('Z',['control']);
+      rec(mode+' Shift+F10 navigates commands without moving the draft selection',
+        ctx.act==='bold'&&!ctx.scroll&&right==='italic'&&selected(back)&&
+        typed.raw===raw.replace('轻舟','中')&&selected(await state()),{ctx,right,back,typed});
+    }
+
+    const nested='- 北岸\r\n- 轻舟\r\n\r\n| 地点 | 水位 |\r\n| --- | ---: |\r\n| 渡口 | 二尺 |\r\n';
+    for(const [type,text] of [['list','轻舟'],['table','二尺']]){
+      await call(async(raw,type,text)=>{
+        const a=__app;
+        a.setMode('live');
+        await a.openText(raw,'江岸.md',null);
+        a.editor.enter(a.blocks.findIndex(b=>b.type===type),{placeCaret(v){a.editor.selectText(v,text)}});
+      },nested,type,text);
+      await sendKey('F10',['shift']);
+      const target=await call(()=>{
+        const d=__app.dom,m=d.ctxMenu;
+        const actions=[...m.querySelectorAll('button')].filter(b=>b.offsetWidth).map(b=>b.dataset.act);
+        return {list:!!d.ctxListSection.offsetWidth,cell:d.ctxTableSection.offsetWidth&&m.querySelector('.mf-tbl-pos').textContent,
+          indent:m.querySelector('[data-act=indent]').ariaDisabled,unique:new Set(actions).size===actions.length};
+      });
+      if(type==='list'){
+        await click('#ctx-list-section [data-act=indent]');
+        const indented=await state();
+        await sendKey('Z',['control']);
+        rec('context list commands occur once and indent only the second item',
+          target.list&&target.unique&&target.indent!=='true'&&indented.raw===nested.replace('- 轻舟','  - 轻舟')&&
+          (await state()).raw===nested,{target,indented});
+      }else{
+        await sendKey('Escape');
+        rec('keyboard context menu locates the active table cell',
+          !target.list&&target.unique&&/2.*2/.test(target.cell)&&(await state()).raw===nested,target);
+      }
     }
   } finally {
     await call(theme=>{

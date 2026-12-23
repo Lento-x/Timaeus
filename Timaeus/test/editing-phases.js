@@ -192,7 +192,9 @@ module.exports = async function ({run,sendKey,rec}) {
   await open('- 前\n- 后','后');
   const stale=await call(async()=>{
     const a=window.__app,e=a.editor;
-    a._ctxList={blockIdx:0,li:e.activeView().querySelector('li').cloneNode(true)};
+    const li=e.activeView().querySelector('li');
+    li.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    li.replaceWith(li.cloneNode(true));
     return {result:await a.dispatch('indent'),raw:e.snapshotEdit().text};
   });
   rec('stale menu cannot indent the previous caret',stale.result===false && stale.raw==='- 前\n- 后',stale);

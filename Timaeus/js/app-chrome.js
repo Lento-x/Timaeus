@@ -920,10 +920,15 @@
     var self = this, menu = this.dom.ctxMenu;
     if (!menu) return;
     byId('editor-wrap').addEventListener('contextmenu', function (e) {
-      if (e.target.closest('#findbar,#welcome')) return;
+      if (e.target.closest('#findbar,#welcome') || self.editor?.composing || self.sourcePane?.composing) return;
       e.preventDefault();
       self.closeMenus();
-      var targetEl = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+      // Chromium targets the editing host for Shift+F10, not the list item
+      // or cell that owns the active end of the selection.
+      const keyboard = e.button < 0;
+      const focus = keyboard && global.getSelection()?.focusNode;
+      const target = focus && e.target.contains(focus) ? focus : e.target;
+      const targetEl = target.nodeType === 1 ? target : target.parentElement;
       var idx = self.editor.blockIndexFrom(targetEl);
       if (idx >= 0) self.editor.lastIndex = idx;
 
@@ -950,7 +955,6 @@
           }
         }
       }
-      self._ctxTable = ctxTable;
       var ctxList = null;
       if (self.mode !== 'source' && !ctxTable && idx >= 0 && targetEl && targetEl.closest) {
         var ctxView = targetEl.closest('.mf-view');
@@ -974,24 +978,14 @@
           if (ctxIndBtn) ctxIndBtn.setAttribute('aria-disabled', String(!canIndentHere));
         }
       }
-      self._ctxList = ctxList;
       if (self.dom.ctxListSection) self.dom.ctxListSection.classList.toggle('hidden', !ctxList);
       if (self.dom.ctxTableSection) self.dom.ctxTableSection.classList.toggle('hidden', !ctxTable);
       if (self.dom.ctxBlockSection) self.dom.ctxBlockSection.classList.toggle('hidden', !!ctxTable);
 
-      menu.classList.remove('hidden');
-      var mw = menu.offsetWidth || 238, mh = menu.offsetHeight || 340;
-      var x = Math.min(e.clientX, global.innerWidth - mw - 8);
-      var y = Math.min(e.clientY, global.innerHeight - mh - 8);
-      menu.style.left = Math.max(8, x) + 'px';
-      menu.style.top = Math.max(8, y) + 'px';
+      self.showMenu(menu,keyboard,{x:e.clientX,y:e.clientY,list:ctxList,table:ctxTable});
     });
-    document.addEventListener('mousedown', function (e) {
-      if (!menu.classList.contains('hidden') && !e.target.closest('#ctx-menu')) {
-        menu.classList.add('hidden');
-        self._ctxTable = null;
-        self._ctxList = null;
-      }
+    document.addEventListener('mousedown', e => {
+      if (self.openMenu === menu.id && !menu.contains(e.target)) self.closeMenus();
     });
   };
 
@@ -1032,10 +1026,8 @@
     return true;
   };
 
-  App.prototype.runTableAction = function (tblAct) {
+  App.prototype.runTableAction = function (tblAct,ctx) {
     if (!tblAct || !this.editor) return false;
-    var ctx = this._ctxTable;
-    this._ctxTable = null;
     var wrap = null;
     if (ctx && ctx.blockIdx >= 0 && this.blocks[ctx.blockIdx]) {
       if (this.editor.editing !== ctx.blockIdx) {
@@ -1839,7 +1831,7 @@
   // rendered rows, including a short last row or a change of column count.
   function adjacentButton(items, current, key) {
     const index = items.indexOf(current);
-    if (index < 0) return;
+    if (index < 0) return ['ArrowUp','ArrowLeft','End'].includes(key) ? items.at(-1) : items[0];
     if (key === 'Home') return items[0];
     if (key === 'End') return items.at(-1);
     if (key === 'ArrowUp' || key === 'ArrowDown') {
@@ -1913,13 +1905,17 @@
     });
   };
 
+  Object.defineProperty(App.prototype,'openMenu',{get() { return this._menu?.menu.id || null; }});
   App.prototype.bindMenus = function () {
     var self = this;
+    for (const item of document.querySelectorAll('#toolbar .dropdown button,#ctx-menu button')) {
+      item.setAttribute('role','menuitem');
+    }
     global.addEventListener('resize', function () {
       if (!self.openMenu) return;
       self.positionMenu();
       const active = document.activeElement;
-      if (byId(self.openMenu).contains(active)) active.scrollIntoView({block:'nearest'});
+      if (self._menu.menu.contains(active)) active.scrollIntoView({block:'nearest'});
     });
     global.addEventListener('keydown', function (e) {
       // A pointer can open a menu without taking focus from a live draft or CodeMirror.
@@ -1934,11 +1930,11 @@
       if (trigger && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         e.preventDefault(); self.toggleMenu(trigger.getAttribute('aria-controls'), true); return;
       }
-      const menu = e.target.closest?.('.dropdown');
+      const menu = e.target.closest?.('.dropdown,#ctx-menu');
       if (!menu) return;
       if (e.key === 'Tab') return self.closeMenus(true);
       if (!['ArrowDown','ArrowUp','Home','End'].includes(e.key) &&
-          !(menu.id === 'theme-menu' && ['ArrowLeft','ArrowRight'].includes(e.key))) return;
+          !((menu.id === 'theme-menu' || menu === self.dom.ctxMenu) && ['ArrowLeft','ArrowRight'].includes(e.key))) return;
       const items = Array.from(menu.querySelectorAll('button:enabled')).filter(b => b.getClientRects().length);
       e.preventDefault();
       adjacentButton(items,document.activeElement,e.key)?.focus();
@@ -1969,30 +1965,29 @@
     this.closeSettings();
     this.closeHelp();
     if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
-    const trigger = this.menuTrigger = document.querySelector('#toolbar [aria-controls="' + id + '"]');
-    // Remember the actual focus owner only when the menu will take its place.
-    // Pointer-opened command lists leave the draft and its selection alone.
+    this.showMenu(menu,focus);
+  };
+  App.prototype.showMenu = function (menu,focus,context = null) {
+    const trigger = context ? null : document.querySelector('#toolbar [aria-controls="' + menu.id + '"]');
+    // A pointer-opened list of toolbar commands doesn't take focus. All
+    // other menus remember the actual owner and give it back on dismissal.
     focus = focus || document.activeElement === trigger;
-    this._menuPrevious = focus ? this.chromeFocus() : null;
+    const previous = focus || context ? this.chromeFocus() : null;
+    this._menu = {menu,trigger,previous,context};
+    if (trigger) { trigger.setAttribute('aria-expanded','true'); trigger.classList.add('menu-open'); }
     menu.classList.remove('hidden');
-    var items = menu.querySelectorAll('button');
-    if (!isTheme) {
-      for (var i = 0; i < items.length; i++) items[i].setAttribute('role', 'menuitem');
-    }
-    this.openMenu = id;
-    if (trigger) { trigger.setAttribute('aria-expanded', 'true'); trigger.classList.add('menu-open'); }
+    menu.scrollTop = 0;
     this.positionMenu();
-    if (focus) { var selected = menu.querySelector('.active') || items[0]; if (selected) selected.focus(); }
+    if (context) (focus ? menu.querySelector('button') : menu).focus({preventScroll:true});
+    else if (focus) (menu.querySelector('.active') || menu.querySelector('button'))?.focus();
   };
   App.prototype.closeMenus = function (restoreFocus) {
     if (this.dom.statsPopover?.matches(':popover-open')) this.dom.statsPopover.hidePopover();
-    if (this.dom.ctxMenu) this.dom.ctxMenu.classList.add('hidden');
-    if (!this.openMenu) return;
-    const menu = byId(this.openMenu), trigger = this.menuTrigger;
-    const active = document.activeElement, previous = this._menuPrevious;
+    if (!this._menu) return;
+    const {menu,trigger,previous} = this._menu, active = document.activeElement;
+    this._menu = null;
     menu.classList.add('hidden');
     if (trigger) { trigger.setAttribute('aria-expanded', 'false'); trigger.classList.remove('menu-open'); }
-    this.openMenu = this.menuTrigger = this._menuPrevious = null;
     // Don't pull focus back from an edit, dialog or outside click.
     if (!menu.contains(active) && !(previous && (restoreFocus || active === document.body))) return;
     const target = previous || {el:trigger};
@@ -2000,8 +1995,14 @@
     this.restoreChromeFocus(target);
   };
   App.prototype.positionMenu = function () {
-    const menu = byId(this.openMenu);
-    const trigger = this.menuTrigger?.getClientRects().length ? this.menuTrigger : byId('btn-tools');
+    const {menu,context,trigger:opener} = this._menu;
+    if (context) {
+      const {x,y} = context;
+      menu.style.left = Math.max(8,Math.min(x,global.innerWidth - menu.offsetWidth - 8)) + 'px';
+      menu.style.top = Math.max(8,Math.min(y,global.innerHeight - menu.offsetHeight - 8)) + 'px';
+      return;
+    }
+    const trigger = opener?.getClientRects().length ? opener : byId('btn-tools');
     const anchor = trigger.getClientRects().length ? trigger.getBoundingClientRect() : null;
     const margin = 10, gap = 10, width = menu.offsetWidth;
     const left = !anchor ? (global.innerWidth - width) / 2 :

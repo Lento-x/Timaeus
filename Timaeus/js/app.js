@@ -62,8 +62,7 @@
     this.helpCat = 'all';
     this.helpQuery = '';
     this.formatContext = {};
-    this.openMenu = null;
-    this._ctxTable = null;
+    this._menu = null;
     this._lastOpenMs = 0;
     this.dom = {};
     this.virt = null;
@@ -420,7 +419,7 @@
   };
 
 
-  App.prototype.action = function (act, opts) {
+  App.prototype.action = function (act, opts, context) {
     switch (act) {
       case 'open': return this.openFileDialog();
       case 'openInNewWindow': return this.openFileDialog({ alwaysNewWindow: true });
@@ -506,7 +505,7 @@
       case 'help': case 'shortcuts': return this.toggleHelp();
       case 'helpClose': return this.closeHelp();
       default:
-        if (act && act.indexOf('tbl:') === 0) return this.runTableAction(act.slice(4));
+        if (act && act.indexOf('tbl:') === 0) return this.runTableAction(act.slice(4),context?.table);
         if (MF.Editor && MF.Editor.prototype.FORMAT_ACTION.test(act)) {
           this.closeSettings();
           this.closeHelp();
@@ -516,15 +515,15 @@
   };
   App.prototype.dispatch = function (act, opts) {
     var self = this;
-    if (this.dom.ctxMenu) this.dom.ctxMenu.classList.add('hidden');
-    var ctxList = this._ctxList;
-    this._ctxList = null;
+    const context = this._menu?.context;
+    if (context) this.closeMenus(true);
+    const ctxList = context?.list;
     if (this.editor?.composing || this.sourcePane?.composing) return Promise.resolve(false);
     if (ctxList && /^(indent|outdent|list|olist|tasklist)$/.test(act) && this.prepareContextListTarget) {
       if (!this.prepareContextListTarget(ctxList)) return Promise.resolve(false);
     }
     try {
-      return Promise.resolve(this.action(act, opts)).catch(function (err) { self.toast('操作未完成：' + (err && err.message || err), 'error'); return false; });
+      return Promise.resolve(this.action(act, opts, context)).catch(function (err) { self.toast('操作未完成：' + (err && err.message || err), 'error'); return false; });
     } catch (err) { this.toast('操作未完成：' + (err && err.message || err), 'error'); return Promise.resolve(false); }
   };
 
@@ -595,7 +594,6 @@
       [function (e) { return e.key === 'Escape'; }, function () {
         if (self.openMenu) self.closeMenus(true);
         else if (self.dom.helpModal && !self.dom.helpModal.classList.contains('hidden')) self.closeHelp();
-        else if (self.dom.ctxMenu && !self.dom.ctxMenu.classList.contains('hidden')) { self.dom.ctxMenu.classList.add('hidden'); self._ctxTable = null; self._ctxList = null; }
         else if (self.dom.statsPopover.matches(':popover-open')) self.dom.statsPopover.hidePopover();
         else if (!self.dom.findbar.classList.contains('hidden')) self.closeFind();
         else self.closeSettings();
