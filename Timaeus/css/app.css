@@ -466,7 +466,7 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-task{margin-right:.52em;vertical-align:-2px;cursor:pointer;width:15px;height:15px;accent-color:var(--accent)}
 .mf-list .mf-list{margin:.22em 0 .12em}
 
-/* ---------- tables & Typora interactive table toolbar ---------- */
+/* ---------- Tables and the shared overlay ---------- */
 .mf-table-wrap{position:relative;overflow-x:auto;margin:.75em 0 .9em;border:var(--border-w) var(--border-style) var(--border);border-radius:var(--radius)}
 .mf-table{border-collapse:collapse;width:100%;font-size:.95em}
 .mf-table th,.mf-table td{border:var(--table-border-w) var(--border-style) var(--border);padding:8px 13px;vertical-align:top;min-width:calc(4em + 28px);height:calc(1lh + 16px + var(--table-border-w))}
@@ -476,8 +476,8 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-table tbody tr:nth-child(even){background:var(--table-stripe,color-mix(in srgb,var(--fg) 5.5%,transparent))}
 .mf-table td:focus,.mf-table th:focus{outline:none}
 .mf-table-tools{
-  display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;padding:4px 7px;
-  background:var(--panel);border-bottom:1px solid var(--border);user-select:none;
+  position:absolute;z-index:25;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;padding:0 29px 0 6px;
+  background:var(--panel);border:var(--ui-border);border-radius:7px;box-shadow:0 2px 6px rgba(0,0,0,.08);user-select:none;
   font:500 12px/18px var(--system-font);font-variant-numeric:tabular-nums;letter-spacing:normal
 }
 .mf-tbl-tools{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;flex:1 1 auto;gap:2px 10px;max-width:100%}
@@ -486,7 +486,7 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-tbl-dim{color:var(--ui-muted);white-space:nowrap}
 .mf-tbl-pos{color:var(--fg);white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
 .mf-tbl-btn{
-  display:flex;align-items:center;justify-content:center;gap:4px;height:28px;min-width:28px;padding:0 5px;border:0;border-radius:6px;
+  display:flex;align-items:center;justify-content:center;gap:4px;height:24px;min-width:28px;padding:0 5px;border:0;border-radius:5px;
   font:inherit;white-space:nowrap;cursor:pointer;background:transparent;color:var(--fg);transition:background-color .12s,color .12s
 }
 .mf-tbl-btn:hover{background:var(--hover-bg);color:var(--ui-accent)}
@@ -495,16 +495,22 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-tbl-btn[aria-disabled=true]{opacity:.55;cursor:default}
 /* Only insertion labels yield to long coordinates. Size their own group,
    not the entire table, so exposing the labels never adds another row. */
-.mf-tbl-tools:last-child{flex-grow:2}
+.mf-tbl-tools+.mf-tbl-tools{flex-grow:2}
 .mf-tbl-add{container:add / inline-size;flex:1 0 118px;min-width:118px;max-width:230px}
 .mf-tbl-align span{display:none}
 @container add (width < 230px){.mf-tbl-add span{display:none}}
-.mf-table-wrap:has(>.mf-table-tools){display:flex;flex-direction:column}
-.mf-table-wrap>.mf-table-tools{order:-1;position:sticky;left:0}
-.mf-table-tools-ghost{visibility:hidden;pointer-events:none}
-.mf-table-tools-float.at-bottom{anchor-name:--table-tools}
-#editor-wrap:has(#table-tools-float.at-bottom:not(.hidden)) + #toast{bottom:calc(anchor(--table-tools top,44px) + 8px)}
-.mf-table-tools-float{position:absolute;top:8px;z-index:25;background:color-mix(in srgb,var(--panel) 94%,var(--bg));backdrop-filter:blur(12px);border:var(--ui-border);border-radius:var(--radius);box-shadow:var(--shadow)}
+.mf-table-tools.at-bottom{anchor-name:--table-tools}
+#editor-wrap:has(#table-tools-float.at-bottom:not(.hidden) .mf-tbl-toggle[aria-expanded=true]) + #toast{bottom:calc(anchor(--table-tools top,44px) + 8px)}
+.mf-tbl-toggle{position:absolute;right:0;top:0;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ui-muted);cursor:pointer}
+.mf-tbl-toggle .ic{width:16px;height:16px}
+.mf-tbl-toggle:hover{background:var(--hover-bg);color:var(--ui-accent)}
+.mf-tbl-toggle[aria-expanded=true] .ic:last-child,.mf-tbl-toggle[aria-expanded=false] .ic:first-child{display:none}
+/* Keep the disclosure in place on a second click, even at high zoom.
+   Only the small button intercepts clicks while the controls are folded. */
+.mf-table-tools:has(.mf-tbl-toggle[aria-expanded=false]){
+  visibility:hidden;pointer-events:none;
+  .mf-tbl-toggle{visibility:visible;pointer-events:auto;background:var(--panel);box-shadow:0 0 0 1px var(--border),0 2px 6px rgba(0,0,0,.09)}
+}
 
 /* ---------- code blocks & interactive live-highlighted code editor ---------- */
 .mf-code-wrap{position:relative;margin:.75em 0 .85em;border:var(--border-w) var(--border-style) color-mix(in srgb,var(--border) 82%,transparent);border-radius:var(--code-radius);overflow:hidden;background:var(--code-bg)}
@@ -813,7 +819,7 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 }
 
 /* ---------- loading ---------- */
-#editor-wrap:has(> #loading:not(.hidden)) > :is(#float-bar,#table-tools-float){visibility:hidden}
+#editor-wrap:has(> #loading:not(.hidden)) :is(#float-bar,#table-tools-float,.mf-tbl-toggle){visibility:hidden}
 #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(3px);z-index:40}
 .load-card{text-align:center;padding:24px 32px;background:var(--bg);border:var(--ui-border);border-radius:var(--panel-radius);box-shadow:var(--shadow);width:min(340px,94%)}
 .spinner{width:30px;height:30px;margin:0 auto 14px;border:2.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}

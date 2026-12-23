@@ -280,12 +280,9 @@
   Editor.prototype.exitRichInPlace = function (el, view) {
     if (!el || !view) return;
     this.retainDraftRedo();
-    var idx = this.editing;
-    var hadTableTools = !!view.querySelector('.mf-table-tools');
     this.updateInlineMarkers(null, []);
     var qMarkers = view.querySelectorAll('.mf-quote-marker');
     for (var q = 0; q < qMarkers.length; q++) qMarkers[q].remove();
-    this.removeTableTools(view);
     view.removeAttribute('contenteditable');
     var editableChildren = view.querySelectorAll(RICH_FIXED_CONTENT + ', .mf-fnref');
     for (var i = 0; i < editableChildren.length; i++) editableChildren[i].removeAttribute('contenteditable');
@@ -294,7 +291,6 @@
     if (document.activeElement && el.contains(document.activeElement) && document.activeElement.blur) {
       document.activeElement.blur();
     }
-    if (hadTableTools && idx >= 0) this.viewport.invalidate(idx);
     this.ui.updateChrome();
     this.scheduleContext();
   };

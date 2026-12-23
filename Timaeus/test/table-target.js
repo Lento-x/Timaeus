@@ -1,7 +1,7 @@
 'use strict';
 
-// The same row and column interval must be shown by all three controls
-// (inline, sticky, context menu), then be the one actually modified.
+// The floating toolbar and context menu show the row and column interval
+// that will actually be modified. No controls belong to the editable DOM.
 module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot,wait}){
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
   const open=async(raw,r,c)=>{
@@ -25,13 +25,13 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
       hist:[a.doc.undoStack.length,e._draftHistory?.pos]};
   });
   const read=()=>call(()=>{
-    const a=__app,root=a.editor.activeView(),b=root.querySelector('.mf-table-tools'),f=document.getElementById('table-tools-float');
+    const a=__app,f=document.getElementById('table-tools-float');
     function labels(el,attr){
       const select=name=>el.querySelector('['+attr+'="'+name+'"]')?.textContent.trim();
       return {row:select('rowDel'),col:select('colDel'),place:el.querySelector('.mf-tbl-pos')?.textContent};
     }
     const r=f.getBoundingClientRect(),cell=a.editor._activeCell.getBoundingClientRect();
-    return {inline:labels(b,'data-tbl-act'),floating:labels(f,'data-tbl-act'),
+    return {tools:labels(f,'data-tbl-act'),
       menu:labels(a.dom.ctxTableSection,'data-ctx-tbl'),float:!f.classList.contains('hidden'),
       overlap:Math.max(0,Math.min(r.bottom,cell.bottom)-Math.max(r.top,cell.top)),
       toastBottom:Math.round(a.dom.toast.getBoundingClientRect().bottom),
@@ -45,14 +45,14 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
     await call(menu=>{
       const a=__app;
       const b=menu?a.dom.ctxTableSection.querySelector('[data-ctx-tbl="colDel"]'):
-        a.editor.activeView().querySelector('.mf-table-tools [data-tbl-act="colDel"]');
+        document.querySelector('#table-tools-float [data-tbl-act="colDel"]');
       b.click();
     },menu);await wait(65);
   };
   const undo=()=>sendKey('Z',['control']);
   await open('| 地点 | 尺读数 |\n| --- | ---: |\n| 西桥 | 二尺 |',0,1);
   const position=await call(()=>{
-    const e=__app.editor,view=e.activeView(),cell=view.querySelector('td'),bar=view.querySelector('.mf-table-tools');
+    const e=__app.editor,view=e.activeView(),cell=view.querySelector('td'),bar=document.getElementById('table-tools-float');
     const prefix=()=>{
       const r=new Range();
       r.selectNodeContents(view);
@@ -62,15 +62,17 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
     const before=prefix();
     e.focusCell(cell,true);
     return {before,after:prefix(),where:bar.querySelector('.mf-tbl-pos').textContent,
-      above:bar.getBoundingClientRect().bottom<=view.querySelector('table').getBoundingClientRect().top+1};
+      above:bar.offsetWidth>0&&!view.querySelector('.mf-table-tools')&&
+        bar.getBoundingClientRect().bottom<=view.querySelector('table').getBoundingClientRect().top+1};
   });
   rec('changing the table tool labels leaves the IME text before the cell stable',
     position.before===position.after&&position.where==='第 2 行 · 第 1 列'&&position.above,position);
   const layout=await call(()=>{
     const a=__app,e=a.editor,root=e.activeView(),menu=a.dom.ctxTableSection;
-    const bar=root.querySelector('.mf-table-tools').cloneNode(true);
+    const bar=document.getElementById('table-tools-float').cloneNode(true);
+    bar.removeAttribute('id');
     e.syncTableMenu(menu,root.querySelector('table'),e._activeCell);
-    const actions=[...bar.querySelectorAll('button')], pairs=actions.every(b=>{
+    const actions=[...bar.querySelectorAll('[data-tbl-act]')], pairs=actions.every(b=>{
       const twin=menu.querySelector('[data-ctx-tbl="'+b.dataset.tblAct+'"]');
       const svg=el=>el.querySelector('use')?.getAttribute('href');
       return twin && (b.classList.contains('danger') ||
@@ -104,7 +106,7 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
   ]){
     await open(water,1,1);
     const [x,y]=await call(action=>{
-      const b=__app.editor.activeView().querySelector('[data-tbl-act="'+action+'"]'),r=b.getBoundingClientRect();
+      const b=document.querySelector('#table-tools-float [data-tbl-act="'+action+'"]'),r=b.getBoundingClientRect();
       return [r.x+r.width/2,r.y+r.height/2];
     },action);
     const z=win.webContents.getZoomFactor();
@@ -127,7 +129,7 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
     const labels=await read();
     if(name==='between'&&shot)await shot('table-delete');
     rec('table single column is explicitly labelled before removal '+name,
-      labels.inline.col==='删整表'&&labels.menu.col?.includes('整表')&&labels.inline.place?.includes('第 2 行'),labels);
+      labels.tools.col==='删整表'&&labels.menu.col?.includes('整表')&&labels.tools.place?.includes('第 2 行'),labels);
     await del(true);const empty=await state();
     await sendChars('中');const more=await state();
     await undo();const oneStep=await state();
@@ -140,7 +142,7 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
   await open('| 名称 | 水位 |\n| --- | --- |',0,1);
   const instant=await call(()=>{
     const t=__app.editor.activeView().querySelector('table'),cells=t.rows[0].cells;
-    const remove=t.closest('.mf-table-wrap').querySelector('[data-tbl-act="rowDel"]');
+    const remove=document.querySelector('#table-tools-float [data-tbl-act="rowDel"]');
     remove.click();
     const untouched=t.rows.length===1&&cells[0].textContent==='名称';
     getSelection().setBaseAndExtent(cells[1],0,cells[0],0);
@@ -154,7 +156,7 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
   const horizontal=await call(()=>{
     const wrap=__app.editor.activeView().querySelector('.mf-table-wrap');
     wrap.scrollLeft=wrap.scrollWidth;
-    const rect=wrap.getBoundingClientRect(),buttons=wrap.querySelectorAll('[data-tbl-act]');
+    const rect=wrap.getBoundingClientRect(),buttons=document.querySelectorAll('#table-tools-float [data-tbl-act]');
     const shown=[...buttons].filter(b=>{
       const r=b.getBoundingClientRect();
       return r.left>=rect.left-1&&r.right<=rect.right+1;
@@ -194,8 +196,8 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
   await wait(96);await menu();await wait(65);
   const selected=await read();
   rec('table reverse selection exposes the full row and column interval in both menus',
-    [selected.inline.row,selected.menu.row].every(v=>v?.includes('2–4'))&&
-    [selected.inline.col,selected.menu.col].every(v=>v?.includes('2–3')),selected);
+    [selected.tools.row,selected.menu.row].every(v=>v?.includes('2–4'))&&
+    [selected.tools.col,selected.menu.col].every(v=>v?.includes('2–3')),selected);
   await del(true);const cut=await state();
   await sendChars('中');const updated=await state();
   await undo();await undo();const restored=await state();
@@ -213,6 +215,6 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
   const sticky=await read();
   if(shot)await shot('table-sticky');
   rec('table pinned tools leave the active cell unobstructed and identify its coordinates',
-    sticky.float&&!sticky.overlap&&sticky.toastBottom<sticky.box[0]&&sticky.floating.place?.includes('第 19 行')&&
-      sticky.floating.place.includes('第 2 列'),sticky);
+    sticky.float&&!sticky.overlap&&sticky.toastBottom<sticky.box[0]&&sticky.tools.place?.includes('第 19 行')&&
+      sticky.tools.place.includes('第 2 列'),sticky);
 };

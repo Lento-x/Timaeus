@@ -483,7 +483,6 @@
         this.normalizeRichView(view);
         if (this.wrapLevel1EscapesInView) this.wrapLevel1EscapesInView(view);
         this.prepareQuoteMarkers(view);
-        if (view.querySelector('table')) this.prepareTableTools(view);
         this.markChanged(STRUCTURAL_HISTORY);
         this.updateContext();
       }
@@ -618,7 +617,6 @@
       else last.after(after);
     }
     this.prepareQuoteMarkers(view);
-    if (view.querySelector('table')) this.prepareTableTools(view);
     this.markChanged(STRUCTURAL_HISTORY);
     this.updateContext();
     return true;

@@ -577,7 +577,7 @@
     this._applyingHistory = true;
     try {
       this.updateInlineMarkers(null, []);
-      this.removeTableTools(view);
+      this.hideFloatingTableTools();
       this._activeCell = null;
       restoreEntry(view,hist,entry);
       const opts = this.ui.getRenderOpts();
@@ -592,7 +592,7 @@
       }
       MF.inline.refreshUrls(view,opts);
       view.querySelectorAll(RICH_FIXED_CONTENT).forEach(function (el) { el.contentEditable = 'false'; });
-      this.normalizeRichView(view); // Rebuilds footnote anchors, comment collapse state, and table tools.
+      this.normalizeRichView(view);
       this.prepareQuoteMarkers(view);
       this.syncEmptyBlockState(idx, view);
       if (focus) {

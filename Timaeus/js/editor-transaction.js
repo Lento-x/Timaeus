@@ -150,7 +150,6 @@
       if (applied && (editor.viewport.getMountedElement(idx) !== el || !el.classList.contains('mf-editing'))) return;
       editor.cleanupWidgets(el);
       if (rich && view) {
-        editor.removeTableTools(view);
         editor.collapseAllComments?.(view);
         view.removeAttribute('contenteditable');
       }

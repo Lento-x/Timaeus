@@ -4,8 +4,8 @@
   const MF = global.MF, Editor = MF.Editor;
   const {rawBody,parseCodeRaw,buildCodeRaw} = MF.blockSyntax;
 
-  // The inline bar, pinned bar and context menu are three views of the
-  // same commands. Only the delete labels depend on the current selection.
+  // One toolbar follows the selected table. The context menu uses the
+  // same commands, including the exact affected row and column ranges.
   const align = [
     ['alignLeft','居左','左对齐'],
     ['alignCenter','居中','居中对齐'],
@@ -44,26 +44,23 @@
     '</div><div class="mf-tbl-tools">'+
       '<div class="mf-tbl-add">'+insert.map(barButton).join('')+'</div>'+
       '<div class="mf-tbl-remove">'+remove.map(barButton).join('')+'</div>'+
-    '</div>';
+    '</div>'+
+    '<button type="button" class="mf-tbl-toggle">'+icon('up')+icon('table')+'</button>';
 
-  Editor.prototype.prepareTableTools = function (view) {
-    var wraps = view.querySelectorAll('.mf-table-wrap');
-    for (var i = 0; i < wraps.length; i++) {
-      var wrap = wraps[i];
-      if (!wrap.querySelector(':scope > .mf-table-tools')) {
-        var bar = document.createElement('div');
-        bar.className = 'mf-table-tools';
-        bar.contentEditable = 'false';
-        bar.setAttribute('role','toolbar');
-        bar.setAttribute('aria-label','表格工具');
-        bar.innerHTML = tableTools;
-        // Keep changing row and column labels out of the text before
-        // the active cell. Windows IMEs use that text to locate a range.
-        wrap.append(bar);
-      }
-      this.syncTableToolState(wrap);
-    }
-    this.updateFloatingTableTools();
+  Editor.prototype.bindTableTools = function () {
+    const bar = this._floatingTableBar = document.getElementById('table-tools-float');
+    if (!bar) return;
+    bar.innerHTML = tableTools;
+    bar.addEventListener('mousedown',e => e.preventDefault());
+    bar.addEventListener('click',e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      const cell = this._activeCell;
+      if (button.classList.contains('mf-tbl-toggle')) {
+        this._foldedTable = this._foldedTable ? null : cell?.closest('table');
+        this.updateFloatingTableTools();
+      } else this.handleTableAction(button.dataset.tblAct,cell?.closest('.mf-table-wrap'));
+    });
   };
 
   // The clicked cell sets alignment and the insertion point. A range
@@ -118,98 +115,73 @@
     showTableTarget(menu,tableTarget(tbl,cell));
   };
 
-  Editor.prototype.syncTableToolState = function (wrap) {
-    if (!wrap) return;
-    const area = tableTarget(wrap.querySelector('table'),this._activeCell);
-    showTableTarget(wrap.querySelector(':scope > .mf-table-tools'),area);
-    if (this._floatingTableWrap === wrap) showTableTarget(this._floatingTableBar,area);
-    return area;
-  };
-
   Editor.prototype.hideFloatingTableTools = function () {
-    if (this._tableToolsRaf) { cancelAnimationFrame(this._tableToolsRaf); this._tableToolsRaf = 0; }
-    if (this._floatingTableWrap) {
-      var prevInline = this._floatingTableWrap.querySelector(':scope > .mf-table-tools');
-      if (prevInline) prevInline.classList.remove('mf-table-tools-ghost');
-      this._floatingTableWrap = null;
-    }
-    if (this._floatingTableBar) {
-      this._floatingTableBar.classList.add('hidden');
-    }
+    if (this._tableToolsRaf) cancelAnimationFrame(this._tableToolsRaf);
+    this._tableToolsRaf = 0;
+    const bar = this._floatingTableBar;
+    if (bar && !bar.classList.contains('hidden')) bar.classList.add('hidden');
+    this._foldedTable = null;
   };
 
   Editor.prototype.scheduleFloatingTableTools = function () {
-    if (this._tableToolsRaf) return;
-    var self = this;
-    this._tableToolsRaf = requestAnimationFrame(function () {
-      self._tableToolsRaf = 0;
-      self.updateFloatingTableTools();
+    if (this._tableToolsRaf || !this._activeCell) return;
+    this._tableToolsRaf = requestAnimationFrame(() => {
+      this._tableToolsRaf = 0;
+      this.updateFloatingTableTools();
     });
   };
 
+  // Never change the manuscript's layout to make room for controls.
+  // Prefer the top margin, then the space below a short table. When a
+  // tall table fills the page, pin to an edge clear of the selection.
+  function tableToolPosition(rect, page, height, area) {
+    const top = page.top+3, bottom = page.bottom-height-3;
+    if (bottom < top) return null;
+    if (rect.top-height >= top) return {y:rect.top-height};
+    if (rect.bottom <= bottom) return {y:rect.bottom,below:true};
+    const rows = area.cell.closest('table').rows;
+    const above = rows[area.firstRow].getBoundingClientRect().top >= top+height+2;
+    if (above && area.header.getBoundingClientRect().bottom <= top) return {y:top};
+    if (rows[area.lastRow].getBoundingClientRect().bottom <= bottom-2) return {y:bottom,below:true};
+    return above ? {y:top} : null;
+  }
+
   Editor.prototype.updateFloatingTableTools = function () {
-    if (this._tableToolsRaf) { cancelAnimationFrame(this._tableToolsRaf); this._tableToolsRaf = 0; }
-    if (!this._floatingTableBar) this._floatingTableBar = document.getElementById('table-tools-float');
-    var floatBar = this._floatingTableBar;
-    if (!floatBar) return;
-    if (this.editing < 0 || !this.rich || this.ui.getMode() === 'source') {
-      this.hideFloatingTableTools();
-      return;
+    const bar = this._floatingTableBar;
+    if (!bar) return;
+    const view = this.rich && this.editing >= 0 && this.ui.getMode() !== 'source' && this.activeView();
+    const sel = global.getSelection();
+    const cell = view && selectedTableCell(sel?.anchorNode);
+    const wrap = cell && view.contains(cell) && cell.closest('.mf-table-wrap');
+    const table = wrap && cell.closest('table');
+    if (!table || (!sel.isCollapsed && !selectedTableCell(sel.focusNode,table)) || this.hasMultiBlockDocSelection()) {
+      this._activeCell = null;
+      return this.hideFloatingTableTools();
     }
-    var view = this.activeView();
-    if (!view) { this.hideFloatingTableTools(); return; }
-    var wrap = (this._activeCell && view.contains(this._activeCell)) ? this._activeCell.closest('.mf-table-wrap') : null;
-    if (!wrap) wrap = view.querySelector('.mf-table-wrap');
-    var inlineBar = wrap && wrap.querySelector(':scope > .mf-table-tools');
-    if (!wrap || !inlineBar) { this.hideFloatingTableTools(); return; }
+    this._activeCell = cell;
+    const page = this.viewport.getScroller().getBoundingClientRect();
+    const rect = wrap.getBoundingClientRect();
+    if (rect.bottom <= page.top || rect.top >= page.bottom) return this.hideFloatingTableTools();
+    const area = tableTarget(table,cell);
+    if (!area) return this.hideFloatingTableTools();
 
-    var editorWrap = document.getElementById('editor-wrap');
-    var scroller = this.viewport.getScroller();
-    if (!editorWrap || !scroller) { this.hideFloatingTableTools(); return; }
-
-    var edRect = editorWrap.getBoundingClientRect();
-    var scRect = scroller.getBoundingClientRect();
-    var wrapRect = wrap.getBoundingClientRect();
-    var barRect = inlineBar.getBoundingClientRect();
-
-    // Float inside the top inner edge of the visible editor viewport only when
-    // the table's top toolbar has actually scrolled above the viewport while the table remains visible.
-    var shouldFloat = barRect.top < scRect.top - 1 && wrapRect.bottom > scRect.top + 36 && wrapRect.top < scRect.bottom;
-    if (!shouldFloat) {
-      this.hideFloatingTableTools();
-      return;
+    if (this._foldedTable !== table) this._foldedTable = null;
+    const folded = !!this._foldedTable, toggle = bar.querySelector('.mf-tbl-toggle');
+    if (toggle.ariaExpanded !== String(!folded)) {
+      toggle.ariaExpanded = String(!folded);
+      toggle.ariaLabel = toggle.title = folded ? '展开表格工具' : '暂时收起表格工具';
     }
-
-    if (this._floatingTableWrap && this._floatingTableWrap !== wrap) {
-      var oldInline = this._floatingTableWrap.querySelector(':scope > .mf-table-tools');
-      if (oldInline) oldInline.classList.remove('mf-table-tools-ghost');
-    }
-    if (!floatBar.firstElementChild) floatBar.innerHTML = tableTools;
-    this._floatingTableWrap = wrap;
-    inlineBar.classList.add('mf-table-tools-ghost');
-    floatBar.classList.remove('hidden');
-    const area = this.syncTableToolState(wrap);
-
-    var left = Math.max(8, Math.round(wrapRect.left - edRect.left));
-    var rightLimit = Math.max(208, Math.round(edRect.width - 18));
-    var right = Math.min(Math.round(wrapRect.right - edRect.left), rightLimit);
-    var width = Math.max(200, right - left);
-    if (left + width > rightLimit) left = Math.max(8, rightLimit - width);
-    floatBar.style.left = left + 'px';
-    floatBar.style.width = width + 'px';
-    const height = floatBar.offsetHeight, cell = area?.cell.getBoundingClientRect();
-    const top = scRect.top+6, bottom = Math.min(wrapRect.bottom,scRect.bottom)-height-6;
-    const below = cell && cell.bottom > top && cell.top < top+height;
-    if (bottom < top || (below && bottom < cell.bottom+4)) return this.hideFloatingTableTools();
-    floatBar.classList.toggle('at-bottom',!!below);
-    floatBar.style.top = Math.round((below ? bottom : top)-edRect.top) + 'px';
-  };
-
-  Editor.prototype.removeTableTools = function (view) {
-    this.hideFloatingTableTools();
-    if (!view) return;
-    var bars = view.querySelectorAll('.mf-table-tools');
-    for (var i = 0; i < bars.length; i++) bars[i].remove();
+    showTableTarget(bar,area);
+    const frame = bar.parentElement.getBoundingClientRect();
+    const width = Math.min(Math.max(rect.width,292),page.width-24);
+    const left = Math.max(page.left+8,Math.min(rect.left,page.right-16-width));
+    bar.style.width = width+'px';
+    bar.classList.remove('hidden');
+    const pos = tableToolPosition(rect,page,bar.offsetHeight,area);
+    if (!pos) return this.hideFloatingTableTools();
+    bar.classList.toggle('at-bottom',!!pos.below);
+    bar.style.left = (left-frame.left)+'px';
+    bar.style.top = (pos.y-frame.top)+'px';
   };
 
   Editor.prototype.focusCell = function (cell, atStart) {
@@ -221,17 +193,16 @@
     r.collapse(!!atStart);
     var s = global.getSelection();
     s.removeAllRanges(); s.addRange(r);
-    var wrap = cell.closest && cell.closest('.mf-table-wrap');
-    if (wrap) {
-      this.syncTableToolState(wrap);
+    if (cell.closest('.mf-table-wrap')) {
       cell.scrollIntoView({block:'nearest',inline:'nearest'});
+      this.updateFloatingTableTools();
     }
   };
 
   function selectedTableCell(node, table) {
     var el = node && (node.nodeType === 1 ? node : node.parentElement);
     var cell = el && el.closest('td,th');
-    return cell && cell.closest('table') === table ? cell : null;
+    return cell && (!table || cell.closest('table') === table) ? cell : null;
   }
 
   Editor.prototype.handleTableAction = function (act, wrap) {
@@ -316,11 +287,9 @@
       this.focusCell(tbl.rows[rIdx].cells[targetCol], false);
     }
 
-    this.syncTableToolState(wrap);
     this.markChanged();
     this.updateFloatingTableTools();
-    var selfTbl = this;
-    requestAnimationFrame(function () { selfTbl.updateFloatingTableTools(); });
+    this.scheduleFloatingTableTools();
   };
 
   function focusWidget(area,opts) {

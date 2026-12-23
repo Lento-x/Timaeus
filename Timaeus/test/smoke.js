@@ -492,6 +492,16 @@ async function runSmoke() {
     await compositionCases();
     return finishSmoke();
   }
+  async function tableCases() {
+    const input={run,rec,sendKey,sendChars,sendMouseClick,sendMouseDrag,win,wait,shot,dialog,shots:SHOTS};
+    await require('./table-format')(input);
+    await require('./table-target')(input);
+    await require('./table-overlay')(input);
+  }
+  if (process.env.TIMAEUS_SMOKE_TABLE === '1') {
+    await tableCases();
+    return finishSmoke();
+  }
   const toolbarCases = () => require('./toolbar-layout')({run,rec,sendKey,sendChars,sendMouseClick,wait,win,shot});
   if (process.env.TIMAEUS_SMOKE_TOOLBAR === '1') {
     await toolbarCases();
@@ -550,8 +560,7 @@ async function runSmoke() {
     await require('./paragraph-keys.js')({run,sendKey,rec});
     await require('./editing-phases.js')({run, sendKey, rec});
     await require('./content-boundaries.js')({run, sendKey, rec});
-    await require('./table-format.js')({run,rec,sendKey,sendMouseClick,sendMouseDrag,dialog,shots:SHOTS});
-    await require('./table-target.js')({run,rec,sendKey,sendChars,sendMouseClick,win,wait,shot});
+    await tableCases();
     await require('./float-placement.js')({run,rec,sendKey,sendChars,wait,shot});
     await sourceCases();
     await require('./writing-flow.js')({run, sendKey, rec});
@@ -1766,20 +1775,6 @@ async function runSmoke() {
   await wait(150); await shot('23-math-live');
   await run('window.__app.editor.commit(false)');
 
-  const tableInteractive = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("| 姓名 | 分数 |"+nl+"| --- | --- |"+nl+"| 张三 | 95 |"+nl,"tbl.md",null);a.editor.enter(0,{atStart:true});var tools=a.dom.content.querySelector(".mf-table-tools");var alignBtn=tools&&tools.querySelector("[data-tbl-act=alignCenter]");if(alignBtn)alignBtn.click();var addRowBtn=tools&&tools.querySelector("[data-tbl-act=rowBelow]");if(addRowBtn)addRowBtn.click();document.execCommand("insertText",false,"李四");var floatHidden=document.getElementById("table-tools-float").classList.contains("hidden");return {hasTools:!!tools,floatHidden,rows:a.dom.content.querySelectorAll("table tr").length};})()');
-  await wait(150); await shot('21-table-tools');
-  const tableSerialized = await run('window.__app.serialize()');
-  rec('interactive table toolbar aligns columns and inserts rows cleanly', tableInteractive.hasTools && tableInteractive.floatHidden && tableInteractive.rows === 3 && tableSerialized.indexOf(':---:') >= 0 && tableSerialized.indexOf('李四') >= 0, { tableInteractive, tableSerialized });
-
-  /* ---- Table UX: sticky floating bar, right-click table menu, empty-row height, zebra striping ---- */
-  const longTableSticky = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);var rows=["# 超长表格测试","","| 编号 | 项目 | 说明 |","| --- | --- | --- |"];for(var i=1;i<=45;i++)rows.push("| "+i+" | 条目 "+i+" | 第 "+i+" 行内容说明 |");await a.openText(rows.join(nl)+nl,"long-tbl.md",null);var ti=a.blocks.findIndex(b=>b.type==="table");a.editor.enter(ti,{atStart:true});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));var fl=document.getElementById("table-tools-float");var hiddenAtTop=fl.classList.contains("hidden");var tbl=a.virt.nodes.get(ti).querySelector("table");var row30Cell=tbl.rows[30].cells[1];row30Cell.scrollIntoView({block:"center"});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));a.editor.focusCell(row30Cell,false);a.editor.updateFloatingTableTools();var edRect=document.getElementById("editor-wrap").getBoundingClientRect();var flRect=fl.getBoundingClientRect();var inlineBar=a.virt.nodes.get(ti).querySelector(".mf-table-tools");var floated=!fl.classList.contains("hidden")&&inlineBar.classList.contains("mf-table-tools-ghost")&&flRect.top>=edRect.top&&flRect.top<=edRect.top+16&&flRect.width>=200;var beforeRows=tbl.rows.length;var addBelow=fl.querySelector("[data-tbl-act=rowBelow]");if(addBelow)addBelow.click();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));var afterRows=tbl.rows.length;var dimText=fl.querySelector(".mf-tbl-dim")?fl.querySelector(".mf-tbl-dim").textContent:"";var stillEditing=a.editor.editing===ti;return {hiddenAtTop,floated,beforeRows,afterRows,dimText,stillEditing,flTop:Math.round(flRect.top-edRect.top),flWidth:Math.round(flRect.width)};})()');
-  await wait(150); await shot('26-table-sticky-tools');
-  const longTableBackTop = await run('(async()=>{var a=window.__app;a.dom.scroller.scrollTop=0;a.editor.updateFloatingTableTools();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));var fl=document.getElementById("table-tools-float");var hiddenBackTop=fl.classList.contains("hidden");a.editor.commit(false);var hiddenAfterCommit=fl.classList.contains("hidden");return {hiddenBackTop,hiddenAfterCommit};})()');
-  rec('long table floats action bar at viewport top edge when scrolled and executes edits in place',
-    longTableSticky.hiddenAtTop && longTableSticky.floated && longTableSticky.afterRows === longTableSticky.beforeRows + 1 &&
-    longTableSticky.dimText === '47 × 3' && longTableSticky.stillEditing && longTableBackTop.hiddenBackTop && longTableBackTop.hiddenAfterCommit,
-    { longTableSticky, longTableBackTop });
-
   const tableCtxMenu = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("普通段落"+nl+nl+"| 列A | 列B |"+nl+"| --- | --- |"+nl+"| 一 | 10 |"+nl+"| 二 | 20 |"+nl,"ctx-tbl.md",null);var ti=a.blocks.findIndex(b=>b.type==="table");var cell=a.virt.nodes.get(ti).querySelector("tbody tr:nth-child(2) td:nth-child(2)");var r=cell.getBoundingClientRect();cell.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:Math.round(r.left+12),clientY:Math.round(r.top+12)}));var menu=document.getElementById("ctx-menu");var tblSec=document.getElementById("ctx-table-section");var blkSec=document.getElementById("ctx-block-section");var acts=["alignLeft","alignCenter","alignRight","rowAbove","rowBelow","colLeft","colRight","rowDel","colDel"];var presentActs=acts.filter(function(k){var b=tblSec.querySelector("[data-act=\\"tbl:"+k+"\\"]");return !!b&&b.offsetParent!==null;});var menuShown=!menu.classList.contains("hidden")&&!tblSec.classList.contains("hidden")&&blkSec.classList.contains("hidden");return {menuShown,presentCount:presentActs.length,totalActs:acts.length};})()');
   await wait(120); await shot('27-table-context-menu');
   const tableCtxOps = await run('(async()=>{var a=window.__app;function rclick(sel){var el=a.dom.content.querySelector(sel);var r=el.getBoundingClientRect();el.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:Math.round(r.left+10),clientY:Math.round(r.top+10)}));}document.querySelector("#ctx-table-section [data-act=\\"tbl:alignRight\\"]").click();rclick("tbody tr:nth-child(2) td:nth-child(2)");document.querySelector("#ctx-table-section [data-act=\\"tbl:rowAbove\\"]").click();rclick("tbody tr:nth-child(1) td:nth-child(1)");document.querySelector("#ctx-table-section [data-act=\\"tbl:colRight\\"]").click();var md1=a.serialize();rclick("tbody tr:nth-child(2) td:nth-child(1)");document.querySelector("#ctx-table-section [data-act=\\"tbl:rowDel\\"]").click();rclick("thead th:nth-child(2)");document.querySelector("#ctx-table-section [data-act=\\"tbl:colDel\\"]").click();var md2=a.serialize();a.editor.commit(false);var pEl=a.dom.content.querySelector("p");var pr=pEl.getBoundingClientRect();pEl.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:Math.round(pr.left+10),clientY:Math.round(pr.top+10)}));var hiddenOutside=document.getElementById("ctx-table-section").classList.contains("hidden")&&!document.getElementById("ctx-block-section").classList.contains("hidden");document.getElementById("ctx-menu").classList.add("hidden");return {md1,md2,hiddenOutside};})()');
@@ -1824,7 +1819,7 @@ async function runSmoke() {
         cellAt(options.menuCell).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
         document.querySelector('#ctx-table-section [data-ctx-tbl="' + act + '"]').click();
       } else {
-        table.closest('.mf-table-wrap').querySelector('[data-tbl-act="' + act + '"]').click();
+        document.querySelector('#table-tools-float [data-tbl-act="' + act + '"]').click();
       }
       if (!app.blocks.some(block => block.type === 'table')) return { removed: true };
       return (${selectionTableState})(table);
@@ -1896,14 +1891,18 @@ async function runSmoke() {
       range.selectNodeContents(table.rows[row].cells[1]);
       return center(range.getBoundingClientRect());
     }
-    const button = table.closest('.mf-table-wrap').querySelector('[data-tbl-act=rowDel]');
-    return { from: textCenter(5), to: textCenter(3), button: center(button.getBoundingClientRect()) };
+    return { from: textCenter(5), to: textCenter(3) };
   })()`);
   const tableDrag = await sendMouseDrag(tableDragPoints.from.x, tableDragPoints.from.y, tableDragPoints.to.x, tableDragPoints.to.y, false);
-  await sendMouseClick(tableDragPoints.button.x, tableDragPoints.button.y);
+  const deleteRowsPoint = await run(`(() => {
+    const b=document.querySelector('#table-tools-float [data-tbl-act=rowDel]'),r=b.getBoundingClientRect();
+    return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),label:b.textContent};
+  })()`);
+  await sendMouseClick(deleteRowsPoint.x,deleteRowsPoint.y);
   const draggedTable = await run(`(${selectionTableState})(window.__app.dom.content.querySelector('table'))`);
-  rec('dragging backward across table rows and clicking the inline toolbar deletes the full row interval',
-    !tableDrag.collapsed && rowIds(draggedTable) === '0,1,2,6' && String(draggedTable.focus) === '3,2', { tableDrag, draggedTable });
+  rec('dragging backward across table rows and clicking the toolbar deletes the displayed row interval',
+    !tableDrag.collapsed && deleteRowsPoint.label.includes('4–6') && rowIds(draggedTable) === '0,1,2,6' &&
+    String(draggedTable.focus) === '3,2', { tableDrag, deleteRowsPoint, draggedTable });
 
   const tableHeightAndZebra = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);a.setTheme("light");await a.openText("| 项目 | 数值 |"+nl+"| --- | --- |"+nl+"| 第一行 | 100 |"+nl+"| 第二行 | 200 |"+nl+"| 第三行 | 300 |"+nl+"| 第四行 | 400 |"+nl,"height-zebra.md",null);a.editor.enter(0,{atStart:true});var tbl=a.dom.content.querySelector("table");var row1=tbl.rows[1];a.editor.focusCell(row1.cells[0],false);a.editor.handleTableAction("rowBelow",tbl.closest(".mf-table-wrap"));var hText=tbl.rows[1].getBoundingClientRect().height;var hEmptyEditing=tbl.rows[2].getBoundingClientRect().height;a.editor.focusCell(tbl.rows[1].cells[0],false);var hEmptyBlurred=tbl.rows[2].getBoundingClientRect().height;a.editor.handleTableAction("colRight",tbl.closest(".mf-table-wrap"));var hEmptyAfterCol=tbl.rows[2].getBoundingClientRect().height;a.editor.commit(false);tbl=a.dom.content.querySelector("table");var hTextCommitted=tbl.rows[1].getBoundingClientRect().height;var hEmptyCommitted=tbl.rows[2].getBoundingClientRect().height;function isTransparent(str){return !str||str==="transparent"||/^rgba\\([^)]*,\\s*0\\s*\\)$/.test(str)||/\\/\\s*0\\s*\\)$/.test(str);}function bgOf(tr){return getComputedStyle(tr).backgroundColor;}var lightRows=Array.from(tbl.rows).map(bgOf);var zebraLight=!isTransparent(lightRows[0])&&isTransparent(lightRows[1])&&!isTransparent(lightRows[2])&&isTransparent(lightRows[3])&&!isTransparent(lightRows[4])&&lightRows[2]===lightRows[4];a.setTheme("dark");tbl=a.dom.content.querySelector("table");var darkRows=Array.from(tbl.rows).map(bgOf);var zebraDark=!isTransparent(darkRows[0])&&isTransparent(darkRows[1])&&!isTransparent(darkRows[2])&&isTransparent(darkRows[3])&&!isTransparent(darkRows[4])&&darkRows[2]===darkRows[4];a.setTheme("light");return {hText:Math.round(hText*10)/10,hEmptyEditing:Math.round(hEmptyEditing*10)/10,hEmptyBlurred:Math.round(hEmptyBlurred*10)/10,hEmptyAfterCol:Math.round(hEmptyAfterCol*10)/10,hTextCommitted:Math.round(hTextCommitted*10)/10,hEmptyCommitted:Math.round(hEmptyCommitted*10)/10,zebraLight,zebraDark,lightRows:lightRows.slice(0,5),darkRows:darkRows.slice(0,5)};})()');
   rec('newly added empty table rows keep identical height to populated rows before and after commit',

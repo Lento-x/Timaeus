@@ -488,7 +488,6 @@
         wrap.appendChild(tables[i]);
       }
     }
-    if (tables.length) this.prepareTableTools(view);
   };
 
   Editor.prototype.setLinkUrl = function (anchor, url) {

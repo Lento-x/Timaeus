@@ -33,7 +33,6 @@
     this.mouseSelecting = false;
     this._activeCell = null;
     this._floatingTableBar = null;
-    this._floatingTableWrap = null;
     this._mermaidTimer = null;
     this._editSession = 0;
     this._draftRevision = 0;
@@ -130,7 +129,6 @@
       this.prepareFootnoteRefs(view);
       if (this.prepareComments) this.prepareComments(view);
       this.prepareQuoteMarkers(view);
-      if (view.querySelector('table')) this.prepareTableTools(view);
       MF.snapshotRichSource(view,b,this.doc.getLi(),this.ui.getRenderOpts());
       if (opts.focus !== false) this.placeInitialSelection(view,range,opts);
       view.contentEditable = 'true';
@@ -219,6 +217,8 @@
 
   Editor.prototype.endEditSession = function (release) {
     var wasChanged = this.changed;
+    this.hideFloatingTableTools();
+    this._activeCell = null;
     this.editing = -1;
     this.rich = false;
     this.changed = false;

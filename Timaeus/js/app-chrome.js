@@ -155,6 +155,7 @@
         { label: '打开超链接或跳转到脚注定义', code: 'Ctrl + 单击', note: '普通单击或移近脚注序号可修改 [^6] 等标记。按住 Ctrl 单击可跳转到对应定义。' },
         { label: '截图自动落盘', code: 'Ctrl + V 粘贴剪贴板图片', note: '自动存入文档同目录的 .assets/ 并插入相对路径' },
         { label: '修改已渲染格式源码或公式', code: '光标移近文本 / 双击行内公式', note: '光标靠近自动浮现源码定界符；双击公式弹窗编辑' },
+        { label: '展开或收起表格工具', code: '单击工具栏右端', note: '光标进入表格时，工具栏浮在表格上方。空间不足时会移到下方或视口边缘。点右端箭头临时收起，再点小表格图标展开。离开表格后自动隐藏。' },
         { label: '跨单元格设置格式', code: '拖选后使用工具栏或快捷键', note: '在表格中，加粗、斜体、高亮、删除线、下划线和行内代码只作用于各格内选中的文字。按 Ctrl+Z 一次撤销。' },
         { label: '在表格内移动和添行', code: 'Tab · Shift+Tab · Enter', note: '用 Tab 前进，Shift+Tab 后退。在表尾按 Tab 或 Enter 会新增一行。单元格右键菜单中也有表格操作。' },
         { label: '拖放打开或插图', code: '拖入多个 .md 文件或图片', note: '拖入多个文档自动在多窗口同时打开；编辑中拖入图片直接插入正文' },
@@ -1966,7 +1967,7 @@
   App.prototype.bindToolbar = function () {
     var self = this;
     document.addEventListener('mousedown', function (e) {
-      if (e.target.closest('#toolbar button, #float-bar button, #ctx-menu button, #table-tools-float button')) e.preventDefault();
+      if (e.target.closest('#toolbar button, #float-bar button, #ctx-menu button')) e.preventDefault();
     });
     document.addEventListener('click', function (e) { var btn = e.target.closest('[data-act]'); if (btn && !btn.disabled) self.dispatch(btn.getAttribute('data-act')); });
 
