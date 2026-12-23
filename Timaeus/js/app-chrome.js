@@ -167,9 +167,20 @@
 
 
   /* ---------------- modes / theme / sidebar (Outline + Files) ---------------- */
-  App.prototype.refreshView = function () {
+  // Commit and translate the live endpoints under the old grammar. A modal
+  // can outlive several reparses, so keep only the first source position.
+  App.prototype.changeSyntax = function (apply) {
+    const previous = this._settingsPrevious || this._helpPrevious;
+    const point = previous ? previous.position : livePosition(this);
     if (!this.commitActiveEdit()) return false;
-    if (this.editor) this.editor.clearDocSelection(false);
+    const source = point && this.editor.sourcePosition(point);
+    if (point && previous) {
+      previous.position = null;
+      previous.source = source;
+      previous.version = MF.DocumentSession.sourceVersion(this);
+    }
+    apply();
+    this.editor.clearDocSelection(false);
     var oldTop = this.virt.visibleRange().first;
     var anchor = this.doc.sourceLineOf(Math.max(0, oldTop));
     var repartitioned = this.doc.setSyntax(this.settings);
@@ -182,6 +193,7 @@
       this.updateStatus(true);
       if (this.finder) this.finder.onDocumentEdit();
     }
+    if (source && !previous) this.editor.restoreSourcePosition(source);
     return true;
   };
 
@@ -419,7 +431,7 @@
       else if (e.key === (vertical ? 'ArrowDown' : 'ArrowRight')) i = (i+1)%tabs.length;
       else return;
       e.preventDefault();
-      tabs[i].focus({preventScroll:true});
+      tabs[i].focus();
       tabs[i].click();
     });
   }
@@ -1254,18 +1266,21 @@
     var syntaxChanged = changed.some(function (key) {
       return /^(tables|tasks|strike|autolink|mark|footnotes|math|frontmatter|html|sanitize)$/.test(key);
     });
-    if (syntaxChanged && !this.commitActiveEdit()) return;
-    changed.forEach(function (k) { this.settings[k] = settings[k]; }, this);
-    for (var key of changed) previous[key] = settings[key];
-    this.mirrorSettings();
-    this.applySettings();
-    if (changed.includes('theme')) this.applyTheme(this.settings.theme);
-    if (changed.includes('recovery')) this.scheduleRecovery?.();
-    if (changed.includes('autoSave')) this.scheduleAutoSave();
-    if (changed.includes('autoSave') || changed.includes('recovery')) this.updateFileStatus();
-    this.syncSettingsUI();
-    if (syntaxChanged) this.refreshView();
-    else this.refreshSettingsView(changed.includes('theme'));
+    const apply = () => {
+      for (const key of changed) this.settings[key] = previous[key] = settings[key];
+      this.mirrorSettings();
+      this.applySettings();
+      if (changed.includes('theme')) this.applyTheme(this.settings.theme);
+      if (changed.includes('recovery')) this.scheduleRecovery?.();
+      if (changed.includes('autoSave')) this.scheduleAutoSave();
+      if (changed.includes('autoSave') || changed.includes('recovery')) this.updateFileStatus();
+      this.syncSettingsUI();
+    };
+    if (syntaxChanged) this.changeSyntax(apply);
+    else {
+      apply();
+      this.refreshSettingsView(changed.includes('theme'));
+    }
   };
   App.prototype.refreshSettingsView = function (theme = true) {
     // The live page is styled by CSS. Only Mermaid bakes colours into its SVG.
@@ -1288,10 +1303,20 @@
     }
     if (this.openMenu) this.positionMenu();
   };
+  const sliders = { 'set-font':'fontSize', 'set-width':'lineWidth' };
+  function showSlider(input) {
+    document.querySelector('output[for="'+input.id+'"]').textContent = input.value + 'px';
+    const fraction = (input.valueAsNumber - input.min)/(input.max - input.min);
+    input.style.setProperty('--filled',fraction*100+'%');
+  }
+
   App.prototype.syncSettingsUI = function () {
-    byId('set-font').value = this.settings.fontSize; byId('fs-val').textContent = this.settings.fontSize + 'px';
-    byId('set-width').value = this.settings.lineWidth; byId('lw-val').textContent = this.settings.lineWidth + 'px';
     var s = this.settings;
+    for (const [id,key] of Object.entries(sliders)) {
+      const input = byId(id);
+      input.value = s[key];
+      showSlider(input);
+    }
     this.dom.settings.querySelectorAll('input[name="click-mode"]').forEach(function (radio) { radio.checked = radio.value === s.clickMode; });
     if (byId('set-recovery')) byId('set-recovery').checked = !!s.recovery;
     byId('set-hide-recent').checked = s.hideRecent;
@@ -1334,7 +1359,7 @@
         byId(button.getAttribute('aria-controls')).hidden = !selected;
       });
       layer.querySelector('.settings-body').scrollTop = 0;
-      tab.focus({ preventScroll: true });
+      tab.focus();
     }
     updateOrientation();
     tabKeys(tablist);
@@ -1357,11 +1382,11 @@
       }
       if (e.key === 'Tab') cycleModalFocus(layer,e);
     }, true);
-    function bindSlider(id, label, key) {
-      var input = byId(id);
+    for (const [id,key] of Object.entries(sliders)) {
+      const input = byId(id);
       input.addEventListener('input', function () {
-        self.settings[key] = +this.value;
-        byId(label).textContent = this.value + 'px';
+        self.settings[key] = input.valueAsNumber;
+        showSlider(input);
         self.applySettings();
         self.virt.invalidateAll();
         clearTimeout(self._settingsTimer);
@@ -1369,8 +1394,6 @@
       });
       input.addEventListener('change', () => self.saveSettings());
     }
-    bindSlider('set-font', 'fs-val', 'fontSize');
-    bindSlider('set-width', 'lw-val', 'lineWidth');
     byId('recent-controls').hidden = !PF.isElectron;
     byId('set-hide-recent').onchange = function () {
       self.settings.hideRecent = this.checked;
@@ -1410,11 +1433,11 @@
     this.closeMenus();
     this.closeHelp();
     if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
-    this._settingsPrevious = this.chromeFocus();
+    this._settingsPrevious = this.modalFocus();
     this.dom.settings.classList.remove('hidden');
     byId('app').inert = true;
     this.syncSettingsUI();
-    this.dom.settings.querySelector('[role="tab"][aria-selected="true"]').focus({ preventScroll: true });
+    this.dom.settings.querySelector('[role="tab"][aria-selected="true"]').focus();
   };
   // An input's select() can replace Chromium's selection in the underlying
   // contenteditable. Reuse the history coordinates only on the same live draft.
@@ -1422,7 +1445,20 @@
     const caret = this.editor.rich && el === this.editor.activeView() && this.editor.captureRichCaret(el);
     return {el,caret};
   };
+  function livePosition(app) {
+    if (app.mode === 'live' && app.blocks.length && app.dom.scroller.contains(document.activeElement)) {
+      return app.editor.livePosition();
+    }
+  }
+  App.prototype.modalFocus = function () {
+    return {...this.chromeFocus(),position:livePosition(this)};
+  };
   App.prototype.restoreChromeFocus = function (previous) {
+    if (previous?.source && this.mode === 'live' && MF.DocumentSession.isSourceCurrent(this,previous.version)) {
+      this.dom.scroller.focus({preventScroll:true});
+      this.editor.restoreSourcePosition(previous.source);
+      return;
+    }
     const el = previous?.el;
     if (el && el !== document.body && el.getClientRects().length) {
       el.focus({ preventScroll: true });
@@ -1445,24 +1481,25 @@
     this._settingsPrevious = null;
   };
   App.prototype.resetSettings = function () {
-    if (!this.commitActiveEdit()) return false;
-    this.settings = Object.assign({}, DEFAULTS, {hideRecent:this.settings.hideRecent});
-    this.saveSettings();
-    this.scheduleAutoSave();
-    this.applyTheme(this.settings.theme);
-    this.applySettings();
-    this.syncSettingsUI();
-    this.refreshView();
-    this.toast('已恢复默认设置');
-    return true;
+    const ok = this.changeSyntax(() => {
+      this.settings = Object.assign({}, DEFAULTS, {hideRecent:this.settings.hideRecent});
+      this.saveSettings();
+      this.scheduleAutoSave();
+      this.applyTheme(this.settings.theme);
+      this.applySettings();
+      this.syncSettingsUI();
+    });
+    if (ok) this.toast('已恢复默认设置');
+    return ok;
   };
   App.prototype.setExtensions = function (map) {
-    // Commit with the old grammar before either the model or renderer changes.
-    if (!this.commitActiveEdit()) { this.syncSettingsUI(); return false; }
-    Object.assign(this.settings, map);
-    this.saveSettings();
-    this.syncSettingsUI();
-    return this.refreshView();
+    const ok = this.changeSyntax(() => {
+      Object.assign(this.settings, map);
+      this.saveSettings();
+      this.syncSettingsUI();
+    });
+    if (!ok) this.syncSettingsUI();
+    return ok;
   };
 
 
@@ -1799,7 +1836,7 @@
     this.closeMenus();
     this.closeSettings();
     if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
-    this._helpPrevious = this.chromeFocus();
+    this._helpPrevious = this.modalFocus();
     byId('app').inert = true;
     layer.classList.remove('hidden');
     this.renderHelp();

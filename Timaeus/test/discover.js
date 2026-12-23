@@ -69,6 +69,30 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     });
     rec('a settings write failure remains in preferences until a confirmed retry',
       !fail.ack&&fail.failed&&fail.retried&&fail.cleared,fail);
+    web.setZoomFactor(2);win.setContentSize(1400,510);
+    await wait(180);
+    await key('End');
+    const last=await call(()=>{
+      const tab=document.activeElement,r=tab.getBoundingClientRect(),p=tab.parentElement.getBoundingClientRect();
+      return tab.id==='settings-tab-privacy'&&r.bottom<=p.bottom+1&&r.top>=p.top;
+    });
+    rec('End brings the whole last preferences tab into view in a short window',last);
+    await key('Home');
+    await key('Down');
+    await key('Tab');
+    const slider=()=>call(()=>{
+      const slider=document.getElementById('set-font');
+      return {focus:slider===document.activeElement,value:__app.settings.fontSize,
+        label:document.getElementById('fs-val').textContent,height:slider.getBoundingClientRect().height};
+    });
+    const start=await slider();
+    await key(start.value===32?'Left':'Right');
+    const inc=await slider();
+    await key(start.value===32?'Right':'Left');
+    rec('a slider with a thin track keeps a full click target and exposes its live value',
+      start.focus&&start.height>=24&&Math.abs(inc.value-start.value)===1&&inc.label===inc.value+'px'&&
+      (await slider()).value===start.value,{start,inc});
+    await key('Tab','shift');
     web.setZoomFactor(1.5);win.setContentSize(740,650);
     await wait(200);
     await key('End');

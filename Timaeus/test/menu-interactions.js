@@ -102,6 +102,30 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
         typed.raw===raw.replace('轻舟','中')&&selected(await state()),{ctx,right,back,typed});
     }
 
+    // Settings may reparse the document more than once behind the dialog.
+    // Its focus stays on the control until Escape, including in source mode.
+    for(const mode of ['live','source']){
+      const input='> - [x] 夜色中**轻舟**渐远。  \r\n\r\n<!-- 保留  原样 -->\n';
+      await select(input,mode);
+      await sendKey(',',['control']);
+      await click('#settings-tab-markdown');
+      const toggle='#set-tasks';
+      const initial=await call(()=>__app.settings.tasks);
+      await click(toggle);
+      const changed=await call(()=>__app.settings.tasks);
+      await click(toggle);
+      const ready=await call(()=>document.activeElement.id==='set-tasks'&&__app.isSettingsOpen());
+      await sendKey('Escape');
+      const back=await state();
+      await sendChars('中');
+      const typed=await state();
+      await sendKey('Z',['control']);
+      const undo=await state();
+      rec(mode+' preferences keep control focus, then return the reverse selection after two grammar changes',
+        initial!==changed&&ready&&selected(back,input)&&typed.raw===input.replace('轻舟','中')&&selected(undo,input),
+        {changed,ready,back,typed,undo});
+    }
+
     // The visible text stays selected inside its new markers. Check focus
     // by actually typing, then undo each edit and toggle the style back off.
     const phrase='> 1. 北岸\r\n> 2. [x] 夜色中轻舟渐远。';
