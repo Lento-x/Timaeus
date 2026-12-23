@@ -5,7 +5,7 @@
   --system-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
   --ui-font: var(--system-font);
   --prose-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Roboto, Helvetica, Arial, sans-serif;
-  --mono-font: "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --mono-font: "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, "Microsoft YaHei", "PingFang SC", monospace;
   --heading-font: var(--prose-font);
   --font-size: 16px; --line-width: 740px;
   --line-height: 1.78; --letter-spacing: 0; --heading-weight: 650;
@@ -97,7 +97,7 @@ body{font-family:var(--ui-font);color:var(--fg);background-color:var(--bg);backg
 /* Interface contrast is independent of the author's prose colour. */
 html[data-theme="pastel"]{--ui-muted:color-mix(in srgb,var(--muted) 46%,var(--fg))}
 html:is([data-theme="pastel"],[data-theme="sepia"],[data-theme="paper"]){--link-ink:var(--ui-accent)}
-:where(#toolbar,#ctx-menu,#outline,#findbar,#statusbar,#stats-popover,#settings,#help-modal,#theme-menu,#welcome,.app-modal){
+:where(#toolbar,#ctx-menu,#outline,#findbar,#statusbar,#stats-popover,#source-pane,#settings,#help-modal,#theme-menu,#welcome,.app-modal){
   --muted:var(--ui-muted);--accent:var(--ui-accent)
 }
 ::selection{background:var(--sel)}
@@ -1075,7 +1075,8 @@ body:not(.source-mode) #st-position,body.source-mode #statusbar #st-scroll{displ
 body.dragging-file::after{content:"释放以打开 Markdown 文档或插入图片";position:fixed;inset:12px;z-index:900;display:flex;align-items:center;justify-content:center;border:2px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--accent);font-size:18px;font-weight:650;pointer-events:none;backdrop-filter:blur(3px)}
 
 /* ---------- subtle scrollbars ---------- */
-:is(#scroller,#outline-list,.files-list,.mf-pre,.mf-table-wrap,.settings-body,.help-body,.help-tabs,#recent-list,.dropdown,.ctx-menu,#stats-popover){
+:is(#scroller,#outline-list,.files-list,.mf-pre,.mf-table-wrap,.settings-body,.help-body,.help-tabs,#recent-list,.dropdown,.ctx-menu,#stats-popover,
+    #source-pane .CodeMirror-vscrollbar,#source-pane .CodeMirror-hscrollbar){
   &::-webkit-scrollbar{width:9px;height:9px}
   &::-webkit-scrollbar-thumb{
     background:color-mix(in srgb,var(--muted) 29%,transparent);
@@ -1095,8 +1096,8 @@ body.source-mode #scroller{visibility:hidden;pointer-events:none}
 #source-pane .CodeMirror-lines{padding:20px 0 40vh}
 #source-pane .CodeMirror-line,#source-pane .CodeMirror-line-like{padding:0 20px 0 16px}
 #source-pane .CodeMirror-gutters{background:var(--bg);border-color:color-mix(in srgb,var(--border) 65%,transparent)}
-#source-pane .CodeMirror-linenumber{color:var(--muted);padding:0 12px;min-width:28px;font-size:.86em;line-height:1.91;opacity:.72}
-#source-pane .CodeMirror-activeline-gutter .CodeMirror-linenumber{opacity:1;color:var(--accent)}
+#source-pane .CodeMirror-linenumber{color:var(--muted);padding:0 12px;min-width:28px;font-size:.86em;line-height:1.91}
+#source-pane .CodeMirror-activeline-gutter .CodeMirror-linenumber{font-weight:600;color:var(--accent)}
 #source-pane .CodeMirror-activeline-background{background:color-mix(in srgb,var(--accent) 6%,transparent)}
 #source-pane .CodeMirror-selected{background:color-mix(in srgb,var(--accent) 24%,transparent)}
 #source-pane .CodeMirror-cursor{border-left:1.5px solid var(--accent)}
