@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>水边的刻度 · Timaeus 界面对照</title>
+<style>
+:root{--bg:#f4f5f7;--paper:#fff;--ink:#1b222c;--sub:#536074;--line:#dce1e7;--accent:#345590;--tint:#e3ebf8}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#171a1e;--paper:#22272d;--ink:#e4eaf2;--sub:#aebccd;--line:#3e4854;--accent:#aecaff;--tint:#273b5a}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif}
+a,button{color:inherit;font:inherit}
+button{border:1px solid var(--line);background:var(--paper);cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+a{color:var(--accent);text-underline-offset:4px}
+.layout{display:grid;grid-template-columns:200px minmax(0,1fr);max-width:1800px;margin:auto}
+aside{display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow:auto;padding:34px 16px 20px;border-right:1px solid var(--line)}
+.brand{font:600 26px/1.15 Georgia,serif;letter-spacing:.02em}
+.brand,.edition,aside footer{margin-left:12px}
+.edition{color:var(--sub);margin-top:7px;font-size:13px}
+nav{display:grid;gap:3px;margin:28px 0}
+nav a{display:flex;gap:13px;align-items:baseline;text-decoration:none;color:var(--sub);padding:7px 12px;font-size:14px;border-radius:8px}
+nav a small{font:12px/1.5 Consolas,monospace}
+nav a[aria-current]{background:var(--tint);color:var(--accent);font-weight:650}
+nav a:hover,button:hover{color:var(--accent);background:var(--tint)}
+aside footer{margin-top:auto;display:grid;gap:7px;font-size:13px}
+main{padding:clamp(20px,3vw,56px);min-width:0}
+.eyebrow{display:flex;align-items:center;gap:.65em;letter-spacing:.05em;color:var(--accent);font-size:13px;font-weight:600}
+.eyebrow::before{content:"";width:24px;border-top:2px solid}
+h1{text-wrap:balance;font:650 clamp(23px,2.3vw,36px)/1.4 "Microsoft YaHei",sans-serif;margin:12px 0}
+#intro{max-width:51em;margin:0;color:var(--sub);font-size:16px;line-height:1.85;text-wrap:pretty}
+.strip{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:27px 0 18px}
+#versions{display:flex;gap:7px;flex-wrap:wrap;max-width:100%}
+button{font-size:14px;padding:6px 13px;border-radius:8px}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--tint);font-weight:600}
+label{font-size:14px;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap;color:var(--sub)}
+input{accent-color:var(--accent);width:17px;height:17px}
+#board{display:grid;gap:18px;align-items:start}
+#board.paired{grid-template-columns:repeat(2,minmax(0,1fr))}
+figure{border-radius:14px;border:1px solid var(--line);margin:0;overflow:hidden;background:var(--paper);min-width:0}
+figure header{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;gap:12px;font-weight:600}
+figure header a{font-size:13px;font-weight:400;text-decoration:none}
+figure header a:hover{text-decoration:underline}
+.photo{display:grid;place-items:center;min-height:156px;line-height:0;overflow:hidden;cursor:zoom-in;background:#fff;border-block:1px solid var(--line)}
+.photo:focus-visible{outline-offset:-4px}
+.paired figure[aria-current=true] header{color:var(--accent)}
+.paired figure[aria-current=true] header::before{content:"";width:.4em;height:.4em;flex:none;border-radius:50%;background:var(--accent)}
+.paired figure[aria-current=true] header a{margin-left:auto}
+img{display:block;max-width:100%;max-height:76vh;object-fit:contain}
+figcaption{padding:14px 18px 17px;color:var(--sub);font-size:14px;text-wrap:pretty}
+.guide{display:flex;gap:9px 25px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:19px 0;color:var(--sub);font-size:13px}
+.guide a{text-decoration:none}
+@media(max-width:980px){
+  .layout{display:block}
+  aside{height:auto;display:block;border:none;padding:19px 0 0;position:relative}
+  .brand,.edition{display:inline;margin-left:20px}
+  nav{display:flex;padding:5px 20px 9px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;margin:14px 0 0;overflow:auto;white-space:nowrap;gap:6px}
+  nav a{padding:7px 11px;gap:7px}
+  nav a small{display:none}
+  aside footer{display:none}
+  main{padding:20px}
+}
+@media(max-width:740px){
+  #board.paired{grid-template-columns:1fr}
+  main{padding:18px 14px}
+  .strip{margin:20px 0 12px;gap:10px}
+  .edition{font-size:12px}
+  .photo{min-height:92px}
+  button{padding:6px 10px}
+}
+</style>
+<div class="layout">
+  <aside>
+    <div class="brand" lang="en">Timaeus</div>
+    <div class="edition">第二轮界面试读</div>
+    <nav aria-label="试读场景"></nav>
+    <footer>
+      <a href="试读/水边的刻度.md">水边的刻度 ↗</a>
+      <a href="试读/水尺长注.md">水尺长注 ↗</a>
+      <a href="试读/灯下校船期.md">灯下校船期 ↗</a>
+    </footer>
+  </aside>
+  <main>
+    <div class="eyebrow" id="part"></div>
+    <h1></h1>
+    <p id="intro"></p>
+    <div class="strip">
+      <div id="versions" role="group" aria-label="同场景截图"></div>
+      <label><input type="checkbox" id="pair">两图对照</label>
+    </div>
+    <div id="board" aria-live="polite" aria-atomic="true"></div>
+    <div class="guide">
+      <span>← → 切换图片 · 点击图片看原图 · 距离按逻辑像素计</span>
+      <a id="next"></a>
+    </div>
+    <noscript>请允许此本地页面运行 JavaScript，或直接打开同目录的“实拍”文件夹。</noscript>
+  </main>
+</div>
+<script>
+'use strict';
+const scenes = [
+  ["note","脚注首行","读“水尺”，先读到一句话","指针停在“水尺”上，先读到外公量的是什么。正文里的上标已经点明了注号，预览从第一句话开始。",3,[
+    ["原先","ink0-watch.png","“水尺”和正文共用基线，字号差把注号压低了。"],
+    ["上沿对齐","sinks0-top.png","两段字框的顶边相同。首行更齐了，侧边仍多一列字。"],
+    ["同样字号","sinks0-level.png","同一段文字多折一行，“高度。”单独落到了第二行。"],
+    ["定稿","finalpaper-watch.png","省下重复的注号和左边一列，首句正好一行读完。长注可以在右下角展开。"]
+  ]],
+  ["long","展开阅读","小注读到句末，长注读到篇末","预览只读。点“展开阅读”，或用 Tab 到注号后按空格。要修改时，按住 Ctrl 单击注号或预览，改完用 Alt + ← 返回。",1,[
+    ["一行短注","finalpaper-short.png","短注直接读完，不出现多余的展开按钮。"],
+    ["多段长注","fitted-main-available.png","注号留在页脚。正文能排出引文、列表、表格和代码。"],
+    ["正文中的定义","finalpaper-defs.png","回到文稿，注号和第一行上沿对齐，续行与正文对齐。"],
+    ["点击注号","finalpaper-markers.png","普通单击仍可原位编辑 [^水尺]。只读预览不会盖住正在改的标记。"]
+  ]],
+  ["fit","末句与留白","“记得把尺收回来”","同一条脚注，末句只差半行。扣除窗口栏和四周留白后，让正文按实际可用高度排版。真正超过一页时，滚轮只翻动注文。",2,[
+    ["原先","room1-main-prior.png","窗口高 912，末句部分被截掉，需要再滚动 19 个逻辑像素。"],
+    ["试过 88%","room1-laptop-loose.png","换成高 820 的窗口，单纯调高比例仍留下 26 个像素的滚动距离。"],
+    ["按可用高度","fitted-main-available.png","回到高 912 的窗口，首末两句全部可见，页脚保留。"],
+    ["较矮的窗口","fitted-laptop-available.png","高 820、无应用标题栏的视口，四周仍有余白，整页可以一次读完。"]
+  ]],
+  ["tone","链接与注号","同一句里，先看到什么","让注号退到正文旁边。用同一句话比较五种颜色，同时保留链接下划线和注号上标。",4,[
+    ["原蓝","inks1-original.png","链接和注号使用同一种偏亮的蓝，在短句里形成三个很强的色点。"],
+    ["靛蓝","inks1-indigo.png","保留明显的冷色，观察正文、引用和链接之间的层次。"],
+    ["青绿","inks1-lake.png","相邻批注也偏绿。两种用途聚在一起时容易混淆。"],
+    ["墨灰","inks1-graphite.png","读起来安静，但链接与普通字太接近。"],
+    ["灰蓝 · 定稿","deck2-tone.png","浅色纸面中，链接用 #3B599E，注号用 #455374。注号的颜色向正文靠近。"]
+  ]],
+  ["comment","HTML 注释","把校对的话留在字里行间","比较开头符号、轮廓和底色。折叠状态显示少量原文。需要修改时才显示完整界定符，空注释也有入口。",3,[
+    ["符号","look0-a-real.png","保留半个开头标记，容易被看作正文中漏出的源码。"],
+    ["描边","look0-c-real.png","边框让批注像一排常驻按钮。"],
+    ["下划线","look0-d-real.png","占地很小，但横线容易与同段的链接、删除线混在一起。"],
+    ["图标 · 定稿","deck2-comment.png","小图标沿用工具栏里的批注形状，浅底和文字由当前纸面决定。"],
+    ["点开行内","finalpaper-inline.png","完整原文与标记出现在行内，可以直接定位。"],
+    ["点开多行","finalpaper-expand.png","多行注释保持分行，只在编辑时出现细边。"]
+  ]],
+  ["window","整个窗口","让书名、菜单和正文共用一张纸","从标题栏看起，再沿工具栏读到大纲、正文、表格和页脚。常用命令仍然直达，宽屏保留文字入口，右上角用 Windows 自己的窗口按钮。",1,[
+    ["调整前","raw-old-home.jpg","系统标题、菜单和工具分占三行，顶部共约 92 个逻辑像素。"],
+    ["浅色","raw-w6-home.jpg","把七个菜单放在标题所在的一行。顶部占用降至 75 个逻辑像素，常用的格式工具仍在。"],
+    ["主题菜单","raw-w6-theme.jpg","十四套纸面用同一句中文做样张。菜单收起后，当前位置和正在写的内容保留。"],
+    ["夜航","raw-w6-night-clean.jpg","深色延伸到标题和菜单，检查窗口边缘、图标、注号和状态栏的明暗关系。"]
+  ]],
+  ["floating","选中文字","浮条靠近选字，也留出一行给读者","从右向左选中“轻舟”。有空隙就把浮条放在选字旁，空间不足时再换边，尽量留出邻行。",1,[
+    ["原先","floata-first.png","这一例里，工具条与选区相隔约 34 个逻辑像素，下一行被压住。"],
+    ["定稿","floatd-first.png","距离约 6 个逻辑像素。12 个入口仍在，下一句可以完整读到。"],
+    ["加粗后","floatd-bold.png","格式标记浮现，还能继续点原位置的按钮。"]
+  ]],
+  ["writing","写到一半","反选“轻舟”，然后写一个“中”","在《水边的刻度》里从右向左选。一次撤销文字，再撤销加粗。换到源码，选中的仍是那两个字。",0,[
+    ["反选","story8-select.png","从“舟”往“轻”选，正文和侧栏仍留在原处。"],
+    ["加粗","story8-bold.png","加粗之后浮条在原处，光标所在格式的标记可见。"],
+    ["输入中","story8-type.png","立即输入“中”，只替换选中的两个字，保留刚才施加的粗体。"],
+    ["撤销后看源码","story8-source.png","两次撤销后切到源码。选区的锚点在右侧，活动端在左侧，仍然选中“轻舟”。"]
+  ]],
+  ["table","表格与查找","把笔尖留在第四列","在“旁记”一格插入下一行，立即输入“中”。再试新增列和只替换第二处“轻舟”。",1,[
+    ["进入前","story8-home.png","“午班与晚班”下方的表格顶边距窗口顶部 604 个逻辑像素。"],
+    ["进入表格","rows8-table.png","工具栏下沿在 603，表格顶边仍在 604。移动焦点没有挤动表格。"],
+    ["插行落笔","rows8-newrow.png","新行仍在“旁记”一列落笔。两次撤销可依次恢复文字和结构。"],
+    ["插列落笔","rows8-newcol.png","横向加列后，输入落到同行的新格。"],
+    ["单次替换","rows8-single.png","查找到第二处，只替换表格内的命中，第一段保留。"]
+  ]],
+  ["handoff","图片、公式与代码","从一行公式，直接点进下一段代码","同一份稿子，连续操作。展开的公式收起时，保留刚刚点击的代码位置。截图中公式处在不同编辑状态，要比较的是落笔的字。",2,[
+    ["图片之后","math8-clicked.png","在相对路径的本地图片之后输入“中”。图的 Markdown 仍然完整。"],
+    ["修改公式","math8-revise.png","公式末尾加上 +1，再用鼠标直接点下一块代码。"],
+    ["点击代码","math8-code.png","目标是第二行等号后的空格。交接前后的点击位置都在 y = 645.5。"],
+    ["立刻输入","math8-code2.png","“中”出现在 readings 之前。分别撤销代码和公式，回到原稿。"],
+    ["同页排版","finalpaper-next.png","换一篇《灯下校船期》，对照行内公式、独立公式、语法色、分隔线与脚注定义。"]
+  ]],
+  ["themes","主题菜单","为什么用“轻舟”做样张","同一张小样要能看出字形、纸色和强调色。让标题、正文、菜单和导出共用一套内置纸面。",3,[
+    ["拉丁字母","choose01-current.png","只看 Aa，很难判断读一页中文时字形是什么样。"],
+    ["中西混合","choose01-letters.png","“文a”能显示两种字体，两个字的重心差异也更显眼。"],
+    ["两列轻舟","choose01-sentence.png","两列便于逐项阅读，但需要更高的菜单。"],
+    ["定稿","deck2-menu.png","中文样张配短线，下面是名称。宽窗两行就能看到所有纸面。"],
+    ["深色","deck2-deep.png","切到夜航，仍能看到每个样张自己的纸色。"],
+    ["窄窗口","deck2-small-full.png","缩放后的可用视口只有 360 × 268，按钮随可用宽度换行。"]
+  ]],
+  ["paper","十四套纸面","把同一页放在不同的光线下","逐张读《灯下校船期》。同一字号、同一行宽、同一截取位置，留意中文和数字的字形、标题的呼吸、注释的分量，以及任务和表格的辨识度。",0,[
+    ["浅色","finalpaper-first.png","从“再核原簿”读到“末班”，检查链接、注号、批注和高亮能否各自被辨认。"],
+    ["深色","finalpaper-dark.png","低照度下，观察白字、蓝色上标和表格的细框。"],
+    ["护眼","finalpaper-sepia.png","暖色纸底，留意任务框和高亮与底纸之间的差异。"],
+    ["学术纸面","finalpaper-paper.png","看中文、数字、西文字母和引用落在同一行时的关系。"],
+    ["旧刊","finalpaper-gazette.png","暖纸色，砖红色强调，标题下留一道细线。"],
+    ["报纸","finalpaper-newsprint.png","看标题和表格的黑白层次。链接依靠下划线仍可辨认。"],
+    ["素白","finalpaper-ivory.png","白色纸面配衬线正文，放宽行距，标题省去横线。"],
+    ["蓝图","finalpaper-blueprint.png","冷色纸底，看看蓝色链接和表格之间能否分清层次。"],
+    ["柔彩","finalpaper-pastel.png","保留柔和底色，重点检查小字、工具图标和批注。"],
+    ["扉页","finalpaper-folio.png","较大的标题与紫调强调，检查题名和第一段的比例。"],
+    ["冷灰","finalpaper-nord.png","暗色纸底，重点看“末班”高亮里的文字。"],
+    ["夜航","finalpaper-night.png","炭灰纸面和浅蓝灰文字，检查注号与引用。"],
+    ["终端","finalpaper-terminal.png","保留鲜明的绿色风格，辨认完成与未完成的任务。"],
+    ["高对比","finalpaper-ink.png","用字重、下划线和线条建立层次，减少对颜色的依赖。"]
+  ]],
+  ["pref","偏好设置","知道名字，就能找到它","键入“工具栏”。结果仍在阅读与排版这一页。用上下键切换命中，按 Enter 把焦点交给相应的控件。",0,[
+    ["查找","finalprefs-match.png","两处结果在原位置显示，第二项是精简工具栏。"],
+    ["窄窗","finalprefs-narrow.png","侧边分类变为一排可用键盘操作的标签，保留搜索和完成按钮。"],
+    ["恢复默认","finalprefs-reset.png","重置前先说明影响，允许取消。这里用的是独立测试配置。"]
+  ]]
+];
+const byId = id => document.getElementById(id);
+const board = byId('board'), versions = byId('versions'), pair = byId('pair');
+const number = i => String(i+1).padStart(2,'0');
+const links = scenes.map(([id,name],i) => {
+  const a = document.createElement('a');
+  a.href = '#'+id;
+  const n = document.createElement('small');
+  n.textContent = number(i);
+  a.append(n,name);
+  document.querySelector('nav').append(a);
+  return a;
+});
+let current, selected;
+function picture([name,file,caption]) {
+  const link = document.createElement('a');
+  link.href = '实拍/'+file;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.textContent = '原图 ↗';
+  link.setAttribute('aria-label','打开原图 · '+name);
+  const top = document.createElement('header');
+  top.append(name,link);
+  const frame = link.cloneNode();
+  frame.className = 'photo';
+  const img = new Image();
+  img.alt = current[1]+' · '+name;
+  img.src = link.href;
+  frame.append(img);
+  const note = document.createElement('figcaption');
+  note.textContent = caption;
+  const fig = document.createElement('figure');
+  fig.append(top,frame,note);
+  return fig;
+}
+function select(i) {
+  const items = current[5];
+  selected = (i+items.length)%items.length;
+  Array.from(versions.children).forEach((b,n)=>b.setAttribute('aria-pressed',n===selected));
+  const other = selected===0 ? current[4] || 1 : 0;
+  const indices = pair.checked ? [Math.min(other,selected),Math.max(other,selected)] : [selected];
+  board.classList.toggle('paired',pair.checked);
+  board.replaceChildren(...indices.map(n=>{
+    const fig = picture(items[n]);
+    fig.setAttribute('aria-current',n===selected);
+    return fig;
+  }));
+}
+function change() {
+  const i = Math.max(0,scenes.findIndex(([id])=>'#'+id===location.hash));
+  current = scenes[i];
+  const [id,name,title,intro,initial,items] = current;
+  links.forEach((a,n)=>{
+    if (n===i) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  });
+  links[i].scrollIntoView({block:'nearest',inline:'nearest'});
+  byId('part').textContent = number(i)+' / '+scenes.length+'　'+name;
+  document.querySelector('h1').textContent = title;
+  document.title = name+' · Timaeus 界面对照';
+  byId('intro').textContent = intro;
+  versions.replaceChildren(...items.map(([label],n)=>{
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = ()=>select(n);
+    return b;
+  }));
+  const next = scenes[(i+1)%scenes.length];
+  byId('next').textContent = (i===scenes.length-1?'回到':'下一组')+' · '+next[1]+' →';
+  byId('next').href = '#'+next[0];
+  pair.checked = ['note','tone','comment','floating'].includes(id);
+  select(initial);
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange',change);
+pair.onchange = ()=>select(selected);
+document.addEventListener('keydown',e=>{
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  select(selected+(e.key==='ArrowRight'?1:-1));
+  if (versions.contains(document.activeElement)) versions.children[selected].focus({preventScroll:true});
+});
+change();
+</script>
+</html>
