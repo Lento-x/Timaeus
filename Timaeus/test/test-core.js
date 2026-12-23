@@ -1628,6 +1628,18 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   tableNode.rows[1].cells[0].childNodes[0].nodeValue = 'edited';
   eq('visible edit preserves hidden column, delimiter and spacing', MF.viewToMarkdown({ childNodes: [tableNode] }),
     tableSource.join('\n').replace('one','edited') + '\n');
+  for (const delimiter of ['--  | \t-------- ', '| --  | \t--------  |']){
+    const lines=[tableSource[0],delimiter,tableSource[2]];
+    const heading=tableNode.rows[0].cells[1];
+    tableNode.rows[1].cells[0].childNodes[0].nodeValue='one';
+    MF.snapshotTable(tableNode,lines,{});
+    tableNode.rows[1].cells[0].childNodes[0].nodeValue='edited';
+    for (const [alignment,rule] of [['center',':--------:'],['right','--------:'],['left',':--------'],['','--------']]){
+      heading.style.textAlign=alignment;
+      eq('only alignment colons change for '+alignment+' in '+delimiter,
+        MF.viewToMarkdown({childNodes:[tableNode]}),lines.join('\n').replace('one','edited').replace('--------',rule)+'\n');
+    }
+  }
   for (const row of tableNode.rows) row.cells.pop();
   ok('column deletion retains surplus cells', MF.viewToMarkdown({ childNodes: [tableNode] }).includes('hidden\\|value'));
   const makeInlineP = children => ({

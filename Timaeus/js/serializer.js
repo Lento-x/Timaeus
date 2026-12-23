@@ -614,8 +614,7 @@
     });
   };
 
-  function tableRow(row, values) {
-    var saved = row.dataset && row.dataset.mfRow;
+  function tableRow(saved, values, delimiter = false) {
     if (saved) {
       var pair = JSON.parse(saved), raw = pair[0], original = pair[1];
       var spans = MF.tableCellSpans(raw);
@@ -623,7 +622,10 @@
         for (var c = Math.min(values.length, spans.length) - 1; c >= 0; c--) {
           if (values[c] === original[c]) continue;
           const [from,to] = MF.tableCellContent(raw,spans[c]);
-          raw = raw.slice(0,from) + values[c] + raw.slice(to);
+          // Alignment only adds or removes colons. Keep the author's rule
+          // length, padding, outer pipes and other columns verbatim.
+          const value = delimiter ? values[c].replace('---',raw.slice(from,to).replaceAll(':','')) : values[c];
+          raw = raw.slice(0,from) + value + raw.slice(to);
         }
         return raw;
       }
@@ -637,12 +639,10 @@
   function table(node, ctx) {
     var rows = node.rows;
     if (!rows || !rows.length) return '';
-    var head = tableValues(rows[0], ctx);
-    var aligns = tableAlignments(rows[0]);
-    var saved = node.dataset && node.dataset.mfDelimiter && JSON.parse(node.dataset.mfDelimiter);
-    var delimiter = saved && saved[1].join('|') === aligns.join('|') ? saved[0] : '| ' + aligns.join(' | ') + ' |';
-    var out = [tableRow(rows[0], head), delimiter];
-    for (var i = 1; i < rows.length; i++) out.push(tableRow(rows[i], tableValues(rows[i], ctx)));
+    const serialize = row => tableRow(row.dataset?.mfRow,tableValues(row,ctx));
+    const delimiter = tableRow(node.dataset?.mfDelimiter,tableAlignments(rows[0]),true);
+    const out = [serialize(rows[0]),delimiter];
+    for (let i = 1; i < rows.length; i++) out.push(serialize(rows[i]));
     return out.join('\n') + '\n\n';
   }
 

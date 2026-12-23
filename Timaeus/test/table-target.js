@@ -98,7 +98,7 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
     layout.heights.every((h,i,a)=>!i||h<=a[i-1]),layout);
   const water='| 地点 | 读数 | 记事 |\r\n|:----|----|:----|\r\n| 西桥 | 二尺 | 轻舟 |\r\n| 北岸 | 四尺 | 潮生 |\r\n';
   for(const [action,row,col,text,marker] of [
-    ['alignLeft',1,1,'二尺中',':---'],['alignCenter',1,1,'二尺中',':---:'],['alignRight',1,1,'二尺中','---:'],
+    ['alignLeft',1,1,'二尺中',':----'],['alignCenter',1,1,'二尺中',':----:'],['alignRight',1,1,'二尺中','----:'],
     ['rowAbove',1,1,'中'],['rowBelow',2,1,'中'],['colLeft',1,1,'中'],['colRight',1,2,'中'],
     ['rowDel',1,1,'四尺中'],['colDel',1,1,'轻舟中']
   ]){
@@ -115,7 +115,7 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
     await undo();const back=await state();
     rec('table '+action+' click, immediate 中 and two undos target the right cell',
       after.active&&after.raw!==water&&String(after.pos)===String([row,col])&&
-      (!marker||after.raw.split('\n')[1].split('|')[2].trim()===marker)&&
+      (!marker||after.raw===water.replace('|----|','|'+marker+'|'))&&
       typed.raw.split('\n')[row+1].split('|')[col+1].trim()===text&&typed.raw.replace('中','')===after.raw&&
       step.raw===after.raw&&back.active&&back.raw===water&&String(back.pos)==='1,1',
       {pos:after.pos,typed:typed.raw,step:step.raw===after.raw,back:back.pos});
