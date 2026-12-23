@@ -23,7 +23,8 @@
       divider.setAttribute('role','separator');
       return divider;
     }
-    const checked = commands.isFormat(item.command) ? app.formatContext[item.command] : item.checked;
+    const format = commands.isFormat(item.command);
+    const checked = format ? app.formatContext[item.command] : item.checked;
     const btn = button(item.label,checked == null ? 'menuitem' : 'menuitemcheckbox');
     btn.className = 'menu-item';
     if (checked != null) btn.setAttribute('aria-checked',String(checked));
@@ -39,6 +40,7 @@
         btn.append(kbd);
       }
     }
+    if (format) app.syncFormat(item.command,[btn]);
     return btn;
   }
 

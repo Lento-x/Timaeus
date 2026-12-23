@@ -738,6 +738,7 @@
     require('./app-guide.js');
     require('./app-tips.js');
     require('./app-notes.js');
+    require('./app-toolbar.js');
     require('./app-chrome.js');
   }
 })(typeof window !== 'undefined' ? window : globalThis);

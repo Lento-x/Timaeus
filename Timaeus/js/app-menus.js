@@ -4,7 +4,6 @@
   const {MF} = global;
   const {App} = MF;
   const {byId} = App._internal;
-  const formats = MF.commands.format;
 
   // Horizontal movement follows reading order. Vertical movement follows
   // rendered rows, including a short last row or a change of column count.
@@ -26,114 +25,7 @@
     return items[(index + (forward ? 1 : -1) + items.length) % items.length];
   }
 
-  // The native menu, keyboard, help and buttons share command definitions.
-  // A context menu may use a more specific verb, e.g. 插入表格.
-  function labelCommands() {
-    for (const button of document.querySelectorAll('button[data-act]')) {
-      const act = button.dataset.act;
-      const cmd = formats[act] || MF.commands[act];
-      if (!cmd?.shortcut) continue;
-      const tab = act === 'indent' ? 'Tab' : act === 'outdent' ? 'Shift+Tab' : '';
-      const name = button.dataset.label || cmd.label;
-      button.setAttribute('aria-keyshortcuts',cmd.aria);
-      button.setAttribute('aria-label',name);
-      const hint = act === 'footnote' ? ' [^]' : act === 'tasklist' ? ' / 切换复选框' : '';
-      button.title = name + hint + ' (' + (tab ? tab+' / ' : '') + cmd.shortcut + ')';
-      if (button.classList.contains('menu-item')) {
-        const label = document.createElement('span'), keys = document.createElement('kbd');
-        label.textContent = name;
-        keys.textContent = tab ? tab.replace('+',' ') : cmd.keys.join(' ');
-        button.append(label,keys);
-      }
-    }
-  }
-
-  App.prototype.bindToolbar = function () {
-    // A shortcut is another presentation of the same command. Take the
-    // icon from its menu entry before the shared labelling pass.
-    const shortcuts = this.dom.toolbar.querySelector('.tb-structure');
-    for (const act of ['quote','list','olist','tasklist']) {
-      const button = document.querySelector('#block-menu [data-act="'+act+'"]').cloneNode(true);
-      button.className = 'tb';
-      button.setAttribute('aria-pressed','false');
-      shortcuts.append(button);
-    }
-    labelCommands();
-    var self = this;
-    document.addEventListener('mousedown', function (e) {
-      if (e.target.closest('#toolbar button, #float-bar button, #ctx-menu button, #window-bar button, #window-menu button')) e.preventDefault();
-    });
-    document.addEventListener('click', e => {
-      const btn = e.target.closest('[data-act]');
-      if (!btn || btn.disabled) return;
-      // Restore the author before a command reads the selection. Context
-      // commands also need the row/list target consumed by dispatch().
-      if (btn.closest('.dropdown')) self.closeMenus(true);
-      self.dispatch(btn.dataset.act);
-    });
-
-    const tb = this.dom.toolbar, more = byId('btn-tools');
-    // Build both shortcuts from the toolbar before assigning tab stops.
-    // All three use the same delegated actions and format state.
-    const commands = [...tb.querySelectorAll('.tb-inline > button')];
-    function copy(command, className) {
-      const button = command.cloneNode(true);
-      button.className = className;
-      return button;
-    }
-    this.dom.floatBar.prepend(...commands.map(b => copy(b,'fb-btn')));
-    this.dom.ctxMenu.querySelector('.ctx-inline-row').append(...commands.map(b => copy(b,'ctx-icon-btn')));
-    const expanded = () => more.getAttribute('aria-expanded') === 'true';
-    function showTools(show) {
-      more.setAttribute('aria-expanded',String(show));
-      more.querySelector('span').textContent = show ? '收起' : '更多';
-    }
-    more.addEventListener('click', () => showTools(!expanded()));
-
-    // One tab stop even as commands change rows. CSS keeps the original
-    // order within a row, so only an expanded toolbar needs a stable sort.
-    const buttons = Array.from(tb.querySelectorAll('.tb'));
-    let stop = buttons[0];
-    for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
-    function tabStop(button) {
-      if (stop === button) return;
-      stop.tabIndex = -1;
-      stop = button;
-      stop.tabIndex = 0;
-    }
-    tb.addEventListener('focusin', e => { if (buttons.includes(e.target)) tabStop(e.target); });
-    tb.addEventListener('focusout', e => {
-      if (tb.contains(e.relatedTarget)) return;
-      tabStop(buttons[0]);
-      if (e.relatedTarget || !tb.getClientRects().length) return;
-      // A completed command can disable itself. Let a restored caret win.
-      if (e.target.disabled) self.focusDocument();
-      else if (!e.target.getClientRects().length) {
-        const next = more.getClientRects().length ? more : buttons[0];
-        next.focus({preventScroll:true});
-      }
-    });
-    tb.addEventListener('keydown', e => {
-      if (e.isComposing || e.keyCode === 229 || !buttons.includes(e.target)) return;
-      if (e.key === 'Escape' && !self.openMenu) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (expanded() && more.getClientRects().length) {
-          more.focus({preventScroll:true});
-          showTools(false);
-        } else self.focusDocument();
-        return;
-      }
-      const down = e.target === more && e.key === 'ArrowDown';
-      if (!down && !['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) return;
-      if (down) showTools(true);
-      const items = buttons.filter(b => !b.disabled && b.offsetParent !== null);
-      if (expanded()) items.sort((a,b) => a.offsetTop-b.offsetTop);
-      const next = down ? items.find(b => b.offsetTop > more.offsetTop) : adjacentButton(items,e.target,e.key);
-      e.preventDefault();
-      next?.focus();
-    });
-  };
+  App._internal.adjacentButton = adjacentButton;
 
   Object.defineProperty(App.prototype,'openMenu',{get() { return this._menu?.menu.id || null; }});
   App.prototype.bindMenus = function () {

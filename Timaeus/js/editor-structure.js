@@ -334,10 +334,18 @@
     }
   };
 
-  Editor.prototype.listCommandState = function (view,sel) {
-    const items = selectedListItems(view,sel);
+  // Describe the innermost item. Indentation acts on the entire group
+  // when the context menu or caret belongs to a non-empty selection.
+  Editor.prototype.listCommandState = function (view,li,sel) {
+    const items = sel && !sel.isCollapsed ? selectedListItems(view,sel) : [li];
     const valid = !!group(items);
-    return {canIndent:valid && !!items[0].previousElementSibling,canOutdent:valid};
+    let listDepth = 0;
+    for (let el = li.parentElement; el && el !== view; el = el.parentElement) {
+      if (el.tagName === 'UL' || el.tagName === 'OL') listDepth++;
+    }
+    const innerListKind = li.classList.contains('mf-li-task') ? 'tasklist' :
+      li.parentElement.tagName === 'OL' ? 'olist' : 'list';
+    return {listDepth,innerListKind,canIndent:valid && !!items[0].previousElementSibling,canOutdent:valid};
   };
 
   Editor.prototype.formatList = function(view,range,kind) {

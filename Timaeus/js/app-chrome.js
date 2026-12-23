@@ -520,109 +520,6 @@
     this.updateChrome();
   };
 
-  App.prototype.updateFormatButtons = function (context = this.formatContext) {
-    this.formatContext = context || {};
-    const opts = this.renderOpts();
-    const state = {canIndent:false,canOutdent:false,...this.formatContext};
-    // These controls move between toolbar layouts but are never recreated.
-    // A disabled command can still explain why a click was refused.
-    this._formatControls ??= Array.from(document.querySelectorAll('button[data-act]'))
-      .filter(button => MF.commands.isFormat(button.dataset.act));
-    for (const button of this._formatControls) {
-      const act = button.dataset.act;
-      const reason = this.editor.formatReason(act,state,opts);
-      const active = !!state[act];
-      if (reason !== (button.getAttribute('aria-description') || '')) {
-        if (reason) button.setAttribute('aria-description',reason);
-        else button.removeAttribute('aria-description');
-      }
-      if (!!reason !== (button.getAttribute('aria-disabled') === 'true')) {
-        button.setAttribute('aria-disabled',String(!!reason));
-        if (act === 'codeblock') {
-          if (reason && button.title) {
-            button.dataset.enabledTitle = button.title;
-            button.removeAttribute('title');
-          } else if (!reason && button.dataset.enabledTitle) {
-            button.title = button.dataset.enabledTitle;
-            delete button.dataset.enabledTitle;
-          }
-        }
-      }
-      button.classList.toggle('active',active);
-      const toggle = button.hasAttribute('aria-checked') ? 'aria-checked' : 'aria-pressed';
-      if (button.hasAttribute(toggle) && button.getAttribute(toggle) !== String(active))
-        button.setAttribute(toggle,String(active));
-    }
-    // The label and pictogram always describe the same innermost block.
-    const ctx = this.formatContext;
-    const list = ctx.innerListKind || (ctx.tasklist ? 'tasklist' : ctx.list ? 'list' : ctx.olist ? 'olist' : '');
-    const heading = ['h1','h2','h3','h4','h5','h6'].find(key => ctx[key]);
-    let label = heading ? heading.toUpperCase() : '正文';
-    let icon = heading ? 'heading' : 'paragraph';
-    if (list) {
-      const kind = list === 'tasklist' ? '任务' : list === 'olist' ? '有序' : '无序';
-      label = kind + (ctx.listDepth > 1 ? ' · ' + ctx.listDepth + '级' : '列表');
-      icon = list === 'tasklist' ? 'task' : list;
-    } else if (ctx.quote) {
-      label = '引用';
-      icon = 'quote';
-    } else if (ctx.codeblock) {
-      label = '代码块';
-      icon = 'codeblock';
-    }
-    const block = byId('btn-block-format');
-    if (block && byId('block-format-label').textContent !== label) {
-      byId('block-format-label').textContent = label;
-      block.querySelector('use').setAttribute('href','#i-' + icon);
-      block.setAttribute('aria-label','正文格式与列表，当前' + label);
-      block.classList.toggle('active',icon !== 'paragraph');
-    }
-    var insertBtn = byId('btn-insert');
-    if (insertBtn) insertBtn.classList.toggle('active', !!(this.formatContext.table || this.formatContext.mathblock || this.formatContext.mathinline || this.formatContext.image));
-  };
-
-  App.prototype.updateChrome = function () {
-    var d = this.dom;
-    if (!d.btnUndo) return;
-    const history = this.editor?.isEditing() ? this.editor : this.doc;
-    const pending = this.sourcePane?.active && this.sourcePane.pending;
-    d.btnUndo.disabled = !pending && !history.canUndo();
-    d.btnRedo.disabled = !!pending || !history.canRedo();
-    d.btnSave.disabled = !!this._savePromise;
-    d.btnSave.title = this._savePromise ? '正在保存…' : (this.dirty ? '保存未保存的修改 (Ctrl+S)' : '保存 (Ctrl+S)');
-    d.btnSave.setAttribute('aria-label', this.dirty ? '保存（有未保存修改）' : '保存');
-    var sidebarOpen = !d.outline.classList.contains('hidden');
-    const searching = this.finder?.isOpen();
-    const replacing = searching && this.finder.isReplaceOpen();
-    var states = [
-      [d.btnSource, this.mode === 'source'],
-      [d.btnFind, !!searching && !replacing],
-      [d.btnReplace, !!replacing],
-      [d.btnOutline, sidebarOpen],
-      [d.btnSettings, !d.settings.classList.contains('hidden')],
-      [byId('st-btn-sidebar'), sidebarOpen],
-      [d.stSource, this.mode === 'source'],
-      [byId('st-btn-focus'), !!this.settings.focusMode],
-      [byId('st-btn-tw'), !!this.settings.typewriter],
-      [byId('st-btn-tb'), this.settings.showToolbar !== false],
-      [byId('st-btn-help'), !!(d.helpModal && !d.helpModal.classList.contains('hidden'))]
-    ];
-    states.forEach(function (s) {
-      if (!s[0]) return;
-      s[0].classList.toggle('active', s[1]);
-      s[0].setAttribute('aria-pressed', s[1] ? 'true' : 'false');
-    });
-    const next = this.mode === 'source' ? '返回实时模式' : '查看源码';
-    for (const button of [d.btnSource,d.stSource]) {
-      button.title = next+' ('+MF.commands.source.shortcut+')';
-      button.setAttribute('aria-label',next);
-    }
-    var themeLabel = '主题：' + this.themeName(this.themeForDisplay());
-    d.btnTheme.setAttribute('aria-label', themeLabel);
-    d.btnTheme.title = themeLabel + ' · 点击选择 (Ctrl+Shift+L)';
-    if (this.openMenu) this.positionMenu();
-  };
-
   /* ---------------- find & replace (delegated to MF.FindReplace) ---------------- */
   App.prototype.bindFind = function () { if (this.finder) this.finder.bind(); };
   App.prototype.openFind = function (withReplace) {
@@ -690,22 +587,15 @@
         var ctxView = targetEl.closest('.mf-view');
         var ctxLi = ctxView ? targetEl.closest('li') : null;
         if (ctxLi && ctxView.contains(ctxLi)) {
-          var depth = 0, walk = ctxLi;
-          while (walk && walk !== ctxView) {
-            if (walk.tagName === 'UL' || walk.tagName === 'OL') depth++;
-            walk = walk.parentElement;
-          }
-          var parentList = ctxLi.parentElement;
-          var kindLabel = ctxLi.classList.contains('mf-li-task') ? '任务列表' : (parentList && parentList.tagName === 'OL' ? '有序列表' : '无序列表');
-          var canIndentHere = !!(ctxLi.previousElementSibling && ctxLi.previousElementSibling.tagName === 'LI');
           const sel = global.getSelection();
-          if (sel?.rangeCount && !sel.isCollapsed && sel.getRangeAt(0).intersectsNode(ctxLi)) {
-            canIndentHere = self.editor.listCommandState(ctxView,sel).canIndent;
+          const selected = self.editor.editing === idx && sel?.rangeCount && !sel.isCollapsed &&
+            sel.getRangeAt(0).intersectsNode(ctxLi);
+          const state = self.editor.listCommandState(ctxView,ctxLi,selected ? sel : null);
+          ctxList = {blockIdx:idx,li:ctxLi};
+          self.dom.ctxListDim.textContent = state.listDepth + ' 级' + MF.commands.format[state.innerListKind].label;
+          for (const button of self.dom.ctxListSection.querySelectorAll('[data-act]')) {
+            self.syncFormat(button.dataset.act,[button],state);
           }
-          ctxList = { blockIdx: idx, li: ctxLi, depth: depth || 1, canIndent: canIndentHere };
-          if (self.dom.ctxListDim) self.dom.ctxListDim.textContent = (depth || 1) + ' 级' + kindLabel;
-          var ctxIndBtn = self.dom.ctxListSection && self.dom.ctxListSection.querySelector('[data-act="indent"]');
-          if (ctxIndBtn) ctxIndBtn.setAttribute('aria-disabled', String(!canIndentHere));
         }
       }
       if (self.dom.ctxListSection) self.dom.ctxListSection.classList.toggle('hidden', !ctxList);

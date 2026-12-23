@@ -221,21 +221,8 @@
       if (node.nodeValue.slice(0, sel.anchorOffset).replace(/\u200b/g, '') === '') walkBoundarySibling(node.previousSibling);
       if (node.nodeValue.slice(sel.anchorOffset).replace(/\u200b/g, '') === '') walkBoundarySibling(node.nextSibling);
     }
-    var innerLi = el && el.closest ? el.closest('li') : null;
-    if (innerLi && view.contains(innerLi)) {
-      var listDepth = 0;
-      var walkLi = innerLi;
-      while (walkLi && walkLi !== view) {
-        if (walkLi.tagName === 'UL' || walkLi.tagName === 'OL') listDepth++;
-        walkLi = walkLi.parentElement;
-      }
-      formats.listDepth = listDepth;
-      var innerList = innerLi.parentElement;
-      if (innerLi.classList.contains('mf-li-task')) formats.innerListKind = 'tasklist';
-      else if (innerList && innerList.tagName === 'OL') formats.innerListKind = 'olist';
-      else if (innerList && innerList.tagName === 'UL') formats.innerListKind = 'list';
-      Object.assign(formats,this.listCommandState(view,sel));
-    }
+    const innerLi = el?.closest('li');
+    if (innerLi && view.contains(innerLi)) Object.assign(formats,this.listCommandState(view,innerLi,sel));
     const dragging = this.mouseSelecting && (this.dragged || !sel.isCollapsed);
     // Folding a long destination above the new caret can lift the entire
     // target row out of the viewport. Keep the row under the pointer.

@@ -17,6 +17,45 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     const scale=web.getZoomFactor();
     await sendMouseClick(Math.round(x*scale),Math.round(y*scale));
   };
+  const snapshot=()=>call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+  async function checkContextIndent() {
+    // Capture the instant the menu opens, before a deferred selection
+    // update could mask the previous paragraph's disabled descriptions.
+    const list='日渐向晚。\r\n\r\n> 1. 轻舟\r\n> 2. 夜泊\r\n>    - [x] 点灯\r\n>    - [ ] 登岸\r\n';
+    const moved='日渐向晚。\r\n\r\n> 1. 轻舟\r\n>    1. 夜泊\r\n>       - [x] 点灯\r\n>       - [ ] 登岸\r\n';
+    const point=await call(async raw=>{
+      const a=__app;
+      await a.openText(raw,'江畔.md',null);
+      a.editor.enter(0,{placeCaret:v=>a.editor.selectText(v,'向晚')});
+      a.editor.updateContext();
+      document.addEventListener('contextmenu',()=>{
+        window.__openedList=[...a.dom.ctxListSection.querySelectorAll('button')].map(
+          b=>[b.dataset.act,b.ariaDisabled,b.ariaDescription]);
+      },{once:true});
+      const item=document.querySelector('.mf-view ol > li:nth-child(2)');
+      const r=(item.querySelector('p')||item).getBoundingClientRect();
+      return [r.x+5,r.y+12];
+    },list);
+    const [x,y]=point.map(p=>Math.round(p*web.getZoomFactor()));
+    for(const type of ['mouseDown','mouseUp']) web.sendInputEvent({type,x,y,button:'right',clickCount:1});
+    await wait(110);
+    const opened=await call(()=>{
+      const result=window.__openedList;
+      delete window.__openedList;
+      return result;
+    });
+    await click('#ctx-list-section [data-act=indent]');
+    const indented=await snapshot();
+    await sendChars('中');
+    const typed=await snapshot();
+    await sendKey('Z',['control']);
+    const restored=await snapshot();
+    await sendKey('Z',['control']);
+    rec('right-clicking the second list item uses its own availability immediately and keeps both children',
+      opened?.length===2&&opened.every(([,disabled,hint])=>disabled!=='true'&&!hint)&&
+      indented===moved&&typed===moved.replace('夜泊','中夜泊')&&restored===moved&&await snapshot()===list,
+      {opened,indented,typed,restored});
+  }
   const measure = () => call(() => {
     const tb=__app.dom.toolbar, more=document.getElementById('btn-tools');
     const buttons=Array.from(tb.querySelectorAll('button')).filter(b=>!b.closest('.dropdown')&&b!==more);
@@ -81,6 +120,40 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     });
     rec('format actions share their menu labels, keyboard hints and accessibility shortcuts',
       !prompts.missing.length&&!prompts.wrong.length,prompts);
+
+    const changes=await call(()=>{
+      const a=__app, editor=a.editor, reason=editor.formatReason;
+      const calls=new Map(), observer=new MutationObserver(()=>{});
+      try {
+        editor.formatReason=function (act,...args) {
+          calls.set(act,(calls.get(act)||0)+1);
+          return reason.call(this,act,...args);
+        };
+        a.updateFormatButtons({bold:true,inTable:true});
+        editor.formatReason=reason;
+        const bold=[...document.querySelectorAll('[data-act=bold]')];
+        const active=bold.every(b=>b.classList.contains('active')&&(b.ariaPressed||b.ariaChecked)==='true');
+        const blocked=[...document.querySelectorAll('[data-act=codeblock]')];
+        const message=blocked[0].ariaDescription;
+        const consistent=blocked.every(b=>b.ariaDisabled==='true'&&b.ariaDescription===message&&!b.title);
+        a.updateChrome();
+        observer.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
+        a.updateFormatButtons();
+        a.updateChrome();
+        const writes=observer.takeRecords().length;
+        a.updateFormatButtons({});
+        const restored=blocked.every(b=>!b.ariaDescription&&b.title.includes(MF.commands.format.codeblock.shortcut));
+        return {unique:Object.keys(MF.commands.format).every(k=>calls.get(k)===1),writes,
+          active:active&&bold.length>=3,message,consistent,restored};
+      } finally {
+        editor.formatReason=reason;
+        observer.disconnect();
+      }
+    });
+    rec('each format is checked once across surfaces and unchanged controls are left alone',
+      changes.unique&&changes.writes===0&&changes.active&&!!changes.message&&changes.consistent&&changes.restored,changes);
+
+    await checkContextIndent();
 
     const indicator=await call(async()=>{
       const a=__app,block=document.getElementById('btn-block-format'),fold=document.getElementById('outline-fold');
@@ -200,7 +273,6 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
       return s.toString()==='轻舟'&&s.anchorOffset>s.focusOffset;
     });
     await click('.tb-inline [data-act="bold"]');
-    const snapshot=()=>call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
     const bold=await snapshot();
     await sendChars('中');
     const typed=await snapshot();
