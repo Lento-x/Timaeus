@@ -21,6 +21,13 @@
     const sel = global.getSelection(), node = sel?.focusNode;
     if (sel?.isCollapsed && view.contains(node) && (!type || type.startsWith('insert'))) {
       if (!sel.focusOffset) {
+        // After a block image Chromium discards collapsed leading spaces
+        // when it inserts at the start of the next text node. A temporary
+        // caret pad protects those source characters, also after undo.
+        if (node.nodeType === 3 && node.previousSibling?.matches?.('img.mf-img') && /^[ \t]/.test(node.data)) {
+          node.insertData(0,'\u200b');
+          sel.collapse(node,1);
+        }
         const owner = node.nodeType === 1 ? node : node.parentElement;
         if (MF.inline.isWrapper(owner.tagName) && !owner.classList.contains('mf-has-markers')) editor.updateContext();
       } else {
@@ -189,13 +196,18 @@
       var anchor = e.detail === 1 ? self.resolveDocPoint(e.clientX, e.clientY) : null;
       var editView = self.rich && self.activeView();
       var fromEditing = !!(editView && editView.contains(target));
-      if (self.editing >= 0 && !fromEditing && (editView || self.blockIndexFrom(target) !== self.editing) &&
-          !self.closeSelectionEditor()) return;
+      // Closing a formula or code editor can move the next block out from
+      // under the pointer between down and up. Like a link, keep the field
+      // focused until click transfers it or a drag really starts.
+      const leaving = self.editing >= 0 && !fromEditing && (editView || self.blockIndexFrom(target) !== self.editing);
+      const holdField = leaving && !self.rich && anchor && target.closest('.mf-view') &&
+        self.ui.getSettings().clickMode === 'single' && !self.composing;
+      if (leaving && !holdField && !self.closeSelectionEditor()) return;
       self.clearDocSelection(false);
       if (!anchor) return;
 
-      var fromLink = !!target.closest('.mf-view a, .mf-fnref');
-      if (fromLink && !fromEditing) e.preventDefault();
+      const manual = holdField || (!fromEditing && !!target.closest('.mf-view a, .mf-fnref'));
+      if (manual) e.preventDefault();
       self._selAnchor = anchor;
       self._dragOrigin = {
         anchorDocPoint: anchor,
@@ -204,7 +216,7 @@
         x: e.clientX,
         y: e.clientY,
         fromEditing: fromEditing,
-        fromLink: fromLink && !fromEditing,
+        manual,
         crossed: false
       };
     });
@@ -634,12 +646,10 @@
             ? clickedImg : (imgOrdinal >= 0 ? imgView.querySelectorAll(imgSelQuery)[imgOrdinal] : imgView.querySelector(imgSelQuery));
           if (liveImg && liveImg.parentNode) {
             try { imgView.focus({ preventScroll: true }); } catch (_) { imgView.focus(); }
-            var imgIdx = Array.prototype.indexOf.call(liveImg.parentNode.childNodes, liveImg);
-            var imgR = document.createRange();
-            imgR.setStart(liveImg.parentNode, imgIdx + 1);
-            imgR.collapse(true);
-            var imgSel = global.getSelection();
-            imgSel.removeAllRanges(); imgSel.addRange(imgR);
+            // A parent offset after a block image can still insert before
+            // it in Chromium. Use the same text edge as paste and replay.
+            const after = MF.editContent.besidePoint(liveImg,false);
+            global.getSelection().collapse(after.node,after.offset);
             this.updateContext();
           }
         }
@@ -660,8 +670,7 @@
     if (this.ui.getSettings().clickMode === 'single') {
       if (idx === this.editing) return;
       var range = specialRange;
-      if (!range && document.caretRangeFromPoint) range = document.caretRangeFromPoint(e.clientX, e.clientY);
-      if (!range) range = this.currentRange();
+      range ||= this.caretRangeAtPoint(e.clientX,e.clientY) || this.currentRange();
       this.enter(idx, { range: range });
     }
     var sel = global.getSelection();

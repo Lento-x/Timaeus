@@ -198,13 +198,13 @@
     return true;
   };
 
-  Editor.prototype.closeSelectionEditor = function () {
+  Editor.prototype.closeSelectionEditor = function (pointedIndex) {
     // A clean draft may still own unconfirmed IME text. Let the platform
     // finish the composition before blur or a click switches paragraphs.
     if (this.composing) return false;
     var el = this.viewport.getMountedElement(this.editing);
     var view = this.rich && el && el.querySelector('.mf-view');
-    if (!view || this.changed) return this.commit(false);
+    if (!view || this.changed) return this.commit(false,pointedIndex);
     this.exitRichInPlace(el, view);
     return true;
   };
@@ -296,7 +296,7 @@
   };
 
   Editor.prototype.beginCrossBlockDrag = function (origin) {
-    if (!this.closeSelectionEditor()) return false;
+    if (!this.closeSelectionEditor(origin.idx)) return false;
     origin.idx = this.resolveBlockIdx(origin.anchorDocPoint);
     return true;
   };
@@ -364,6 +364,7 @@
   Editor.prototype.updateDragSelection = function (x, y) {
     var origin = this._dragOrigin;
     if (!this._shiftSelecting && !origin) return false;
+    if (origin?.manual && this.dragged && this.editing >= 0 && !this.beginCrossBlockDrag(origin)) return false;
     var focus = this.resolveDocPoint(x, y);
     if (!focus) return false;
     if (this._shiftSelecting && this._docSel) {
@@ -374,7 +375,7 @@
         origin.crossed = true;
         this.dragged = true;
       }
-      if (!origin.crossed && !(origin.fromLink && this.dragged)) return false;
+      if (!origin.crossed && !(origin.manual && this.dragged)) return false;
       this._docSel = { anchor: origin.anchorDocPoint, focus: focus };
       this._selAnchor = origin.anchorDocPoint;
     }

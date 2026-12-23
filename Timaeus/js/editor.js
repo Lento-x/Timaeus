@@ -89,7 +89,7 @@
     var targetId = this.doc.getBlock(idx) ? this.doc.getBlock(idx).id : null;
     var currentEl = this.viewport.getMountedElement(this.editing);
     var focused = document.activeElement;
-    if (!this.commit(false)) {
+    if (!this.commit(false,opts.range ? idx : undefined)) {
       var draft = currentEl && (currentEl.contains(focused) ? focused :
         (this.rich ? currentEl.querySelector('.mf-view') : this.rawHistoryInput(currentEl)));
       if (draft) draft.focus({ preventScroll: true });
@@ -160,16 +160,8 @@
         this.autoGrow(ta);
         try {
           if (opts.focus !== false) ta.focus({ preventScroll: true });
-          var caret = opts.caretOffset != null ? opts.caretOffset : (opts.atStart ? 0 : ta.value.length);
-          if (opts.caretOffset == null && !opts.atStart && range && b.type === 'html') {
-            var htmlPre = el.querySelector('.mf-html-source-code');
-            if (htmlPre && htmlPre.contains(range.startContainer)) {
-              var preR = document.createRange();
-              preR.selectNodeContents(htmlPre);
-              preR.setEnd(range.startContainer, range.startOffset);
-              caret = Math.max(0, Math.min(ta.value.length, preR.toString().length));
-            }
-          }
+          const offset = b.type === 'html' ? this.previewOffset(el.querySelector('.mf-html-source-code'),range) : null;
+          const caret = opts.caretOffset ?? (opts.atStart ? 0 : offset ?? ta.value.length);
           ta.setSelectionRange(caret, caret);
         } catch (e2) { if (opts.focus !== false) ta.focus(); }
       }

@@ -321,10 +321,24 @@
     this.scheduleFloatingTableTools();
   };
 
-  function focusWidget(area,opts) {
+  // The preview and field use LF even for a CRLF file. Count the text
+  // across highlight spans, including any indent hidden by the fence.
+  Editor.prototype.previewOffset = function (pre,range,code) {
+    if (!pre || !range || !pre.contains(range.startContainer)) return;
+    const prefix = document.createRange();
+    prefix.selectNodeContents(pre);
+    prefix.setEnd(range.startContainer,range.startOffset);
+    const text = prefix.toString();
+    if (!code?.indent) return text.length;
+    const width = MF.indentOf(code.indent);
+    const lines = code.body.split('\n',text.split('\n').length);
+    return lines.reduce((n,line) => n + line.length - MF.dedent(line,width).length,text.length);
+  };
+
+  function focusWidget(area,opts,offset) {
     if (opts?.focus === false) return;
     area.focus({preventScroll:true});
-    const pos = opts?.atStart ? 0 : area.value.length;
+    const pos = opts?.atStart ? 0 : offset ?? area.value.length;
     area.setSelectionRange(pos,pos);
   }
 
@@ -443,7 +457,8 @@
     area.value = parsed.body;
     this.refreshCodeMirror(box);
     if (isMermaid) this.describeDiagram(el);
-    focusWidget(area,opts);
+    const offset = opts?.range && this.previewOffset(el.querySelector('.mf-view .mf-pre'),opts.range,parsed);
+    focusWidget(area,opts,offset);
   };
 
   Editor.prototype.refreshCodeMirror = function (box) {

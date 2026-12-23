@@ -164,11 +164,15 @@
     });
   }
 
-  Editor.prototype.commit = function (cancel) {
+  Editor.prototype.commit = function (cancel,pointedIndex) {
     if (this.editing < 0) return true;
     const target = (cancel || !this.composing) && this.editTarget();
     if (!target) return false;
     const {idx,b,view,ta} = target, version = this.editVersion();
+    // A widget above the pointer can collapse on commit. Follow the
+    // clicked block by identity even if the edit changed the block count.
+    const pin = !this.rich && pointedIndex > idx && this.doc.getBlock(pointedIndex);
+    const y = pin && this.viewport.blockY(pointedIndex);
     let edit, applied;
     try {
       edit = this.readEdit(idx,b,view,ta,cancel,false);
@@ -184,6 +188,10 @@
       return false;
     }
     release(this,target,applied,edit,cancel);
+    if (pin) {
+      const next = this.doc.indexOfId(pin.id);
+      if (next >= 0) this.viewport.scrollBy(this.viewport.blockY(next)-y);
+    }
     return true;
   };
 

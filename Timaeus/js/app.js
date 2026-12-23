@@ -172,6 +172,7 @@
         getScroller: function () { return d.scroller; },
         scrollBy: function (deltaY) { return self.virt.scrollBy(deltaY); },
         getScrollTop: function () { return self.virt.getScrollTop(); },
+        blockY: idx => self.virt.topOf(idx) - self.virt.getScrollTop(),
         getContent: function () { return d.content; },
         getMountedElement: function (idx) { return self.virt.getMountedElement(idx); },
         forEachMounted: function (fn) { self.virt.forEachMounted(fn); },

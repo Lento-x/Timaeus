@@ -475,7 +475,13 @@ async function runSmoke() {
     console.log('Background smoke with Chromium focus emulation');
   }
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="切换前保存更改？")return Promise.resolve("discard");return original(opts);};})()');
+  const pointCases = () => require('./pointed-edit')({run,rec,wait,sendMouseClick,sendMouseDrag,sendChars,sendKey});
+  if (process.env.TIMAEUS_SMOKE_POINT === '1') {
+    await pointCases();
+    return finishSmoke();
+  }
   async function articleCases() {
+    await pointCases();
     await require('./command-syntax')({run,rec,sendKey,sendChars,wait,win});
     await require('./formula-safety')({run,rec,sendKey,sendChars,wait,win,dir:SHOTS});
     await require('./formula-history')({run,rec,sendKey,sendChars});
