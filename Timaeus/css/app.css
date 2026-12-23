@@ -23,6 +23,7 @@
   --focus-ring:0 0 0 2.5px color-mix(in srgb,var(--accent) 24%,transparent);
   --ui-muted:color-mix(in srgb,var(--muted) 62%,var(--fg));
   --ui-accent:color-mix(in srgb,var(--accent) 68%,var(--fg));
+  --ui-selected:var(--accent-soft);
   --link-ink:var(--accent);
 }
 /* Swatches establish their own paper colors, even under an imported theme. */
@@ -97,8 +98,15 @@ body{font-family:var(--ui-font);color:var(--fg);background-color:var(--bg);backg
 /* Interface contrast is independent of the author's prose colour. */
 html[data-theme="pastel"]{--ui-muted:color-mix(in srgb,var(--muted) 46%,var(--fg))}
 html:is([data-theme="pastel"],[data-theme="sepia"],[data-theme="paper"]){--link-ink:var(--ui-accent)}
-:where(#toolbar,#ctx-menu,#outline,#findbar,#statusbar,#stats-popover,#source-pane,#settings,#help-modal,#theme-menu,#welcome,.app-modal){
-  --muted:var(--ui-muted);--accent:var(--ui-accent)
+/* Imported hover colours can obscure the selected command. Use the
+   theme's ink and paper together, leaving the Markdown palette intact. */
+html[data-theme="typora"]{
+  --ui-muted:color-mix(in srgb,var(--fg) 78%,var(--bg));
+  --ui-accent:color-mix(in srgb,var(--accent) 60%,var(--fg));
+  --ui-selected:color-mix(in srgb,var(--ui-accent) 10%,var(--bg))
+}
+:where(#toolbar,#ctx-menu,#outline,#findbar,#statusbar,#stats-popover,#source-pane,#settings,#help-modal,#theme-menu,#welcome,#table-tools-float,#float-bar,.app-modal){
+  --muted:var(--ui-muted);--accent:var(--ui-accent);--accent-soft:var(--ui-selected)
 }
 ::selection{background:var(--sel)}
 .hidden{display:none !important}
@@ -1244,7 +1252,14 @@ body:not(.source-mode) #st-position,body.source-mode #statusbar #st-scroll{displ
 }
 @media(forced-colors:active){
   :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible,#source-pane .CodeMirror-focused{outline:2px solid Highlight!important;outline-offset:-2px}
-  #statusbar button.active,#toolbar button.active,.ol-item.active,.theme-option.active{border:1px solid Highlight}
+  .ic{color:inherit!important;forced-color-adjust:preserve-parent-color}
+  .tb:is(:disabled,[aria-disabled=true]),.mf-tbl-btn[aria-disabled=true]{opacity:1;color:GrayText}
+  button:is(.active,.menu-open,[aria-current=page],[aria-checked=true],[aria-pressed=true],[aria-selected=true]){
+    forced-color-adjust:none;color:HighlightText!important;background:Highlight!important;border-color:Highlight!important;
+    &:focus-visible{outline-color:HighlightText!important}
+    kbd,small{color:inherit}
+  }
+  .theme-swatch{forced-color-adjust:none}
   ::highlight(mf-find-active){background-color:Highlight!important;color:HighlightText!important}
   .mf-find-el-active{outline-color:Highlight}
   #find-guide{position:absolute;pointer-events:none;user-select:none;height:4px;border:2px solid Highlight;border-top:0;z-index:2}

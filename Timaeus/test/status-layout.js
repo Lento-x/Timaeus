@@ -43,7 +43,7 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
       return +Math.max(bg/fg,fg/bg).toFixed(2);
     };
     const selectors=['#st-file','#st-chars','#st-save','#st-mode','#st-scroll','#st-btn-tb','#st-words',
-      '#btn-save','#btn-block-format','#write p','#write .mf-link','#write .mf-fnref a','#find-count'];
+      '#btn-save','#btn-block-format','#btn-find.active','#write p','#write .mf-link','#write .mf-fnref a','#find-count'];
     return Object.fromEntries(selectors.map(s=>[s,read(s)]).filter(([,value])=>value!==null));
   });
   const original=await call(()=>__app.settings.theme);
@@ -61,7 +61,20 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
     }
     rec('nine themes keep status, controls and prose links legible',
       Object.values(readings).every(row=>Object.keys(row).length>=9&&Object.values(row).every(n=>n>=4.5)),readings);
-    await call(()=>{__app.closeFind();__app.setTheme('light')});
+    // Imported hover colours can be fine for pointing but too close to
+    // the ink of a selected command. Simulate such a theme on any machine.
+    await call(()=>{
+      const a=__app;
+      a.typoraThemes['test-contrast']=MF.Typora.compile(
+        ':root{--bg-color:#363b40;--text-color:#e8f2fb;--primary-color:#6ebfdc;--item-hover-bg-color:#70717d;}');
+      a.applyTheme('typora:test-contrast');
+    });
+    await wait(220);
+    const imported=await colors();
+    rec('imported hover colours and missing secondary ink keep toolbar and status legible',
+      imported['#btn-find.active']>=4.5&&imported['#st-btn-tb']>=4.5&&imported['#st-save']>=4.5&&
+      imported['#find-count']>=4.5,imported);
+    await call(()=>{delete __app.typoraThemes['test-contrast'];__app.closeFind();__app.setTheme('light')});
     await setup(740,630,1.5);
     const warning='磁盘上的原件已被修改，自动保存暂停。请比较两份稿件或另存副本。';
     await call(warning=>{
@@ -123,12 +136,15 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
       await sendKey('Down');await wait(120);
       const supported=await call(()=>{
         const el=document.activeElement,c=getComputedStyle(el);
-        return {forced:matchMedia('(forced-colors:active)').matches,outline:c.outlineStyle,focus:el.closest('.dropdown')?.id,
+        const button=document.getElementById('btn-block-format'),selected=getComputedStyle(button);
+        const marked=selected.backgroundColor!==getComputedStyle(document.getElementById('btn-insert')).backgroundColor&&
+          selected.color===getComputedStyle(button.querySelector('.caret')).color;
+        return {forced:matchMedia('(forced-colors:active)').matches,marked,outline:c.outlineStyle,focus:el.closest('.dropdown')?.id,
           duration:c.transitionDuration,visible:el.getBoundingClientRect().bottom<=innerHeight};
       });
       await shot('status-contrast');await sendKey('Escape');
       rec('forced colours and reduced motion preserve visible menu focus and Escape',
-        supported.forced&&supported.visible&&supported.outline!=='none'&&supported.focus==='block-menu'&&supported.duration==='0s'&&
+        supported.forced&&supported.marked&&supported.visible&&supported.outline!=='none'&&supported.focus==='block-menu'&&supported.duration==='0s'&&
         await call(()=>document.activeElement.id==='btn-block-format'),supported);
     } finally {await emulate([]);disconnect()}
     rec('inspecting status, changing theme and high zoom never alter source bytes',
