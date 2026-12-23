@@ -25,7 +25,13 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
     const page=r(a.dom.scroller),bar=r(b),wrap=r(t);
     const visible=el=>!!el.offsetWidth&&getComputedStyle(el).visibility==='visible';
     const outside=[...a.dom.content.querySelectorAll('p')].find(p=>p.textContent.includes('倒影'));
+    const above=[...a.dom.content.querySelectorAll('.mf-h,.mf-p')].filter(p=>p.compareDocumentPosition(t)&Node.DOCUMENT_POSITION_FOLLOWING).at(-1);
+    const text=document.createRange();
+    if(above)text.selectNodeContents(above);
+    const actions=[...b.querySelectorAll('[data-tbl-act]')];
+    const hit=actions.every(el=>r(el).width>=24&&r(el).height>=24&&r(el).left>=bar.left&&r(el).right<=bar.right);
     return {cell:center(cell),toggle:center(button),outside:outside&&center(outside),top:wrap.top,
+      hit:actions.length===9&&hit,barHeight:bar.height,previous:above ? text.getBoundingClientRect().bottom-bar.top : 0,
       height:wrap.height,scroll:a.dom.scroller.scrollTop,inBody:!!a.dom.content.querySelector('.mf-table-tools'),
       visible:visible(b),fold:visible(button)&&!visible(b),above:bar.bottom<=wrap.top+1,
       within:bar.top>=page.top-1&&bar.bottom<=page.bottom+1&&bar.left>=page.left-1&&bar.right<=page.right+1,
@@ -63,6 +69,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
   try {
     for (const [name,w,h,z,text] of [
       ['paragraph',1170,738,1,'## 北岸\n\n'+body],
+      ['heading',1024,665,1,'### 西桥\n'+table+'\n\n倒影。'],
       ['quotation',1010,668,1,quote],
       ['list inside quote',1050,700,1.25,'> - 随水\n>\n>   '+table.replaceAll('\n','\n>   ')+'\n>\n>   倒影。'],
       ['narrow',740,690,1.5,body],
@@ -89,12 +96,46 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
         stable(frame.scroll,start.scroll)&&frame.cell.every((v,i)=>stable(v,start.cell[i]))&&!frame.inBody&&frame.clean);
       rec('table open, fold, reopen and exit keep the cell and manuscript still in '+name,
         stays&&motion.frames>1&&motion.max<.6&&!start.visible&&!end.visible&&!end.fold&&active.active&&folded.active&&again.active&&
-        active.visible&&active.within&&active.clear&&(name==='top'||active.above)&&
+        active.visible&&active.within&&active.clear&&active.hit&&active.above&&active.barHeight<30&&active.previous<4&&
         folded.fold&&folded.toggle.every((v,i)=>stable(v,active.toggle[i]))&&again.visible&&
         await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()))===raw,{motion,start,active,folded,again,end});
     }
 
     await resize(1180,760);
+    const sheet=['水位','---',...Array(18).fill('西桥')].map(t=>'| '+(t+' | ').repeat(13)).join('\n');
+    await open(sheet);
+    const widths=await call(()=>{
+      const e=__app.editor;
+      e.enter(0);
+      const t=e.activeView().querySelector('table'),wrap=t.closest('.mf-table-wrap');
+      const b=document.getElementById('table-tools-float'),s=getSelection();
+      s.setBaseAndExtent(t.rows[12].cells[12].firstChild,1,t.rows[7].cells[10].firstChild,0);
+      let height=Infinity;
+      const steps=[],faults=[];
+      for (let w=352;w<=740;w+=4) {
+        wrap.style.width=w+'px';
+        e.updateFloatingTableTools();
+        if (b.offsetHeight!==height) steps.push([w,b.offsetHeight]);
+        if (!b.offsetHeight||b.offsetHeight>height||b.scrollWidth>b.clientWidth+1||
+            !b.innerText.includes('8–13')||!b.innerText.includes('11–13')) faults.push(w);
+        height=b.offsetHeight;
+      }
+      wrap.style.removeProperty('width');
+      return {faults,steps,reverse:s.anchorNode===t.rows[12].cells[12].firstChild};
+    });
+    rec('growing the overlay preserves multi-digit deletion ranges and never adds a row',
+      widths.reverse&&!widths.faults.length&&widths.steps.length>1&&widths.steps.at(-1)[1]<30,widths);
+
+    await open(table+'\n\n'+'沿岸记事。\n\n'.repeat(60));
+    const start=await box();
+    await click(start.cell);
+    await click((await box()).toggle);
+    const scroll=y=>call(y=>{__app.dom.scroller.scrollTop=y;},y);
+    await scroll(400);await wait(120);const away=await box();
+    await scroll(0);await wait(120);const back=await box();
+    rec('scrolling away and back keeps the current table folded',
+      !away.visible&&!away.fold&&back.fold&&back.active&&back.clean,{away,back});
+
     await open(table);
     await call(()=>{
       const e=__app.editor;e.enter(0);

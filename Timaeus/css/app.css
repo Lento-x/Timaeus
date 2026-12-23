@@ -468,6 +468,11 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 
 /* ---------- Tables and the shared overlay ---------- */
 .mf-table-wrap{position:relative;overflow-x:auto;margin:.75em 0 .9em;border:var(--border-w) var(--border-style) var(--border);border-radius:var(--radius)}
+/* In a quote or list the two vertical margins collapse. Match the gap
+   between separate blocks, in reading and editing alike. */
+:is(.mf-p,.mf-h)+.mf-table-wrap{margin-top:1.45em}
+.mf-block-heading+.mf-block-table .mf-table-wrap,
+.mf-block-heading+.mf-block-blank+.mf-block-table .mf-table-wrap{margin-top:1.35em}
 .mf-table{border-collapse:collapse;width:100%;font-size:.95em}
 .mf-table th,.mf-table td{border:var(--table-border-w) var(--border-style) var(--border);padding:8px 13px;vertical-align:top;min-width:calc(4em + 28px);height:calc(1lh + 16px + var(--table-border-w))}
 .mf-table thead tr{background:var(--table-head-bg,color-mix(in srgb,var(--fg) 7.5%,transparent))}
@@ -499,6 +504,15 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-tbl-add{container:add / inline-size;flex:1 0 118px;min-width:118px;max-width:230px}
 .mf-tbl-align span{display:none}
 @container add (width < 230px){.mf-tbl-add span{display:none}}
+.mf-table-tools.compact{
+  container-type:inline-size;column-gap:4px;padding-inline:3px 25px;
+  .mf-tbl-tools{gap:2px 3px}
+  .mf-tbl-tools>div{gap:0}
+  .mf-tbl-tools .mf-tbl-label{padding-inline:1px;gap:6px}
+  .mf-tbl-add{flex:none;min-width:0;container-type:normal}
+  .mf-tbl-add span{display:none}
+  .mf-tbl-btn{padding-inline:2px;min-width:clamp(24px,7.5cqi,30px)}
+}
 .mf-table-tools.at-bottom{anchor-name:--table-tools}
 #editor-wrap:has(#table-tools-float.at-bottom:not(.hidden) .mf-tbl-toggle[aria-expanded=true]) + #toast{bottom:calc(anchor(--table-tools top,44px) + 8px)}
 .mf-tbl-toggle{position:absolute;right:0;top:0;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ui-muted);cursor:pointer}

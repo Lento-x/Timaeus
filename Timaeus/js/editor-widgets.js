@@ -81,13 +81,34 @@
       whole:firstCol === 0 && lastCol === cols-1, headerOnly:rows === 1 && !b};
   }
 
-  function showTableTarget(bar,area) {
+  // A fixed breakpoint can add a second row as a window grows: the
+  // width needed depends on the actual coordinates and deletion ranges.
+  // Remeasure only when the captions or available width change.
+  function fitTableLabels(bar,width,labels) {
+    const display = form => {
+      for (const item of labels) if (item.el.textContent !== item[form]) item.el.textContent = item[form];
+    };
+    if (width == null) return display('full'); // context menu
+    const form = bar.classList.contains('compact') ? 'short' : 'full';
+    if (bar.style.width === width+'px' && labels.every(item => item.el.textContent === item[form])) return;
+    bar.style.width = width+'px';
+    bar.classList.remove('compact');
+    display('full');
+    if (bar.clientHeight > bar.querySelector('button').offsetHeight) {
+      bar.classList.add('compact');
+      display('short');
+    }
+  }
+
+  function showTableTarget(bar,area,width) {
     if (!bar || !area) return;
     const {header,cell,cols,rows,rIdx,cIdx,firstRow,lastRow,firstCol,lastCol,whole,headerOnly} = area;
-    const label = (el,text) => { if (el && el.textContent !== text) el.textContent = text; };
+    const labels = [];
+    const label = (el,full,short = full) => { if (el) labels.push({el,full,short}); };
     const span = (a,b) => a === b ? a+1 : (a+1)+'–'+(b+1);
-    label(bar.querySelector('.mf-tbl-dim'),rows+' × '+cols);
-    label(bar.querySelector('.mf-tbl-pos'),(rIdx ? '第 '+(rIdx+1)+' 行' : '表头')+' · 第 '+(cIdx+1)+' 列');
+    label(bar.querySelector('.mf-tbl-dim'),rows+' × '+cols,rows+'×'+cols);
+    label(bar.querySelector('.mf-tbl-pos'),(rIdx ? '第 '+(rIdx+1)+' 行' : '表头')+' · 第 '+(cIdx+1)+' 列',
+      (rIdx ? '行'+(rIdx+1) : '表头')+'·列'+(cIdx+1));
     const align = cell.style.textAlign || header.cells[cIdx]?.style.textAlign;
     for (const button of bar.querySelectorAll('[data-tbl-act],[data-ctx-tbl]')) {
       const act = button.dataset.tblAct || button.dataset.ctxTbl;
@@ -99,16 +120,20 @@
         const row = act === 'rowDel', allRows = !headerOnly && !firstRow && lastRow === rows-1;
         const what = row ? '第 '+span(firstRow,lastRow)+' 行' : whole ? '整表' : '第 '+span(firstCol,lastCol)+' 列';
         const text = row && allRows ? '清空各行' : (button.dataset.ctxTbl ? '删除' : '删')+what;
-        label(button.querySelector('span'),text);
+        // A single cell already has coordinates next to the buttons.
+        // Never abbreviate a range, a whole table or a clearing action.
+        const brief = firstRow === lastRow && firstCol === lastCol && !(row ? allRows : whole);
+        label(button.querySelector('span'),text,brief ? (row ? '删行' : '删列') : text);
         // selectionchange can arrive after click. Always recheck the live
         // range in handleTableAction rather than dropping the event.
         const disabled = row && headerOnly;
         if (button.ariaDisabled !== String(disabled)) button.ariaDisabled = String(disabled);
         const title = disabled ? '仅有表头，可选中文字后清空，或删除整表' :
           row && !firstRow && !allRows ? text+'，下一行将成为表头' : text;
-        if (button.title !== title) button.title = title;
+        if (button.title !== title) button.title = button.ariaLabel = title;
       }
     }
+    fitTableLabels(bar,width,labels);
   }
 
   Editor.prototype.syncTableMenu = function (menu,tbl,cell) {
@@ -137,7 +162,7 @@
   function tableToolPosition(rect, page, height, area) {
     const top = page.top+3, bottom = page.bottom-height-3;
     if (bottom < top) return null;
-    if (rect.top-height >= top) return {y:rect.top-height};
+    if (rect.top-height >= page.top) return {y:rect.top-height};
     if (rect.bottom <= bottom) return {y:rect.bottom,below:true};
     const rows = area.cell.closest('table').rows;
     const above = rows[area.firstRow].getBoundingClientRect().top >= top+height+2;
@@ -159,26 +184,25 @@
       return this.hideFloatingTableTools();
     }
     this._activeCell = cell;
+    if (this._foldedTable !== table) this._foldedTable = null;
     const page = this.viewport.getScroller().getBoundingClientRect();
     const rect = wrap.getBoundingClientRect();
-    if (rect.bottom <= page.top || rect.top >= page.bottom) return this.hideFloatingTableTools();
+    if (rect.bottom <= page.top || rect.top >= page.bottom) return bar.classList.add('hidden');
     const area = tableTarget(table,cell);
     if (!area) return this.hideFloatingTableTools();
 
-    if (this._foldedTable !== table) this._foldedTable = null;
     const folded = !!this._foldedTable, toggle = bar.querySelector('.mf-tbl-toggle');
     if (toggle.ariaExpanded !== String(!folded)) {
       toggle.ariaExpanded = String(!folded);
       toggle.ariaLabel = toggle.title = folded ? '展开表格工具' : '暂时收起表格工具';
     }
-    showTableTarget(bar,area);
     const frame = bar.parentElement.getBoundingClientRect();
-    const width = Math.min(Math.max(rect.width,292),page.width-24);
-    const left = Math.max(page.left+8,Math.min(rect.left,page.right-16-width));
-    bar.style.width = width+'px';
+    const width = Math.floor(Math.min(Math.max(rect.width,352),page.width-22));
+    const left = Math.max(page.left+8,Math.min(rect.left,page.right-14-width));
     bar.classList.remove('hidden');
+    showTableTarget(bar,area,width);
     const pos = tableToolPosition(rect,page,bar.offsetHeight,area);
-    if (!pos) return this.hideFloatingTableTools();
+    if (!pos) return bar.classList.add('hidden');
     bar.classList.toggle('at-bottom',!!pos.below);
     bar.style.left = (left-frame.left)+'px';
     bar.style.top = (pos.y-frame.top)+'px';
