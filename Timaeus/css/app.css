@@ -142,50 +142,54 @@ button:disabled{cursor:default}
 #btn-block-format{width:114px}
 #btn-insert{width:84px}
 #btn-theme{width:108px}
-#btn-tools{display:none;width:60px}
+#btn-tools{width:60px}
 @media(width>=1280px){#toolbar{column-gap:4px}}
 @media(width<1150px){
   #toolbar{column-gap:1px}
   .tb-sep{margin-inline:2px}
 }
-/* Display:contents keeps each popup independent of the button's row. The
-   divider forces a break without moving any controls on the first line. */
-@media(width<1100px){
-  #btn-tools{display:inline-flex}
-  #toolbar:has(#btn-tools[aria-expanded=true]){
-    --extra:inline-flex;
-    &::after{content:"";order:1;flex:0 0 100%;height:1px;margin:5px 0;background:var(--border)}
+/* The compact preference uses the same extra row as a small window. The
+   divider forces a line break without moving any first-row controls. */
+#toolbar:has(#btn-tools[aria-expanded=true]){
+  --extra:inline-flex;
+  &::after{content:"";order:1;flex:0 0 100%;height:1px;margin:5px 0;background:var(--border)}
+}
+#toolbar{
+  & :where(.tb-blocks>.tb,.tb-inline :is([data-act=underline],[data-act=strike],[data-act=mark],[data-act=mathinline])),
+  &.compact .tb:is([data-act=new],#btn-export,#btn-replace,[data-act=code]){
+    display:var(--extra,none);order:2
   }
-  #toolbar{
-    & .tb-blocks>.tb,& .tb-inline :is([data-act=underline],[data-act=strike],[data-act=mark],[data-act=mathinline]){
-      display:var(--extra,none);order:2
+  @media(width>=1100px){
+    &:not(.compact) {
+      & .tb{display:inline-flex;order:0}
+      & #btn-tools,&::after{display:none}
     }
-    @media(width<970px){
-      & [data-act=new],& #btn-export{display:var(--extra,none);order:2}
-    }
-    @media(width<900px){
-      & .tb-history>.tb{display:var(--extra,none);order:2}
-      & .tb-file+.tb-sep,& #btn-theme :is(.tb-label,.caret){display:none}
-      & #btn-theme{width:32px;padding:0}
-    }
-    @media(width<760px){
-      padding-inline:8px;
-      & .tb-sep{display:none}
-      & .tb-inline [data-act=code]{display:var(--extra,none);order:2}
-    }
-    @media(width<690px){
-      & #btn-replace,& .tb-inline :is([data-act=link],[data-act=footnote]){display:var(--extra,none);order:2}
-    }
-    @media(width<590px){
-      & .tb-inline>.tb,& #btn-settings{display:var(--extra,none);order:2}
-    }
-    @media(width<350px){
-      & #btn-theme{display:var(--extra,none);order:2}
-    }
-    @media(width<490px){
-      & .tb-menu :is(.tb-label,.caret){display:none}
-      & :is(#btn-block-format,#btn-insert){width:32px;padding:0}
-    }
+  }
+  @media(width<970px){
+    & [data-act=new],& #btn-export{display:var(--extra,none);order:2}
+  }
+  @media(width<900px){
+    & .tb-history>.tb{display:var(--extra,none);order:2}
+    & .tb-file+.tb-sep,& #btn-theme :is(.tb-label,.caret){display:none}
+    & #btn-theme{width:32px;padding:0}
+  }
+  @media(width<760px){
+    padding-inline:8px;
+    & .tb-sep{display:none}
+    & .tb-inline [data-act=code]{display:var(--extra,none);order:2}
+  }
+  @media(width<690px){
+    & #btn-replace,& .tb-inline :is([data-act=link],[data-act=footnote]){display:var(--extra,none);order:2}
+  }
+  @media(width<590px){
+    & .tb-inline>.tb,& #btn-settings{display:var(--extra,none);order:2}
+  }
+  @media(width<350px){
+    & #btn-theme{display:var(--extra,none);order:2}
+  }
+  @media(width<490px){
+    & .tb-menu :is(.tb-label,.caret){display:none}
+    & :is(#btn-block-format,#btn-insert){width:32px;padding:0}
   }
 }
 .menu-anchor{position:relative;display:flex}
@@ -765,7 +769,7 @@ html[data-theme="terminal"] ::highlight(mf-find-active){background-color:#fbbf24
 .settings-choice input{flex:none;margin:0;accent-color:var(--accent);cursor:pointer}
 .settings-choice strong{display:block;font-size:12px;font-weight:650}
 .settings-body small{display:block;margin-top:3px;color:var(--muted);font-size:12px;line-height:1.55}
-.settings-ranges{display:grid;gap:15px;margin-bottom:16px}
+.settings-ranges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin-bottom:16px}
 .setting-row{padding:10px 12px 12px;border:var(--ui-border);border-radius:9px;background:color-mix(in srgb,var(--panel) 48%,var(--bg));font-size:12.5px}
 .setting-label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .setting-label output{padding:2px 7px;border-radius:5px;background:var(--accent-soft);color:var(--accent);font-size:11px;text-align:center;font-variant-numeric:tabular-nums}

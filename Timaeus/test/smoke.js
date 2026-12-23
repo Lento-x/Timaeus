@@ -1500,11 +1500,12 @@ async function runSmoke() {
       range('set-width', '1400');
       byId('set-focus').click();
       byId('set-typewriter').click();
+      byId('set-compact-toolbar').click();
       byId('set-toolbar').click();
       select('markdown');
       byId('set-html').click();
       const changed = app.settings.autoSave && app.settings.clickMode === 'double' &&
-        !app.settings.showToolbar && byId('set-sanitize').disabled &&
+        !app.settings.showToolbar && app.settings.compactToolbar && byId('set-sanitize').disabled &&
         byId('fs-val').textContent === '32px' && byId('lw-val').textContent === '1400px';
       const resetButton = layer.querySelector('[data-act="settingsReset"]');
       resetButton.focus();
@@ -1512,12 +1513,13 @@ async function runSmoke() {
       const stored = JSON.parse(localStorage.getItem('markflow.settings'));
       const css = getComputedStyle(document.documentElement);
       const restored = radio('single').checked && !byId('set-autosave').checked && !byId('set-focus').checked &&
-        !byId('set-typewriter').checked && byId('set-toolbar').checked && !app.dom.toolbar.classList.contains('hidden') &&
+        !byId('set-typewriter').checked && byId('set-toolbar').checked && !byId('set-compact-toolbar').checked &&
+        !app.dom.toolbar.matches('.hidden,.compact') &&
         byId('set-html').checked && byId('set-sanitize').checked && !byId('set-sanitize').disabled &&
         layer.querySelector('[data-act="extAll"]').classList.contains('active') &&
         css.getPropertyValue('--font-size').trim() === '16px' && css.getPropertyValue('--line-width').trim() === '740px' &&
         byId('fs-val').textContent === '16px' && byId('lw-val').textContent === '740px';
-      const persisted = stored.clickMode === 'single' && !stored.autoSave && stored.showToolbar && stored.html &&
+      const persisted = stored.clickMode === 'single' && !stored.autoSave && stored.showToolbar && !stored.compactToolbar && stored.html &&
         stored.fontSize === 16 && stored.lineWidth === 740;
       const pageAndFocus = app.isSettingsOpen() && byId('settings-tab-markdown').getAttribute('aria-selected') === 'true' &&
         document.activeElement === resetButton;

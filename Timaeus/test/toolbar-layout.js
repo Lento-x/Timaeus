@@ -79,6 +79,23 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
       indicator.labels&&indicator.same&&indicator.initial==='#i-fold'&&indicator.closed==='#i-unfold'&&
       indicator.reopened===indicator.initial,indicator);
     await call(raw=>__app.openText(raw,'江畔.md',null),raw);
+    await resize(1240,800);
+    await click('#btn-settings');
+    await click('#settings-tab-reading');
+    await click('#set-compact-toolbar');
+    await sendKey('Escape');
+    const saved=await call(async()=>await __app.flushSettings()&&PF.loadSettingsSync().compactToolbar);
+    await click('#st-btn-tb');
+    await click('#st-btn-tb');
+    const compact=await measure();
+    if(compact.toggle)await click('#btn-tools');
+    const all=await measure();
+    if(compact.toggle)await click('#btn-tools');
+    rec('compact preference persists with history, writing and view shortcuts on the first row',
+      saved&&compact.toggle&&compact.pinned&&compact.visible<compact.total&&all.visible===all.total&&
+      ['btn-undo','btn-redo','bold','italic','link','footnote','btn-theme'].every(id=>compact.positions[id])&&
+      await call(raw=>!__app.dirty&&__app.doc.serialize()===raw,raw),{saved,visible:compact.visible,total:all.total});
+    await call(()=>document.getElementById('set-compact-toolbar').click());
     for(const dims of [[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5]]) {
       await resize(...dims);
       const {positions,...initial}=await measure();
@@ -185,6 +202,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     await call(async()=>{
       const a=__app,more=document.getElementById('btn-tools');
       a.closeMenus();
+      if(a.settings.compactToolbar)document.getElementById('set-compact-toolbar').click();
       if(more?.ariaExpanded==='true')more.click();
       if(!a.settings.showToolbar)a.toggleToolbar();
       await a.openText('','未命名.md',null);

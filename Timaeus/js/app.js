@@ -11,7 +11,8 @@
 
   var DEFAULTS = {
     fontSize: 16, lineWidth: 740, clickMode: 'single',
-    recovery: false, autoSave: false, hideRecent: false, smartPasteSpaces: true, focusMode: false, typewriter: false, showToolbar: true,
+    recovery: false, autoSave: false, hideRecent: false, smartPasteSpaces: true,
+    focusMode: false, typewriter: false, showToolbar: true, compactToolbar: false,
     tables: true, tasks: true, strike: true, autolink: true,
     mark: true, footnotes: true, math: true, frontmatter: true, html: true, sanitize: true,
     theme: 'light'

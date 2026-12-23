@@ -1287,7 +1287,10 @@
     if (this.sourcePane?.active) this.sourcePane.layout();
     document.body.classList.toggle('focus-mode', !!this.settings.focusMode);
     document.body.classList.toggle('typewriter-mode', !!this.settings.typewriter);
-    if (this.dom.toolbar) this.dom.toolbar.classList.toggle('hidden', this.settings.showToolbar === false);
+    if (this.dom.toolbar) {
+      this.dom.toolbar.classList.toggle('hidden', this.settings.showToolbar === false);
+      this.dom.toolbar.classList.toggle('compact', this.settings.compactToolbar);
+    }
     if (this.openMenu) this.positionMenu();
   };
   App.prototype.syncSettingsUI = function () {
@@ -1301,7 +1304,8 @@
     if (byId('set-smart-paste-spaces')) byId('set-smart-paste-spaces').checked = s.smartPasteSpaces !== false;
     if (byId('set-focus')) byId('set-focus').checked = !!s.focusMode;
     if (byId('set-typewriter')) byId('set-typewriter').checked = !!s.typewriter;
-    if (byId('set-toolbar')) byId('set-toolbar').checked = s.showToolbar !== false;
+    byId('set-toolbar').checked = s.showToolbar !== false;
+    byId('set-compact-toolbar').checked = s.compactToolbar;
     ['tables', 'tasks', 'strike', 'autolink', 'mark', 'footnotes', 'math', 'frontmatter', 'html'].forEach(function (k) { byId('set-' + k).checked = s[k] !== false; });
     byId('set-sanitize').checked = s.sanitize !== false;
     byId('set-sanitize').disabled = s.html === false;
@@ -1394,6 +1398,11 @@
     byId('set-focus').addEventListener('change', function () { if (this.checked !== self.settings.focusMode) self.toggleFocusMode(); });
     byId('set-typewriter').addEventListener('change', function () { if (this.checked !== self.settings.typewriter) self.toggleTypewriter(); });
     byId('set-toolbar').addEventListener('change', function () { if (this.checked !== self.settings.showToolbar) self.toggleToolbar(); });
+    byId('set-compact-toolbar').addEventListener('change', function () {
+      self.settings.compactToolbar = this.checked;
+      self.applySettings();
+      self.saveSettings();
+    });
     ['tables', 'tasks', 'strike', 'autolink', 'mark', 'footnotes', 'math', 'frontmatter', 'html'].forEach(function (k) {
       byId('set-' + k).addEventListener('change', function () { self.setExtensions({ [k]: this.checked }); });
     });
