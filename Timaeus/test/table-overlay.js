@@ -66,16 +66,27 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
   const body='轻舟随水而去。\n\n'+table+'\n\n倒影又落回水里。';
   const quote='> '+body.replaceAll('\n','\n> ').replaceAll('> \n','>\n');
   const saved=await call(()=>!__app.dom.outline.classList.contains('hidden'));
+  const originalSize=await call(()=>__app.settings.fontSize);
+  const setSize=font=>call(font=>{
+    const a=__app;
+    if(a.settings.fontSize===font)return;
+    a.settings.fontSize=font;
+    a.applySettings();
+    a.virt.invalidateAll();
+  },font);
   try {
-    for (const [name,w,h,z,text] of [
+    for (const [name,w,h,z,text,font=originalSize] of [
       ['paragraph',1170,738,1,'## 北岸\n\n'+body],
       ['heading',1024,665,1,'### 西桥\n'+table+'\n\n倒影。'],
       ['quotation',1010,668,1,quote],
       ['list inside quote',1050,700,1.25,'> - 随水\n>\n>   '+table.replaceAll('\n','\n>   ')+'\n>\n>   倒影。'],
+      ['small print',1170,738,1,body,12],
+      ['small nested',1040,670,1.25,quote,13],
       ['narrow',740,690,1.5,body],
       ['top',740,560,2,table]
     ]){
       await resize(w,h,z);
+      await setSize(font);
       const raw=text.replaceAll('\n','\r\n')+'\r\n';
       await open(raw);
       const start=await box();
@@ -96,7 +107,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
         stable(frame.scroll,start.scroll)&&frame.cell.every((v,i)=>stable(v,start.cell[i]))&&!frame.inBody&&frame.clean);
       rec('table open, fold, reopen and exit keep the cell and manuscript still in '+name,
         stays&&motion.frames>1&&motion.max<.6&&!start.visible&&!end.visible&&!end.fold&&active.active&&folded.active&&again.active&&
-        active.visible&&active.within&&active.clear&&active.hit&&active.above&&active.barHeight<30&&active.previous<4&&
+        active.visible&&active.within&&active.clear&&active.hit&&active.above&&active.barHeight<30&&active.previous<1&&
         folded.fold&&folded.toggle.every((v,i)=>stable(v,active.toggle[i]))&&again.visible&&
         await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()))===raw,{motion,start,active,folded,again,end});
     }
@@ -246,6 +257,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
       const a=__app;a.editor.commit(false);
       if(saved===a.dom.outline.classList.contains('hidden'))a.toggleOutline();
     },saved);
+    await setSize(originalSize);
     await resize(...size,zoom);
   }
 };

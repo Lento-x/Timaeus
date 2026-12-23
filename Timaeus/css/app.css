@@ -475,12 +475,16 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-list .mf-list{margin:.22em 0 .12em}
 
 /* ---------- Tables and the shared overlay ---------- */
-.mf-table-wrap{position:relative;overflow-x:auto;margin:.75em 0 .9em;border:var(--border-w) var(--border-style) var(--border);border-radius:var(--radius)}
-/* In a quote or list the two vertical margins collapse. Match the gap
-   between separate blocks, in reading and editing alike. */
-:is(.mf-p,.mf-h)+.mf-table-wrap{margin-top:1.45em}
+/* Small type still needs a line of separation. A preceding paragraph
+   contributes .55em except inside containers, where margins collapse.
+   The gap never depends on focus or on how many rows the tools occupy. */
+.mf-table-wrap{
+  position:relative;overflow-x:auto;margin:max(.75em,26px - .55em) 0 .9em;
+  border:var(--border-w) var(--border-style) var(--border);border-radius:var(--radius)
+}
+:is(.mf-p,.mf-h)+.mf-table-wrap{margin-top:max(1.45em,26px)}
 .mf-block-heading+.mf-block-table .mf-table-wrap,
-.mf-block-heading+.mf-block-blank+.mf-block-table .mf-table-wrap{margin-top:1.35em}
+.mf-block-heading+.mf-block-blank+.mf-block-table .mf-table-wrap{margin-top:max(1.35em,24px)}
 .mf-table{border-collapse:collapse;width:100%;font-size:.95em}
 .mf-table th,.mf-table td{border:var(--table-border-w) var(--border-style) var(--border);padding:8px 13px;vertical-align:top;min-width:calc(4em + 28px);height:calc(1lh + 16px + var(--table-border-w))}
 .mf-table thead tr{background:var(--table-head-bg,color-mix(in srgb,var(--fg) 7.5%,transparent))}
