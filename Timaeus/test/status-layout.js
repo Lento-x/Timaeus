@@ -99,6 +99,22 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
     await sendKey('Space');await sendKey('Space');
     rec('a second activation closes details without another dismissal',
       await call(()=>!__app.dom.statsPopover.matches(':popover-open')));
+    // A path is an interactive control in the details panel. Show a
+    // temporary label here without granting a document any disk access.
+    await call(()=>__app.dom.stScroll.focus());
+    await sendKey('Space');
+    const x=await call(()=>{
+      const {statsPopover,stPath}=__app.dom;
+      stPath.textContent='试读集 / 轻舟.md';
+      stPath.hidden=false;
+      return statsPopover.getBoundingClientRect().left;
+    });
+    await sendKey('Tab');
+    const path=await call(()=>({focus:document.activeElement.id,x:__app.dom.statsPopover.getBoundingClientRect().left}));
+    await sendKey('Escape');
+    rec('the right-hand panel stays put on Tab to the path and Escape returns to reading progress',
+      x>480&&path.focus==='st-path'&&path.x===x&&await call(()=>document.activeElement===__app.dom.stScroll),{x,path});
+    await call(()=>__app.syncStatsPopover());
     const debug=web.debugger,disconnect=require('./debug-session')(debug);
     const emulate=features=>debug.sendCommand('Emulation.setEmulatedMedia',{features});
     try {

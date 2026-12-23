@@ -15,6 +15,7 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
   const position=()=>call(()=>{
     const a=__app,b=a.dom.stScroll,p=document.querySelector('#pop-chapter');
     return {chapter:document.querySelector('#st-chapter')?.textContent,progress:b.textContent,
+      meter:a.dom.stProgress.style.getPropertyValue('--progress'),
       full:p?.textContent,visible:b.getBoundingClientRect().width,buttons:a._outlineView.buttons.size,
       active:a._activeOutlineBtn?.textContent,hidden:a.dom.outline.classList.contains('hidden')};
   });
@@ -60,7 +61,7 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
     await wait(250);
     const visible=await position();
     rec('the current chapter follows the same visible line as the virtual outline, with approximate progress',
-      visible.chapter===label(last)&&visible.active===label(last)&&visible.buttons<80&&visible.progress.includes('约'),visible);
+      visible.chapter===label(last)&&visible.active===label(last)&&visible.buttons<80&&visible.meter&&visible.progress.includes('约 '+visible.meter),visible);
     const landing=await call(()=>{
       const a=__app,idx=a.outline.at(-1).idx,top=a.dom.scroller.getBoundingClientRect().top;
       const previous=a.virt.getMountedElement(idx-2).querySelector('.mf-p');
@@ -92,7 +93,7 @@ module.exports = async function({run,rec,sendKey,wait,win,shot}) {
     await call(async()=>{await __app.openDoc({name:'短札.md',text:'一叶轻舟。'})});
     await wait(150);
     const short=await position();
-    rec('a short note does not inherit a previous chapter',!short.chapter&&short.hidden&&short.progress.includes('一页'),short);
+    rec('a short note does not inherit a previous chapter',!short.chapter&&short.hidden&&!short.meter&&short.progress.includes('一页'),short);
   } finally {
     await call(()=>__app.closeMenus());
     web.setZoomFactor(zoom);win.setContentSize(...size);await wait(170);

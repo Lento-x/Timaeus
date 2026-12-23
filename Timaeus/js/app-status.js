@@ -10,6 +10,9 @@
     stPath.addEventListener('click', () => { if (this.filePath) this.revealInFolder(); });
     statsPopover.addEventListener('beforetoggle', e => {
       if (e.newState !== 'open') return;
+      // Tabbing to the path transfers focus, not the anchor of the panel.
+      const trigger = e.source || document.activeElement;
+      statsPopover.classList.toggle('from-end',trigger.matches('#st-scroll,#st-stats-btn'));
       this.closeMenus();
       this.syncStatsPopover();
     });
@@ -88,6 +91,7 @@
     const state = PF.isElectron ? fileState(this) : this.dirty ? '未保存' : '';
     if (state !== d.stSave.textContent) d.stSave.textContent = state;
     d.dirtyDot.classList.toggle('on',this.dirty);
+    d.stSave.classList.toggle('dirty',this.dirty);
     refreshWarnings(this);
     if (d.statsPopover.matches(':popover-open')) diskDetails(this,this.filePath);
   };
@@ -128,10 +132,16 @@
   App.prototype.updateScrollStatus = function () {
     const source = this.sourcePane?.active;
     const fraction = source ? this.sourcePane.progress() : this.virt.progress();
-    const label = !source && !fraction && this.virt.maxScrollTop() <= 2 ?
-      '一页' : '约 '+Math.min(100,Math.floor(fraction*100))+'%';
+    const single = !source && !fraction && this.virt.maxScrollTop() <= 2;
+    const percent = Math.min(100,Math.floor(fraction*100))+'%';
+    const label = single ? '一页' : '约 '+percent;
     this.updateOutlineActive();
-    if (this.dom.stProgress.textContent !== label) this.dom.stProgress.textContent = label;
+    const meter = this.dom.stProgress;
+    if (meter.textContent !== label) {
+      meter.textContent = label;
+      meter.classList.toggle('has-progress',!single);
+      meter.style.setProperty('--progress',single ? '' : percent);
+    }
     if (this.dom.statsPopover?.matches(':popover-open')) {
       byId('pop-dom').textContent = (this.virt ? this.virt.domNodes() : 0) + ' 个区块节点';
     }

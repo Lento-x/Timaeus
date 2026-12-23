@@ -860,24 +860,30 @@ html[data-theme="terminal"] ::highlight(mf-find-active){background-color:#fbbf24
 #stats-popover{
   position:fixed;inset:auto auto 40px 10px;margin:0;width:min(360px,calc(100vw - 20px));
   max-height:calc(100vh - 52px);overflow:auto;overscroll-behavior:contain;
-  padding:14px 16px;background:var(--panel);color:var(--fg);border:var(--ui-border);border-radius:10px;
-  box-shadow:var(--shadow);font-size:13px;user-select:text
+  padding:16px 18px;background:var(--bg);color:var(--fg);border:var(--ui-border);border-radius:var(--panel-radius);
+  box-shadow:var(--shadow);font:400 13px/19px var(--system-font);user-select:text;overflow-wrap:anywhere
 }
-#app:has(:is(#st-stats-btn,#st-scroll):focus) #stats-popover{left:auto;right:10px}
-#pop-chapter:not(:empty){margin-bottom:10px;overflow-wrap:anywhere}
-.file-info{padding-bottom:10px;overflow-wrap:anywhere;line-height:1.6}
-#pop-disk,#pop-format,#pop-recovery-path{color:var(--muted);font-size:12px}
-#pop-draft,#pop-receipt:not(:empty){margin-top:8px;border-top:var(--ui-border);padding-top:8px}
-#pop-draft>span:first-child{font-weight:600}
-#pop-name{font-size:14px;font-weight:600}
+#stats-popover.from-end{left:auto;right:10px}
+.file-info{line-height:1.6}
+#pop-name{font:600 15px/21px var(--system-font)}
 #st-path{width:100%;margin-top:6px;padding:3px 0;border:0;background:none;cursor:pointer;
   color:var(--accent);text-align:left;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 #st-path:hover{text-decoration:underline}
-.stats-head{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;padding-bottom:6px;border-bottom:var(--ui-border)}
+#pop-disk,#pop-format,#pop-recovery-path{font-size:12px;color:var(--muted)}
+#pop-disk:not(:empty){margin-top:4px}
+#pop-receipt:not(:empty){margin-top:8px;border-top:var(--ui-border);padding-top:8px}
+#pop-draft:not([hidden]),.chapter-info{
+  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:2px 12px;
+  font-size:12px;margin-top:7px
+}
+#pop-draft>span:first-child,.chapter-info>span:first-child{color:var(--muted)}
+#pop-recovery-path{grid-column:span 2}
+#pop-recovery-path:empty,.chapter-info:has(#pop-chapter:empty){display:none}
+#pop-chapter{color:var(--accent)}
+.stats-head{font-size:12px;font-weight:600;margin:12px 0 4px;padding-top:12px;border-top:var(--ui-border)}
 .stats-row{display:flex;align-items:center;justify-content:space-between;padding:4px 0;color:var(--muted)}
-.stats-row strong{color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
-.stats-perf{margin-top:5px;padding-top:7px;border-top:1px dashed var(--border)}
-.stats-perf strong{color:var(--accent)}
+.stats-row strong{color:var(--fg);font-weight:500;font-variant-numeric:tabular-nums}
+.stats-perf{margin-top:8px;padding-top:9px;border-top:var(--ui-border)}
 
 /* ---------- refined custom in-app modal (unsaved close, conflict, prompt) ---------- */
 @keyframes modalFadeIn{from{opacity:0}to{opacity:1}}
@@ -981,7 +987,7 @@ html[data-theme="nord"] .btn.danger-ghost:hover{background:rgba(248,113,113,.14)
 #statusbar{
   display:flex;align-items:center;gap:4px;height:32px;padding:0 8px;flex:none;
   background:color-mix(in srgb,var(--bg) 94%,var(--panel));border-top:var(--ui-border);
-  font-size:12px;color:var(--muted);user-select:none;font-variant-numeric:tabular-nums;white-space:nowrap
+  font:400 12px/18px var(--system-font);color:var(--muted);user-select:none;font-variant-numeric:tabular-nums;white-space:nowrap
 }
 #statusbar button{
   display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none;
@@ -997,12 +1003,21 @@ html[data-theme="nord"] .btn.danger-ghost:hover{background:rgba(248,113,113,.14)
 #st-file:has(span){display:flex}
 :is(#st-file,.ol-item,#reveal-export small) span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre}
 :is(#st-file,.ol-item,#reveal-export small) span:last-child{display:flex;justify-content:flex-end;flex:none;max-width:58%;overflow:hidden;white-space:pre}
-#st-save{font-weight:500;color:var(--muted)}
+#st-save{display:inline-flex;align-items:center;gap:5px;font-weight:500;color:var(--muted)}
+#st-save.dirty::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 #st-save:empty{display:none}
 #statusbar #st-scroll{flex:0 1 auto;min-width:56px;max-width:min(27%,300px);text-align:right}
 #st-chapter{overflow:hidden;text-overflow:ellipsis}
 #st-chapter:empty{display:none}
 #st-progress{flex:none}
+@media(min-width:980px){
+  #statusbar #st-scroll{gap:9px;max-width:min(33%,360px)}
+  #st-progress.has-progress{display:inline-flex;align-items:center;gap:7px}
+  #st-progress.has-progress::before{
+    content:"";width:48px;height:3px;border-radius:4px;
+    background:linear-gradient(to right,var(--accent) var(--progress),var(--border) var(--progress))
+  }
+}
 #st-position{max-width:36%;overflow:hidden;text-overflow:ellipsis}
 body:not(.source-mode) #st-position,body.source-mode #statusbar #st-scroll{display:none}
 .st-divider{width:1px;height:14px;background:var(--border);margin:0 4px;flex:none}
@@ -1045,7 +1060,7 @@ body:not(.source-mode) #st-position,body.source-mode #statusbar #st-scroll{displ
 body.dragging-file::after{content:"释放以打开 Markdown 文档或插入图片";position:fixed;inset:12px;z-index:900;display:flex;align-items:center;justify-content:center;border:2px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--accent);font-size:18px;font-weight:650;pointer-events:none;backdrop-filter:blur(3px)}
 
 /* ---------- subtle scrollbars ---------- */
-:is(#scroller,#outline-list,.files-list,.mf-pre,.mf-table-wrap,.settings-body,.help-body,.help-tabs,#recent-list,.dropdown,.ctx-menu){
+:is(#scroller,#outline-list,.files-list,.mf-pre,.mf-table-wrap,.settings-body,.help-body,.help-tabs,#recent-list,.dropdown,.ctx-menu,#stats-popover){
   &::-webkit-scrollbar{width:9px;height:9px}
   &::-webkit-scrollbar-thumb{
     background:color-mix(in srgb,var(--muted) 29%,transparent);
