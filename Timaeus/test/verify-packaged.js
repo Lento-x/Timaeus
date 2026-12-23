@@ -304,7 +304,52 @@ async function runChecks(send, shot, document) {
     const result = await flow.run('window.__app.editor.snapshotEdit()?.text');
     flow.rec('type after Enter at offset ' + pos, result === expected, {source,expected,result});
   }
+  await verifyOfflineReading(send,flow);
   return 0;
+}
+
+async function verifyOfflineReading(send,flow) {
+  await send('Network.enable');
+  await send('Network.emulateNetworkConditions',{
+    offline:true,latency:0,downloadThroughput:0,uploadThroughput:0
+  });
+  const move = (x,y) => send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+  await require('./reading-ink').checkInk({
+    ...flow,wait:sleep,moveAside:()=>move(3,4),
+    async sendMouseClick(x,y) {
+      await move(x,y);
+      for (const type of ['mousePressed','mouseReleased']) {
+        await send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+      }
+      await sleep(45);
+    }
+  });
+  const sample = await flow.run('(' + (async () => {
+    const a=__app;
+    const raw='船期 $h=5.8$。[^水尺]\r\n\r\n[^水尺]: 北岸的**铅笔线**。\r\n\r\n    第二段记潮水。\r\n';
+    await a.openText(raw,'水尺.md',null);
+    const font = await document.fonts.load('16px KaTeX_Main');
+    const diagram = await MF.renderDiagram('packaged-ferry','graph TD; A[北岸]-->B[南岸];');
+    const ref = document.querySelector('#write .mf-fnref a');
+    ref.focus();
+    const visible = sel=>document.querySelector(sel)?.getClientRects().length>0;
+    for (let i=0;i<40 && !visible('#note-peek.show .note-open:not([hidden])');i++)
+      await new Promise(resolve=>setTimeout(resolve,25));
+    const text=document.getElementById('note-summary').innerText.trim();
+    const preview=visible('#note-peek.show .note-open') && text.startsWith('北岸的铅笔线。') &&
+      !text.includes('水尺') && ref.getAttribute('aria-describedby')==='note-summary';
+    document.querySelector('#note-peek .note-open').click();
+    await new Promise(requestAnimationFrame);
+    const page=document.querySelector('#note-reader .note-page');
+    return {
+      offline:!navigator.onLine,math:font.length>0 && visible('#write .katex'),
+      diagram:diagram.includes('<svg'),preview,
+      full:visible('#note-reader .note-page') && !page.isContentEditable &&
+        page.querySelector('strong')?.textContent==='铅笔线' && page.innerText.includes('第二段记潮水。'),
+      intact:!a.dirty && a.serialize()===raw
+    };
+  }).toString() + ')()');
+  flow.rec('offline formula font, diagram and read-only multi-paragraph note',Object.values(sample).every(Boolean),sample);
 }
 
 async function main() {

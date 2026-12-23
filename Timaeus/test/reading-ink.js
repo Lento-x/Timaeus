@@ -1,10 +1,10 @@
 'use strict';
 const contrast = require('./contrast');
 
-module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseClick,shot}) {
+// The installed application and the development window exercise the same
+// document, including the actual HTML page and the first edit after a click.
+async function checkInk({run,rec,wait,moveAside,sendKey,sendChars,sendMouseClick}) {
   const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
-  const web = win.webContents, zoom = web.getZoomFactor(), size = win.getContentSize();
-  const original = await call(()=>__app.settings.theme);
   const raw = [
     '###### 北岸', '', '核对[上月的船期](#北岸)，看水尺。[^水尺]', '',
     '把~~六尺~~改为**五尺八寸**。<!-- 再核原簿 --> 留心 ==末班==。<!---->', '',
@@ -13,7 +13,7 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
     '[^水尺]: **初七**所记的水位。  ',''
   ].join('\r\n');
   const load = async () => {
-    web.sendInputEvent({type:'mouseMove',x:3,y:4});
+    await moveAside();
     await call(async text=>{
       const a=__app;
       await a.setMode('live');
@@ -60,79 +60,86 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
     } finally {page.remove();}
   });
   const current = () => call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+  await load();
+  const papers=await call(()=>[...document.querySelectorAll('#theme-grid button')].map(b=>b.dataset.themeValue));
+  const sample=['.mf-h6','a.mf-link','.mf-fnref a','.mf-fn-label','.mf-fn-back','.mf-comment','del','mark',
+    '.mf-code','.mf-code-lang','.mf-copy','.t-k','.t-c','.t-s','.t-n','.mf-table th','.mf-table tr:nth-child(2) td'];
+  const toolbar=['#btn-theme','#btn-save','#st-file'];
+  const readings={}, previews={}, paperDifferences={};
+  for(const id of papers) {
+    previews[id] = await call(async id=>{
+      const a=__app;
+      a.setTheme(id);
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+      const swatch=document.querySelector('#theme-grid [aria-checked=true] .theme-swatch');
+      const paper=getComputedStyle(a.dom.content.querySelector('.mf-p')), chip=getComputedStyle(swatch);
+      const cell=a.dom.content.querySelector('.mf-table th'), outside=cell.closest('.mf-table-wrap');
+      return swatch.dataset.theme===id && swatch.textContent==='轻舟' && chip.color===paper.color &&
+        chip.fontFamily===paper.fontFamily && chip.backgroundColor===getComputedStyle(document.body).backgroundColor &&
+        parseFloat(getComputedStyle(outside).borderTopWidth)>0 && !parseFloat(getComputedStyle(cell).borderTopWidth);
+    },id);
+    readings[id]=await call(contrast,[...toolbar,...sample.map(s=>'#write '+s)]);
+    const diffs=await compareExport();
+    if(diffs.length) paperDifferences[id]=diffs;
+  }
+  const failures=(selectors,rows)=>Object.entries(rows).flatMap(([id,row])=>selectors
+    .filter(s=>!(row['#write '+s]>=4.5)).map(s=>[id,s,row['#write '+s]??'absent']));
+  const low=failures(sample,readings);
+  rec('on the first frame of each paper, controls and ink change together',
+    Object.values(readings).every(row=>toolbar.every(s=>row[s]>=4.5)));
+  rec('fourteen paper samples match actual fonts, ink and paper, with one table perimeter',
+    papers.length===14 && Object.values(previews).every(Boolean),previews);
+  rec('small print, note references, code and table rows remain legible on every paper',
+    !low.length,{minimum:Math.min(...Object.values(readings).flatMap(Object.values)),low});
+  rec('reopened HTML uses the same type, ink, code colours and table surfaces, with a top-aligned footnote',
+    !Object.keys(paperDifferences).length,paperDifferences);
+  rec('cycling through the papers leaves the CRLF manuscript, spaces and history alone',
+    !await run('__app.dirty') && await current()===raw);
+
+  await call(()=>__app.setTheme('light'));
+  for(const [target,selectors] of [
+    ['a.mf-link',['.mf-delimiter','.mf-delimiter-url']],
+    ['.mf-comment',['.mf-comment-body','.mf-comment-delim']],
+    ['.mf-fnref a',['.mf-fnref.mf-has-markers a','.mf-delimiter']]
+  ]) {
+    await load();
+    await click('#write '+target);
+    await moveAside();
+    await wait(160);
+    const active={};
+    for (const id of papers) {
+      await call(id=>__app.applyTheme(id),id);
+      active[id]=await call(contrast,selectors.map(s=>'#write '+s));
+    }
+    const faded=failures(selectors,active);
+    rec('editing '+target+' keeps its syntax readable without changing the draft',
+      !faded.length && await current()===raw && !await run('__app.dirty'),faded);
+    await call(()=>__app.applyTheme('light'));
+  }
+
+  await load();
+  await click('#write .mf-comment[data-mf-comment-empty]');
+  await sendChars('中');
+  const written=await current();
+  await sendKey('Z',['control']);
+  const undo=await current();
+  await sendKey('Y',['control']);
+  const redo=await current();
+  rec('empty comment icon accepts the next character between its delimiters and replays exactly',
+    written===raw.replace('<!---->','<!--中-->') && undo===raw && redo===written,{written,undo,redo});
+  await load();
+}
+
+module.exports = async function (flow) {
+  const {win,run,wait,shot,rec,sendKey} = flow;
+  const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
+  const web = win.webContents, zoom = web.getZoomFactor(), size = win.getContentSize();
+  const original = await call(()=>__app.settings.theme);
   try {
     web.setZoomFactor(1);
     win.setContentSize(1208,818);
-    await load();
-    const papers=await call(()=>[...document.querySelectorAll('#theme-grid button')].map(b=>b.dataset.themeValue));
-    const sample=['.mf-h6','a.mf-link','.mf-fnref a','.mf-fn-label','.mf-fn-back','.mf-comment','del','mark',
-      '.mf-code','.mf-code-lang','.mf-copy','.t-k','.t-c','.t-s','.t-n','.mf-table th','.mf-table tr:nth-child(2) td'];
-    const toolbar=['#btn-theme','#btn-save','#st-file'];
-    const readings={}, previews={}, paperDifferences={};
-    for(const id of papers) {
-      previews[id] = await call(async id=>{
-        const a=__app;
-        a.setTheme(id);
-        await document.fonts.ready;
-        await new Promise(requestAnimationFrame);
-        const swatch=document.querySelector('#theme-grid [aria-checked=true] .theme-swatch');
-        const paper=getComputedStyle(a.dom.content.querySelector('.mf-p')), chip=getComputedStyle(swatch);
-        const cell=a.dom.content.querySelector('.mf-table th'), outside=cell.closest('.mf-table-wrap');
-        return swatch.dataset.theme===id && swatch.textContent==='轻舟' && chip.color===paper.color &&
-          chip.fontFamily===paper.fontFamily && chip.backgroundColor===getComputedStyle(document.body).backgroundColor &&
-          parseFloat(getComputedStyle(outside).borderTopWidth)>0 && !parseFloat(getComputedStyle(cell).borderTopWidth);
-      },id);
-      readings[id]=await call(contrast,[...toolbar,...sample.map(s=>'#write '+s)]);
-      const diffs=await compareExport();
-      if(diffs.length) paperDifferences[id]=diffs;
-    }
-    const failures=(selectors,rows)=>Object.entries(rows).flatMap(([id,row])=>selectors
-      .filter(s=>!(row['#write '+s]>=4.5)).map(s=>[id,s,row['#write '+s]??'absent']));
-    const low=failures(sample,readings);
-    rec('on the first frame of each paper, controls and ink change together',
-      Object.values(readings).every(row=>toolbar.every(s=>row[s]>=4.5)));
-    rec('fourteen paper samples match actual fonts, ink and paper, with one table perimeter',
-      papers.length===14 && Object.values(previews).every(Boolean),previews);
-    rec('small print, note references, code and table rows remain legible on every paper',
-      !low.length,{minimum:Math.min(...Object.values(readings).flatMap(Object.values)),low});
-    rec('reopened HTML uses the same type, ink, code colours and table surfaces, with a top-aligned footnote',
-      !Object.keys(paperDifferences).length,paperDifferences);
-    rec('cycling through the papers leaves the CRLF manuscript, spaces and history alone',
-      !await run('__app.dirty') && await current()===raw);
-
-    await call(()=>__app.setTheme('light'));
-    for(const [target,selectors] of [
-      ['a.mf-link',['.mf-delimiter','.mf-delimiter-url']],
-      ['.mf-comment',['.mf-comment-body','.mf-comment-delim']],
-      ['.mf-fnref a',['.mf-fnref.mf-has-markers a','.mf-delimiter']]
-    ]) {
-      await load();
-      await click('#write '+target);
-      web.sendInputEvent({type:'mouseMove',x:3,y:4});
-      await wait(160);
-      const active={};
-      for (const id of papers) {
-        await call(id=>__app.applyTheme(id),id);
-        active[id]=await call(contrast,selectors.map(s=>'#write '+s));
-      }
-      const faded=failures(selectors,active);
-      rec('editing '+target+' keeps its syntax readable without changing the draft',
-        !faded.length && await current()===raw && !await run('__app.dirty'),faded);
-      await call(()=>__app.applyTheme('light'));
-    }
-
-    await load();
-    await click('#write .mf-comment[data-mf-comment-empty]');
-    await sendChars('中');
-    const written=await current();
-    await sendKey('Z',['control']);
-    const undo=await current();
-    await sendKey('Y',['control']);
-    const redo=await current();
-    rec('empty comment icon accepts the next character between its delimiters and replays exactly',
-      written===raw.replace('<!---->','<!--中-->') && undo===raw && redo===written,{written,undo,redo});
-
-    await load();
+    await checkInk({...flow,moveAside:()=>web.sendInputEvent({type:'mouseMove',x:3,y:4})});
     await call(()=>__app.setTheme('night'));
     await shot('paper-night');
     await call(()=>__app.dom.btnTheme.focus());
@@ -163,3 +170,4 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
     await wait(160);
   }
 };
+module.exports.checkInk = checkInk;
