@@ -251,18 +251,10 @@
 
       <!-- Floating selection mini-bar (Typora quick formatting) -->
       <div id="float-bar" class="float-bar hidden" role="toolbar" aria-label="选区快捷格式">
-        <button type="button" class="fb-btn" data-act="bold" title="粗体 (Ctrl+B)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bold"/></svg></button>
-        <button type="button" class="fb-btn" data-act="italic" title="斜体 (Ctrl+I)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-italic"/></svg></button>
-        <button type="button" class="fb-btn" data-act="strike" title="删除线"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-strike"/></svg></button>
-        <button type="button" class="fb-btn" data-act="code" title="行内代码"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-code"/></svg></button>
-        <button type="button" class="fb-btn" data-act="mark" title="高亮 (Ctrl+Shift+H)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mark"/></svg></button>
-        <button type="button" class="fb-btn" data-act="mathinline" title="行内公式 (Ctrl+Shift+E)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-math-inline"/></svg></button>
-        <button type="button" class="fb-btn" data-act="link" title="链接 (Ctrl+K)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-link"/></svg></button>
-        <button type="button" class="fb-btn" data-act="footnote" title="脚注引用 (Ctrl+Shift+F)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-footnote"/></svg></button>
-        <span class="fb-sep"></span>
-        <button type="button" class="fb-btn fb-txt" data-act="h1" title="一级标题">H1</button>
-        <button type="button" class="fb-btn fb-txt" data-act="h2" title="二级标题">H2</button>
-        <button type="button" class="fb-btn" data-act="quote" title="引用"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-quote"/></svg></button>
+        <span class="fb-sep" aria-hidden="true"></span>
+        <button type="button" class="fb-btn fb-txt" data-act="h1" title="一级标题" aria-label="一级标题">H1</button>
+        <button type="button" class="fb-btn fb-txt" data-act="h2" title="二级标题" aria-label="二级标题">H2</button>
+        <button type="button" class="fb-btn" data-act="quote" aria-label="引用" title="引用 (Ctrl+Shift+Q)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-quote"/></svg></button>
       </div>
 
       <!-- Sticky floating table toolbar when active table top scrolls out of viewport -->
@@ -386,17 +378,7 @@
 
 <!-- Editor context menu -->
 <div id="ctx-menu" class="ctx-menu hidden" tabindex="-1" role="menu" aria-label="编辑菜单">
-  <div class="ctx-inline-row">
-    <button type="button" class="ctx-icon-btn" data-act="bold" title="加粗 (Ctrl+B)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bold"/></svg></button>
-    <button type="button" class="ctx-icon-btn" data-act="italic" title="斜体 (Ctrl+I)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-italic"/></svg></button>
-    <button type="button" class="ctx-icon-btn" data-act="underline" title="下划线 (Ctrl+U)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-underline"/></svg></button>
-    <button type="button" class="ctx-icon-btn" data-act="strike" title="删除线"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-strike"/></svg></button>
-    <button type="button" class="ctx-icon-btn" data-act="code" title="行内代码"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-code"/></svg></button>
-    <button type="button" class="ctx-icon-btn" data-act="mark" title="高亮 (Ctrl+Shift+H)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mark"/></svg></button>
-    <button type="button" class="ctx-icon-btn" data-act="mathinline" title="行内公式 (Ctrl+Shift+E)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-math-inline"/></svg></button>
-    <button type="button" class="ctx-icon-btn" data-act="link" title="超链接 (Ctrl+K)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-link"/></svg></button>
-    <button type="button" class="ctx-icon-btn" data-act="footnote" title="脚注引用 (Ctrl+Shift+F)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-footnote"/></svg></button>
-  </div>
+  <div class="ctx-inline-row" role="group" aria-label="行内格式"></div>
   <div id="ctx-list-section" class="ctx-list-section hidden">
     <div class="menu-divider"></div>
     <div class="menu-caption ctx-tbl-head"><span>列表层级</span><span id="ctx-list-dim" class="ctx-tbl-dim"></span></div>

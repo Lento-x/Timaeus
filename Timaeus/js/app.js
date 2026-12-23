@@ -144,6 +144,7 @@
         if (self.editor) {
           self.editor.syncSelectionAfterRender(first, last);
           self.editor.scheduleFloatingTableTools();
+          if (!d.floatBar.classList.contains('hidden')) self.updateFloatingBar();
         }
       },
       overscanTop: 8, overscanBottom: 12
@@ -201,7 +202,7 @@
         updateChrome: function () { self.updateChrome(); },
         updateTitle: function () { self.updateTitle(); },
         updateFormatButtons: function (formats) { self.updateFormatButtons(formats); },
-        updateFloatingBar: function (sel, view) { self.updateFloatingBar(sel, view); },
+        updateFloatingBar: sel => self.updateFloatingBar(sel),
         hideFloatingBar: function () { self.hideFloatingBar(); }
       },
       window: {

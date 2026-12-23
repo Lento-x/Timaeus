@@ -830,8 +830,9 @@
         }
       }
       button.classList.toggle('active',active);
-      if (button.hasAttribute('aria-pressed') && button.getAttribute('aria-pressed') !== String(active))
-        button.setAttribute('aria-pressed',String(active));
+      const toggle = button.hasAttribute('aria-checked') ? 'aria-checked' : 'aria-pressed';
+      if (button.hasAttribute(toggle) && button.getAttribute(toggle) !== String(active))
+        button.setAttribute(toggle,String(active));
     }
     // The label and pictogram always describe the same innermost block.
     const ctx = this.formatContext;
@@ -861,38 +862,88 @@
     if (insertBtn) insertBtn.classList.toggle('active', !!(this.formatContext.table || this.formatContext.mathblock || this.formatContext.mathinline || this.formatContext.image));
   };
 
-  App.prototype.updateFloatingBar = function (sel, view) {
+  // Keep the header, pinned controls and a neighbouring row on each
+  // side of a table selection clear. A row can contain several lines.
+  function tableSpace(first, last) {
+    const table = first.closest('table');
+    if (!table.contains(last)) return null;
+    const above = first.previousElementSibling || first;
+    const below = last.nextElementSibling || (table.tHead?.contains(last) && table.tBodies[0]?.firstElementChild) || last;
+    const tools = byId('table-tools-float'), bar = tools.getBoundingClientRect();
+    const bottom = bar.height && tools.classList.contains('at-bottom');
+    return {
+      before:above.getBoundingClientRect().top, after:below.getBoundingClientRect().bottom,
+      ceiling:Math.max(table.tHead?.getBoundingClientRect().bottom || 0,bottom ? 0 : bar.bottom),
+      floor:bottom ? bar.top : Infinity
+    };
+  }
+
+  function proseSpace(start, end, rect) {
+    const line = el => parseFloat(getComputedStyle(el).lineHeight) || rect.height;
+    const leading = line(start), block = start.closest('.mf-block');
+    const room = {before:rect.top-leading,after:rect.bottom+(start === end ? leading : line(end))};
+    let prev = block?.previousElementSibling, next = block?.nextElementSibling;
+    if (prev?.matches('.mf-block-blank')) prev = prev.previousElementSibling;
+    if (next?.matches('.mf-block-blank')) next = next.nextElementSibling;
+    if (prev?.matches('.mf-block-heading')) room.ceiling = prev.querySelector('.mf-h')?.getBoundingClientRect().bottom;
+    if (next?.matches('.mf-block-heading,.mf-block-table,.mf-block-code'))
+      room.floor = next.querySelector('.mf-view > :first-child')?.getBoundingClientRect().top;
+
+    // Prefer the empty margin beside a short paragraph. Only measure its
+    // text if it fits on one line, even in a very long active block.
+    const p = start.closest('p');
+    if (p?.contains(end) && p.offsetHeight <= leading*1.3) {
+      const text = document.createRange();
+      text.selectNodeContents(p);
+      room.right = text.getBoundingClientRect().right+24;
+      if ((!next || next.matches('.mf-empty-block')) && p.matches('.mf-view > p:last-child'))
+        room.after = p.getBoundingClientRect().bottom;
+    }
+    return room;
+  }
+
+  App.prototype.updateFloatingBar = function (sel = global.getSelection()) {
     const bar = this.dom.floatBar;
     if (!bar) return;
-    if (!sel?.rangeCount || sel.isCollapsed || !view || this.mode === 'source' ||
+    if (!sel?.rangeCount || sel.isCollapsed || this.mode === 'source' ||
         this.editor?.mouseSelecting || this.editor?.composing) return this.hideFloatingBar();
-    const anchor = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
-    const range = sel.getRangeAt(0);
-    if (anchor?.closest('.mf-fnref') || !range.toString().trim()) return this.hideFloatingBar();
-    const rect = range.getBoundingClientRect();
-    const frame = byId('editor-wrap').getBoundingClientRect();
-    const paper = this.dom.scroller.getBoundingClientRect();
+    const owner = n => n.nodeType === 1 ? n : n.parentElement;
+    const range = sel.getRangeAt(0), anchor = owner(sel.anchorNode);
+    if (!this.dom.content.contains(anchor) || anchor.closest('.mf-fnref') || !range.toString().trim()) return this.hideFloatingBar();
+    const rect = range.getBoundingClientRect(), paper = this.dom.scroller.getBoundingClientRect();
     if (rect.bottom <= paper.top || rect.top >= paper.bottom || !rect.height) return this.hideFloatingBar();
     bar.classList.remove('hidden');
     const w = bar.offsetWidth, h = bar.offsetHeight;
     const min = paper.left+10, max = paper.right-w-10;
-    if (max < min) return this.hideFloatingBar();
+    if (!w || max < min) return this.hideFloatingBar();
     let left = Math.max(min,Math.min(max,rect.left+(rect.width-w)/2));
-    let top = rect.top-h-8;
+    let top, ceiling = paper.top+6, floor = paper.bottom-6;
     if (this.editor?.selectionIndex() === -2) {
       // Leave Shift+click targets in adjacent paragraphs clear.
       left = rect.right+12;
-      top = Math.max(paper.top+8,rect.top);
-    } else if (top < paper.top+6) {
-      // On the first visible line the following line is still context.
-      const end = range.endContainer;
-      const element = end.nodeType === 1 ? end : end.parentElement;
-      const leading = parseFloat(getComputedStyle(element).lineHeight) || rect.height;
-      top = rect.bottom+leading+8;
-      // Keep the start of the third line readable as well when there is space.
-      left = Math.max(left,paper.left+(paper.width-w)/2);
+      top = Math.max(ceiling,rect.top);
+    } else {
+      const start = owner(range.startContainer), end = owner(range.endContainer);
+      const row = start.closest('.mf-table tr');
+      const room = row ? tableSpace(row,end.closest('tr')) : proseSpace(start,end,rect);
+      if (!room) return this.hideFloatingBar();
+      ceiling = Math.max(ceiling,(room.ceiling || 0)+6);
+      if (room.floor) floor = Math.min(floor,room.floor-6);
+      const beside = rect.top+(rect.height-h)/2;
+      if (room.right >= rect.right && room.right <= max && room.right-rect.right < w/2 &&
+          beside >= ceiling && beside+h <= floor) {
+        left = room.right;
+        top = beside;
+      } else {
+        top = room.before-h-6;
+        if (top < ceiling) {
+          top = room.after+6;
+          if (!row) left = Math.max(left,paper.left+(paper.width-w)/2);
+        }
+      }
     }
-    if (left < min || left > max || top+h > paper.bottom-6) return this.hideFloatingBar();
+    if (left < min || left > max || top < ceiling || top+h > floor) return this.hideFloatingBar();
+    const frame = byId('editor-wrap').getBoundingClientRect();
     bar.style.left = Math.round(left-frame.left)+'px';
     bar.style.top = Math.round(top-frame.top)+'px';
   };
@@ -1920,6 +1971,16 @@
     document.addEventListener('click', function (e) { var btn = e.target.closest('[data-act]'); if (btn && !btn.disabled) self.dispatch(btn.getAttribute('data-act')); });
 
     const tb = this.dom.toolbar, more = byId('btn-tools');
+    // Build both shortcuts from the toolbar before assigning tab stops.
+    // All three use the same delegated actions and format state.
+    const commands = [...tb.querySelectorAll('.tb-inline > button')];
+    function copy(command, className) {
+      const button = command.cloneNode(true);
+      button.className = className;
+      return button;
+    }
+    this.dom.floatBar.prepend(...commands.map(b => copy(b,'fb-btn')));
+    this.dom.ctxMenu.querySelector('.ctx-inline-row').append(...commands.map(b => copy(b,'ctx-icon-btn')));
     const expanded = () => more.getAttribute('aria-expanded') === 'true';
     function showTools(show) {
       more.setAttribute('aria-expanded',String(show));
@@ -1975,7 +2036,11 @@
     var self = this;
     this.dom.ctxTableSection.insertAdjacentHTML('beforeend',MF.tableMenuButtons);
     for (const item of document.querySelectorAll('#toolbar .dropdown button,#ctx-menu button')) {
-      item.setAttribute('role','menuitem');
+      if (item.hasAttribute('aria-pressed')) {
+        item.setAttribute('role','menuitemcheckbox');
+        item.setAttribute('aria-checked',item.getAttribute('aria-pressed'));
+        item.removeAttribute('aria-pressed');
+      } else item.setAttribute('role','menuitem');
     }
     global.addEventListener('resize', function () {
       if (!self.openMenu) return;

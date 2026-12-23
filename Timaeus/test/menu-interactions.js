@@ -145,6 +145,33 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
 
     // The visible text stays selected inside its new markers. Check focus
     // by actually typing, then undo each edit and toggle the style back off.
+    const brief='# 渡口\n\n风平浪静，轻舟靠近了北岸。\n\n';
+    await call(async brief=>{
+      const a=__app;
+      const more=document.getElementById('btn-tools');
+      if (more.ariaExpanded==='true') more.click();
+      a.setMode('live');await a.openText(brief,'渡口.md',null);
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      a.editor.enter(2,{placeCaret(v){
+        a.editor.selectText(v,'轻舟');
+        const s=getSelection();s.setBaseAndExtent(s.focusNode,s.focusOffset,s.anchorNode,s.anchorOffset);
+      }});
+      a.editor.updateContext();
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    },brief);
+    for(const [width,height,zoom] of [[740,520,2],[1240,760,1]]){
+      await resize(width,height,zoom);
+      const pos=await call(()=>{
+        const a=__app,bar=a.dom.floatBar.getBoundingClientRect(),box=getSelection().getRangeAt(0).getBoundingClientRect();
+        const title=a.dom.content.querySelector('.mf-h').getBoundingClientRect(),paper=a.dom.scroller.getBoundingClientRect();
+        return {bar:[bar.x,bar.y,bar.width,bar.height],text:getSelection().toString(),heading:title.bottom,
+          paper:[paper.top,paper.bottom],sel:[box.top,box.bottom],size:__app.settings.fontSize,
+          visible:!!bar.width&&bar.left>=paper.left&&bar.right<=paper.right&&bar.bottom<=paper.bottom,
+          clear:bar.top>=title.bottom,side:bar.left>box.right&&bar.top<box.bottom&&bar.bottom>box.top,below:bar.top>box.bottom};
+      });
+      rec('selection tools stay clear of the heading through resize at '+width+' / '+zoom,
+        pos.visible&&pos.clear&&(zoom===2?pos.below:pos.side)&&selected(await state(),brief),pos);
+    }
     const phrase='> 1. 北岸\r\n> 2. [x] 夜色中轻舟渐远。';
     const tail='  \r\n\r\n<!-- 保留  原样 -->\n';
     for(const [via,kind,body,replaced] of [
@@ -152,6 +179,7 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
       ['keys','bold',phrase,'**轻舟**'],
       ['menu','bold',phrase,'**轻舟**'],
       ['float','bold',phrase,'**轻舟**'],
+      ['float','underline',phrase,'<u>轻舟</u>'],
       ['source','bold','> - 一叶轻舟归来。','**轻舟**'],
       ['toolbar','italic','## 一叶轻舟归来。 ##','*轻舟*'],
       ['toolbar','mark','江边一叶轻舟。','==轻舟=='],
@@ -166,7 +194,7 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
       const button='.tb-inline [data-act='+kind+']';
       if(via==='keys')await sendKey('B',['control']);
       else if(via==='menu'){await sendKey('F10',['shift']);await sendKey('Space')}
-      else await click(via==='float'?'#float-bar [data-act=bold]':button);
+      else await click(via==='float'?'#float-bar [data-act='+kind+']':button);
       const applied=await state();
       await sendChars('中');
       const typed=await state();

@@ -253,7 +253,7 @@
       formats.sourceLocked = info.sourceLocked;
     }
     this.ui.updateFormatButtons(formats);
-    this.ui.updateFloatingBar(sel, view, formats);
+    this.ui.updateFloatingBar(sel);
   };
 
   Editor.prototype.editContext = function (view, sel) {
