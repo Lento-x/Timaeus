@@ -39,8 +39,7 @@
     // Replacing a row or column would detach the IME's range. The
     // disclosure stays usable so the reader can uncover the line above.
     if (editor._activeCell) editor.updateFloatingTableTools();
-    // The highlighter still shows the last confirmed text. Let the native field paint preedit.
-    editor._preedit?.target.closest('.mf-code-canvas')?.classList.toggle('mf-preedit',active);
+    editor._preedit?.surface?.classList.toggle('mf-preedit',active);
     if (active) {
       editor.ui.hideFloatingBar();
       editor.ui.updateFormatButtons();
@@ -60,6 +59,8 @@
       active.el.classList.remove('mf-empty-block');
     } else if (target.matches('input,textarea')) {
       this.syncFieldCaret(target);
+      // The highlighter still shows the last confirmed text. Let the field paint preedit.
+      state.surface = target.closest('.mf-code-canvas');
       state.value = target.value;
       state.selection = [target.selectionStart,target.selectionEnd,target.selectionDirection];
     } else if (target.matches('.mf-refdef-syntax')) {
@@ -67,7 +68,12 @@
       state.caret = this.captureRichCaret(target);
     } else return;
     this._draftRevision++;
-    if (state.entry && !global.getSelection()?.isCollapsed) state.range = this.selectedRangeInput(active.view);
+    if (state.entry) {
+      const sel = global.getSelection();
+      if (!sel?.isCollapsed) state.range = this.selectedRangeInput(active.view);
+      const {cell} = this.editContext(active.view,sel);
+      if (cell?.contains(sel.focusNode) && MF.markers.holdColumnWidths(cell)) state.surface = cell;
+    }
     this._preedit = state;
     setComposing(this,true);
   };

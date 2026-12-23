@@ -770,11 +770,12 @@
     clearMarkerDefaults(owner);
   }
 
-  // In an auto-sized table, revealing even one URL can narrow another
-  // column and wrap every row above the caret. Keep the reading proportions
-  // while the markers are present. The current row may still grow.
-  function holdColumnWidths(table) {
-    const cells = table.rows[0]?.cells;
+  // A revealed URL or an unconfirmed IME candidate can narrow another
+  // column and wrap every row above the caret. Both borrow the reading
+  // proportions until the next context update. The active row may grow.
+  function holdColumnWidths(owner) {
+    const table = owner?.closest('table.mf-table');
+    const cells = table?.rows[0]?.cells;
     if (!cells?.length) return;
     const first = table.firstElementChild;
     if (first.tagName === 'COLGROUP') {
@@ -817,8 +818,7 @@
         if (group.bar) alive.add(group.bar);
         for (const span of Object.values(group.spans)) alive.add(span);
       }
-      const table = active && marked[0]?.closest('table.mf-table');
-      const columns = table && holdColumnWidths(table);
+      const columns = active && holdColumnWidths(marked[0]);
       if (columns) alive.add(columns);
       for (const el of root.querySelectorAll('.mf-delimiter,.mf-marker-columns')) if (!alive.has(el)) el.remove();
     }
@@ -910,7 +910,7 @@
     return true;
   };
 
-  MF.markers = Object.freeze({clearMarkerDefaults,
+  MF.markers = Object.freeze({clearMarkerDefaults,holdColumnWidths,
     cleanDelimiterVal,isPairedInlineOwner,inlineDefaultDelimiters,
     ASCII_PUNCT,RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
     isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeEscapeSpan,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,

@@ -38,17 +38,17 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
       clear:bar.bottom<=r(cell).top+1||bar.top>=r(cell).bottom-1,
       active:field===cell&&document.activeElement===e.activeView(),clean:!a.dirty&&!e.changed};
   });
-  const followCell=()=>call(()=>{
+  const followCell=(row=1)=>call(row=>{
     const track=()=>{
-      const cell=__app.dom.content.querySelector('table')?.rows[1]?.cells[1];
+      const cell=__app.dom.content.querySelector('table')?.rows[row]?.cells[1];
       const r=cell?.getBoundingClientRect();
       if (r) {
         frames++;
-        max=Math.max(max,Math.abs(r.x-x),Math.abs(r.y-y));
+        max=Math.max(max,Math.abs(r.x-x),Math.abs(r.y-y),Math.abs(r.width-width));
       }
       ticket=requestAnimationFrame(track);
     };
-    const {x,y}=__app.dom.content.querySelector('table').rows[1].cells[1].getBoundingClientRect();
+    const {x,y,width}=__app.dom.content.querySelector('table').rows[row].cells[1].getBoundingClientRect();
     let frames=0,max=0,ticket;
     window.stopCellCheck=()=>{
       cancelAnimationFrame(ticket);
@@ -56,7 +56,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
       return {frames,max};
     };
     track();
-  });
+  },row);
   const click=async point=>{
     const z=web.getZoomFactor();
     await sendMouseClick(...point.map(v=>Math.round(v*z)));
@@ -284,6 +284,48 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
           restored.focus&&restored.raw===table&&restored.text==='二尺'&&restored.reverse,
           {pending,during,confirmed,released,restored});
       }
+
+      // A long, unbroken candidate can squeeze the neighbouring column.
+      // Nothing is wrong after confirmation, but every preceding row has
+      // briefly wrapped while the author was still reading the candidates.
+      const line='| 西桥 | 柳 | 黄昏里的桥影留在渡口的簿子上 |  \r\n';
+      const sample='| 地点 | 读数 | 堤上 |\r\n|:---- | ----: | :--- |\r\n'+
+        line.repeat(12)+line.replace('柳','轻舟')+line.repeat(18);
+      await resize(755,570,1.25);
+      await open(sample);
+      await call(()=>{
+        const e=__app.editor;
+        e.enter(0);
+        const cell=e.activeView().querySelector('table').rows[13].cells[1];
+        getSelection().setBaseAndExtent(cell.firstChild,2,cell.firstChild,0);
+        cell.scrollIntoView({block:'center'});
+      });
+      await wait(130);
+      await followCell(13);
+      for (const text of ['q','qingzhouyiguowanzhongshan','zhong']) {
+        await compose(text);await wait(80);
+      }
+      const motion=await call(()=>stopCellCheck());
+      const pending=await inspect('colDel');
+      const copyClean=await call(()=>{
+        const e=__app.editor,r=document.createRange();
+        r.selectNodeContents(e.activeView().querySelector('table'));
+        return !/mf-preedit|mf-marker-columns|<col/i.test(e.extractCleanSelection(r).html);
+      });
+      await web.debugger.sendCommand('Input.insertText',{text:'中'});await wait(120);
+      const confirmed=await selected();
+      const clean=await call(()=>{
+        const e=__app.editor;
+        return !e.activeView().querySelector('.mf-preedit,colgroup')&&
+          !/mf-preedit|mf-marker-columns/.test(JSON.stringify(e._draftHistory.entries));
+      });
+      await sendKey('Z',['control']);
+      const restored=await selected();
+      rec('a long IME candidate wraps in its own cell without reflowing earlier rows',
+        motion.frames>2&&motion.max<.6&&pending.composing&&clean&&copyClean&&confirmed.focus&&confirmed.raw===sample.replace('轻舟','中')&&
+        restored.focus&&restored.raw===sample&&restored.reverse&&restored.text==='轻舟',
+        {motion,pending,clean,copyClean,undo:restored.text,reverse:restored.reverse});
+      await resize(1180,760);
     } finally { disconnect(); }
 
     await open('| 姓名 | 分数 |\n| --- | --- |\n| 张三 | 95 |\n');

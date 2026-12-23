@@ -252,8 +252,7 @@
       el.removeAttribute('data-mf-inline-id');
       el.removeAttribute('data-mf-find-expanded');
       el.removeAttribute('contenteditable');
-      el.classList.remove('mf-has-markers', 'mf-inline-context', 'mf-comment-expanded');
-      if (!el.classList.length) el.removeAttribute('class');
+      MF.editContent.clearEditingClasses(el,'mf-comment-expanded');
       clearMarkerDefaults(el);
       // A directory change is not a text change. Recompute these addresses
       // from their authored values when restoring a snapshot.

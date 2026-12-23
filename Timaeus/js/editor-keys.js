@@ -92,16 +92,11 @@
 
     // Ctrl+Enter: inside a table inserts row below; otherwise commits block or inserts paragraph below code/math
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-      if (richView) {
-        var sel0 = global.getSelection();
-        var cell0 = sel0 && sel0.anchorNode && (sel0.anchorNode.nodeType === 1 ? sel0.anchorNode : sel0.anchorNode.parentElement);
-        var inCell0 = cell0 && cell0.closest ? cell0.closest('td,th') : null;
-        if (inCell0) {
-          e.preventDefault();
-          this._activeCell = inCell0;
-          this.handleTableAction('rowBelow', inCell0.closest('.mf-table-wrap'));
-          return;
-        }
+      if (richView && context.cell) {
+        e.preventDefault();
+        this._activeCell = context.cell;
+        this.handleTableAction('rowBelow', context.cell.closest('.mf-table-wrap'));
+        return;
       }
       if (codeArea || mathArea) {
         e.preventDefault();

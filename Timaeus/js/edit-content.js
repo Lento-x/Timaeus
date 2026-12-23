@@ -10,6 +10,11 @@
   const selector = classes => '.' + classes.join(', .');
   const chrome = selector(chromeClasses);
   const RICH_HISTORY_SKIP = selector(transient);
+  // Keep the element itself when these classes only change its presentation.
+  function clearEditingClasses(el,...extra) {
+    el.classList.remove('mf-has-markers','mf-inline-context','mf-preedit',...extra);
+    if (!el.classList.length) el.removeAttribute('class');
+  }
   const objects = 'img,input,svg,math,video,audio,canvas,a[href],a[data-mf-ref],[data-mf-empty-link],' +
     '[data-mf-raw-open],[data-mf-html-source],.mf-math,.mf-math-inline,.mf-math-block,.katex,.mf-fnref,' +
     '.mf-entity,.mf-comment,.mf-inline-html-raw,.mf-code-wrap,.mf-mermaid,.mf-html,.mf-frontmatter,.mf-refdef,.mf-footnote-def';
@@ -439,5 +444,5 @@
     objectEdge,selectionPoint,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,emptyMathExit,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,selectionReversed,linkCaretOffset,restoreSelectionPoints,wrapInlineRunsInParagraphs,
-    visibleTextLength,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
+    visibleTextLength,clearEditingClasses,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
 })(typeof window !== 'undefined' ? window : globalThis);

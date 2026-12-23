@@ -492,6 +492,8 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-table tbody tr:nth-child(odd){background:transparent}
 .mf-table tbody tr:nth-child(even){background:var(--table-stripe,color-mix(in srgb,var(--fg) 5.5%,transparent))}
 .mf-table td:focus,.mf-table th:focus{outline:none}
+/* A run of unconfirmed pinyin must not set the column's minimum width. */
+.mf-table .mf-preedit{overflow-wrap:anywhere}
 .mf-table-tools{
   position:absolute;z-index:25;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;padding:0 29px 0 6px;
   background:var(--panel);border:var(--ui-border);border-radius:7px;box-shadow:0 2px 6px rgba(0,0,0,.08);user-select:none;

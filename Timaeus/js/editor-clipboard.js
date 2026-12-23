@@ -126,10 +126,7 @@
       // The live href/src already points to the actual resource. A relative
       // spelling belongs in the Markdown payload only.
       el.removeAttribute('data-mf-url');
-      if (el.classList) {
-        el.classList.remove('mf-has-markers', 'mf-inline-context', 'mf-h-empty', 'mf-img-empty');
-        if (el.hasAttribute('class') && !el.getAttribute('class').trim()) el.removeAttribute('class');
-      }
+      MF.editContent.clearEditingClasses(el,'mf-h-empty','mf-img-empty');
       var cellAlign = (el.tagName === 'TH' || el.tagName === 'TD') && el.style ? el.style.textAlign : '';
       el.removeAttribute('style');
       if (cellAlign) el.style.textAlign = cellAlign;
