@@ -25,7 +25,7 @@
       const children = parse(body, nested, pos, depth + 1);
       add(type, raw, '', open, close, children);
     }
-    MF.inline.render(src, opts, (name, i, end, html) => {
+    MF.inline.render(src, opts, (name, i, end, html, match) => {
       if (i < at) return;
       if (name === 'br' || name === 'hardbr') {
         while (i > at && /[ \t]/.test(src[i - 1])) i--;
@@ -38,8 +38,10 @@
           name === 'em' || name === 'emU' ? 1 : 2;
         const delim = raw.slice(0, size);
         wrap(styles[name], raw, delim, delim);
-      } else if (name === 'link') {
-        wrap('link', raw, '[', raw.slice(raw.indexOf(']')));
+      } else if (name === 'link' || (name === 'refLink' && html.startsWith('<a '))) {
+        // The renderer already knows where the label ends, even with an
+        // escaped bracket. Unresolved reference pairs stay literal.
+        wrap('link', raw, '[', raw.slice(1+match[1].length));
       } else if (name === 'html' && opts.html !== false) {
         const openTag = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>$/.exec(raw);
         if (openTag && !/\/\s*>$/.test(raw) && MF.inline.PHRASING_HTML && MF.inline.PHRASING_HTML.test(openTag[1]) && MF.inline.findMatchingCloseTag) {
@@ -195,6 +197,13 @@
     return found || null;
   }
 
+  function styleKey(n) {
+    if (n.type === 'rawHtml') return 'rawHtml:' + n.open + '|' + n.close;
+    if (n.type !== 'link') return n.type;
+    // In [label][] and [label] the label itself identifies the destination.
+    return 'link' + (n.close === ']' || n.close === '][]' ? n.raw : n.close);
+  }
+
   // Compare runs, not just the concatenated prose. A candidate can leave
   // the text intact while dropping a link, object or unrelated formatting.
   function signature(nodes, kind, start, end, desired, inside) {
@@ -202,8 +211,7 @@
     function visit(items, styles) {
       for (const n of items) {
         if (n.children) {
-          const own = n.type === 'both' ? ['bold', 'italic'] :
-            [n.type === 'link' ? 'link' + n.close : (n.type === 'rawHtml' ? 'rawHtml:' + n.open + '|' + n.close : n.type)];
+          const own = n.type === 'both' ? ['bold','italic'] : [styleKey(n)];
           visit(n.children, styles.concat(own));
           continue;
         }

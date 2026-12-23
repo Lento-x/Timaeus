@@ -126,6 +126,23 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
         {changed,ready,back,typed,undo});
     }
 
+    for (const [label,after] of [['[轻舟][x]','[中][x]'],['[轻舟][]','[中][轻舟]'],['[轻舟]','[中][轻舟]']]) {
+      const defs='\r\n\r\n[x]: ./船.md "行记"\r\n[轻舟]: ./船.md\n[中]: ./另一艘.md\n';
+      await select(label+defs,'live');
+      await sendKey(',',['control']);
+      await click('#settings-tab-markdown');
+      await click('#set-tables');
+      await click('#set-tables');
+      await sendKey('Escape');
+      const back=await state();
+      await sendChars('中');
+      const typed=await state();
+      await sendKey('Z',['control']);
+      const undo=await state();
+      rec('changing preferences keeps the original reference target and reverse selection in '+label,
+        selected(back,label+defs)&&typed.raw===after+defs&&selected(undo,label+defs),{back,typed,undo});
+    }
+
     // The visible text stays selected inside its new markers. Check focus
     // by actually typing, then undo each edit and toggle the style back off.
     const phrase='> 1. 北岸\r\n> 2. [x] 夜色中轻舟渐远。';
@@ -141,6 +158,7 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
       ['toolbar','underline','[^江]: 一叶轻舟。','<u>轻舟</u>'],
       ['toolbar','strike','甲==轻舟==乙','~~轻舟~~'],
       ['toolbar','code','- [轻舟](<a%20b.md> "行记")归来。','`轻舟`'],
+      ['toolbar','bold','- [轻舟][ 原 名 ]归来。\r\n\r\n[原 名]: ./渡口.md','**轻舟**'],
       ['toolbar','mark','| 名 | 录 |\r\n| --- | ---: |\r\n| 甲 | 一叶轻舟过江 |','==轻舟==']
     ]){
       const input=body+tail, expected=input.replace('轻舟',replaced);

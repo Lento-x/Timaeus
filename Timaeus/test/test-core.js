@@ -633,6 +633,26 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   const refBlocks = refDoc.blocks.filter(b => b.type === 'refdef');
   const refDefs = MF.collectRefDefs(refDoc.li, refDoc.blocks);
   const refOpts = { refs: refDefs, baseUrl: 'file:///D:/docs/' };
+  for (const [raw,label] of [
+    ['[轻舟][ Read \t ME ]','轻舟'],['[a\\]b][read me]','a]b'],['[**轻舟**][read me]','轻舟'],
+    ['[Read ME][]','Read ME'],['[Read ME]','Read ME'],['[a][missing]','[a][missing]']
+  ]) {
+    const map = MF.inlinePositions(raw,refOpts);
+    eq('visible label length '+raw,map.length,label.length);
+    for (let i=0;i<=raw.length;i++) {
+      const p=map.toVisible(i);
+      if (p) eq('reference position '+raw+'@'+i,map.toSource(p.offset,p),i);
+    }
+  }
+  const fullRef=MF.inlinePositions('[轻舟][ Read \t ME ]',refOpts);
+  eq('a definition key has no cursor position in the label',fullRef.toVisible(6),null);
+  eq('bold inside a reference leaves spelling and spaces in the key intact',
+    fullRef.style('bold',0,2).build(false),'[**轻舟**][ Read \t ME ]');
+  const shortcuts={refs:{'轻舟':{url:'a'},'**轻舟**':{url:'b'}}};
+  for (const raw of ['[轻舟]','[轻舟][]']) {
+    const result=MF.inlinePositions(raw,shortcuts).style('bold',0,2).build(false);
+    eq('formatting cannot repoint a shortcut to another definition '+raw,result,'**'+raw+'**');
+  }
   const [refGuide, refImage, refDuplicate] = refBlocks;
   eq('reference definition block partition', refDoc.blocks.map(b => b.type).join(' '),
     'paragraph refdef refdef refdef paragraph footnote refdef refdef blank');

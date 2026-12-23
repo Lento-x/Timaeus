@@ -768,7 +768,7 @@
       const end = at + m[0].length;
       if (r.break) return lineBreak(src,at,end,r.n,opts);
       var html = r.fn(m, src, at, opts, htmlStack);
-      if (html !== null) return {html,end,name:r.n};
+      if (html !== null) return {html,end,name:r.n,match:m};
     }
     return null;
   }
@@ -811,7 +811,7 @@
         if (count) opts = {...opts,row:(opts.row || 0)+count};
       }
       if (seg) out.push(escapeHtml(seg));
-      if (onToken) onToken(hit.name || 'bare', pos, hit.end, hit.html);
+      if (onToken) onToken(hit.name || 'bare', pos, hit.end, hit.html,hit.match);
       out.push(hit.html);
       textStart = hit.end;
       candidates.lastIndex = hit.end;
