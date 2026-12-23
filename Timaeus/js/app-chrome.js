@@ -403,7 +403,7 @@
     return Object.prototype.hasOwnProperty.call(TYPORA_THEME_NAMES, key)
       ? TYPORA_THEME_NAMES[key] : name.charAt(0).toUpperCase() + name.slice(1);
   };
-  App.prototype.toggleTheme = function (trigger) { this.toggleMenu('theme-menu', true, trigger); };
+  App.prototype.toggleTheme = function () { this.toggleMenu('theme-menu', true); };
 
   // Sidebar, settings and help expose the same tablist keyboard contract.
   function tabKeys(list) {
@@ -1904,16 +1904,17 @@
       if (self.openMenu) self.positionMenu();
     });
     global.addEventListener('keydown', function (e) {
-      // The editor may still own an active draft when the theme menu opens.
-      if (self.openMenu === 'theme-menu' && e.key === 'Escape' && !e.isComposing) {
+      // A pointer can open a menu without taking focus from a live draft or CodeMirror.
+      if (self.openMenu && e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 &&
+          !self.editor?.composing && !self.sourcePane?.composing) {
         e.preventDefault(); e.stopPropagation(); self.closeMenus(true);
       }
     }, true);
     document.addEventListener('keydown', function (e) {
-      if (self._modalResolve) return;
+      if (self._modalResolve || e.isComposing || e.keyCode === 229) return;
       var trigger = e.target.closest?.('#toolbar [aria-haspopup="menu"]');
       if (trigger && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-        e.preventDefault(); self.toggleMenu(trigger.getAttribute('aria-controls'), true, trigger); return;
+        e.preventDefault(); self.toggleMenu(trigger.getAttribute('aria-controls'), true); return;
       }
       var menu = e.target.closest && e.target.closest('.dropdown'); if (!menu) return;
       var items = Array.prototype.filter.call(menu.querySelectorAll('button:not(:disabled)'), function (b) {
@@ -1925,15 +1926,13 @@
         if (!items.length) return;
         var next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (pos + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
         items[next].focus();
-      } else if (e.key === 'Escape') {
-        e.preventDefault(); e.stopPropagation(); self.closeMenus(true);
       } else if (e.key === 'Tab') {
         self.closeMenus(true);
       }
     });
     document.addEventListener('click', function (e) {
       var trigger = e.target.closest('#toolbar [aria-haspopup="menu"]:not([data-act])');
-      if (trigger) { e.preventDefault(); self.toggleMenu(trigger.getAttribute('aria-controls'), !e.detail, trigger); return; }
+      if (trigger) { e.preventDefault(); self.toggleMenu(trigger.getAttribute('aria-controls'), !e.detail); return; }
       var theme = e.target.closest('#theme-menu [data-theme-value]');
       if (theme) {
         if (self.setTheme(theme.getAttribute('data-theme-value'))) {
@@ -1947,7 +1946,7 @@
       if (!e.target.closest('.dropdown')) self.closeMenus();
     });
   };
-  App.prototype.toggleMenu = function (id, focus, opener) {
+  App.prototype.toggleMenu = function (id, focus) {
     var menu = byId(id);
     if (!menu || this._modalResolve) return;
     var isTheme = id === 'theme-menu';
@@ -1957,38 +1956,35 @@
     this.closeSettings();
     this.closeHelp();
     if (!this.dom.findbar.classList.contains('hidden')) this.closeFind();
-    if (isTheme) this._themePrevious = this.chromeFocus(opener === this.dom.btnTheme ? opener : document.activeElement);
+    const trigger = this.menuTrigger = document.querySelector('#toolbar [aria-controls="' + id + '"]');
+    // Remember the actual focus owner only when the menu will take its place.
+    // Pointer-opened command lists leave the draft and its selection alone.
+    focus = focus || document.activeElement === trigger;
+    this._menuPrevious = focus ? this.chromeFocus() : null;
     menu.classList.remove('hidden');
     var items = menu.querySelectorAll('button');
     if (!isTheme) {
       for (var i = 0; i < items.length; i++) items[i].setAttribute('role', 'menuitem');
     }
     this.openMenu = id;
-    var trigger = this.menuTrigger = document.querySelector('#toolbar [aria-controls="' + id + '"]');
     if (trigger) { trigger.setAttribute('aria-expanded', 'true'); trigger.classList.add('menu-open'); }
     this.positionMenu();
     if (focus) { var selected = menu.querySelector('.active') || items[0]; if (selected) selected.focus(); }
   };
   App.prototype.closeMenus = function (restoreFocus) {
     if (this.dom.statsPopover?.matches(':popover-open')) this.dom.statsPopover.hidePopover();
-    var active = document.activeElement, oldId = this.openMenu;
-    var menus = document.querySelectorAll('.dropdown');
-    for (var i = 0; i < menus.length; i++) menus[i].classList.add('hidden');
     if (this.dom.ctxMenu) this.dom.ctxMenu.classList.add('hidden');
-    var trigger = this.menuTrigger;
+    if (!this.openMenu) return;
+    const menu = byId(this.openMenu), trigger = this.menuTrigger;
+    const active = document.activeElement, previous = this._menuPrevious;
+    menu.classList.add('hidden');
     if (trigger) { trigger.setAttribute('aria-expanded', 'false'); trigger.classList.remove('menu-open'); }
-    this.menuTrigger = null;
-    this.openMenu = null;
-    if (oldId === 'theme-menu') {
-      var previous = this._themePrevious;
-      this._themePrevious = null;
-      if (restoreFocus || byId(oldId).contains(active) || active === document.body) this.restoreChromeFocus(previous);
-      return;
-    }
-    if ((restoreFocus || (active && active.closest && active.closest('.dropdown'))) && oldId) {
-      if (!trigger?.getClientRects().length) trigger = byId('btn-tools');
-      if (trigger) trigger.focus({ preventScroll: true });
-    }
+    this.openMenu = this.menuTrigger = this._menuPrevious = null;
+    // Don't pull focus back from an edit, dialog or outside click.
+    if (!menu.contains(active) && !(previous && (restoreFocus || active === document.body))) return;
+    const target = previous || {el:trigger};
+    if (target.el === trigger && !trigger?.getClientRects().length) target.el = byId('btn-tools');
+    this.restoreChromeFocus(target);
   };
   App.prototype.positionMenu = function () {
     const menu = byId(this.openMenu);

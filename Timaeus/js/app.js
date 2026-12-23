@@ -451,7 +451,7 @@
       case 'toggleTypewriter': return this.toggleTypewriter();
       case 'toggleToolbar': return this.toggleToolbar();
       case 'toggleStats': return this.dom.statsPopover.togglePopover();
-      case 'theme': return this.toggleTheme(this.dom.btnTheme);
+      case 'theme':
       case 'toggleTheme': return this.toggleTheme();
       case 'settings': return this.toggleSettings();
       case 'settingsClose': return this.closeSettings();

@@ -198,6 +198,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     await sendChars('中');
     rec('a restored draft caret takes priority over toolbar fallback',
       after.field&&after.reachable&&(await snapshot())===raw.replace('江边','江边中'),after);
+    await require('./menu-interactions')({call,click,sendKey,sendChars,resize,rec});
   } finally {
     await call(async()=>{
       const a=__app,more=document.getElementById('btn-tools');
