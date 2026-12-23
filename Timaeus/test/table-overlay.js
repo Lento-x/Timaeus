@@ -16,8 +16,8 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
     },text);
     await wait(120);
   };
-  const box=()=>call(()=>{
-    const a=__app,e=a.editor,t=a.dom.content.querySelector('table'),cell=t.rows[1].cells[1];
+  const box=(index=0)=>call(index=>{
+    const a=__app,e=a.editor,t=a.dom.content.querySelectorAll('table')[index],cell=t.rows[1].cells[1];
     const b=document.getElementById('table-tools-float'),button=b.querySelector('.mf-tbl-toggle');
     const r=el=>el.getBoundingClientRect(),sel=getSelection();
     const center=el=>[r(el).x+r(el).width/2,r(el).y+r(el).height/2];
@@ -30,14 +30,15 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
     if(above)text.selectNodeContents(above);
     const actions=[...b.querySelectorAll('[data-tbl-act]')];
     const hit=actions.every(el=>r(el).width>=24&&r(el).height>=24&&r(el).left>=bar.left&&r(el).right<=bar.right);
-    return {cell:center(cell),toggle:center(button),outside:outside&&center(outside),top:wrap.top,
+    return {cell:center(cell),toggle:center(button),rowBelow:center(b.querySelector('[data-tbl-act=rowBelow]')),
+      outside:outside&&center(outside),top:wrap.top,
       hit:actions.length===9&&hit,barHeight:bar.height,previous:above ? text.getBoundingClientRect().bottom-bar.top : 0,
       height:wrap.height,scroll:a.dom.scroller.scrollTop,inBody:!!a.dom.content.querySelector('.mf-table-tools'),
       visible:visible(b),fold:visible(button)&&!visible(b),above:bar.bottom<=wrap.top+1,
       within:bar.top>=page.top-1&&bar.bottom<=page.bottom+1&&bar.left>=page.left-1&&bar.right<=page.right+1,
       clear:bar.bottom<=r(cell).top+1||bar.top>=r(cell).bottom-1,
       active:field===cell&&document.activeElement===e.activeView(),clean:!a.dirty&&!e.changed};
-  });
+  },index);
   const followCell=(row=1)=>call(row=>{
     const track=()=>{
       const cell=__app.dom.content.querySelector('table')?.rows[row]?.cells[1];
@@ -250,6 +251,27 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
     rec('folding preserves a backward range, immediate 中 and undo inside the cell',
       held.reverse&&held.focus&&held.text==='二尺'&&typed.raw===table.replace('二尺','中')&&
       undo.raw===table&&undo.focus&&undo.reverse&&undo.text==='二尺',{held,typed,undo});
+
+    // Two tables in the same list item share one editable block and one toolbar.
+    const pair=['> - 去程','>',...table.split('\n').map(line=>'>   '+line),'>','>   回程。','>',
+      '>   | 岸边 | 水尺 |','>   | :--- | ---: |','>   | 南岸 | 三尺 |',''].join('\r\n');
+    await open(pair);
+    const second=await box(1);
+    await click((await box()).cell);
+    await click((await box()).toggle);
+    const firstFolded=(await box()).fold;
+    await click(second.cell);
+    const switched=await box(1);
+    await click(switched.rowBelow);
+    await sendChars('中');
+    const added=(await selected()).raw;
+    await sendKey('Z',['control']);
+    const empty=(await selected()).raw;
+    await sendKey('Z',['control']);
+    rec('folding one nested table leaves the next table open for insertion, 中 and two undos',
+      firstFolded&&switched.active&&switched.visible&&switched.above&&switched.top===second.top&&
+      added===pair+'>   |  | 中 |\r\n'&&empty===pair+'>   |  |  |\r\n'&&(await selected()).raw===pair,
+      {firstFolded,switched,added,empty});
 
     // A real pointer down on a disabled native button can blur the field
     // and commit "zhong". A synthetic .click() would miss that failure.
