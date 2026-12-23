@@ -497,7 +497,7 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
   background:var(--panel);border:var(--ui-border);border-radius:7px;box-shadow:0 2px 6px rgba(0,0,0,.08);user-select:none;
   font:500 12px/18px var(--system-font);font-variant-numeric:tabular-nums;letter-spacing:normal
 }
-.mf-tbl-tools{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;flex:1 1 auto;gap:2px 10px;max-width:100%}
+.mf-tbl-tools{display:contents}
 .mf-tbl-tools>div{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
 .mf-tbl-tools .mf-tbl-label{gap:8px;padding-inline:3px}
 .mf-tbl-dim{color:var(--ui-muted);white-space:nowrap}
@@ -510,15 +510,17 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-tbl-btn.active{background:var(--accent-soft);color:var(--ui-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 20%,transparent)}
 .mf-tbl-btn.danger{color:var(--ui-muted)}
 .mf-tbl-btn[aria-disabled=true]{opacity:.55;cursor:default}
-/* Only insertion labels yield to long coordinates. Size their own group,
-   not the entire table, so exposing the labels never adds another row. */
-.mf-tbl-tools+.mf-tbl-tools{flex-grow:2}
+/* Grow insertion targets before distributing spare room around the
+   central commands. Long coordinates keep priority over the four labels. */
+.mf-table-tools:not(.compact) :is(.mf-tbl-align,.mf-tbl-remove){margin-inline-start:auto}
 .mf-tbl-add{container:add / inline-size;flex:1 0 118px;min-width:118px;max-width:230px}
+.mf-tbl-add .mf-tbl-btn{flex-grow:1}
 .mf-tbl-align span{display:none}
 @container add (width < 230px){.mf-tbl-add span{display:none}}
 .mf-table-tools.compact{
   container-type:inline-size;column-gap:4px;padding-inline:3px 25px;
-  .mf-tbl-tools{gap:2px 3px}
+  .mf-tbl-tools{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;flex:1 1 auto;gap:2px 3px;max-width:100%}
+  .mf-tbl-tools+.mf-tbl-tools{flex-grow:2}
   .mf-tbl-tools>div{gap:0}
   .mf-tbl-tools .mf-tbl-label{padding-inline:1px;gap:6px}
   .mf-tbl-add{flex:none;min-width:0;container-type:normal}

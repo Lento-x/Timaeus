@@ -82,21 +82,23 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
     document.body.append(bar);
     const heights=[];
     try {
-      let clipped=false;
-      for(const width of [230,303,364,420,510,630,738]){
+      let clipped=false,labels=[];
+      for(const width of [230,303,364,420,510,630,660,738]){
         bar.style.width=width+'px';
         const box=bar.getBoundingClientRect();
         heights.push(bar.offsetHeight);
+        if(width===660)labels=[...bar.querySelectorAll('.mf-tbl-add span')].filter(el=>el.offsetWidth).map(el=>el.textContent);
         clipped ||= bar.scrollWidth>bar.clientWidth+1||actions.some(b=>{
           const r=b.getBoundingClientRect();
           return r.width<24||r.height<24||r.left<box.left-1||r.right>box.right+1;
         });
       }
-      return {count:actions.length,pairs,heights,clipped};
+      return {count:actions.length,pairs,heights,clipped,labels};
     } finally { bar.remove(); }
   });
   rec('nine readable table actions share their icons with the menu and lose rows as space grows',
-    layout.count===9&&layout.pairs&&!layout.clipped&&layout.heights[1]<=70&&layout.heights.at(-1)<=40&&
+    layout.count===9&&layout.pairs&&!layout.clipped&&layout.labels.join()==='上行,下行,左列,右列'&&
+    layout.heights[1]<=70&&layout.heights.at(-1)<=40&&
     layout.heights.every((h,i,a)=>!i||h<=a[i-1]),layout);
   const water='| 地点 | 读数 | 记事 |\r\n|:----|----|:----|\r\n| 西桥 | 二尺 | 轻舟 |\r\n| 北岸 | 四尺 | 潮生 |\r\n';
   for(const [action,row,col,text,marker] of [
