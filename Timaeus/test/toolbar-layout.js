@@ -21,7 +21,15 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     const tb=__app.dom.toolbar, more=document.getElementById('btn-tools');
     const buttons=Array.from(tb.querySelectorAll('button')).filter(b=>!b.closest('.dropdown')&&b!==more);
     const visible=buttons.filter(b=>b.getClientRects().length);
+    const wide=innerWidth>=1280&&!tb.classList.contains('compact');
+    // Wide layouts repeat four commands already available in the block menu.
+    const shortcuts=buttons.filter(b=>b.closest('.tb-structure'));
     const problems=[],positions={};
+    if(shortcuts.length!==4)problems.push('missing structure commands');
+    for(const b of shortcuts) {
+      const menu=tb.querySelector('#block-menu [data-act="'+b.dataset.act+'"]');
+      if(!menu||menu.ariaLabel!==b.ariaLabel||visible.includes(b)!==wide)problems.push('shortcut '+b.dataset.act);
+    }
     for (const el of [...visible,...(more?.getClientRects().length?[more]:[])]) {
       const r=el.getBoundingClientRect(), top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
       const label=el.querySelector('.tb-label');
@@ -31,7 +39,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     }
     const pinned=['outline','save','find','source'].every(name=>visible.some(b=>b.dataset.act===name))
       && ['btn-block-format','btn-insert'].every(id=>visible.includes(document.getElementById(id)));
-    return {width:innerWidth,height:tb.offsetHeight,total:buttons.length,visible:visible.length,pinned,problems,
+    return {width:innerWidth,height:tb.offsetHeight,total:buttons.length-(wide?0:shortcuts.length),visible:visible.length,pinned,problems,
       toggle:!!more?.getClientRects().length,expanded:more?.ariaExpanded,positions};
   });
   try {
@@ -132,7 +140,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
       ['btn-undo','btn-redo','bold','italic','link','footnote','btn-theme'].every(id=>compact.positions[id])&&
       await call(raw=>!__app.dirty&&__app.doc.serialize()===raw,raw),{saved,visible:compact.visible,total:all.total});
     await call(()=>document.getElementById('set-compact-toolbar').click());
-    for(const dims of [[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5]]) {
+    for(const dims of [[1380,800],[1360,800],[1350,800],[1280,800],[1278,800],[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5]]) {
       await resize(...dims);
       const {positions,...initial}=await measure();
       let full=initial,moved=[];

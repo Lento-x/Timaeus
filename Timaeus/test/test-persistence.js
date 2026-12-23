@@ -50,6 +50,9 @@ class MockWindow extends EventEmitter {
   isDestroyed() { return !!this.destroyed; }
   isMinimized() { return false; }
   isFullScreen() { return false; }
+  isFocused() { return focused === this; }
+  setTitleBarOverlay(options) { this.caption = options; }
+  setMenuBarVisibility(visible) { this.menuVisible = visible; }
   isMaximized() { return false; }
   setBackgroundColor(color) { this.backgroundColor = color; }
   show() { this.visible = true; }
@@ -396,6 +399,11 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
   await t.test('recent privacy and shared suffix labels apply to both the native menu and every window', async t => {
     const previous = fs.readFileSync(recentFile);
     const other = manager.createWindow();
+    const visibleRecent = async () => {
+      const items = await invoke('win:menu',false,other);
+      return items.find(g=>g.key==='F').children.find(el=>el?.label==='最近打开')
+        .children.filter(el=>el?.id&&el.label!=='清空最近').map(el=>el.label);
+    };
     const paths = ['初稿','校订','终稿'].map(group => path.join(dir,group,'笔记','轻舟 & 月.md'));
     const expected = ['初稿','校订','终稿'].map(group => path.join(group,'笔记'));
     const records = paths.map(file => ({name:path.basename(file),path:file}));
@@ -412,6 +420,7 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.equal((await patch(true)).ok,true);
     assert.deepEqual(await invoke('recent:get',null,other),[]);
     assert.deepEqual(recentLabels(applicationMenu),[]);
+    if (other.menuVisible===false) assert.deepEqual(await visibleRecent(),[]);
     assert.ok(other.sent.some(([event,data]) => event === 'recent:updated' && data === undefined));
     assert.equal(fs.readFileSync(recentFile,'utf8'),JSON.stringify(records));
     const denied=t.mock.method(fsp,'writeFile',async () => { throw Error('settings locked'); });
@@ -421,6 +430,7 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     denied.mock.restore();
     assert.equal((await patch(false)).ok,true);
     assert.deepEqual(recentLabels(applicationMenu),expected.map(p=>'轻舟 && 月.md　·　'+p));
+    if (other.menuVisible===false) assert.deepEqual(await visibleRecent(),expected.map(p=>'轻舟 & 月.md　·　'+p));
     const blocked=t.mock.method(fs,'renameSync',()=>{ throw Error('recent locked'); });
     assert.ok((await invoke('recent:remove',paths[0])).error);
     assert.deepEqual(await invoke('recent:get'),read);

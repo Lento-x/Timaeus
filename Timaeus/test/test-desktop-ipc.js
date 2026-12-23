@@ -4,6 +4,61 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { createRendererIPC, createDesktopIPC } = require('../electron/desktop-ipc');
 
+const { caption, createWindowMenus } = require('../electron/window-frame');
+
+test('theme colours follow the window and leave native caption targets unchanged', () => {
+  assert.deepEqual(caption('#ffffff'),{height:34,color:'#ffffff',symbolColor:'#20242d'});
+  assert.deepEqual(caption('#19191A'),{height:34,color:'#19191A',symbolColor:'#e6e9f0'});
+});
+
+test('menu choices belong to one display of one window, including nested and disabled entries', () => {
+  const menus=createWindowMenus(), calls=[];
+  const a={isFocused:()=>true,webContents:{isCrashed:()=>false,copy:()=>calls.push('copy')}};
+  const b={...a};
+  const group=name=>[{label:'文件(&F)',submenu:[
+    {label:'最近打开',submenu:[{label:'A && B.md',click:()=>calls.push(name)}]},
+    {type:'separator'},{label:'禁用',enabled:false,click:()=>calls.push('forbidden')},
+    {label:'复制',role:'copy'},{id:'back',label:'返回原处　Alt+←'},
+    {label:'放大',accelerator:'CmdOrCtrl+Plus'}
+  ]}];
+  const [heading]=menus.read(a,group('first'),true);
+  assert.deepEqual(heading,{key:'F',label:'文件'});
+  const [root]=menus.read(a,group('first'));
+  assert.equal(root.key,'F');
+  assert.equal(root.label,'文件');
+  const [recent,sep,disabled,copy,back,zoom]=root.children;
+  assert.equal(recent.children[0].label,'A & B.md');
+  assert.equal(sep,null);
+  assert.equal(disabled.id,0);
+  assert.equal(copy.shortcut,'Ctrl+C');
+  assert.equal(back.label,'返回原处');
+  assert.equal(back.shortcut,'Alt+←');
+  assert.equal(zoom.shortcut,'Ctrl++');
+  const peer=menus.read(b,group('peer'))[0].children[0].children[0].id;
+  const id=recent.children[0].id;
+  for(const invalid of [peer,disabled.id,{},String(id)])assert.equal(menus.choose(a,invalid),false);
+  assert.equal(menus.choose(a,id),true);
+  assert.equal(menus.choose(a,id),false);
+  assert.equal(menus.choose(b,peer),true);
+  const old=menus.read(a,group('old'))[0].children[0].children[0].id;
+  const fresh=menus.read(a,group('new'))[0].children[3].id;
+  assert.equal(menus.choose(a,old),false);
+  assert.equal(menus.choose(a,fresh),true);
+  const closed=menus.read(a,group('closed'))[0].children[3].id;
+  assert.equal(menus.choose(a,null),true);
+  assert.equal(menus.choose(a,closed),false);
+  const lost=menus.read(a,group('lost'))[0].children[3].id;
+  a.isFocused=()=>false;
+  assert.equal(menus.choose(a,lost),false);
+  menus.forget(a);
+  a.isFocused=()=>true;
+  assert.equal(menus.choose(a,lost),false);
+  const expired=menus.read(a,group('crashed'))[0].children[3].id;
+  a.webContents.isCrashed=()=>true;
+  assert.equal(menus.choose(a,expired),false);
+  assert.deepEqual(calls,['first','peer','copy']);
+});
+
 function setup(timeout = 2000) {
   const main = new EventEmitter();
   const sent = [];

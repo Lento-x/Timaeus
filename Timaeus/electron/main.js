@@ -15,6 +15,7 @@ const os = require('os');
 const { registerHandlers, getRecent, clearRecent, writeProfileJson } = require('./handlers');
 const commands = require('../js/commands');
 const { createQuitCoordinator } = require('./quit-coordinator');
+const { caption, createWindowMenus } = require('./window-frame');
 
 // Give Windows UI Automation clients a native provider when requested.
 // Leave accessibility tree activation and explicit feature choices to Chromium.
@@ -33,12 +34,15 @@ const windowMeta = new WeakMap();
 let lastFocusedWin = null;
 let cachedThemeBg = null;
 let menuRebuildTimer = null;
+let menuRecent = [];
 const pendingOpenPaths = [];
 const isMac = process.platform === 'darwin';
 const isSmoke = process.argv.includes('--smoke');
 const isBenchEdit = process.argv.includes('--bench-edit');
 const isCheckReachability = process.argv.includes('--check-reachability');
 const isIsolatedCheck = isBenchEdit || isCheckReachability;
+const useWindowBar = process.platform === 'win32' && !isIsolatedCheck && !process.argv.includes('--system-frame');
+const windowMenus = createWindowMenus();
 const isolatedMode = isCheckReachability ? 'check-reachability' : isBenchEdit ? 'bench-edit' : isSmoke ? 'smoke' : null;
 if (isolatedMode) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'timaeus-' + isolatedMode + '-'));
@@ -164,6 +168,7 @@ function setThemeBg(color, source) {
   const valid = validHexColor(color);
   if (valid) {
     source.setBackgroundColor(valid);
+    if (useWindowBar && windows.has(source)) source.setTitleBarOverlay(caption(valid));
     if (valid !== cachedThemeBg) {
       cachedThemeBg = valid;
       const fw = getFocusedWindow();
@@ -476,7 +481,16 @@ function createWindow(opts) {
   };
   if (bounds.x !== undefined && bounds.y !== undefined) { winOpts.x = bounds.x; winOpts.y = bounds.y; }
 
+  if (useWindowBar) {
+    winOpts.titleBarStyle = 'hidden';
+    winOpts.titleBarOverlay = caption(winOpts.backgroundColor);
+    winOpts.webPreferences.additionalArguments = ['--timaeus-window-bar'];
+  }
   const w = new BrowserWindow(winOpts);
+  if (useWindowBar) {
+    w.setMenuBarVisibility(false);
+    w.on('blur', () => windowMenus.forget(w));
+  }
   windows.add(w);
   const meta = getMeta(w);
   meta.normalBounds = trackNormalBounds(w, bounds);
@@ -525,6 +539,7 @@ function createWindow(opts) {
     meta.ready = false;
     meta.rendererFailed = true;
     meta.rendererEpoch++;
+    windowMenus.forget(w);
     desktop.invalidate(w);
     meta.pendingOpen = null;
     meta.pendingAction = null;
@@ -536,6 +551,7 @@ function createWindow(opts) {
     themeReady = false;
     meta.ready = false;
     meta.rendererEpoch++;
+    windowMenus.forget(w);
     desktop.invalidate(w);
     quitCoordinator.cancel();
     if (meta.pendingOpen?.started) {
@@ -698,6 +714,9 @@ const windowManager = {
   openActionInWindow,
   setWindowFile,
   setThemeBg,
+  readMenu: (w,headings) => useWindowBar && windows.has(w) &&
+    windowMenus.read(w,buildMenuTemplate(),headings === true),
+  chooseMenu: (w,id) => useWindowBar && windows.has(w) && !quitCoordinator.isLocked(w) && windowMenus.choose(w,id),
   isWindowBlank,
   findWindowByFile,
   focusWindowByFile,
@@ -775,6 +794,9 @@ function send(action) {
 
 function buildMenu() {
   try {
+    // Update the disk-backed list on the same notifications as the native
+    // menu. Opening a dropdown needs only the current windows and colours.
+    menuRecent = getRecent();
     Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate()));
   } catch (error) {
     console.log('MENU_FALLBACK ' + error.message);
@@ -795,11 +817,10 @@ function buildMenu() {
 function buildMenuTemplate() {
   function command(action) {
     const {label, accelerator, shortcut} = commands.format[action] || commands[action];
-    return {label:accelerator ? label : label+'　'+shortcut, accelerator, click:() => send(action)};
+    return {id:action, label:accelerator ? label : label+'　'+shortcut, accelerator, click:() => send(action)};
   }
-  const recent = getRecent();
-  const recentSub = recent.length
-    ? recent.map(r => ({
+  const recentSub = menuRecent.length
+    ? menuRecent.map(r => ({
         label: (r.folderLabel ? r.name + '　·　' + r.folderLabel : r.name).replace(/&/g,'&&'),
         click: () => { openFileInWindow(r.path, { preferredWindow: getFocusedWindow() }); }
       }))
@@ -880,6 +901,10 @@ function buildMenuTemplate() {
         command('source'),
         { label: '专注模式', accelerator: 'F8', click: () => send('toggleFocus') },
         { label: '打字机模式', accelerator: 'F9', click: () => send('toggleTypewriter') },
+        { label: getFocusedWindow()?.isFullScreen() ? '退出全屏' : '进入全屏', accelerator: 'F11', click: () => {
+          const w = getFocusedWindow();
+          if (w) w.setFullScreen(!w.isFullScreen());
+        } },
         { type: 'separator' },
         { label: '选择主题…', accelerator: 'CmdOrCtrl+Shift+L', click: () => send('toggleTheme') },
         { label: '放大', accelerator: 'CmdOrCtrl+Plus', click: () => send('zoomIn') },
@@ -905,7 +930,7 @@ function buildMenuTemplate() {
           list.forEach((w, idx) => {
             const m = getMeta(w);
             const name = !m.fileKey && m.pendingOpen ? path.basename(m.pendingOpen.path) : m.fileName;
-            const label = (idx + 1) + '. ' + (m.dirty ? '• ' : '') + name;
+            const label = (idx + 1) + '. ' + (m.dirty ? '• ' : '') + name.replaceAll('&','&&');
             items.push({ label, type: 'checkbox', checked: w === focused, click: () => focusWindow(w) });
           });
         }

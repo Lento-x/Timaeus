@@ -105,7 +105,7 @@ html[data-theme="typora"]{
   --ui-accent:color-mix(in srgb,var(--accent) 60%,var(--fg));
   --ui-selected:color-mix(in srgb,var(--ui-accent) 10%,var(--bg))
 }
-:where(#toolbar,#ctx-menu,#outline,#findbar,#statusbar,#stats-popover,#source-pane,#settings,#help-modal,#theme-menu,#welcome,#table-tools-float,#float-bar,.app-modal){
+:where(#window-bar,#window-menu,#toolbar,#ctx-menu,#outline,#findbar,#statusbar,#stats-popover,#source-pane,#settings,#help-modal,#theme-menu,#welcome,#table-tools-float,#float-bar,.app-modal){
   --muted:var(--ui-muted);--accent:var(--ui-accent);--accent-soft:var(--ui-selected)
 }
 ::selection{background:var(--sel)}
@@ -120,6 +120,54 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 button:disabled{cursor:default}
 
 #app{display:flex;flex-direction:column;height:100vh}
+
+/* Windows supplies the caption buttons and this rectangle, including
+   their exclusions after a zoom, DPI or maximisation change. */
+#window-bar{
+  display:flex;align-items:center;flex:none;position:relative;container-type:inline-size;
+  width:env(titlebar-area-width,100%);min-height:max(32px,env(titlebar-area-height,34px));
+  -webkit-app-region:drag;user-select:none;background:var(--bg);color:var(--ui-muted);
+  font:13px/20px var(--system-font);padding-left:16px
+}
+.window-mark{flex:none;width:20px;height:20px;margin-right:7px;color:var(--ui-accent)}
+#window-name{
+  position:relative;min-width:0;margin-inline:16px 12px;padding-inline:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  text-align:center;font-weight:600;color:var(--fg)
+}
+#window-name.dirty::before{content:"";position:absolute;left:0;top:calc(50% - 3px);width:6px;height:6px;background:var(--ui-accent);border-radius:50%}
+@media(width >= 960px){
+  #window-name{position:absolute;left:50vw;transform:translateX(-50%);margin:0;max-width:min(45vw,100vw - 760px)}
+}
+#window-menus{display:flex;align-items:center;flex:none}
+#window-menus button{
+  -webkit-app-region:no-drag;border:0;background:transparent;color:inherit;white-space:nowrap;
+  font:inherit;height:26px;padding:0 9px 1px;border-radius:6px;cursor:default
+}
+#window-menus button:hover{background:var(--hover-bg);color:var(--fg)}
+#window-menus [aria-expanded=true]{background:var(--accent-soft);color:var(--accent)}
+#window-menus [data-key=""]{display:none}
+@container (width < 510px){
+  #window-menus [data-key]{display:none}
+  #window-menus [data-key=""]{display:block}
+  #window-name{margin-left:8px}
+}
+#window-menu{
+  position:fixed;z-index:952;min-width:min(235px,100vw - 20px);width:max-content;
+  max-width:min(410px,100vw - 20px);overflow-x:hidden;-webkit-app-region:no-drag
+}
+#window-menu:focus{outline:0}
+#window-menu .menu-item{min-height:29px;padding-block:2px;gap:8px;cursor:default}
+#window-menu .menu-item>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#window-menu .menu-item:disabled{opacity:.55;background:transparent}
+#window-menu .menu-item:focus-visible{outline:none;box-shadow:none;background:var(--accent-soft);color:var(--accent)}
+#window-menu [aria-checked=true]::after{content:"✓";font:600 14px/18px var(--system-font)}
+#window-menu [aria-haspopup=menu]>.ic{width:14px;height:14px;transform:rotate(-90deg)}
+body:has(#window-bar:not(.hidden)) .modal-layer{top:max(32px,env(titlebar-area-height,34px))}
+body:has(#window-bar:not(.hidden)) :is(.settings-card,.help-card,.modal-card){max-height:100%}
+#window-bar:not(.hidden):has(~ #toolbar.hidden){box-shadow:inset 0 -1px var(--border)}
+#window-bar:not(.hidden) ~ #toolbar{
+  background:var(--bg);min-height:41px;padding-block:3px 5px
+}
 
 /* One set of controls. The two flexible spaces keep writing tools between
    file and view commands. Each narrower layout moves only its overflow. */
@@ -139,7 +187,7 @@ button:disabled{cursor:default}
   transition:background-color .13s ease,color .13s ease
 }
 .tb:hover:not(:disabled){background:var(--hover-bg);color:var(--fg)}
-.tb:active:not(:disabled),.tb.active,.tb.menu-open,#btn-tools[aria-expanded=true]{background:var(--accent-soft);color:var(--accent)}
+.tb:active:not(:disabled),.tb.active,.tb[aria-expanded=true]{background:var(--accent-soft);color:var(--accent)}
 .tb:disabled,.tb[aria-disabled=true]{opacity:.38}
 .tb[aria-disabled=true]:hover{background:var(--hover-bg);color:var(--muted)}
 .tb-menu,#btn-tools{padding:0 2px;gap:4px}
@@ -155,7 +203,13 @@ button:disabled{cursor:default}
 #btn-insert{width:84px}
 #btn-theme{width:108px}
 #btn-tools{width:60px}
-@media(width>=1280px){#toolbar{column-gap:4px}}
+.tb-structure{display:none}
+@media(width>=1360px){#toolbar{column-gap:4px}}
+@media(width>=1280px) and (width<1360px){#toolbar .tb-sep{margin-inline:2px}}
+@media(width>=1280px){
+  #toolbar:not(.compact) .tb-structure{display:contents}
+  #toolbar .tb:not(:is(:hover,.active,[aria-expanded=true],[aria-disabled=true])){color:var(--fg)}
+}
 @media(width<1150px){
   #toolbar{column-gap:1px}
   .tb-sep{margin-inline:2px}
@@ -349,7 +403,7 @@ button.ol-turn[aria-expanded=true]::before{transform:translateY(-1px) rotate(135
 /* ---------- Typora clean paper canvas ---------- */
 #editor-wrap{position:relative;flex:1;min-width:0;background-color:var(--bg);background-image:var(--bg-image)}
 #scroller{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overflow-anchor:none;scroll-behavior:auto;cursor:text}
-#scroller:focus-visible{outline:2px solid transparent;outline-offset:-2px;box-shadow:inset 0 2px var(--accent)}
+#scroller:focus-visible{outline:2px solid transparent;outline-offset:-2px;box-shadow:inset 0 2px color-mix(in srgb,var(--ui-accent) 42%,transparent)}
 #write{--page-gutter:48px;position:relative;margin:var(--page-gutter) auto 0;max-width:calc(var(--line-width) + 2 * var(--page-gutter));padding:0 0 62vh;box-sizing:content-box}
 .mf-block{position:absolute;top:0;left:0;right:0;padding:0 var(--page-gutter);will-change:transform}
 .mf-block-blank{height:0;padding:0;overflow:hidden}
@@ -1267,7 +1321,7 @@ body:not(.source-mode) #st-position,body.source-mode #statusbar #st-scroll{displ
   :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible,#source-pane .CodeMirror-focused{outline:2px solid Highlight!important;outline-offset:-2px}
   .ic{color:inherit!important;forced-color-adjust:preserve-parent-color}
   .tb:is(:disabled,[aria-disabled=true]),.mf-tbl-btn[aria-disabled=true]{opacity:1;color:GrayText}
-  button:is(.active,.menu-open,[aria-current=page],[aria-checked=true],[aria-pressed=true],[aria-selected=true]){
+  button:is(.active,[aria-expanded=true],[aria-current=page],[aria-checked=true],[aria-pressed=true],[aria-selected=true]){
     forced-color-adjust:none;color:HighlightText!important;background:Highlight!important;border-color:Highlight!important;
     &:focus-visible{outline-color:HighlightText!important}
     kbd,small{color:inherit}

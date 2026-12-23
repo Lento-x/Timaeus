@@ -240,6 +240,8 @@ function registerHandlers(options) {
   handle('recent:get', getRecent);
   handle('recent:clear', clearRecent);
   handle('recent:remove', removeRecent);
+  handle('win:menu', (headings,e) => windowManager.readMenu(senderWin(e),headings));
+  handle('win:chooseMenu', (id,e) => windowManager.chooseMenu(senderWin(e),id));
   handle('win:title', async (t, e) => { const w = senderWin(e); if (w) w.setTitle(t); return true; });
   handle('win:paste', async (_a, e) => { const w = senderWin(e); if (w && !w.isDestroyed()) { w.webContents.paste(); return true; } return false; });
   handle('clipboard:readText', async () => clipboard.readText() || '');

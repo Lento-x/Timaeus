@@ -30,6 +30,10 @@ function subscribe(channel, callback) {
 
 contextBridge.exposeInMainWorld('markflow', {
   isElectron: true,
+  windowMenu: process.argv.includes('--timaeus-window-bar') ? {
+    read: (headings = false) => ipcRenderer.invoke('win:menu', headings),
+    choose: id => ipcRenderer.invoke('win:chooseMenu', id)
+  } : null,
   open: (defaultPath, opts) => ipcRenderer.invoke('doc:open', opts ? Object.assign({ defaultPath }, opts) : defaultPath),
   documentDiagnostics: () => ipcRenderer.invoke('doc:diagnostics'),
   read: (p, options) => ipcRenderer.invoke('doc:read', options?.preview ? { path:p, preview:true } : { path:p, opening:true }),

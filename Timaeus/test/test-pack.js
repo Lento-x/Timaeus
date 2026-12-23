@@ -27,13 +27,13 @@ const ENTRY_SCRIPTS = [
   'js/find-replace.js', 'js/document-session.js', 'js/desktop-requests.js',
   'node_modules/codemirror/lib/codemirror.js', 'node_modules/codemirror/mode/xml/xml.js',
   'node_modules/codemirror/mode/markdown/markdown.js', 'node_modules/codemirror/addon/selection/active-line.js',
-  'js/source-pane.js', 'js/commands.js', 'js/app.js', 'js/document-view.js', 'js/app-save.js', 'js/app-document.js', 'js/app-navigation.js', 'js/app-recovery.js', 'js/outline.js', 'js/app-export.js', 'js/app-status.js', 'js/selection-tools.js', 'js/app-chrome.js',
+  'js/source-pane.js', 'js/commands.js', 'js/app.js', 'js/document-view.js', 'js/app-save.js', 'js/app-document.js', 'js/app-navigation.js', 'js/app-recovery.js', 'js/outline.js', 'js/app-export.js', 'js/app-status.js', 'js/selection-tools.js', 'js/app-menus.js', 'js/app-window-bar.js', 'js/app-chrome.js',
   'js/extra entry.js',
 ];
 const ENTRY_FILES = [...ENTRY_SCRIPTS, 'node_modules/katex/dist/katex.min.css',
   'node_modules/codemirror/lib/codemirror.css', 'css/app.css', 'css/imported.css', 'css/fonts/example.woff2'];
 const RUNTIME_FILES = [...ENTRY_FILES, 'electron/preload.js', 'electron/print-preload.js', 'electron/handlers.js', 'electron/export.js',
-  'electron/document-ipc.js', 'electron/managed-images.js', 'electron/recovery.js', 'electron/document-store.js', 'electron/text-codec.js', 'electron/quit-coordinator.js', 'electron/desktop-ipc.js',
+  'electron/document-ipc.js', 'electron/managed-images.js', 'electron/recovery.js', 'electron/document-store.js', 'electron/text-codec.js', 'electron/quit-coordinator.js', 'electron/desktop-ipc.js', 'electron/window-frame.js',
   'electron/publication.js', 'assets/icon.png', 'assets/typora-themes/night.css'];
 const ENTRY_HTML = `<!doctype html>
 <!-- <script src="ignored-comment.js"></script> -->

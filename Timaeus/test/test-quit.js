@@ -61,6 +61,7 @@ async function boot(t, switches = new Map()) {
     isMaximized() { return false; }
     getBounds() { return { x: 0, y: 0, width: 1240, height: 840 }; }
     isFullScreen() { return false; }
+    setMenuBarVisibility() {}
     show() {}
     focus() { focused = this; this.emit('focus'); }
     loadFile() {
@@ -94,6 +95,7 @@ async function boot(t, switches = new Map()) {
     fs: { mkdirSync() {}, writeFileSync() {} },
     './handlers': { registerHandlers: opts => { manager = opts.windowManager; }, getRecent: () => [] },
     './desktop-ipc': require('../electron/desktop-ipc'),
+    './window-frame': require('../electron/window-frame'),
     './quit-coordinator': require('../electron/quit-coordinator')
   };
   const mainSource = fs.readFileSync(require.resolve('../electron/main'), 'utf8');

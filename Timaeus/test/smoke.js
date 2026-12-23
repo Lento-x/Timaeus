@@ -439,6 +439,14 @@ async function runSmoke() {
   // this one. Keep the smoke renderer ticking independently of visibility.
   const origin = require('./window-origin');
   const bounds = origin(app.getPath('userData'), 1200, 820);
+  if (process.env.TIMAEUS_SMOKE_FRAME === '1' && process.platform === 'win32') {
+    win = global.__markflowWindows.createWindow();
+    await once(win.webContents,'did-finish-load');
+    for (let i=0; i<100 && !win.isVisible(); i++) await wait(50);
+    win.focus();
+    await require('./window-bar')({win,run,rec,wait,sendKey,sendChars,sendMouseClick,shot});
+    return finishSmoke();
+  }
   win = new BrowserWindow({ ...bounds, show: bounds.x === undefined, webPreferences: {
     preload: path.join(__dirname, '..', 'electron', 'preload.js'),
     contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false

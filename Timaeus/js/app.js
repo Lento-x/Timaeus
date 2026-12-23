@@ -657,11 +657,13 @@
     this._unsubs = this._unsubs || [];
     var unsubMenu = PF.onMenu(function (a) {
       if (!a || !a.action) return;
+      if (self.openMenu === 'window-menu') self.closeMenus(true);
       self.dispatch(a.action, a.inNewWindow ? { inCurrentWindow: true } : undefined);
     });
     if (typeof unsubMenu === 'function') this._unsubs.push(unsubMenu);
     if (PF.onSettingsUpdated) this._unsubs.push(PF.onSettingsUpdated(function (receipt) { self.syncDesktopSettings(receipt); }));
     if (PF.onRecentUpdated) this._unsubs.push(PF.onRecentUpdated(() => {
+      if (self.openMenu === 'window-menu') self.closeMenus(true);
       if (!self.dom.welcome.classList.contains('hidden')) self.refreshRecent();
     }));
     global.addEventListener('unload', function () { self.destroy(); });
@@ -726,6 +728,8 @@
     require('./app-export.js');
     require('./app-status.js');
     require('./selection-tools.js');
+    require('./app-menus.js');
+    require('./app-window-bar.js');
     require('./app-chrome.js');
   }
 })(typeof window !== 'undefined' ? window : globalThis);

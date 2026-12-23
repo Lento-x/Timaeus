@@ -80,6 +80,16 @@
 </defs></svg>
 
 <div id="app">
+  <div id="window-bar" class="hidden">
+    <svg class="window-mark" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#91b5ee" d="M2 10 11 13V22L2 19Z"/>
+      <path fill="#4778d8" d="M22 10 13 13V22L22 19Z"/>
+      <path fill="currentColor" d="M12 2 16 6 12 10 8 6Z"/>
+    </svg>
+    <nav id="window-menus" role="menubar" aria-label="主菜单" aria-keyshortcuts="F10"></nav>
+    <div id="window-name" dir="auto"></div>
+  </div>
+  <div id="window-menu" class="dropdown hidden" role="menu" tabindex="-1"></div>
   <header id="toolbar" role="toolbar" aria-label="文档工具" aria-keyshortcuts="F6">
     <div class="tb-group tb-nav" role="group" aria-label="导航">
       <button type="button" class="tb" id="btn-outline" data-act="outline" title="侧边栏：文件与大纲 (Ctrl+\)" aria-label="大纲" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sidebar"/></svg></button>
@@ -120,6 +130,7 @@
           <button type="button" class="menu-item" data-act="codeblock"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-codeblock"/></svg></button>
         </div>
       </div>
+      <div class="tb-structure" role="group" aria-label="段落快捷格式"></div>
       <button type="button" class="tb" id="btn-list-outdent" data-act="outdent" aria-disabled="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-outdent"/></svg></button>
       <button type="button" class="tb" id="btn-list-indent" data-act="indent" aria-disabled="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-indent"/></svg></button>
     </div>
@@ -635,6 +646,8 @@
 <script src="js/app-export.js"></script>
 <script src="js/app-status.js"></script>
 <script src="js/selection-tools.js"></script>
+<script src="js/app-menus.js"></script>
+<script src="js/app-window-bar.js"></script>
 <script src="js/app-chrome.js"></script>
 </body>
 </html>
