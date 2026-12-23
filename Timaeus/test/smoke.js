@@ -2382,13 +2382,16 @@ async function runSmoke() {
     const coords = await run(`(async () => {
       const a = window.__app;
       await a.openText(${JSON.stringify(md)}, 'rich-history.md', null);
+      // A press queued before the new page paints belongs to the loading screen.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const rect = a.content.querySelector(${JSON.stringify(tag)}).getBoundingClientRect();
       return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
     })()`);
     await sendMouseClick(coords.x, coords.y);
     await run(`(() => {
       const editor = window.__app.editor;
-      const owner = editor.activeView().querySelector(${JSON.stringify(tag)});
+      const owner = editor.activeView()?.querySelector(${JSON.stringify(tag)});
+      if (!owner) throw new Error('First click did not enter the requested inline element: ' + ${JSON.stringify(tag)});
       editor.placeCaretInInlineOwner(owner, true);
       const span = editor.inlineMarkerGroupFor(owner).spans[${JSON.stringify(role)}];
       editor.placeCaretInSpan(span, span.textContent.length);
