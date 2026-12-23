@@ -2078,8 +2078,8 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       return {
         expanded: c.classList.contains('mf-comment-expanded'),
         ce: c.getAttribute('contenteditable'),
-        distinctCapsule: cs.borderTopStyle === 'dashed' && cs.borderRightStyle === 'dashed' &&
-          cs.borderBottomStyle === 'dashed' && cs.borderLeftStyle === 'dashed' &&
+        hasSummary: cs.borderStyle === 'none' && cs.fontStyle === 'normal' &&
+          getComputedStyle(c,'::before').maskImage.includes('#comment-mark') &&
           cs.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
           parseFloat(cs.fontSize) < proseFontSize,
         delimsHidden: !!(o && cl && getComputedStyle(o).display === 'none' && getComputedStyle(cl).display === 'none'),
@@ -2099,9 +2099,9 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const pMdAfterProseEdit = MF.blockText(a.li, a.blocks[pIdx]).trim();
     return { count: comments.length, states, inlineStillCollapsed, pMdAfterProseEdit };
   });
-  rec('Collapsible Comments #1: collapsed comments hide delimiters, render distinct recessed dashed capsule (not blockquote bar), and stay collapsed during adjacent prose edits',
+  rec('Collapsible Comments #1: collapsed comments hide delimiters, show an upright summary and a comment icon, and stay collapsed during adjacent prose edits',
     collapsedInitRes.count === 4 &&
-    collapsedInitRes.states.every(st => !st.expanded && st.ce === 'false' && st.distinctCapsule && st.delimsHidden && st.bodyDisplay === 'none' && st.w >= 12 && st.h > 10 && st.h < 42) &&
+    collapsedInitRes.states.every(st => !st.expanded && st.ce === 'false' && st.hasSummary && st.delimsHidden && st.bodyDisplay === 'none' && st.w >= 12 && st.h > 10 && st.h < 42) &&
     collapsedInitRes.states[0].preview === '第一行…' &&
     collapsedInitRes.states[1].preview === '行内注释' &&
     collapsedInitRes.states[3].emptyAttr === '1' && collapsedInitRes.states[3].preview === '' &&
@@ -2149,7 +2149,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       delimsVisible: !!(o && cl && getComputedStyle(o).display !== 'none' && getComputedStyle(cl).display !== 'none'),
       bodyDisplay: bodyStyle ? bodyStyle.display : '',
       bodyFontSize: bodyStyle ? parseFloat(bodyStyle.fontSize) : 0,
-      expandedDashed: cStyle.borderTopStyle === 'dashed' && cStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
+      expandedPanel: cStyle.borderStyle === 'solid' && cStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
       toggleInsideBetweenBodyAndClose: !!(tog && b && cl && b.nextSibling === tog && tog.nextSibling === cl && tr && clr && tr.right <= clr.left + 2),
       toggleMinimalIcon: !!(tog && tog.textContent === '' && tr && tr.width > 8 && tr.width < 28 && togStyle && togStyle.borderTopWidth === '0px'),
       h: Math.round(r.height),
@@ -2195,12 +2195,12 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const collapsedAfterCommit = !a.virt.nodes.get(0).querySelector('.mf-comment').classList.contains('mf-comment-expanded');
     return { collapsedBeforeCommit, collapsedAfterCommit, md: a.serialize() };
   });
-  rec('Collapsible Comments #2: real click expands comment into dashed annotation panel with muted editable delimiters, recessed body size, clean peek, and toggle collapse preserving edits',
+  rec('Collapsible Comments #2: real click expands comment into outlined annotation panel with muted editable delimiters, recessed body size, clean peek, and toggle collapse preserving edits',
     standaloneAfterClick.expanded && standaloneAfterClick.ce === null &&
     standaloneAfterClick.delimsVisible && standaloneAfterClick.bodyDisplay !== 'none' &&
     standaloneBeforeClick.fontSize < standaloneBeforeClick.proseFontSize &&
     standaloneAfterClick.bodyFontSize < standaloneBeforeClick.proseFontSize &&
-    standaloneAfterClick.expandedDashed &&
+    standaloneAfterClick.expandedPanel &&
     standaloneAfterClick.toggleInsideBetweenBodyAndClose &&
     standaloneAfterClick.toggleMinimalIcon &&
     standaloneAfterClick.h > standaloneBeforeClick.h * 2 &&
