@@ -1026,7 +1026,11 @@
     if (r && r.error) { this.toast(r.error, 'error'); return false; }
     return true;
   };
-  App.prototype.about = async function () { var info = await PF.info(); this.toast('Timaeus v' + (info.version || '3.6.0') + ' · ' + (info.electron ? 'Electron ' + info.electron : info.platform) + ' · 无文件大小上限'); };
+  App.prototype.about = async function () {
+    const info = await PF.info();
+    const runtime = info.electron ? 'Electron ' + info.electron : info.platform;
+    this.toast('Timaeus v' + (info.version || '4.0.0') + ' · ' + runtime);
+  };
   App.prototype.aboutLarge = function () { this.toast('虚拟化渲染：仅渲染可视区块（约40个节点）；Fenwick 树增量管理高度；编辑只重排当前区块。'); };
 
 
