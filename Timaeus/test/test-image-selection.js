@@ -232,8 +232,9 @@ test('direct image drop still inserts at the active raw caret', async t => {
   const inserts = [];
   f.editor.clearDocSelection(false);
   f.editor.enter(0, { atStart: true });
+  document.activeElement = input;
   f.editor.viewport.getMountedElement = () => ({
-    querySelector(selector) { assert.equal(selector, '.mf-src'); return input; }
+    querySelector(selector) { return selector === '.mf-src' ? input : null; }
   });
   f.editor.replaceRawSelection = (...args) => inserts.push(args);
   const pending = f.editor.pasteImageFile(image);
@@ -244,6 +245,34 @@ test('direct image drop still inserts at the active raw caret', async t => {
   assert.equal(f.doc.serialize(), original);
   assert.equal(f.doc.canUndo(), false);
 });
+
+for (const when of ['read','save']) {
+  test('a raw selection changed during image '+when+' is never replaced', async t => {
+    const f = fixture(t,'live','$$\n甲乙丙丁\n$$');
+    const input = {selectionStart:2,selectionEnd:4,selectionDirection:'backward'};
+    f.editor.clearDocSelection(false);
+    f.editor.enter(0,{atStart:true});
+    document.activeElement = input;
+    f.editor.viewport.getMountedElement = () => ({
+      querySelector: selector => selector.includes('.mf-math-area') ? input : null
+    });
+    f.editor.replaceRawSelection = () => assert.fail('changed selection');
+    const pending = f.editor.pasteImageFile(image);
+    if (when === 'save') {
+      await f.finishRead();
+      const save = await f.saving;
+      input.selectionDirection = 'forward';
+      save.resolve({src});
+    } else {
+      input.selectionStart = 1;
+      await f.finishRead();
+    }
+    assert.equal(await pending,false);
+    assert.equal(f.saves.length,when === 'read' ? 0 : 1);
+    if (when === 'save') assert.ok(f.toasts[0][0].includes(src));
+    assert.equal(f.doc.canUndo(),false);
+  });
+}
 
 test('live paste preserves partial endpoint Markdown and puts the caret after the image', async t => {
   const f = fixture(t, 'live', '**alpha**\n\n_beta_\n\ngamma');
@@ -276,6 +305,8 @@ test('single-block live paste keeps the existing in-place insertion', async t =>
   const inserts = [];
   f.editor.clearDocSelection(false);
   f.editor.enter(0, { atStart: true });
+  const caret = {blockId:f.doc.getBlock(0).id,blockIdx:0,charOffset:0};
+  f.editor.selectionBounds = () => ({start:caret,end:caret,reversed:false});
   f.editor.insertImage = src => {
     inserts.push(src);
     f.editor.changed = true;

@@ -200,10 +200,16 @@
     }
 
     selectionCheck() {
+      if (this.composing) return () => false;
       const cm = this.cm, doc = cm.getDoc(), gen = cm.changeGeneration();
-      const anchor = cm.getCursor('anchor'), head = cm.getCursor('head');
-      return () => this.active && doc === cm.getDoc() && cm.isClean(gen) &&
-        !CodeMirror.cmpPos(anchor,cm.getCursor('anchor')) && !CodeMirror.cmpPos(head,cm.getCursor('head'));
+      const saved = bookmark(cm);
+      return () => {
+        if (!this.active || this.composing || doc !== cm.getDoc() || !cm.isClean(gen)) return false;
+        const live = bookmark(cm);
+        return saved.primary === live.primary && saved.source.length === live.source.length &&
+          saved.source.every(({anchor,head},i) => !CodeMirror.cmpPos(anchor,live.source[i].anchor) &&
+            !CodeMirror.cmpPos(head,live.source[i].head));
+      };
     }
     pasteImage(file) {
       return this.app.editor.pasteImageFile(file,null,{

@@ -656,23 +656,9 @@
     var editor = this;
     var block = editor.doc.getBlock(editor.editing);
     if (!sourceTarget && !bounds && !block) return false;
-    const token = editor.editVersion(), filePath = editor.window.getFilePath(), rich = editor.rich;
-    var mode = bounds && editor.ui.getMode();
-    var selection = bounds && editor._docSel;
-    // Syntax changes replace the line index without changing the revision.
-    var lineIndex = bounds && editor.doc.getLi();
-
-    function isCurrent() {
-      if (editor.window.getFilePath() !== filePath || !editor.window.isCurrentEditor(editor) ||
-          !editor.isCurrentEdit(token)) return false;
-      if (sourceTarget) return sourceTarget.isCurrent();
-      if (bounds) {
-        if (editor.editing >= 0 || editor.ui.getMode() !== mode ||
-            editor._docSel !== selection || editor.doc.getLi() !== lineIndex) return false;
-        return editor.canUseDocSelection() && editor.sameDocSelection(bounds);
-      }
-      return editor.rich === rich;
-    }
+    const isCurrent = editor.insertionCheck(sourceTarget?.isCurrent,bounds);
+    const filePath = editor.window.getFilePath();
+    if (!isCurrent()) return false;
 
     var saved;
     try {
@@ -685,7 +671,11 @@
       });
       var comma = dataUrl.indexOf(',');
       var base64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
-      if (!base64 || !isCurrent()) return false;
+      if (!base64) return false;
+      if (!isCurrent()) {
+        if (editor.window.isCurrentEditor(editor)) editor.ui.toast('插入位置已改变，未插入图片。');
+        return false;
+      }
       var ext = (file.type && file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
       saved = await editor.window.saveImage(filePath, base64, ext);
     } catch (err) {
@@ -693,7 +683,7 @@
       return false;
     }
     if (!isCurrent()) {
-      if ((bounds || sourceTarget) && saved && !saved.error && saved.src && editor.window.isCurrentEditor(editor)) {
+      if (saved && !saved.error && saved.src && editor.window.isCurrentEditor(editor)) {
         editor.toastUnusedPastedImage(saved);
       }
       return false;
@@ -706,13 +696,13 @@
     if (sourceTarget) return sourceTarget.insert(saved.src);
     if (bounds) return editor.replaceDocSelectionWithImage(bounds, saved);
 
-    if (rich) {
+    if (editor.rich) {
       if (!editor.insertImage(saved.src)) return false;
       editor.ui.toast('已插入图片 ' + saved.src);
       return true;
     }
     var el = editor.viewport.getMountedElement(editor.editing);
-    var ta = el && el.querySelector('.mf-src');
+    var ta = editor.rawHistoryInput(el);
     if (!ta) return false;
     editor.replaceRawSelection(ta, '![](' + saved.src + ')', ta.selectionStart, ta.selectionEnd);
     return true;

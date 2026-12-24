@@ -708,11 +708,7 @@
   };
 
   function insertionCheck(app) {
-    const {editor,mode,filePath} = app, version = editor.editVersion();
-    const source = app.sourcePane?.active && app.sourcePane.selectionCheck();
-    const selection = editor.getDocSelectionBounds();
-    return () => editor === app.editor && mode === app.mode && app.filePath === filePath &&
-      editor.isCurrentEdit(version) && (source ? source() : editor.sameDocSelection(selection));
+    return app.editor.insertionCheck(app.sourcePane?.active && app.sourcePane.selectionCheck());
   }
 
   async function pasteText(app,value,markdown) {
@@ -720,7 +716,10 @@
       if (typeof value !== 'string') {
         const valid = insertionCheck(app);
         value = await app.readClipboardPlainText();
-        if (!valid()) return false;
+        if (!valid()) {
+          app.toast('插入位置已改变，未粘贴。');
+          return false;
+        }
       }
       if (!value) return false;
       if (app.sourcePane?.active) {
@@ -739,7 +738,11 @@
     if (!PF.isElectron || !PF.pickImage) return this.fmt('image');
     const valid = insertionCheck(this);
     const picked = await PF.pickImage(this.filePath);
-    if (!picked || !valid()) return false;
+    if (!picked) return false;
+    if (!valid()) {
+      this.toast('插入位置已改变，未插入图片。');
+      return false;
+    }
     if (picked.error) { this.toast('无法插入图片。'+picked.error,'error'); return false; }
     const alt = (picked.name || '图片').replace(/\.[^.]+$/, '');
     if (this.editor.rich) return this.editor.insertImage(picked.src,alt);

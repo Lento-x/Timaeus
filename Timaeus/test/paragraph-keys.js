@@ -293,6 +293,7 @@ module.exports = async function ({run,sendKey,rec}) {
     } finally { a.readClipboardPlainText = original; }
   });
   rec('clipboard read cannot replace subsequent typing',!paste.applied && paste.raw === '甲先乙',paste);
+  await require('./insertion-target')({run,sendKey,rec});
   await open('甲乙');
   const insertedImage = await call(() => {
     const e = window.__app.editor;
