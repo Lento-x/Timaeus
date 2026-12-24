@@ -521,7 +521,7 @@ async function runSmoke() {
     await tableCases();
     return finishSmoke();
   }
-  const selectionTools = () => require('./float-placement.js')({run,rec,sendKey,sendChars,sendMouseClick,wait,shot});
+  const selectionTools = () => require('./float-placement.js')({run,rec,sendKey,sendChars,sendMouseClick,sendMouseDrag,wait,shot});
   if (process.env.TIMAEUS_SMOKE_SELECTION === '1') {
     await selectionTools();
     return finishSmoke();

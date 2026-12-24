@@ -1,6 +1,6 @@
 'use strict';
 
-module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,wait,shot}){
+module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMouseDrag,wait,shot}){
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
   const prose='桥上几片树叶慢慢落下来，江心的渔舟却已经走远。';
   const raw=Array.from({length:25},(_,i)=>'第'+(i+1)+'日，'+prose.repeat(4)).join('\n\n');
@@ -30,13 +30,16 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,wait,sho
       const bar=a.dom.floatBar.getBoundingClientRect(),view=a.dom.scroller.getBoundingClientRect();
       const hits=r=>r&&r.top<bar.bottom&&r.bottom>bar.top&&r.right>bar.left&&r.left<bar.right;
       const offsets=r=>r&&[r.top-view.top,r.bottom-view.top].map(Math.round);
-      return {shown:!!bar.width,clear:!hits(box)&&!!next&&!hits(next),
+      const line=parseFloat(getComputedStyle(range.startContainer.parentNode).lineHeight);
+      const gap=Math.max(box.top-bar.bottom,bar.top-box.bottom)-(line-box.height)/2;
+      return {shown:!!bar.width,clear:!hits(box),below:bar.top>=box.bottom,gap,clearNext:!hits(next),
         inView:bar.top>=view.top&&bar.bottom<=view.bottom&&bar.left>=view.left&&bar.right<=view.right,
         bar:offsets(bar),selected:offsets(box),next:offsets(next),text:s.toString()};
     });
     if(top===10&&shot)await shot('float-top');
-    rec('inline tools clear both the selection and its following line at '+top,
-      position.text==='树叶'&&position.shown&&position.inView&&position.clear,position);
+    rec('tools hug the highlight, moving below only at the viewport edge at '+top,
+      position.text==='树叶'&&position.shown&&position.inView&&position.clear&&
+      position.gap>=3&&position.gap<=5&&(top===10?position.below:!position.below&&position.clearNext),position);
     await sendKey('B',['control']);await sendChars('中');
     const state=()=>call(()=>{
       const a=__app,s=getSelection();
@@ -50,8 +53,8 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,wait,sho
       {typed,back});
   }
 
-  // A paragraph margin separates the last line from the next paragraph.
-  // One line-height from the selection used to put the bar across that line.
+  // Both adjoining lines are dense. Prefer the nearer line above to
+  // skipping it and obscuring text in the middle of the previous paragraph.
   const last='“今夜是头一班，还是末一班？”我低头核对上月的船期，又去看北岸的水尺。';
   for (const prior of ['傍晚，渡口又添了一盏灯。父亲搬张小凳，背过身去，拿手遮住了本子上方的光。',prose.repeat(6)]) {
     const raw=['# 灯下校船期',prior,last,prose.repeat(4)].join('\r\n\r\n')+'  \n';
@@ -76,7 +79,8 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,wait,sho
       });
       const prev=lines.filter(b=>b.bottom<=box.top).at(-1),next=lines.find(b=>b.top>=box.bottom);
       const clear=b=>b&&(bar.bottom<=b.top||bar.top>=b.bottom||bar.left>=b.right||bar.right<=b.left);
-      return {shown:!!bar.width,clear:[lines[0],prev,box,next].every(clear),
+      return {shown:!!bar.width,clear:[...lines.filter(b=>b.bottom<=box.top&&b!==prev),box,next].every(clear),
+        gap:box.top-bar.bottom,adjacent:!clear(prev),
         y:[prev?.top,box.top,next?.top],bar:[bar.x,bar.y,bar.width,bar.height]};
     });
     const read=()=>call(()=>{
@@ -87,10 +91,42 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,wait,sho
     const typed=await read();
     await sendKey('Z',['control']);
     const back=await read();
-    rec('paragraph margins leave the title and neighbouring lines clear, then 中 and undo after '+prior.length+' characters',
-      position.shown&&position.clear&&typed.raw===raw.replace('末一班','中')&&back.raw===raw&&
+    rec('dense prose leaves the title, selection and following line clear, then 中 and undo after '+prior.length+' characters',
+      position.shown&&position.clear&&position.adjacent&&position.gap>=4&&position.gap<=9&&
+      typed.raw===raw.replace('末一班','中')&&back.raw===raw&&
       back.text==='末一班'&&back.reverse,{position,typed:typed.raw.split('\r\n\r\n')[2],restored:back.text,reverse:back.reverse});
   }
+
+  // A full penultimate line and a short wrapped tail share the same <p>.
+  // Checking the paragraph box alone cannot find the slot to the right.
+  const trial=async(prior,body,word)=>{
+    const raw=prior+'\r\n\r\n'+body+'\n';
+    await call(async(raw,word)=>{
+      const a=__app,e=a.editor;
+      await a.openText(raw,'江岸.md',null);
+      e.enter(2,{placeCaret:v=>e.selectText(v,word)});
+      e.updateContext();
+    },raw,word);
+    await wait(120);
+    return call(()=>{
+      const a=__app,bar=a.dom.floatBar.getBoundingClientRect(),s=getSelection().getRangeAt(0).getBoundingClientRect();
+      const lines=document.createRange();lines.selectNodeContents(a.dom.content.querySelector('p'));
+      const parts=[...lines.getClientRects()],tail=parts.at(-1);
+      return {width:bar.width,gap:s.top-bar.bottom,right:bar.left-s.right,rows:parts.length,
+        tailGap:bar.left-tail.right,above:bar.bottom<=s.top,beside:bar.bottom>s.top&&bar.top<s.bottom,
+        clear:parts.every(r=>r.bottom<=bar.top||r.top>=bar.bottom||r.right<=bar.left||r.left>=bar.right),
+        raw:a.doc.serializeDraft(a.editor.snapshotEdit())};
+    });
+  };
+  const prior=prose.repeat(2)+'灯亮了。';
+  const first='岸边的轻舟慢慢靠近。'+prose.repeat(3);
+  const tail=await trial(prior,first,'轻舟');
+  rec('tools slide into the short wrapped tail without jumping up to the full line',
+    tail.rows>=2&&tail.width&&tail.above&&tail.clear&&tail.tailGap>=5&&tail.tailGap<=8&&
+    tail.gap>=4&&tail.gap<=9&&tail.raw===prior+'\r\n\r\n'+first+'\n',tail);
+  const side=await trial(prose.repeat(4),'只有一叶轻舟','轻舟');
+  rec('a selection at the end of a short line uses the empty space beside it',
+    side.width&&side.beside&&side.right>=5&&side.right<=7&&side.clear,side);
 
   const note = '# 水边的刻度\r\n\r\n傍晚到北岸，渡船还没有回来。码头上只拴着一叶轻舟，绳结松松地搁在第三层石阶上。\r\n\r\n外公让我找一道铅笔线。我摸着石栏向下找，才发现线就在手下。\n';
   await call(async text => {
@@ -134,5 +170,63 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,wait,sho
     const clear=await call(()=>!__app.dom.floatBar.offsetWidth&&getSelection().toString()==='轻舟');
     rec('immediate 中, two undos and Shift preserve the mixed line endings and reverse selection',
       typed===note.replace('轻舟','**中**')&&restored.raw===note&&restored.reverse&&clear,{typed,restored,clear});
+  }
+
+  // Reproduce the two-line drag from the release essay on the newsprint
+  // theme. Measure against the highlighted first line, not the glyph box.
+  const essay='Timaeus 有一个很具体的志向。把电脑断开网络，在一台没有安装其他 Markdown 软件的 Windows 电脑上，解压一份完整的 Timaeus。用它读书、做批注、写文章、校对、交稿。一个人完成这些事，只需熟悉这一款软件。日后他想换工具，带上自己的 `.md` 文件和随稿的图片就可以了。\r\n\r\n'+
+    '**这一轮，读书和落笔各前进了一步。** 长书可以沿原句返回，长注能在原处读完。工具更靠近正在写的字，表格不再给浮条让位。十四种纸面随程序交付。\n';
+  const saved=await call(()=>{
+    const a=__app,{theme,fontSize,lineWidth}=a.settings;
+    return {theme,fontSize,lineWidth,outline:!a.dom.outline.classList.contains('hidden')};
+  });
+  const layout=opts=>call(({outline,...style})=>{
+    const a=__app;
+    if (a.dom.outline.classList.contains('hidden')===outline) a.toggleOutline();
+    Object.assign(a.settings,style);a.applyTheme(style.theme);a.applySettings();a.virt.invalidateAll();
+  },opts);
+  try {
+    await layout({theme:'newsprint',fontSize:27,lineWidth:850,outline:false});
+    await call(text=>__app.openText(text,'优化总结.md',null),essay);
+    await wait(160);
+    const points=await call(()=>{
+      const p=__app.dom.content.querySelectorAll('p')[1];
+      const xy=(word,end)=>{
+        const t=document.createTreeWalker(p,NodeFilter.SHOW_TEXT);
+        while(t.nextNode()){
+          const n=t.currentNode,i=n.data.indexOf(word);
+          if(i<0)continue;
+          const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+word.length);
+          const b=r.getBoundingClientRect();
+          return [Math.round(end?b.right-1:b.left+1),Math.round(b.y+b.height/2)];
+        }
+      };
+      return [...xy('表格',true),...xy('进了',false)];
+    });
+    await sendMouseDrag(...points,true);await wait(120);
+    const inspectEssay=()=>call(()=>{
+      const a=__app,s=getSelection(),r=s.getRangeAt(0),b=a.dom.floatBar.getBoundingClientRect();
+      const [prev,p]=a.dom.content.querySelectorAll('p'),before=document.createRange();
+      before.selectNodeContents(prev);
+      const gap=p.getBoundingClientRect().top-b.bottom;
+      return {text:s.toString(),reverse:s.focusNode===r.startContainer&&s.focusOffset===r.startOffset,
+        gap,width:b.width,wrapped:r.getBoundingClientRect().height>parseFloat(getComputedStyle(p).lineHeight),
+        clear:[...before.getClientRects()].every(l=>l.bottom<=b.top||l.right<=b.left||l.left>=b.right||l.top>=b.bottom),
+        raw:a.doc.serializeDraft(a.editor.snapshotEdit())};
+    });
+    const before=await inspectEssay();
+    rec('newsprint reverse drag across bold and a wrap leaves the preceding .md line visible',
+      before.width&&before.reverse&&before.wrapped&&before.gap>=3&&before.gap<=5&&before.clear&&
+      before.text.startsWith('进了')&&before.text.endsWith('表格')&&before.raw===essay,before);
+    if(shot)await shot('float-newsprint');
+    await sendChars('中');
+    const typed=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    await sendKey('Z',['control']);
+    const undo=await inspectEssay();
+    rec('typing 中 after the drag and undo restores the wrapped range and unchanged manuscript',
+      typed===essay.replace(/进了一步。.*?表格/,'中**')&&undo.raw===essay&&undo.reverse&&
+      undo.text===before.text&&undo.gap===before.gap,{typed,undo});
+  } finally {
+    await layout(saved);
   }
 };
