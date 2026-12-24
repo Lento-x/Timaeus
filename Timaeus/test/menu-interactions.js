@@ -190,14 +190,17 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
       await resize(width,height,zoom);
       const pos=await call(()=>{
         const a=__app,bar=a.dom.floatBar.getBoundingClientRect(),box=getSelection().getRangeAt(0).getBoundingClientRect();
-        const title=a.dom.content.querySelector('.mf-h').getBoundingClientRect(),paper=a.dom.scroller.getBoundingClientRect();
-        return {bar:[bar.x,bar.y,bar.width,bar.height],text:getSelection().toString(),heading:title.bottom,
+        const text=document.createRange(),paper=a.dom.scroller.getBoundingClientRect();
+        text.selectNodeContents(a.dom.content.querySelector('.mf-h'));
+        const title=text.getBoundingClientRect(),gap=Math.max(box.top-bar.bottom,bar.top-box.bottom);
+        return {bar:[bar.x,bar.y,bar.width,bar.height],text:getSelection().toString(),heading:[title.right,title.bottom],gap,
           paper:[paper.top,paper.bottom],sel:[box.top,box.bottom],size:__app.settings.fontSize,
-          visible:!!bar.width&&bar.left>=paper.left&&bar.right<=paper.right&&bar.bottom<=paper.bottom,
-          clear:bar.top>=title.bottom,side:bar.left>box.right&&bar.top<box.bottom&&bar.bottom>box.top,below:bar.top>box.bottom};
+          visible:!!bar.width&&bar.left>=paper.left&&bar.right<=paper.right&&bar.top>=paper.top&&bar.bottom<=paper.bottom,
+          clear:bar.top>=title.bottom||bar.left>=title.right,below:bar.top>box.bottom,
+          near:gap>=4&&gap<=10&&bar.left<box.right&&bar.right>box.left};
       });
-      rec('selection tools stay clear of the heading through resize at '+width+' / '+zoom,
-        pos.visible&&pos.clear&&(zoom===2?pos.below:pos.side)&&selected(await state(),brief),pos);
+      rec('selection tools stay next to 轻舟 and clear of heading text through resize at '+width+' / '+zoom,
+        pos.visible&&pos.clear&&pos.near&&pos.below===(zoom===2)&&selected(await state(),brief),pos);
     }
     const phrase='> 1. 北岸\r\n> 2. [x] 夜色中轻舟渐远。';
     const tail='  \r\n\r\n<!-- 保留  原样 -->\n';

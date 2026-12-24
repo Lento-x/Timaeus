@@ -133,6 +133,9 @@
     // A live IME range can point into an opening marker. Moving that
     // marker between candidate updates would leave preedit text behind.
     if (this.composing) return;
+    // Keep the line under the pointer still, starting at mousedown.
+    // finishMouseSelection refreshes the context when the range is final.
+    if (this.mouseSelecting && this.rich) return;
     var formats = {};
     const previous = this._marked?.[0];
     const previousIdx = previous ? this.blockIndexFrom(previous) : -1;
@@ -223,12 +226,11 @@
     }
     const innerLi = el?.closest('li');
     if (innerLi && view.contains(innerLi)) Object.assign(formats,this.listCommandState(view,innerLi,sel));
-    const dragging = this.mouseSelecting && (this.dragged || !sel.isCollapsed);
     // Folding a long destination above the new caret can lift the entire
     // target row out of the viewport. Keep the row under the pointer.
-    const row = preserveRow && previous && sel.isCollapsed && !dragging && el.closest('tr');
+    const row = preserveRow && previous && sel.isCollapsed && el.closest('tr');
     const top = row && !row.contains(previous) ? row.getBoundingClientRect().top : null;
-    this.updateInlineMarkers(dragging ? null : view, marked);
+    this.updateInlineMarkers(view, marked);
     if (top != null && row.isConnected) {
       const delta = row.getBoundingClientRect().top - top;
       if (delta) this.viewport.scrollBy(delta);
