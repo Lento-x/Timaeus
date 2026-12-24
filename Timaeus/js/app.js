@@ -94,7 +94,7 @@
     d.tabOutline = byId('tab-btn-outline'); d.tabFiles = byId('tab-btn-files');
     d.folderName = byId('folder-name'); d.filesFilter = byId('files-filter'); d.filesList = byId('files-list');
     d.findbar = byId('findbar'); d.findInput = byId('find-input'); d.findCount = byId('find-count');
-    d.findGuide = byId('find-guide'); d.findContext = byId('find-context');
+    d.findGuide = byId('find-guide'); d.findContext = byId('find-context'); d.findSource = byId('find-source');
     d.replaceRow = byId('replace-row'); d.replaceInput = byId('replace-input');
     d.btnFindExpand = byId('btn-find-expand'); d.btnFindCase = byId('btn-find-case');
     d.btnFindWord = byId('btn-find-word'); d.btnFindRegex = byId('btn-find-regex');
@@ -249,7 +249,8 @@
         },
         getMode: function () { return self.mode; },
         prepareOpen: function () { self.closeMenus(); self.closePanel(); self.closeOverlaySidebar(); },
-        describeMatch: match => self.describeMatch(match),
+        getRenderOpts: () => self.renderOpts(),
+        describeMatch: (match,showSource) => self.describeMatch(match,showSource),
         review: async (count,samples) => {
           if (self._modalResolve || self._transitioning) return false;
           return await self.showDialog({

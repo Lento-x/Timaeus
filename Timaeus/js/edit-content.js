@@ -254,6 +254,27 @@
     return parent === stop;
   }
 
+  // The order must match containers.textMap, including empty cells. A
+  // source object such as [](...) can be found even without a caret stop.
+  function proseElements(root) {
+    return [...root.querySelectorAll('p.mf-p,.mf-h,.mf-table th,.mf-table td')].filter(el =>
+      !emptyMathExit(el) && (el.matches('th,td,[data-mf-quote-empty],li > p,.mf-fn-body > p') ||
+        (!el.closest('table,.mf-html') && !caretParagraph(el))));
+  }
+
+  // Search needs many endpoints at once. Leave holes for objects and BRs
+  // so the offsets agree with selection and source navigation.
+  function selectionTextNodes(root) {
+    const nodes = [];
+    let end = 0;
+    walkSelectionText(root,(node,value,index,atom) => {
+      const start = end;
+      end += selectionLength(node,value,atom);
+      if (!atom && end > start) nodes.push({node,start,end});
+    });
+    return nodes;
+  }
+
   // Measure several non-overlapping descendants in one walk, with the same
   // chrome filtering and atomic offsets used by pointAtCharOffset.
   function selectionSpans(root, elements) {
@@ -440,8 +461,8 @@
     li.prepend(box);
   }
 
-  MF.editContent = Object.freeze({makeTask,charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,textAffinity,besidePoint,
-    objectEdge,selectionPoint,
+  MF.editContent = Object.freeze({makeTask,charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,selectionTextNodes,textAffinity,besidePoint,
+    objectEdge,selectionPoint,proseElements,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,emptyMathExit,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,selectionReversed,linkCaretOffset,restoreSelectionPoints,wrapInlineRunsInParagraphs,
     visibleTextLength,clearEditingClasses,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});

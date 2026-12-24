@@ -1145,11 +1145,18 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('pickInitialMatch at viewport block', FR.pickInitialMatch(sampleMatches, { idx: 4, offset: 0 }), 2);
   eq('pickInitialMatch after replacement offset', FR.pickInitialMatch(sampleMatches, { idx: 0, offset: 6 }), 1);
   eq('pickInitialMatch wraps to 0', FR.pickInitialMatch(sampleMatches, { idx: 99, offset: 0 }), 0);
-  const spans = FR.hiddenMarkdownSpans('See [result](https://res.com) and $res$ now');
-  eq('hiddenMarkdownSpans finds link url and inline math', spans.length, 2);
+  const objects = (src,opts={}) => MF.inlineSourceSpans(src,opts).filter(s=>s.kind!=='text');
+  const spans = objects('See [result](https://res.com) and $res$ now');
+  eq('source spans identify a link URL and inline math', spans.map(s=>s.kind).join(','),'link,math');
+  const banks='[西岸](boat.md) 和 [东岸](boat.md)';
+  eq('duplicate targets own separate source intervals',
+    objects(banks).map(s=>s.start+'-'+s.end).join(','),'3-13,19-29');
+  eq('escaped links and code do not claim real links or math',
+    objects('\\[西岸](boat.md) `[甲](boat.md) $x$` **[东岸](boat.md)**').length,1);
+  eq('inactive math stays visible text',objects('$x$',{math:false}).length,0);
   const formulas = '\\$5 $x$ $a+\\$b$ $x+\\$$ $x$$y$ $x $ $a$2';
   eq('find and display share inline math including escapes and adjacent formulas',
-    FR.hiddenMarkdownSpans(formulas).map(s=>s.value).join('|'),'x|a+\\$b|x+\\$|x|y');
+    objects(formulas).map(s=>s.value).join('|'),'x|a+\\$b|x+\\$|x|y');
   eq('math source uses exactly the tokens found beside ordinary text',
     (MF.inline.render(formulas,{}).match(/mf-math-inline/g)||[]).length,5);
 

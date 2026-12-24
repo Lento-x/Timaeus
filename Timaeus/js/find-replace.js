@@ -180,43 +180,57 @@
     return lo < matches.length ? lo : 0;
   }
 
-  /** Locate hidden Markdown syntax spans (link/image URLs & inline $math$) for live alignment. */
-  function hiddenMarkdownSpans(raw,view) {
-    var spans = [];
-    var m;
-    var linkRe = /(!?)\[[^\]]*\]\(([^)\n]+)\)/g;
-    while ((m = linkRe.exec(raw)) !== null) {
-      var urlStart = m.index + m[0].indexOf('](') + 2;
-      var urlEnd = m.index + m[0].length - 1;
-      spans.push({ kind: m[1] ? 'img' : 'link', start: urlStart, end: urlEnd, value: m[2] });
+  // Bind only objects produced by the inline grammar, in this run's own
+  // element. A missing object must never move its neighbour into its slot.
+  const objects = {
+    link:'a.mf-link:not([data-mf-autolink])',
+    img:'img.mf-img:not([data-mf-raw-html])',
+    math:'.katex,.mf-math-inline'
+  };
+  function mapInlineHits(run,element,opts) {
+    const spans = MF.inlineSourceSpans(run.src,opts);
+    for (const [kind,selector] of Object.entries(objects)) {
+      const targets = spans.filter(span => span.kind === kind);
+      if (!targets.length) continue;
+      const nodes = element.querySelectorAll(selector);
+      if (nodes.length === targets.length) targets.forEach((span,i) => { span.element = nodes[i]; });
     }
-    // Reuse the renderer's delimiter rule. Consume escapes first, and
-    // associate repeated TeX with successive objects in document order.
-    const objects = new Map();
-    if (view) {
-      const nodes = view.querySelectorAll('.katex, .mf-math-inline');
-      for (let i = nodes.length - 1; i >= 0; i--) {
-        const tex = MF.editContent.extractMathTex(nodes[i]);
-        if (!objects.has(tex)) objects.set(tex,[]);
-        objects.get(tex).push(nodes[i]);
-      }
-      if (!objects.size) return spans;
-    }
-    const mathRe = new RegExp(/\\.|\${2,}/.source+'|'+MF.inline.mathPattern,'g');
-    while ((m = mathRe.exec(raw)) !== null) {
-      if (!m[1]) continue;
-      const element = objects.get(m[1])?.pop();
-      if (!view || element) spans.push({kind:'math',start:m.index,end:mathRe.lastIndex,value:m[1],element});
-    }
-    return spans;
+    let index = 0, text;
+    return match => {
+      const start = run.toInline(match.offset), end = run.toInline(match.offset+match.length);
+      if (start == null || end == null) return;
+      while (index < spans.length && spans[index].end <= start) index++;
+      const part = spans[index];
+      if (!part || start < part.start || end > part.end) return;
+      if (part.kind !== 'text') return part.element && {match,element:part.element};
+      const at = part.visible + start - part.start;
+      text ??= {nodes:MF.editContent.selectionTextNodes(element)};
+      const range = rangeFromSpan(text,at,at + end-start);
+      if (range && range.toString() === match.text) return {match,range};
+    };
   }
 
-  function findContainingSpan(spans, start, end) {
-    for (var i = 0; i < spans.length; i++) {
-      var sp = spans[i];
-      if (start >= sp.start && end <= sp.end) return sp;
-    }
-    return null;
+  // Runs and find results are both ordered by source offset. Materialize a
+  // paragraph's inline map only if this query actually hits that paragraph.
+  function proseHits(block,raw,matches,view,opts) {
+    const {runs} = MF.containers.textMap(block,MF.blockSyntax.body(raw),opts);
+    const elements = MF.editContent.proseElements(view);
+    if (elements.length !== runs.length) return matches.map(match=>({match,element:view}));
+    let index = 0, resolve;
+    return matches.map(match => {
+      while (index < runs.length && (!runs[index] || runs[index].end <= match.offset)) {
+        index++;
+        resolve = null;
+      }
+      const run = runs[index];
+      const inside = run && run.at <= match.offset && match.offset+match.length <= run.end;
+      if (inside) {
+        resolve ??= mapInlineHits(run,elements[index],opts);
+        const hit = resolve(match);
+        if (hit) return hit;
+      }
+      return {match,element:inside ? elements[index] : view};
+    });
   }
 
   /** Collect searchable text nodes inside a DOM subtree. */
@@ -274,11 +288,10 @@
   }
 
   /** Resolve all matches inside one mounted block to DOM Ranges and/or fallback elements. */
-  function resolveBlockMatches(el, block, rawSrc, blockMatches, matcher) {
+  function resolveBlockMatches(el, block, rawSrc, blockMatches, matcher, getRenderOpts) {
     var results = [];
-    var extraRanges = [];
     if (!el || !block || !blockMatches || !blockMatches.length) {
-      return { results: results, extraRanges: extraRanges };
+      return results;
     }
 
     var view = el.querySelector('.mf-view');
@@ -292,7 +305,7 @@
         for (var mm = 0; mm < blockMatches.length; mm++) {
           results.push({ match: blockMatches[mm], range: null, element: mmdEl });
         }
-        return { results: results, extraRanges: extraRanges };
+        return results;
       }
       var codeMap = collectTextMap(codeEl, null);
       var codeVis = findInText(codeMap.text, matcher);
@@ -319,7 +332,7 @@
         bodyCursor++;
         results.push({ match: cm, range: cRange, element: cRange ? null : (codeEl || el) });
       }
-      return { results: results, extraRanges: extraRanges };
+      return results;
     }
 
     // 3. Math blocks in live mode
@@ -339,7 +352,7 @@
           results.push({ match: blockMatches[mb], range: null, element: mathEl });
         }
       }
-      return { results: results, extraRanges: extraRanges };
+      return results;
     }
 
     // 4. Frontmatter blocks in live mode
@@ -354,68 +367,27 @@
         var fmRange = fmv ? rangeFromSpan(fmMap, fmv.offset, fmv.offset + fmv.length) : null;
         results.push({ match: blockMatches[fm], range: fmRange, element: fmRange ? null : (fmDetails || fmPre || el) });
       }
-      return { results: results, extraRanges: extraRanges };
+      return results;
     }
 
-    // 5. Rich prose / heading / list / quote / table / html blocks
-    var map = collectTextMap(view, LIVE_SKIP);
-    var visMatches = findInText(map.text, matcher);
-
-    // Fast path: 1-to-1 match count between raw source and rendered text
-    if (visMatches.length === blockMatches.length) {
-      for (var k = 0; k < blockMatches.length; k++) {
-        var vk = visMatches[k];
-        var rk = rangeFromSpan(map, vk.offset, vk.offset + vk.length);
-        results.push({ match: blockMatches[k], range: rk, element: rk ? null : (view || el) });
-      }
-      return { results: results, extraRanges: extraRanges };
+    // Hidden text is located by its occurrence in the manuscript, never
+    // by comparing URLs, TeX strings or the number of visible hits.
+    if (block.type === 'refdef') {
+      const element = view?.querySelector('.mf-refdef') || view || el;
+      return blockMatches.map(match => ({match,element}));
     }
+    const fromSource = () => proseHits(block,rawSrc,blockMatches,view,{...getRenderOpts?.(),katex:false});
+    if (view?.querySelector('a.mf-link,img.mf-img,.katex,.mf-math-inline')) return fromSource();
 
-    // General path: distinguish hidden Markdown syntax (URLs, inline $math$) from visible text
-    var hidden = hiddenMarkdownSpans(rawSrc,view);
-    var usedVis = new Set();
-    var visCursor = 0;
-    var links = view ? Array.from(view.querySelectorAll('a.mf-link')) : [];
-    var imgs = view ? Array.from(view.querySelectorAll('img.mf-img')) : [];
-
-    for (var i = 0; i < blockMatches.length; i++) {
-      var m = blockMatches[i];
-      var span = findContainingSpan(hidden, m.offset, m.offset + m.length);
-      if (span) {
-        var fb = null;
-        if (span.kind === 'link') {
-          fb = links.find(function (a) {
-            var u = a.getAttribute('data-mf-url') || a.getAttribute('href') || '';
-            return u.indexOf(span.value) >= 0 || span.value.indexOf(u) >= 0;
-          }) || links[0];
-        } else if (span.kind === 'img') {
-          fb = imgs.find(function (im) {
-            var src = im.getAttribute('src') || '';
-            return src.indexOf(span.value) >= 0;
-          }) || imgs[0];
-        } else if (span.kind === 'math') {
-          fb = span.element;
-        }
-        results.push({ match: m, range: null, element: fb || view || el });
-        continue;
-      }
-      var chosen = null;
-      if (visCursor < visMatches.length) {
-        chosen = visMatches[visCursor];
-        usedVis.add(visCursor);
-        visCursor++;
-      }
-      var r = chosen ? rangeFromSpan(map, chosen.offset, chosen.offset + chosen.length) : null;
-      results.push({ match: m, range: r, element: r ? null : (view || el) });
+    const map = collectTextMap(view,LIVE_SKIP);
+    const visible = findInText(map.text,matcher);
+    if (visible.length !== blockMatches.length && view?.querySelector('.mf-p,.mf-h,td,th')) return fromSource();
+    for (const [i,match] of blockMatches.entries()) {
+      const hit = visible[i];
+      const range = hit && rangeFromSpan(map,hit.offset,hit.offset+hit.length);
+      results.push({match,range,element:range ? null : view || el});
     }
-
-    for (var u = 0; u < visMatches.length; u++) {
-      if (!usedVis.has(u)) {
-        var extra = rangeFromSpan(map, visMatches[u].offset, visMatches[u].offset + visMatches[u].length);
-        if (extra) extraRanges.push(extra);
-      }
-    }
-    return { results: results, extraRanges: extraRanges };
+    return results;
   }
 
   /* ====================================================================== *
@@ -714,7 +686,8 @@
         ? ((this.matchPos >= 0 ? this.matchPos + 1 : 0) + ' / ' + count + (done ? '' : '…'))
         : (q ? (done ? '无结果' : '查找中…') : '0 / 0');
     }
-    this.ui.describeMatch?.(done && !invalid && q ? this.matches[this.matchPos] : null);
+    this.ui.describeMatch?.(done && !invalid && q ? this.matches[this.matchPos] : null,
+      this._search?.showSource && !this.editor?.source?.());
     if (d.findbar) d.findbar.classList.toggle('no-results', invalid || (!!q && done && !count));
 
     var noNav = !count || invalid;
@@ -938,6 +911,13 @@
 
   FindReplace.prototype.setActiveTarget = function (target) {
     this.activeTarget = target;
+    // An object highlight cannot show which bytes would change. Once we
+    // need the excerpt, keep its line stable as F3 moves through this query.
+    const search = this._search;
+    if (target?.element && this.done && search?.token === this._token && !search.showSource) {
+      search.showSource = true;
+      this.ui.describeMatch?.(target.match,true);
+    }
     this.syncGuide();
   };
 
@@ -1069,7 +1049,7 @@
         }
       }
       if (!resolved) {
-        resolved = resolveBlockMatches(el, block, rawSrc, blockMatches, self.matcher);
+        resolved = resolveBlockMatches(el, block, rawSrc, blockMatches, self.matcher, self.ui.getRenderOpts);
         if (canCache) {
           self._highlightCache.set(el, {
             token: cacheToken, rev: cacheRev, mode: cacheMode,
@@ -1077,8 +1057,7 @@
           });
         }
       }
-      for (var i = 0; i < resolved.results.length; i++) {
-        var r = resolved.results[i];
+      for (const r of resolved) {
         var isActive = activeMatch && r.match === activeMatch;
         if (isActive) {
           activeTarget = { idx: idx, match: r.match, range: r.range, element: r.element };
@@ -1087,9 +1066,6 @@
         } else if (r.range) {
           passiveRanges.push(r.range);
         }
-      }
-      for (var j = 0; j < resolved.extraRanges.length; j++) {
-        passiveRanges.push(resolved.extraRanges[j]);
       }
     });
 
@@ -1360,7 +1336,6 @@
   FindReplace.expandReplacement = expandReplacement;
   FindReplace.replaceAllInText = replaceAllInText;
   FindReplace.pickInitialMatch = pickInitialMatch;
-  FindReplace.hiddenMarkdownSpans = hiddenMarkdownSpans;
 
   MF.FindReplace = FindReplace;
 })(typeof window !== 'undefined' ? window : globalThis);

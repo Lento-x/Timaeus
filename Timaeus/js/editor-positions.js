@@ -20,10 +20,7 @@
     const {runs} = map;
     if (!runs.length) return null;
     const root = this.docBlockRoot(idx,opts);
-    const elements = [...root.querySelectorAll('p.mf-p,.mf-h,.mf-table th,.mf-table td')].filter(el =>
-      !MF.editContent.emptyMathExit(el) && (
-        el.matches('th,td,[data-mf-quote-empty],li > p,.mf-fn-body > p') ||
-        (!el.closest('table,.mf-html') && !MF.editContent.caretParagraph(el))));
+    const elements = MF.editContent.proseElements(root);
     if (elements.length !== runs.length) return null;
     const spans = selectionSpans(root,elements);
     for (const [i,run] of runs.entries()) {

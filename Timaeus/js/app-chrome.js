@@ -802,14 +802,21 @@
       after:text.slice(to,end) + (end < text.length ? '…' : '')
     };
   }
-  App.prototype.describeMatch = function (match) {
-    const context = this.dom.findContext;
+  App.prototype.describeMatch = function (match,showSource) {
+    const {findContext:context,findSource:sample} = this.dom;
     if (!context) return;
+    sample.hidden = !match || !showSource;
     let message = '';
     if (match) {
       const {before,focus,after} = sourceExcerpt(match.snapshot.raw,match.offset,match.offset+match.length,16,16,32);
       const left = before.split(/\r\n?|\n/).at(-1), right = after.split(/\r\n?|\n/)[0];
       message = [left && '前文「'+left+'」','当前匹配「'+focus+'」',right && '后文「'+right+'」'].filter(Boolean).join('，');
+      if (!sample.hidden) {
+        const [prefix,hit,suffix] = sample.children;
+        prefix.textContent = left;
+        hit.textContent = focus;
+        suffix.textContent = right;
+      }
     }
     if (context.textContent !== message) context.textContent = message;
   };

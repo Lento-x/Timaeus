@@ -394,6 +394,10 @@
            content + '</a>';
   }
 
+  function referenceAlt(label) {
+    return label.replace(/\\([\\[\]])/g, '$1');
+  }
+
   function reference(m, src, at, opts) {
     var style = m[2] === undefined ? 'shortcut' : (m[2] === '' ? 'collapsed' : 'full');
     var label = style === 'full' ? m[2] : m[1];
@@ -406,7 +410,7 @@
     var attrs = opts.forClipboard || opts.forPlainText || opts.forExport ? '' :
       ' data-mf-ref="' + escapeHtml(label) + '" data-mf-ref-style="' + style + '"';
     if (m[0].charAt(0) === '!') {
-      return image(m[1].replace(/\\([\\[\]])/g, '$1'), def.url, def.title, opts, attrs);
+      return image(referenceAlt(m[1]), def.url, def.title, opts, attrs);
     }
     var emptyRef = style === 'full' ? '[][' + label + ']' : (style === 'collapsed' ? '[][]' : '[]');
     return link(m[1], def.url, def.title, opts, attrs, emptyRef);
@@ -840,7 +844,7 @@
   }
 
   MF.inline = {
-    referenceId, mathPattern:inlineMath.source,
+    referenceId, referenceAlt,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,

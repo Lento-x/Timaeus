@@ -246,6 +246,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
     await call(async()=>{await __app.openText('另一本书','空页.md',null)});
     rec('a miss, dismissal and document change discard the old spoken line',
       !missing&&!closed&&found===phrase&&!await context(),{missing,closed,found});
+    await require('./search-objects')({call,rec,open,key,sendChars,wait,snapshot});
   } finally {
     web.setZoomFactor(zoom);
     win.setContentSize(...size);

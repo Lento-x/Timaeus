@@ -186,8 +186,14 @@
       toInline(pos,lineEnd = pos) {
         // A reading anchor in the margin may advance past a container
         // prefix on this same line. Editing always requires an exact hit.
-        const r = ranges.find(r => r.start <= lineEnd && pos <= r.end);
-        return r ? r.offset + Math.max(0,pos-r.start) : null;
+        let lo = 0, hi = ranges.length;
+        while (lo < hi) {
+          const mid = (lo+hi) >>> 1;
+          if (ranges[mid].end < pos) lo = mid+1;
+          else hi = mid;
+        }
+        const r = ranges[lo];
+        return r && r.start <= lineEnd ? r.offset + Math.max(0,pos-r.start) : null;
       },
       replace(value) {
         if (cell) {

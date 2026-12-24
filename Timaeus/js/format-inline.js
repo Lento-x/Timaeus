@@ -8,13 +8,15 @@
 
 
   function parse(src, opts, offset = 0, depth = 0) {
-    if (depth > 24) return [{ type: 'atom', raw: src, value: src, start: offset, end: offset + src.length }];
+    if (depth > 24) return [{ type: 'atom', raw: src, value: src, open:'', close:'', start: offset, end: offset + src.length }];
     const nodes = [];
     let at = 0, pos = offset;
     function add(type, raw, value, open = '', close = '', children = null) {
       const end = children ? children[children.length - 1]?.end ?? pos : pos + value.length;
-      nodes.push({ type, raw, value, start: pos, end, open, close, children });
+      const node = { type, raw, value, start: pos, end, open, close, children };
+      nodes.push(node);
       pos = end;
+      return node;
     }
     function plain(end) {
       if (end > at) add('text', src.slice(at, end), src.slice(at, end));
@@ -78,9 +80,15 @@
       else {
         // Preserve opaque atoms, including image destinations and math.
         let value = raw;
-        if (name === 'img' || name === 'refImg') value = raw.slice(2, raw.indexOf(']')) || '\ufffc';
-        else if (name === 'math') value = raw.slice(1, -1);
-        else if (name === 'autolink') value = raw.slice(1, -1);
+        let object;
+        if (name === 'img' || (name === 'refImg' && html.startsWith('<img '))) {
+          object = 'img';
+          value = name === 'img' ? match[1] : MF.inline.referenceAlt(match[1]);
+          if (!value) value = '\ufffc';
+        } else if (name === 'math') {
+          object = 'math';
+          value = raw.slice(1,-1);
+        } else if (name === 'autolink') value = raw.slice(1, -1);
         else if (name === 'entity') {
           if (opts && opts.live && MF.inline && MF.inline.ENTITY_ZW_RE && MF.inline.ENTITY_ZW_RE.test(raw)) {
             value = raw;
@@ -92,12 +100,40 @@
             value = decoder.value;
           }
         }
-        add('atom', raw, value);
+        const atom = add('atom', raw, value);
+        if (object) atom.object = object;
       }
     });
     plain(src.length);
     return nodes;
   }
+
+  // A source hit can also belong to syntax with no caret stop. Expose
+  // disjoint pieces in source order, keeping link labels transparent.
+  MF.inlineSourceSpans = function (src,opts) {
+    const spans = [];
+    function walk(nodes,at) {
+      for (const n of nodes) {
+        const end = at+n.raw.length;
+        if (n.children) {
+          walk(n.children,at+n.open.length);
+          if (n.type === 'link') spans.push({kind:'link',start:end-n.close.length,end});
+        } else if (n.object) {
+          spans.push({kind:n.object,start:at,end,value:n.value});
+        } else if (n.value) {
+          // Literal text, inline code, footnote labels and autolinks.
+          // Decoded entities need not have a one-to-one source spelling.
+          const offset = n.raw.indexOf(n.value,n.type === 'escape' ? 1 : n.open.length);
+          if (offset >= 0) {
+            spans.push({kind:'text',start:at+offset,end:at+offset+n.value.length,visible:n.start});
+          }
+        }
+        at = end;
+      }
+    }
+    walk(parse(src,opts),0);
+    return spans;
+  };
 
   function has(n, kind) {
     return n.type === kind || (n.type === 'both' && (kind === 'bold' || kind === 'italic'));
