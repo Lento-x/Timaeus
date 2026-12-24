@@ -9,7 +9,8 @@ module.exports = async function ({run,sendKey,rec}) {
     ['live','pasteMarkdown','reverse'], ['live','pastePlain','forward'],
     ['live','image','reverse'], ['code','pasteMarkdown','reverse'],
     ['math','pastePlain','reverse'], ['source','pasteMarkdown','reverse'],
-    ['code','pasteMarkdown','start'], ['math','pastePlain','start'], ['source','pasteMarkdown','start']
+    ['code','pasteMarkdown','start'], ['math','pastePlain','start'], ['source','pasteMarkdown','start'],
+    ['live','pastePlain','find'], ['source','pasteMarkdown','find']
   ];
   for (const [mode,command,move] of cases) {
     const raw = mode === 'code' ? '~~~text\n'+text+'\n~~~' : mode === 'math' ? '$$\n'+text+'\n$$' : text;
@@ -32,11 +33,27 @@ module.exports = async function ({run,sendKey,rec}) {
         if (!job.finish) throw Error('Waiting for '+name);
       } finally { host[name]=original; }
     },mode,command,raw);
+    if (move==='find') {
+      await sendKey('F',['control']);
+      const stopped=await call(async()=>{
+        const a=__app,e=a.editor,job=window.delayedInsert;
+        delete window.delayedInsert;
+        job.finish('**舟**');
+        const applied=await job.pending;
+        const text=a.sourcePane?.active ? a.sourcePane.snapshot() : a.doc.serializeDraft(e.snapshotEdit());
+        const focus=document.activeElement.id;
+        a.finder.close(false);
+        return {applied,text,focus,dirty:a.dirty||e.changed||a.doc.canUndo()};
+      });
+      rec('deferred '+command+' in '+mode+' leaves the find field in control',
+        !stopped.applied && !stopped.dirty && stopped.text===raw && stopped.focus==='find-input',stopped);
+      continue;
+    }
     if (move!=='start') await sendKey(move==='forward' ? 'Right' : 'End');
     if (move==='reverse'||move==='forward') {
       for (let i=0;i<2;i++) await sendKey(move==='forward'?'Right':'Left',['shift']);
     }
-    const result = await call(async command => {
+    const result = await call(async (command,payload) => {
       const a=__app,e=a.editor,cm=a.sourcePane?.active && a.sourcePane.cm;
       const value=()=>cm ? a.sourcePane.snapshot() : a.doc.serializeDraft(e.snapshotEdit());
       function points() {
@@ -47,14 +64,14 @@ module.exports = async function ({run,sendKey,rec}) {
       }
       const before=points(), job=window.delayedInsert;
       delete window.delayedInsert;
-      job.finish(command==='image' ? {src:'sample.png'} : '舟');
+      job.finish(command==='image' ? {src:'sample.png'} : payload);
       const applied=await job.pending;
       const state={before,applied,raw:value(),after:points(),dirty:a.dirty||e.changed||a.doc.canUndo(),
         notice:a.dom.toast.textContent};
       if (cm) cm.replaceSelection('中','end','+input');
       else document.execCommand('insertText',false,'中');
       return {...state,next:value()};
-    },command);
+    },command,command==='pasteMarkdown' && move!=='start' ? '**舟**' : '舟');
     const expected={start:'舟中甲乙丙丁',end:'甲乙丙丁中',reverse:'甲乙中',forward:'甲中丁'}[move];
     const points={start:'0,0',end:'4,4',reverse:'4,2',forward:'1,3'}[move];
     const ok = move==='start' ? result.applied && result.raw===raw.replace(text,'舟'+text) :

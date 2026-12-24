@@ -162,35 +162,35 @@
 
   // A delayed insert has no right to follow the cursor. Neither a native
   // selection change nor a move between fields has to change the draft.
-  function liveSelectionCheck(editor,bounds) {
+  function liveSelectionCheck(editor,bounds,active) {
     if (bounds) {
       const selection = editor._docSel, lines = editor.doc.getLi();
       return () => editor.editing < 0 && editor._docSel === selection && editor.doc.getLi() === lines &&
         editor.canUseDocSelection() && editor.sameDocSelection(bounds);
     }
-    const active = document.activeElement;
     if (editor.editing >= 0 && !editor.rich) {
       const field = () => editor.rawHistoryInput(editor.viewport.getMountedElement(editor.editing));
       const input = field();
       if (!input || (active && active !== input)) return () => false;
       const {selectionStart,selectionEnd,selectionDirection} = input;
-      return () => document.activeElement === active && input === field() &&
+      return () => input === field() &&
         input.selectionStart === selectionStart && input.selectionEnd === selectionEnd &&
         input.selectionDirection === selectionDirection;
     }
     const saved = editor.selectionBounds(true), index = editor.lastIndex;
     if (editor.rich && !saved) return () => false;
-    return () => document.activeElement === active && editor.lastIndex === index && !editor._docSel &&
+    return () => editor.lastIndex === index && !editor._docSel &&
       sameBounds(editor.selectionBounds(true),saved);
   }
 
   Editor.prototype.insertionCheck = function (sourceCheck,bounds = this.getDocSelectionBounds()) {
     if (this.composing) return () => false;
     const version = this.editVersion(), file = this.window.getFilePath(), mode = this.ui.getMode(), rich = this.rich;
-    const matches = sourceCheck || liveSelectionCheck(this,bounds);
+    const active = document.activeElement;
+    const matches = sourceCheck || liveSelectionCheck(this,bounds,active);
     return () => this.window.isCurrentEditor(this) && this.window.getFilePath() === file &&
       mode === this.ui.getMode() && rich === this.rich && !this.composing && !this.ui.isModalOpen() &&
-      this.isCurrentEdit(version) && matches();
+      document.activeElement === active && this.isCurrentEdit(version) && matches();
   };
 
   Editor.prototype.hasDocSelection = function () {

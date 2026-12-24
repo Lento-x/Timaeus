@@ -686,8 +686,7 @@
         ? ((this.matchPos >= 0 ? this.matchPos + 1 : 0) + ' / ' + count + (done ? '' : '…'))
         : (q ? (done ? '无结果' : '查找中…') : '0 / 0');
     }
-    this.ui.describeMatch?.(done && !invalid && q ? this.matches[this.matchPos] : null,
-      this._search?.showSource && !this.editor?.source?.());
+    this.ui.describeMatch?.(done && !invalid && q ? this.matches[this.matchPos] : null,this._search?.showSource);
     if (d.findbar) d.findbar.classList.toggle('no-results', invalid || (!!q && done && !count));
 
     var noNav = !count || invalid;

@@ -89,4 +89,21 @@ module.exports = async function ({call,rec,open,key,sendChars,wait,snapshot}) {
   const literal=await call(()=>({text:__app.finder.activeTarget?.range?.toString(),height:__app.dom.findSource.offsetHeight}));
   rec('a task marker and the literal after it stay distinct without moving the document on F3',
     task.sample==='- [x] x' && !task.range && task.height>0 && literal.text==='x' && task.height===literal.height,{task,literal});
+
+  await open(sample);
+  const visible=()=>call(()=>__app.dom.findSource.offsetHeight>0);
+  await call(async()=>{
+    const a=__app;
+    a.finder.open(false);a.dom.findInput.value='boat.md';a.finder.runFind('boat.md',{sync:true});
+    a.finder.findNext();
+    await a.setMode('source');
+  });
+  const inSource=await visible();
+  await key('F3');
+  const nextInSource=await visible();
+  await call(()=>__app.setMode('live'));
+  const back=await call(target);
+  rec('source needs no second excerpt and returning to prose restores the new link context',
+    !inSource && !nextInSource && await visible() && back.value==='西岸' && back.painted &&
+    back.sample?.includes('[西岸](boat.md)') && (await snapshot()).text===sample,{inSource,nextInSource,back});
 };
