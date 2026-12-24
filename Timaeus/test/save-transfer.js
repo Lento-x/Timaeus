@@ -5,7 +5,7 @@ const os = require('node:os');
 
 // Cross a surrogate pair and a CRLF exactly at the two transfer boundaries.
 // Use the real isolated preload and IPC, then independently compare disk bytes.
-module.exports = async function ({run,rec}) {
+module.exports = async function ({run,rec,sendChars}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(),'timaeus-transfer-'));
   const file = path.join(directory,'秋水 #01.md');
   const part = 2 * 1024 * 1024;
@@ -30,6 +30,30 @@ module.exports = async function ({run,rec}) {
     rec('large snapshot crosses emoji and CRLF, rejects malformed and stale saves, and reopens byte-exact',
       outcome.bad==='invalid-text'&&outcome.retained&&outcome.good&&outcome.stale==='external-modified'&&
       outcome.exact&&disk,{...outcome,disk});
+
+    const manuscript=path.join(directory,'潮水 #02.md');
+    const raw='> - **轻舟**  \r\n潮水刚落。[^尺]\n\n[^尺]: 刻度。\r\n';
+    const expected=raw.replace('轻','轻中');
+    fs.writeFileSync(manuscript,'\ufeff'+raw);
+    const call=fn=>run('('+fn+')('+JSON.stringify(manuscript)+')');
+    await call(async file=>{
+      const a=__app;
+      if (!await a.openDoc(await PF.read(file)) || a.filePath!==file) throw Error('Wrong manuscript');
+      a.editor.enter(0,{placeCaret(view){getSelection().collapse(view.querySelector('strong').firstChild,1)}});
+    });
+    await sendChars('中');
+    const saved=await call(async file=>{
+      const a=__app;
+      if (a.filePath!==file || !await a.save()) throw Error('Manuscript save failed');
+      await a.openText('','空页.md',null);
+      await a.openDoc(await PF.read(file));
+      const raw=a.serialize();
+      await a.openText('','空页.md',null);
+      return raw;
+    });
+    const exact=fs.readFileSync(manuscript).equals(Buffer.from('\ufeff'+expected));
+    rec('one typed character survives save and reopen with BOM, hard break, lazy line, mixed EOL and footnote',
+      saved===expected && exact,{saved,expected,exact});
   } finally {
     fs.rmSync(directory,{recursive:true,force:true,maxRetries:4});
   }

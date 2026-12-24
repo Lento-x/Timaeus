@@ -2,26 +2,11 @@
 
 // A count of 1/1 does not imply the reader can see the word being replaced.
 module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
-  const call = (fn,...args) => run('('+fn.toString()+')(...'+JSON.stringify(args)+')');
+  const {call,key,open,snapshot} = require('./search-fixture')({run,sendKey,wait});
   const web = win.webContents, size = win.getContentSize(), zoom = web.getZoomFactor();
-  const key = (k,...mods) => sendKey(k,mods);
   const title = '# 第十二章　沿着江堤，走到渡口，看见一叶轻舟';
   const note = [title, '船离开北岸时，柳条还搭在船篷上。再回头，岸上的孩子已经跑到了桥边。',
     '江面像纸一样平。船行到水中央，桥的影子慢慢地折了起来。'].join('\r\n\r\n')+'\r\n';
-  async function open(text,source=false) {
-    await call(async (text,source) => {
-      const a=__app;
-      if (a.finder.isOpen()) a.finder.close(false);
-      a.setMode('live');
-      await a.openText(text,'江上小记.md',null);
-      if (!a.dom.outline.classList.contains('hidden')) a.toggleOutline();
-      a.dom.findInput.value = a.dom.replaceInput.value = '';
-      a.finder.setReplaceRowVisible(false);
-      if (source) a.setMode('source');
-      else a.dom.scroller.focus();
-    },text,source);
-    await wait(80);
-  }
   async function search(replace=true,count=1) {
     await key(replace?'H':'F','control');
     if (await call(()=>document.activeElement.id==='replace-input')) await key('Tab','shift');
@@ -50,10 +35,6 @@ module.exports = async function ({run,rec,sendKey,sendChars,wait,win,shot}) {
     const aligned=!r.width || Math.abs(q.top-r.top)<1 || Math.abs(q.left-r.left)<1 && Math.abs(q.right-r.right)<1;
     return {width:innerWidth,height:innerHeight,bar:[bar.top,bar.bottom],aligned,input:d.findInput.clientWidth,hit:rects.map(r=>[r.x,r.y,r.width,r.height]),
       count:d.findCount.textContent,visible,controls,focus:document.activeElement.id};
-  });
-  const snapshot = () => call(() => {
-    const a=__app, edit=a.editor.hasUncommittedChanges()?a.editor.snapshotEdit():null;
-    return {text:a.doc.serializeDraft(edit),input:a.dom.replaceInput.value,focus:document.activeElement.id,dirty:a.dirty};
   });
   try {
     web.setZoomFactor(1);

@@ -208,6 +208,7 @@ async function runChecks(send, shot, document) {
   const task = emptyTask.result.value;
   if (!task || task.raw !== '- [x] \n' || !task.hasTask || !task.checked) return 8;
   const flow = {
+    wait:sleep,
     async run(expression) {
       const result = await send('Runtime.evaluate', {expression,awaitPromise:true,returnByValue:true});
       if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || expression);
@@ -215,7 +216,9 @@ async function runChecks(send, shot, document) {
     },
     sendChars: text => send('Input.insertText',{text}),
     async sendKey(key, mods = []) {
-      const code = {Enter:13,End:35,Home:36,Delete:46,Backspace:8,Y:89,Z:90}[key];
+      const code = {Tab:9,Enter:13,Escape:27,End:35,Home:36,Left:37,Right:39,Delete:46,Backspace:8,F3:114}[key]
+        ?? (key.length===1 ? key.toUpperCase().charCodeAt(0) : undefined);
+      if (key==='Left' || key==='Right') key='Arrow'+key;
       const modifiers = (mods.includes('control') ? 2 : 0) | (mods.includes('shift') ? 8 : 0);
       for (const type of ['keyDown','keyUp']) {
         await send('Input.dispatchKeyEvent', {
@@ -285,6 +288,8 @@ async function runChecks(send, shot, document) {
   await require('./editing-phases')(flow);
   await require('./block-paste')(flow);
   await require('./save-transfer')(flow);
+  await require('./search-objects')({...flow,...require('./search-fixture')(flow)});
+  await flow.run('__app.finder.close(false)');
   for (const [source, pos, expected] of [
     ['~~~\nabc\n~~~', 0, '~~~\n\nXabc\n~~~'],
     ['~~~\nabc\n~~~', 1, '~~~\na\nXbc\n~~~'],
