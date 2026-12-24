@@ -375,8 +375,9 @@ async function main() {
     const document = path.join(profile, path.basename(fixture));
     if (fs.existsSync(fixture)) fs.copyFileSync(fixture, document);
     else fs.writeFileSync(document, '# Packaged verification\n\n' + 'A paragraph loaded from the command line. '.repeat(100).concat('\n\n').repeat(1250));
+    // The paper checks wait for a real animation frame even if another window covers this test.
     child = spawn(exe, [
-      '--no-sandbox', '--disable-gpu', '--remote-debugging-port=' + port,
+      '--no-sandbox', '--disable-gpu', '--disable-backgrounding-occluded-windows', '--remote-debugging-port=' + port,
       '--user-data-dir=' + userData, document,
     ], { stdio: 'ignore', env });
     await once(child, 'spawn');
