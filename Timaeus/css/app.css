@@ -124,7 +124,7 @@ body:has(#window-bar:not(.hidden)) :is(.settings-card,.help-card,.modal-card){ma
   @media(width>=1100px){
     &:not(.compact) {
       & .tb{display:inline-flex;order:0}
-      & #btn-tools,&::after{display:none}
+      & #btn-tools,& .tb-more-sep,&::after{display:none}
     }
   }
   @media(width<970px){
@@ -137,13 +137,14 @@ body:has(#window-bar:not(.hidden)) :is(.settings-card,.help-card,.modal-card){ma
   }
   @media(width<760px){
     padding-inline:8px;
-    & .tb-sep{display:none}
+    & .tb-sep:not(.tb-more-sep){display:none}
     & .tb-inline [data-act=code]{display:var(--extra,none);order:2}
   }
   @media(width<690px){
     & #btn-replace,& .tb-inline :is([data-act=link],[data-act=footnote]){display:var(--extra,none);order:2}
   }
   @media(width<590px){
+    & .tb-more-sep{display:none}
     & .tb-inline>.tb,& #btn-settings{display:var(--extra,none);order:2}
   }
   @media(width<350px){

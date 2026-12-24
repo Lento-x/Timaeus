@@ -64,6 +64,13 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     // Wide layouts repeat four commands already available in the block menu.
     const shortcuts=buttons.filter(b=>b.closest('.tb-structure'));
     const problems=[],positions={};
+    const settings=document.getElementById('btn-settings').getBoundingClientRect();
+    const toggle=more.getBoundingClientRect(),divider=tb.querySelector('.tb-more-sep')?.getBoundingClientRect();
+    const adjacent=settings.width && toggle.width && settings.top===toggle.top;
+    if (adjacent ? !(divider?.width===1 && divider.height===16 &&
+        settings.right<divider.left && divider.right<toggle.left &&
+        Math.abs(divider.top+divider.height/2-toggle.top-toggle.height/2)<1) : divider?.width)
+      problems.push('settings / more divider');
     if(shortcuts.length!==4)problems.push('missing structure commands');
     for(const b of shortcuts) {
       const menu=tb.querySelector('#block-menu [data-act="'+b.dataset.act+'"]');
@@ -210,10 +217,13 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     if(compact.toggle)await click('#btn-tools');
     rec('compact preference persists with history, writing and view shortcuts on the first row',
       saved&&compact.toggle&&compact.pinned&&compact.visible<compact.total&&all.visible===all.total&&
+      !compact.problems.length&&!all.problems.length&&
       ['btn-undo','btn-redo','bold','italic','link','footnote','btn-theme'].every(id=>compact.positions[id])&&
       await call(raw=>!__app.dirty&&__app.doc.serialize()===raw,raw),{saved,visible:compact.visible,total:all.total});
     await call(()=>document.getElementById('set-compact-toolbar').click());
-    for(const dims of [[1380,800],[1360,800],[1350,800],[1280,800],[1278,800],[1240,800],[1100,720],[960,650],[901,600],[900,600],[740,480],[800,600,1.25],[740,630,1.5]]) {
+    for(const dims of [[1380,800],[1360,800],[1350,800],[1280,800],[1278,800],[1240,800],[1100,720],
+      [1099,720],[970,650],[960,650],[901,600],[900,600],[760,580],[740,480],
+      [800,600,1.25],[885,630,1.5],[882,630,1.5],[740,630,1.5]]) {
       await resize(...dims);
       const {positions,...initial}=await measure();
       let full=initial,moved=[];
