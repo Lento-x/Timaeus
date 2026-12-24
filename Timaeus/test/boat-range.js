@@ -1,6 +1,6 @@
 'use strict';
 
-// One manuscript, four placements of the same reverse selection. Assertions
+// One manuscript, several placements of the same reverse selection. Assertions
 // are written in Markdown; neither rendering nor serialization builds the oracle.
 module.exports=async function({run,rec,sendKey,sendChars,wait}){
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
@@ -27,26 +27,30 @@ module.exports=async function({run,rec,sendKey,sendChars,wait}){
     document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
   },clipboard,block);
   function sample(kind,nl,after) {
-    const same=kind==='line',quote=kind==='quote',far=kind==='far';
-    const gap=far?Array.from({length:166},(_,i)=>'堤岸第'+i+'处，雨声不断。'):[];
-    const end=right+tail;
+    const same=kind==='line',quote=kind==='quote',lazy=kind==='continuation',far=kind==='far'||lazy;
+    const gap=far?Array.from({length:lazy?5000:166},(_,i)=>'堤岸第'+i+'处，雨声不断。'):[];
+    const restOfLine=tail+(lazy?'  '+nl+'潮水刚落。':'');
+    const end=right+restOfLine;
     const base=same ? [left+rest+end,task] :
       quote ? [left+rest,task,'>','> '+end] : [left+rest,task,'',...gap.flatMap(s=>[s,'']),'## 下一节','',end];
     const suffix=(same?nl+task:'')+after+after+note+after;
     const raw=base.join(nl)+after+after+note+after;
-    const cut=(s)=>s+tail+suffix;
+    const cut=(s)=>s+restOfLine+suffix;
     const insert=(text,delim='**')=>cut(left.replace('**',delim)+text+delim);
     const ordered=[base[0].replace('- ','1. '),same?task:task.replace('- ','2. ')];
     if(quote)ordered.push('>','> 3. '+end);
     if(!same&&!quote)ordered.push('',...gap.flatMap((s,i)=>[(i+1)+'. '+s,'']),(gap.length+1)+'. 下一节','',(gap.length+2)+'. '+end);
-    const numbered=ordered.join(nl)+after+after+note+after;
+    // An explicit conversion to item 5002 adds its six-column indent.
+    // Typing a character afterwards must not add any further prefixes.
+    const indent=s=>lazy?s.replace(nl+'潮水刚落。',nl+'      潮水刚落。'):s;
+    const numbered=indent(ordered.join(nl))+after+after+note+after;
     return {raw,far,local:same||quote,
       cases:[
         ['type',insert('新'),insert('新中')],['Delete',insert(''),insert('中')],['Backspace',insert(''),insert('中')],
         ['Enter',cut(left+'**'+nl+'> - '),cut(left+'**'+nl+'> - 中')],
         ['paste',cut(left+'**泊**岸**'),cut(left+'**泊**岸**中')],
         ['block',cut(left+'**泊**岸**'),cut(left+'**泊**岸**中')],
-        ['olist',numbered,insert('中').replace('- ','1. ')],
+        ['olist',numbered,indent(insert('中').replace('- ','1. '))],
         ['source',raw.replaceAll('**','__'),insert('中','__')]
       ]};
   }
@@ -115,7 +119,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait}){
     });
     await jump();return original;
   }
-  for(const [kind,eol,after=eol] of [['line','\n'],['quote','\r\n'],['chapter','\n','\r\n'],['far','\r\n','\n']]){
+  for(const [kind,eol,after=eol] of [['line','\n'],['quote','\r\n'],['chapter','\n','\r\n'],['far','\r\n','\n'],['continuation','\r\n']]){
     const sampleCase=sample(kind,eol,after),{raw,far}=sampleCase;
     for(const [op,expected,typed] of sampleCase.cases){
       await open(sampleCase);

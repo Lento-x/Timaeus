@@ -245,6 +245,13 @@
            startsHtmlBlock(line) || (opts.footnotes !== false && RE.footnoteDef.test(line));
   }
 
+  // An omitted quote marker or indentation is legal only as long as
+  // this line cannot start a different block. Writing uses the same test.
+  function lazyContinuation(li, i, line, opts) {
+    return !startsNewBlock(line,opts) && !markerKey(line) && !RE.setext.test(line) &&
+      !parseRefDefLine(li,i,line,opts);
+  }
+
   /* ====================================================================== *
    * Blocks
    * ====================================================================== */
@@ -374,8 +381,7 @@
       // blank ends the container even when another quote follows.
       if (RE.blank.test(l)) break;
       if (RE.quote.test(l)) { j++; continue; }
-      if (!startsNewBlock(l, opts) && !RE.bullet.test(l) && !RE.ordered.test(l) &&
-          !RE.setext.test(l) && !parseRefDefLine(li, j, l, opts)) { j++; continue; }
+      if (lazyContinuation(li,j,l,opts)) { j++; continue; }
       break;
     }
     if (j === i) j = i + 1;
@@ -431,7 +437,7 @@
         continue;
       }
 
-      if (!startsNewBlock(l, opts) && !RE.setext.test(l) && !parseRefDefLine(li, j, l, opts)) { j++; continue; }
+      if (lazyContinuation(li,j,l,opts)) { j++; continue; }
       break;
     }
 
@@ -523,8 +529,7 @@
           if (opener) fence = closingFence(opener[2]);
           if (startsNewBlock(body, opts) || markerKey(body) || RE.indent4.test(body) || RE.setext.test(body)) lazy = false;
         }
-      } else if (!lazy || interruptsParagraph(line, opts) || markerKey(line) || RE.setext.test(line) ||
-                 parseRefDefLine(li, j, line, opts)) {
+      } else if (!lazy || !lazyContinuation(li,j,line,opts)) {
         break;
       }
       j++;
@@ -903,6 +908,7 @@
   MF.countWords = countWords;
   MF.indentOf = indentOf;
   MF.startsNewBlock = startsNewBlock;
+  MF.lazyContinuation = lazyContinuation;
   MF.startsHtmlBlock = startsHtmlBlock;
   MF.markerKey = markerKey;
   MF.listMarker = listMarker;

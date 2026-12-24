@@ -129,6 +129,11 @@
       let syntax = '';
       if (live) {
         const prefix = sourceLines[first].slice(0,item.prefix);
+        // The first entry identifies the marker that owned the indentation.
+        if (lines.length > 1) {
+          const saved = MF.containers.prefixes(sourceLines,first,lines,' '.repeat(item.indent),true);
+          if (saved) syntax += ' data-mf-indents="'+esc(saved)+'"';
+        }
         const expected = b.ordered ? (b.startNum + n) + '.' : '-';
         if (prefix !== expected+' ') syntax += ' data-mf-prefix="'+esc(prefix)+'"';
         if (b.ordered && !prefix.trim().startsWith(String(b.startNum+n))) syntax += ' data-mf-number="'+(b.startNum+n)+'"';

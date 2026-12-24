@@ -1,10 +1,10 @@
 'use strict';
 
-module.exports = async function ({ run, sendKey, rec }) {
+module.exports = async function ({ run, sendKey, sendChars, rec }) {
   const call = (fn, ...args) => run('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
 
-  async function openAt(source, needle, idx = 0) {
-    await call(async (md, text, index) => {
+  async function openAt(source, needle, idx = 0, offset = 1) {
+    await call(async (md, text, index, offset) => {
       const a = window.__app;
       await a.openText(md, 'quote-boundaries.md', null);
       a.editor.enter(index, { atStart: true });
@@ -14,11 +14,11 @@ module.exports = async function ({ run, sendKey, rec }) {
       while ((node = walker.nextNode())) {
         const at = node.nodeValue.indexOf(text);
         if (at < 0 || node.parentElement.closest('.mf-quote-marker')) continue;
-        getSelection().collapse(node, at + 1);
+        getSelection().collapse(node, at + offset);
         return;
       }
       throw new Error('Missing quote text ' + text);
-    }, source, needle, idx);
+    }, source, needle, idx, offset);
   }
 
   const draft = () => call(() => {
@@ -30,6 +30,54 @@ module.exports = async function ({ run, sendKey, rec }) {
     return { raw, clean, dirty: a.dirty };
   });
   const save = () => run('window.__app.serialize()');
+
+  // A line which belongs to a container need not repeat its prefix.
+  // Inspect the draft too, as it can be saved before the author leaves it.
+  async function checkContinuation(source,at='轻') {
+    const expected = source.replace(at,at+'中');
+    await openAt(source,at);
+    await sendChars('中');
+    const typed = await draft();
+    await sendKey('Z',['control']);
+    const undo = await draft();
+    await sendKey('Z',['control','shift']);
+    const redo = await draft(), saved = await save();
+    rec('Preserve continuation after '+at+' in '+JSON.stringify(source),
+      typed.raw===expected && undo.raw===source && redo.raw===expected && saved===expected,
+      {typed:typed.raw,undo:undo.raw,redo:redo.raw,saved,expected});
+  }
+  for (const gap of ['\n','  \n','\r\n','  \r\n']) {
+    for (const [prefix,next] of [['',''],['> ',''],['- ',''],['> - ',''],['> - ','>   ']]) {
+      await checkContinuation(prefix+'轻舟'+gap+next+'潮水刚落。');
+    }
+  }
+  for (const source of [
+    '> > 轻舟\n> 潮水刚落。','> - 轻舟\n> 潮水刚落。','- > 轻舟\n潮水刚落。',
+    '> - 轻舟\n 潮水刚落。','7) 轻舟\n\t潮水刚落。','[^尺]: 轻舟\n潮水刚落。',
+    '- [X] 轻舟\r\n潮水刚落。\n- 新船','> - 轻舟\r\n潮水刚落。\n>   新船靠岸。\r\n'
+  ]) await checkContinuation(source,'潮');
+
+  // Changing the structure is intentional. A saved prefix must never
+  // resurrect a removed list or swallow the marker of a new item.
+  for (const [op,expected] of [
+    ['Backspace','> |轻舟\n> 潮水刚落。'],['list','> |轻舟\n> 潮水刚落。'],
+    ['olist','> 1. |轻舟\n潮水刚落。'],['Enter','> - \n> - |轻舟\n>   潮水刚落。']
+  ]) {
+    const source='> - 轻舟\n潮水刚落。';
+    await openAt(source,'轻',0,0);
+    if (op==='list' || op==='olist') await call(k=>__app.fmt(k),op);
+    else await sendKey(op);
+    const structure=await draft();
+    await sendChars('中');
+    const typed=await draft();
+    await sendKey('Z',['control']);
+    const back=await draft();
+    await sendKey('Z',['control']);
+    const original=await draft();
+    rec('Lazy continuation with '+op+', 中 and two undos',
+      structure.raw===expected.replace('|','') && typed.raw===expected.replace('|','中') &&
+      back.raw===structure.raw && original.raw===source,{structure,typed,back,original});
+  }
 
   for (const [source,key,expected] of [
     ['> 甲乙','Enter','> 甲\n>\n> 乙'],

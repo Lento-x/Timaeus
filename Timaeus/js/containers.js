@@ -159,6 +159,15 @@
     return fragment.lines.map((line,i) => starts[first+i]+source[first+i].length-line.length);
   }
 
+  // Lines lose only leading syntax when entering a container. Record its
+  // spelling if the default would change any line (including a lazy one).
+  function prefixes(source,first,body,normal,skipMarker = false) {
+    const prefix = (line,i) => source[first+i].slice(0,source[first+i].length-line.length);
+    for (let i = skipMarker ? 1 : 0; i < body.length; i++) {
+      if ((!skipMarker || body[i]) && prefix(body[i],i) !== normal) return body.map(prefix).join('\n');
+    }
+  }
+
   // Body slices are shared by rendering, source positions and formatting.
   function proseLine(b, line) {
     if (b.type !== 'heading' || b.setext) return {start:line.match(/^ */)[0].length,end:line.length};
@@ -234,12 +243,13 @@
 
   // Runs address text. Objects describe the structure around it, including
   // objects with no editable text. Both use the same source coordinates.
-  function textMap(block, raw, opts) {
+  function textMap(block, raw, opts, onQuote) {
     const index = new MF.LineIndex(raw), runs = [], objects = [];
     function walk(b, lines, base, depth, owner, parent) {
       if (depth > MAX_DEPTH) return;
       const lineStart = row => index.lineEnd(base+row) - lines[row].length;
       if (b.type === 'quote' || b.type === 'list' || b.type === 'footnote') {
+        if (b.type === 'quote' && owner?.type !== 'quote') onQuote?.(lines);
         for (const item of b.type === 'list' ? b.items : [null]) {
           const fragment = parse(b,lines,opts,item);
           const offset = base + (item ? item.start-b.start : 0);
@@ -341,7 +351,7 @@
     if (MF.blockSyntax.isContainedRawType(type)) return {lines,body:run(0,text.length)};
   }
 
-  MF.containers = {parse,parseLines,quoteLines,offsets,MAX_DEPTH,proseLine,textMap,fieldMap,reparseText,coverage,sourceRange};
+  MF.containers = {parse,parseLines,quoteLines,offsets,prefixes,MAX_DEPTH,proseLine,textMap,fieldMap,reparseText,coverage,sourceRange};
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;
 })(typeof window !== 'undefined' ? window : globalThis);

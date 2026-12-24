@@ -385,22 +385,34 @@
     return d > 0 ? new Array(d + 1).join('> ') : '';
   }
 
-  function prefixedText(body,prefix,node,explicit) {
+  // An empty source prefix is meaningful. It survives edits to this
+  // paragraph, never a new line or a line that now starts another block.
+  function continues(lines,i,line,ctx) {
+    return i > 0 && MF.lazyContinuation({count:lines.length,get:j=>lines[j]},i,line,ctx || {});
+  }
+
+  function prefixedText(body,prefix,node,explicit,ctx) {
     const original = node?.dataset?.mfQuotePrefixes?.split('\n');
-    return body.split('\n').map((line,i) => {
+    const lines = body.split('\n');
+    const depthOf = p => (p.match(/>/g) || []).length;
+    const depth = depthOf(prefix);
+    const same = original?.length === lines.length && depthOf(original[0]) === depth;
+    return lines.map((line,i) => {
       if (!line) return explicit ? prefix : prefix.trim();
       const saved = original?.[i];
-      if (!saved || quotePrefixForDepth((saved.match(/>/g) || []).length) !== prefix) return prefix + line;
+      if (saved == null) return prefix + line;
+      const count = depthOf(saved);
+      if (count !== depth && !(same && count < depth && continues(lines,i,line,ctx))) return prefix + line;
       // ">甲" needs its optional space back if the author types a leading
       // space. Otherwise the quote parser would consume the new character.
       return saved + (saved.endsWith('>') && /^[ \t]/.test(line) ? ' ' : '') + line;
     }).join('\n');
   }
 
-  function quoteLines(body, prefix,node) {
+  function quoteLines(body, prefix,node,ctx) {
     var text = body.replace(/^\n+|\n+$/g, '');
     if (!text) return '';
-    return prefixedText(text,prefix,node,false);
+    return prefixedText(text,prefix,node,false,ctx);
   }
 
   function isInlineNode(node) {
@@ -441,7 +453,7 @@
         // last character on its continuation. Only a placeholder BR is empty.
         const bodyText = inlineChildren(child, ctx);
         const prefix = quotePrefixForDepth(pDepth);
-        const pText = bodyText && prefixedText(bodyText,prefix,child,true);
+        const pText = bodyText && prefixedText(bodyText,prefix,child,true,ctx);
         const tight = child.dataset?.mfQuoteTight;
         if (pText) {
           segs.push({node:child, text:pText, firstDepth:pDepth, lastDepth:pDepth, empty:false, tight});
@@ -452,7 +464,7 @@
       } else if (child.nodeType === 1) {
         var body = block(child, ctx);
         if (child.dataset && body === child.dataset.mfQuoteBaseline) body = child.dataset.mfQuoteSource;
-        var bText = quoteLines(body, quotePrefixForDepth(depth),child);
+        var bText = quoteLines(body, quotePrefixForDepth(depth),child,ctx);
         if (bText) segs.push({node:child, text:bText, firstDepth:depth, lastDepth:depth, empty:false});
       }
     }
@@ -509,11 +521,12 @@
         }
       }
       previous = {node,end,type:b.type};
-      const prefixes = lines.slice(start,end).map((line,i) => line.slice(0,line.length-inner[b.start+i].length));
-      if (prefixes.some(p => p && p !== normal)) node.dataset.mfQuotePrefixes = prefixes.join('\n');
+      const body = inner.slice(b.start,b.end);
+      const prefixes = MF.containers.prefixes(lines,start,body,normal);
+      if (prefixes != null) node.dataset.mfQuotePrefixes = prefixes;
       if ((b.type !== 'code' && b.type !== 'table') ||
           !node.matches('.mf-code-wrap,.mf-mermaid,.mf-table-wrap')) return;
-      const source = inner.slice(b.start,b.end).join('\n');
+      const source = body.join('\n');
       const baseline = block(node,ctx);
       if (baseline !== source + '\n\n') {
         node.dataset.mfQuoteSource = source;
@@ -590,7 +603,22 @@
       var text = marker + (task || '') + body;
       var indent = ' '.repeat(MF.listMarker(marker)?.indent || marker.length);
       var lines = text.split('\n');
-      for (var k = 1; k < lines.length; k++) lines[k] = lines[k] ? indent + lines[k] : '';
+      const saved = item.dataset?.mfIndents?.split('\n');
+      const same = saved?.length === lines.length && saved[0] === marker;
+      for (let k = 1; k < lines.length; k++) {
+        const line = lines[k];
+        if (!line) continue;
+        let prefix = indent;
+        if (same && saved[k] !== indent) {
+          const candidate = saved[k] + line;
+          // Don't consume whitespace just typed at the start of a lazy line.
+          if (MF.dedent(candidate,indent.length) === line &&
+              (MF.indentOf(saved[k]) >= indent.length || (lines[k-1].trim() && continues(lines,k,candidate,ctx)))) {
+            prefix = saved[k];
+          }
+        }
+        lines[k] = prefix + line;
+      }
       const gap = i && Number(item.getAttribute?.('data-mf-gap'));
       out.push((gap > 0 ? '\n'.repeat(gap) : '') + lines.join('\n'));
     }
@@ -797,17 +825,23 @@
   MF.snapshotRichSource = function (view,b,li,ctx) {
     MF.snapshotReferences(view,ctx);
     const tables = view.querySelectorAll('table.mf-table');
+    // visitQuote descends through consecutive quotes. A list item or a
+    // footnote starts its own quote tree, with its own local line prefixes.
+    const roots = view.querySelectorAll(':not(blockquote) > blockquote.mf-quote');
+    const quotes = [];
+    const nested = roots.length > Number(b.type === 'quote');
+    let objects;
+    if (nested || (tables.length && b.type !== 'table')) {
+      objects = MF.containers.textMap(b,MF.blockSyntax.body(MF.blockText(li,b)),ctx,lines=>quotes.push(lines)).objects;
+    } else if (b.type === 'quote') quotes.push(MF.blockLinesT(li,b));
     if (tables.length) {
       const sources = b.type === 'table' ? [MF.blockLinesT(li,b)] :
-        MF.containers.textMap(b,MF.blockSyntax.body(MF.blockText(li,b)),ctx)
-          .objects.filter(o => o.kind === 'table').map(o => o.lines);
+        objects.filter(o => o.kind === 'table').map(o => o.lines);
       if (sources.length === tables.length) {
         tables.forEach((table,i) => MF.snapshotTable(table,sources[i],ctx));
       }
     }
-    if (b.type === 'quote' && view.firstElementChild) {
-      MF.snapshotQuoteParts(view.firstElementChild,MF.blockLinesT(li,b),ctx);
-    }
+    if (roots.length === quotes.length) roots.forEach((node,i) => MF.snapshotQuoteParts(node,quotes[i],ctx));
     snapshotFootnotes(view,ctx);
   };
 

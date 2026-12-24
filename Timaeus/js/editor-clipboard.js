@@ -113,7 +113,7 @@
       }
     }
 
-    var stripAttrs = ['data-mf-prefix','data-mf-box','data-mf-number','data-mf-gap','data-mf-list-gap','data-mf-before',
+    var stripAttrs = ['data-mf-prefix','data-mf-indents','data-mf-box','data-mf-number','data-mf-gap','data-mf-list-gap','data-mf-before',
       'data-mf-quote-empty','data-mf-quote-tight','data-mf-quote-source','data-mf-quote-baseline',
       'data-mf-quote-before','data-mf-quote-after','data-mf-math-exit','data-mf-error','data-mf-fence',
       'data-mf-quote-prefixes','data-mf-heading','data-mf-indent','data-mf-spacing','data-mf-relative','data-mf-tex',
