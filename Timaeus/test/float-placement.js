@@ -53,8 +53,8 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
       {typed,back});
   }
 
-  // Both adjoining lines are dense. Prefer the nearer line above to
-  // skipping it and obscuring text in the middle of the previous paragraph.
+  // A font change may leave extra space on the preceding line. Whether
+  // or not it fits, the strip must stay aligned with the selection.
   const last='“今夜是头一班，还是末一班？”我低头核对上月的船期，又去看北岸的水尺。';
   for (const prior of ['傍晚，渡口又添了一盏灯。父亲搬张小凳，背过身去，拿手遮住了本子上方的光。',prose.repeat(6)]) {
     const raw=['# 灯下校船期',prior,last,prose.repeat(4)].join('\r\n\r\n')+'  \n';
@@ -80,7 +80,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
       const prev=lines.filter(b=>b.bottom<=box.top).at(-1),next=lines.find(b=>b.top>=box.bottom);
       const clear=b=>b&&(bar.bottom<=b.top||bar.top>=b.bottom||bar.left>=b.right||bar.right<=b.left);
       return {shown:!!bar.width,clear:[...lines.filter(b=>b.bottom<=box.top&&b!==prev),box,next].every(clear),
-        gap:box.top-bar.bottom,adjacent:!clear(prev),
+        gap:box.top-bar.bottom,aligned:bar.left<box.right&&bar.right>box.left,
         y:[prev?.top,box.top,next?.top],bar:[bar.x,bar.y,bar.width,bar.height]};
     });
     const read=()=>call(()=>{
@@ -92,7 +92,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
     await sendKey('Z',['control']);
     const back=await read();
     rec('dense prose leaves the title, selection and following line clear, then 中 and undo after '+prior.length+' characters',
-      position.shown&&position.clear&&position.adjacent&&position.gap>=4&&position.gap<=9&&
+      position.shown&&position.clear&&position.aligned&&position.gap>=4&&position.gap<=9&&
       typed.raw===raw.replace('末一班','中')&&back.raw===raw&&
       back.text==='末一班'&&back.reverse,{position,typed:typed.raw.split('\r\n\r\n')[2],restored:back.text,reverse:back.reverse});
   }
@@ -119,7 +119,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
     });
   };
   const prior=prose.repeat(2)+'灯亮了。';
-  const first='岸边的轻舟慢慢靠近。'+prose.repeat(3);
+  const first='岸边还停着一叶轻舟。'+prose.repeat(3);
   const tail=await trial(prior,first,'轻舟');
   rec('tools slide into the short wrapped tail without jumping up to the full line',
     tail.rows>=2&&tail.width&&tail.above&&tail.clear&&tail.tailGap>=5&&tail.tailGap<=8&&
@@ -127,6 +127,23 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
   const side=await trial(prose.repeat(4),'只有一叶轻舟','轻舟');
   rec('a selection at the end of a short line uses the empty space beside it',
     side.width&&side.beside&&side.right>=5&&side.right<=7&&side.clear,side);
+  const punctuated=await trial(prose.repeat(4),'渡口的轻舟。','轻舟');
+  const target=()=>call(()=>{
+    const a=__app,bar=a.dom.floatBar,btn=bar.querySelector('[data-act=bold]').getBoundingClientRect();
+    const text=document.createRange();text.selectNodeContents(a.editor.activeView().querySelector('p'));
+    return {x:Math.round(btn.left+btn.width/2),y:Math.round(btn.top+btn.height/2),
+      gap:bar.getBoundingClientRect().left-text.getBoundingClientRect().right,
+      raw:a.doc.serializeDraft(a.editor.snapshotEdit())};
+  });
+  const old=await target();
+  await sendMouseClick(old.x,old.y);
+  const bold=await target();
+  await sendKey('Z',['control']);
+  const reset=await target();
+  rec('revealing ** before a full stop moves the strip only by the added ink, then undo returns it',
+    punctuated.beside&&bold.y===old.y&&bold.x>old.x&&bold.x-old.x<50&&
+    Math.abs(bold.gap-old.gap)<1&&bold.raw===old.raw.replace('轻舟','**轻舟**')&&
+    reset.raw===old.raw&&reset.x===old.x&&reset.y===old.y,{old,bold,reset});
 
   const note = '# 水边的刻度\r\n\r\n傍晚到北岸，渡船还没有回来。码头上只拴着一叶轻舟，绳结松松地搁在第三层石阶上。\r\n\r\n外公让我找一道铅笔线。我摸着石栏向下找，才发现线就在手下。\n';
   await call(async text => {

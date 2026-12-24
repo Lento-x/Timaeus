@@ -36,7 +36,8 @@
     const caret = range.cloneRange();
     caret.collapse(first);
     const el = owner(caret.startContainer);
-    const line = parseFloat(getComputedStyle(el.closest('p,.mf-h') || el).lineHeight) || 0;
+    const style = getComputedStyle(el.closest('p,.mf-h') || el);
+    const line = parseFloat(style.lineHeight) || 0;
     const box = caret.getBoundingClientRect();
     const leading = Math.max(0,line-(box.height || rect.height))/2;
     // A selection can start with just one character at the end of a line.
@@ -45,7 +46,7 @@
       if (first) left = box.left;
       else right = box.right;
     }
-    return {left,right,y:first ? rect.top-leading : rect.bottom+leading};
+    return {left,right,em:parseFloat(style.fontSize),y:first ? rect.top-leading : rect.bottom+leading};
   }
 
   // A wrapped paragraph is often full except for its last line. Measure
@@ -87,9 +88,10 @@
     }
     // Keep a second click on the same button when delimiters appear.
     const center = rect.left+rect.width/2;
+    const sameRow = top => Math.abs(previous.top-top) < 2;
     const centered = (x,top) => {
       const left = clamp(x-w/2,min,max);
-      return Math.abs(previous.top-top) < 2 && Math.abs(previous.left-left) < 24 ? clamp(previous.left,min,max) : left;
+      return sameRow(top) && Math.abs(previous.left-left) < h ? clamp(previous.left,min,max) : left;
     };
     const start = owner(range.startContainer), row = start.closest('.mf-table tr');
     if (row) {
@@ -110,12 +112,14 @@
     const ink = [prev,block,next].flatMap(b => occupied(b,above-1,below+h+1,2*paper.height));
     const band = top => ink.filter(r => r.bottom > top-1 && r.top < top+h+1);
 
-    // Only use the side of a short line if the strip is still next to
-    // the selection. A long unselected suffix would separate the two.
+    // Use a generous line ending, within two characters of the selection.
+    // Leave room for ** on both sides, then let revealed markers use it.
     const middle = (rect.top+rect.bottom-h)/2;
     if (rect.right+gap <= max && fits(middle)) {
       const left = band(middle).reduce((x,r) => Math.max(x,r.right),rect.right)+gap;
-      if (left <= max && left-rect.right <= h) return {left,top:middle};
+      const room = 2*last.em;
+      const staying = sameRow(middle) && Math.abs(previous.left-left) <= room+1;
+      if (left-rect.right <= room+gap && left+(staying ? 0 : room) <= max) return {left,top:middle};
     }
 
     // Look for whitespace along the two edges, never a line farther away.
@@ -135,14 +139,14 @@
   App.prototype.updateFloatingBar = function (sel = global.getSelection()) {
     const bar = this.dom.floatBar;
     if (!bar) return;
-    if (!sel?.rangeCount || sel.isCollapsed || this.mode === 'source' ||
-        this.editor?.mouseSelecting || this.editor?.composing) return this.hideFloatingBar();
+    if (this.mode === 'source' || this.editor?.mouseSelecting || this.editor?.composing) return this.hideFloatingBar();
+    // A format can briefly collapse the selection while re-rendering it.
+    // Keep the previous target through that transition only.
+    if (!sel?.rangeCount || sel.isCollapsed) return bar.classList.add('hidden');
     const range = sel.getRangeAt(0), anchor = owner(sel.anchorNode);
     if (!this.dom.content.contains(anchor) || anchor.closest('.mf-fnref') || !range.toString().trim()) return this.hideFloatingBar();
     const rect = range.getBoundingClientRect(), paper = this.dom.scroller.getBoundingClientRect();
     if (rect.bottom <= paper.top || rect.top >= paper.bottom || !rect.height) return this.hideFloatingBar();
-    // Committing a format can briefly collapse the DOM selection during
-    // a render. Keep using the last CSS position across that transient hide.
     const frame = byId('editor-wrap').getBoundingClientRect();
     const previous = {left:parseFloat(bar.style.left)+frame.left,top:parseFloat(bar.style.top)+frame.top};
     bar.classList.remove('hidden');
@@ -153,6 +157,11 @@
   };
 
   App.prototype.hideFloatingBar = function () {
-    this.dom.floatBar?.classList.add('hidden');
+    const bar = this.dom.floatBar;
+    if (!bar) return;
+    bar.classList.add('hidden');
+    // A new document, drag or scroll has no previous click to preserve.
+    bar.style.removeProperty('left');
+    bar.style.removeProperty('top');
   };
 })(typeof window !== 'undefined' ? window : globalThis);
