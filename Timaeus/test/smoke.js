@@ -1352,8 +1352,35 @@ async function runSmoke() {
   const activeMarkers = await run('(function(){var a=window.__app;var strong=a.dom.content.querySelector("strong");a.editor.enter(a.editor.blockIndexFrom(strong));var r=document.createRange();r.setStart(strong.firstChild,1);r.collapse(true);var s=getSelection();s.removeAllRanges();s.addRange(r);a.editor.updateContext();return Array.from(a.dom.content.querySelectorAll(".mf-delimiter")).map(function(m){var cs=getComputedStyle(m),rect=m.getBoundingClientRect();return {text:m.textContent,display:cs.display,visibility:cs.visibility,opacity:cs.opacity,width:rect.width,height:rect.height,editable:m.contentEditable};});})()');
   rec('active delimiters are visibly rendered as one editable pair', activeMarkers.length === 2 && activeMarkers.every(m => m.text === '**' && m.display !== 'none' && m.visibility === 'visible' && +m.opacity > 0 && m.width > 0 && m.height > 0 && m.editable === 'true'), activeMarkers);
   await wait(150); await shot('17-format-context');
-  const dragMarkers = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("普通 **粗体** 文本"+nl,"drag-markers.md",null);a.editor.enter(0);var view=a.dom.content.querySelector(".mf-view"),strong=view.querySelector("strong"),r=document.createRange();r.setStart(strong.firstChild,1);r.collapse(true);var s=getSelection();s.removeAllRanges();s.addRange(r);a.editor.updateContext();var initial=a.dom.content.querySelectorAll(".mf-delimiter").length,created=0,original=a.editor.createInlineMarkers;a.editor.createInlineMarkers=function(owner){created++;return original.call(this,owner);};strong.dispatchEvent(new MouseEvent("mousedown",{button:0,buttons:1,bubbles:true,clientX:20,clientY:20}));var tail=view.querySelector("p").lastChild,stable=true;for(var i=0;i<8;i++){r=document.createRange();r.setStart(strong.firstChild,0);r.setEnd(tail,(i%tail.nodeValue.length)+1);s.removeAllRanges();s.addRange(r);a.editor.updateContext();if(a.dom.content.querySelectorAll(".mf-delimiter").length!==0)stable=false;}var createdBeforeUp=created;document.dispatchEvent(new MouseEvent("mouseup",{button:0,bubbles:true}));a.editor.updateContext();var restored=a.dom.content.querySelectorAll(".mf-delimiter").length;a.editor.createInlineMarkers=original;return {initial:initial,stable:stable,createdDuringDrag:createdBeforeUp,createdOnRelease:created-createdBeforeUp,restored:restored,active:restored===2&&Array.from(a.dom.content.querySelectorAll(".mf-delimiter")).every(function(m){return m.contentEditable==="true";})};})()');
-  rec('drag selection suppresses marker churn until mouseup', dragMarkers.initial === 2 && dragMarkers.stable && dragMarkers.createdDuringDrag === 0 && dragMarkers.createdOnRelease === 1 && dragMarkers.restored === 2 && dragMarkers.active, dragMarkers);
+  const dragMarkers = await run('('+ (async () => {
+    const a=__app,e=a.editor;
+    await a.openText('普通 **粗体** 文本\n','drag-markers.md',null);
+    e.enter(0);
+    const view=e.activeView(),strong=view.querySelector('strong'),s=getSelection();
+    s.collapse(strong.firstChild,1);
+    e.updateContext();
+    const spans=[...view.querySelectorAll('.mf-delimiter')],tail=view.querySelector('p').lastChild;
+    const unchanged=()=>spans.length===2&&spans.every(m=>view.contains(m)&&m.contentEditable==='true')&&
+      view.querySelectorAll('.mf-delimiter').length===spans.length;
+    const create=e.createInlineMarkers;
+    let created=0,stable=unchanged();
+    e.createInlineMarkers=function(owner){created++;return create.call(this,owner);};
+    try {
+      strong.dispatchEvent(new MouseEvent('mousedown',{button:0,buttons:1,bubbles:true,clientX:20,clientY:20}));
+      for(let i=0;i<8;i++){
+        s.setBaseAndExtent(strong.firstChild,0,tail,i%tail.length+1);
+        e.updateContext();
+        stable=stable&&unchanged();
+      }
+    } finally {
+      document.dispatchEvent(new MouseEvent('mouseup',{button:0,bubbles:true}));
+      e.createInlineMarkers=create;
+    }
+    e.updateContext();
+    return {stable,created,active:unchanged()};
+  }).toString()+')()');
+  rec('drag selection keeps the same editable markers through mouseup inside bold',
+    dragMarkers.stable&&dragMarkers.created===0&&dragMarkers.active,dragMarkers);
   const firstCharacter = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("前缀 **粗体** 后缀"+nl,"first-character.md",null);a.editor.enter(0);var view=a.dom.content.querySelector(".mf-view"),strong=view.querySelector("strong"),p=strong.parentNode,prefix=p.firstChild,s=getSelection(),counts={};function at(name,node,offset){var r=document.createRange();r.setStart(node,offset);r.collapse(true);s.removeAllRanges();s.addRange(r);a.editor.updateContext();counts[name]=a.dom.content.querySelectorAll(".mf-delimiter").length;}at("textStart",strong.firstChild,0);at("parentBeforeStrong",p,Array.prototype.indexOf.call(p.childNodes,strong));at("precedingTextEnd",prefix,prefix.nodeValue.length);return {counts:counts};})()');
   rec('caret immediately before the first formatted character reveals delimiters', Object.keys(firstCharacter.counts).every(k => firstCharacter.counts[k] === 2), firstCharacter);
   const menus = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("菜单 选区"+nl,"menus.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");document.getElementById("btn-block-format").click();var blockOpen=!document.getElementById("block-menu").classList.contains("hidden");document.querySelector("#block-menu [data-act=h2]").click();var blockApplied=a.serialize().indexOf("## 菜单 选区")===0&&document.getElementById("block-menu").classList.contains("hidden");a.setTheme("light");document.getElementById("btn-theme").click();var themeOpen=!document.getElementById("theme-menu").classList.contains("hidden")&&document.querySelectorAll("#theme-grid [data-theme-value]").length===14;document.querySelector("#theme-grid [data-theme-value=dark]").click();var direct=a.settings.theme==="dark"&&document.documentElement.getAttribute("data-theme")==="dark"&&document.getElementById("theme-current").textContent==="深色"&&document.getElementById("theme-menu").classList.contains("hidden");a.setTheme("light");return {blockOpen:blockOpen,blockApplied:blockApplied,themeOpen:themeOpen,direct:direct};})()');

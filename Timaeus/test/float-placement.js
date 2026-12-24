@@ -192,7 +192,8 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
   // Reproduce the two-line drag from the release essay on the newsprint
   // theme. Measure against the highlighted first line, not the glyph box.
   const essay='Timaeus 有一个很具体的志向。把电脑断开网络，在一台没有安装其他 Markdown 软件的 Windows 电脑上，解压一份完整的 Timaeus。用它读书、做批注、写文章、校对、交稿。一个人完成这些事，只需熟悉这一款软件。日后他想换工具，带上自己的 `.md` 文件和随稿的图片就可以了。\r\n\r\n'+
-    '**这一轮，读书和落笔各前进了一步。** 长书可以沿原句返回，长注能在原处读完。工具更靠近正在写的字，表格不再给浮条让位。十四种纸面随程序交付。\n';
+    '**这一轮，读书和落笔各前进了一步。** 长书可以沿原句返回，长注能在原处读完。工具更靠近正在写的字，表格不再给浮条让位。十四种纸面随程序交付。'+
+    '编辑器里，越来越多的操作共用原稿范围、选区和一次提交。撰写这份文档时又找到了三处会改错位置、指错对象或多改一行的情形。下一轮应先把这三处做好。\n';
   const saved=await call(()=>{
     const a=__app,{theme,fontSize,lineWidth}=a.settings;
     return {theme,fontSize,lineWidth,outline:!a.dom.outline.classList.contains('hidden')};
@@ -206,7 +207,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
     await layout({theme:'newsprint',fontSize:27,lineWidth:850,outline:false});
     await call(text=>__app.openText(text,'优化总结.md',null),essay);
     await wait(160);
-    const points=await call(()=>{
+    const points=(end,start)=>call((end,start)=>{
       const p=__app.dom.content.querySelectorAll('p')[1];
       const xy=(word,end)=>{
         const t=document.createTreeWalker(p,NodeFilter.SHOW_TEXT);
@@ -218,9 +219,9 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
           return [Math.round(end?b.right-1:b.left+1),Math.round(b.y+b.height/2)];
         }
       };
-      return [...xy('表格',true),...xy('进了',false)];
-    });
-    await sendMouseDrag(...points,true);await wait(120);
+      return [...xy(end,true),...xy(start,false)];
+    },end,start);
+    await sendMouseDrag(...await points('表格','进了'),true);await wait(120);
     const inspectEssay=()=>call(()=>{
       const a=__app,s=getSelection(),r=s.getRangeAt(0),b=a.dom.floatBar.getBoundingClientRect();
       const [prev,p]=a.dom.content.querySelectorAll('p'),before=document.createRange();
@@ -243,6 +244,33 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
     rec('typing 中 after the drag and undo restores the wrapped range and unchanged manuscript',
       typed===essay.replace(/进了一步。.*?表格/,'中**')&&undo.raw===essay&&undo.reverse&&
       undo.text===before.text&&undo.gap===before.gap,{typed,undo});
+
+    // With ** visible, folding it on mousedown moves the text under the
+    // pointer by two characters before the user has finished selecting.
+    await sendKey('Right');
+    await layout({theme:'light',fontSize:16,lineWidth:740,outline:false});
+    await wait(160);
+    const phrase='长书可以沿原句返回';
+    for(const reverse of [true,false]){
+      const [x,y]=await points('落笔','读书');
+      await sendMouseClick(x,y);
+      const markers=()=>call(()=>__app.dom.content.querySelectorAll('p .mf-delimiter').length);
+      const shown=await markers();
+      const [x2,y2,x1,y1]=await points('返回','长书');
+      if(reverse)await sendMouseDrag(x2,y2,x1,y1);
+      else await sendMouseDrag(x1,y1,x2,y2);
+      await wait(90);
+      const picked=await inspectEssay(),hidden=await markers();
+      await sendChars('中');
+      const changed=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+      await sendKey('Z',['control']);
+      const restored=await inspectEssay();
+      rec('drag after exposed ** keeps the whole phrase, close tools, 中 and undo, reverse='+reverse,
+        shown===2&&hidden===0&&picked.text===phrase&&picked.reverse===reverse&&picked.raw===essay&&
+        picked.width&&picked.gap>=3&&picked.gap<=5&&changed===essay.replace(phrase,'中')&&
+        restored.text===phrase&&restored.reverse===reverse&&restored.raw===essay&&restored.gap===picked.gap,
+        {shown,hidden,picked:picked.text,reverse:picked.reverse,gap:picked.gap,changed,undo:restored.text});
+    }
   } finally {
     await layout(saved);
   }
