@@ -1,4 +1,4 @@
-# Timaeus v4.0.0
+# Timaeus v4.0.1
 
 [Timaeus](Timaeus/)（原 MarkFlow）是 Windows 上的本地 Markdown 阅读器和编辑器。打开短文就能读，读长书时可以从脚注、大纲或查找结果回到原句。需要改稿时，在正文中直接编辑，或用 `Ctrl+/` 切换到连续源码。
 
@@ -13,7 +13,7 @@
 
 ## 下载
 
-前往 [Timaeus v4.0.0](https://github.com/Lento-x/Timaeus/releases/tag/v4.0.0) 下载 Windows x64 便携版压缩包和同名 `.sha256` 校验文件。升级前请保存文稿并退出旧版。完整解压到独立目录，运行其中的 `Timaeus.exe`，请保留相邻文件和子目录。无需安装 Node.js。
+前往 [Timaeus v4.0.1](https://github.com/Lento-x/Timaeus/releases/tag/v4.0.1) 下载 Windows x64 便携版压缩包和同名 `.sha256` 校验文件。升级前请保存文稿并退出旧版。完整解压到独立目录，运行其中的 `Timaeus.exe`，请保留相邻文件和子目录。无需安装 Node.js。
 
 主题已随应用内置。若旧主题名称未被识别，应用会使用浅色主题，可按 `Ctrl+Shift+L` 重新选择。
 
