@@ -232,6 +232,41 @@ async function test() {
   await run('a.closeSettings()');
   for (const [rel,text] of Object.entries(docs)) assert.equal(fs.readFileSync(file(rel),'utf8'),text);
   console.log('PASS cross-window switch without changing any file');
+  const compatible = file('20_写作/论文/兼容测试.md');
+  const original = '这里的 don 不能直接理解为交换。\r\n\r\n[核对另一篇](<../../10_概念/原典 摘录.md> "保留说明")。\r\n';
+  const link = '../../10_概念/赠予.md#核心论点-1';
+  const written = original.replace('don','[don]('+link+')');
+  fs.writeFileSync(compatible,original,{flag:'wx'});
+  assert.ok(await run('return await a.openPath('+encode(compatible)+')'));
+  await run('a.toggleSettings();$("settings-tab-association").click();$("set-note-links").click()');
+  await until('a.notes?.state.phase==="ready"');
+  await run('a.closeSettings();a.editor.enter(0);a.editor.selectText(a.editor.activeView(),"don");a.fmt("link")');
+  await chooseHeading(first);
+  assert.equal(await run('return a.notes.draft()'),written);
+  assert.ok(await run('return await a.save()'));
+  assert.deepEqual(fs.readFileSync(compatible),Buffer.from(written));
+  assert.equal(await run('return a.dirty'),false);
+  const oldDir = process.env.TIMAEUS_NOTE_LEGACY || path.join(__dirname,'../release/Timaeus-win32-x64/resources/app');
+  if (fs.existsSync(path.join(oldDir,'index.html'))) {
+    assert.equal(require(path.join(oldDir,'package.json')).version,'4.0.1');
+    assert.equal(fs.existsSync(path.join(oldDir,'js/note-links.js')),false);
+    const legacy = await create(oldDir);
+    assert.ok(await legacy.run('return await a.openPath('+encode(compatible)+',{skipFocusOther:true})'));
+    assert.deepEqual(await legacy.run('return [...a.content.querySelectorAll("a.mf-link")].map(n=>[n.textContent,MF.inline.sourceUrl(n,a.renderOpts())])'),
+      [['don',link],['核对另一篇','../../10_概念/原典 摘录.md']]);
+    assert.equal(await legacy.run('await a.setMode("source");return a.sourcePane.snapshot()'),written);
+    assert.equal(await legacy.run('await a.setMode("live");return a.serialize()'),written);
+    console.log('PASS unmodified v4.0.1 renderer opens saved Markdown, both links, source/live and CRLF');
+  } else console.log('SKIP unmodified v4.0.1 renderer unavailable');
+  const pandoc = require('node:child_process').spawnSync('pandoc',['-f','commonmark','-t','json',compatible],{windowsHide:true,encoding:'utf8'});
+  if (pandoc.error?.code==='ENOENT') console.log('SKIP Pandoc unavailable');
+  else {
+    assert.equal(pandoc.status,0,pandoc.stderr);
+    const refs = JSON.parse(pandoc.stdout).blocks.flatMap(b=>b.c.filter(n=>n.t==='Link').map(n=>n.c[2]));
+    assert.deepEqual(refs,[[link,''],['../../10_概念/原典 摘录.md','保留说明']]);
+    assert.ok(fs.existsSync(path.resolve(path.dirname(compatible),refs[0][0].split('#')[0])));
+    console.log('PASS Pandoc CommonMark reads both destinations, fragment and original title');
+  }
   for (const w of manager.getWindows()) verifyWindow(w);
   assert.deepEqual(failures,[]);
   console.log('PASS all windows remained hidden on left external screen',out);
