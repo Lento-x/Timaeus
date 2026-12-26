@@ -24,7 +24,7 @@ if (!process.versions.electron) {
 
 const {app,screen,BrowserWindow,Menu,dialog,ipcMain} = require('electron');
 const profile = process.env.TIMAEUS_NOTE_PROFILE;
-const out = path.join(__dirname,'..','release','notes-1226','desktop');
+const out = process.env.TIMAEUS_NOTE_OUT || path.join(__dirname,'..','release','notes-margin-1226','desktop');
 const base = process.env.TIMAEUS_NOTE_APP || path.resolve(__dirname,'..');
 const failures = [];
 function fail(e) { console.error(e?.stack||e); app.exit(1); }
@@ -190,6 +190,13 @@ async function test() {
     fs.writeFileSync(file(rel),body,{flag:'wx'});
   }
   require(path.join(base,'electron/handlers')).registerHandlers({windowManager:manager,trackRecent:false});
+  if (process.env.TIMAEUS_NOTE_MARGINS==='1') {
+    await require('./note-margin-desktop')({create,manager,file,docs,verifyWindow,display});
+    for (const w of manager.getWindows()) verifyWindow(w);
+    assert.deepEqual(failures,[]);
+    console.log('PASS margin tests remained hidden on left external screen',out);
+    return app.exit(0);
+  }
   if (compareReader) return compare();
   const first = await create();
   const {run,shot,until} = first;
@@ -235,9 +242,16 @@ async function test() {
   const forward = back.replace('Left','Right');
   const deep = 'a.virt.getScrollTop()>100000 && a._trail.at(-1)?.association';
   await second.run('document.querySelector("#write a.mf-link").dispatchEvent(new MouseEvent("mousemove",{ctrlKey:true,bubbles:true}))');
-  await second.until('document.querySelector(".note-preview")?.innerText.includes("第二处")');
+  await second.until('document.querySelectorAll(".margin-entry").length===2');
+  await wait(350);
+  assert.equal(await second.run('return !!document.querySelector(".note-preview") || !!a._panel'),false);
+  await second.run('document.querySelector(".margin-entry").click()');
+  await second.until('$("link-reader").querySelector(".note-text").innerText.includes("第二处")');
+  assert.equal(await second.run('return $("link-reader").querySelector(".margin-path").textContent.includes("辨析")'),true);
+  assert.equal(await second.run('return $("link-reader").querySelector(".linked-scroll").scrollTop>50000'),true);
   assert.equal(await second.run('return a._trail.length'),0);
-  await second.shot('hover');
+  await second.shot('preview');
+  await second.run('$("link-reader").querySelector(".linked-close").click()');
   await second.run(follow);
   await until(deep);
   assert.equal(await run('return document.querySelector(".note-landed .mf-h")?.textContent'),'核心论点');
@@ -264,7 +278,7 @@ async function test() {
   await run(forward);
   await until('a.filePath==='+encode(file(card)));
   assert.equal(await run('return a.dirty'),false);
-  console.log('PASS modifier preview, cross-window duplicate headings in live/source, pinned backlinks, history');
+  console.log('PASS explicit margin preview, cross-window duplicate headings in live/source, pinned backlinks, history');
   const expected = docs[article].replace('交换。','[交换](../../10_概念/赠予.md#核心论点-1)。');
   const pickLocal = 'document.querySelector("#modal-actions [data-choice=note]").click()';
   const filter = '$("modal-input").value="赠予"; $("modal-input").dispatchEvent(new Event("input",{bubbles:true}))';

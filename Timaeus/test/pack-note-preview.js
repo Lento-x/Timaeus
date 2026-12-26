@@ -35,7 +35,7 @@ const exe = path.join(bundle,'Timaeus-Notes-Preview.exe');
 fs.renameSync(path.join(bundle,'Timaeus.exe'),exe);
 const library = path.join(folder,'示例笔记库');
 fs.mkdirSync(library);
-for (const [file,text] of Object.entries(sample())) {
+for (const [file,text] of Object.entries({...sample(),...require('./note-reading-sample')()})) {
   const target = path.join(library,file);
   fs.mkdirSync(path.dirname(target),{recursive:true});
   fs.writeFileSync(target,text,{flag:'wx'});

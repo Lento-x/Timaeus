@@ -288,6 +288,7 @@
         follow(use,e.shiftKey);
       },{capture:true,signal});
       app.content.addEventListener('mousemove',e=>{
+        if (notes.active) return;
         const node = (e.ctrlKey||e.metaKey) && e.target.closest(selector);
         if (node && hover?.node===node) return;
         dismiss();
@@ -311,7 +312,7 @@
       },{signal,capture:true});
       return PF.onNoteRoute(receive);
     }
-    return {go,travel,listen,reset,follow,
+    return {go,travel,listen,reset,follow,linkFor:node=>linkFor(app,node),
       opened() { if (!same(opening,app.filePath)) reset(); dismiss(); },
       dispose() { events.abort(); reset(); }
     };
