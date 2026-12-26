@@ -72,8 +72,14 @@ async function create(baseDir=base) {
   const win = new BrowserWindow({x:area.x+32,y:area.y+28,width:Math.min(1140,area.width-64),height:Math.min(795,area.height-60),
     show:false,focusable:false,skipTaskbar:true,paintWhenInitiallyHidden:true,title:'Timaeus · 笔记测试',
     frame:false,webPreferences:{preload:path.join(baseDir,'electron/preload.js'),contextIsolation:true,
+      offscreen:process.env.TIMAEUS_NOTE_FIELDS === '1',
       nodeIntegration:false,sandbox:false,spellcheck:false,backgroundThrottling:false}});
   verifyWindow(win);
+  if (win.webContents.isOffscreen()) {
+    win.webContents.setFrameRate(60);
+    win.webContents.on('paint',()=>{});
+    win.webContents.startPainting();
+  }
   win.on('show',()=>fail(new Error('unexpected show')));
   win.on('focus',()=>fail(new Error('unexpected focus')));
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
