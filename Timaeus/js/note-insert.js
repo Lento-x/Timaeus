@@ -5,11 +5,12 @@
   const {MF} = global, links = MF.noteLinks;
   const liveTypes = /^(paragraph|heading|list|quote|table|footnote)$/;
 
-  function sourceRange(app) {
+  function sourceRange(app,completion) {
     const pane = app.sourcePane, cm = pane.cm;
     if (pane.composing || cm.listSelections().length!==1) return null;
     const a = cm.getCursor('from'), b = cm.getCursor('to');
     if (a.line!==b.line) return null;
+    if (completion && (a.ch!==b.ch || !cm.getLine(a.line).slice(Math.max(0,a.ch-242),a.ch).includes('[['))) return null;
     const opts = app.renderOpts();
     const rawText = cm.getValue('\n');
     const {li,blocks} = MF.lex(rawText,opts);
@@ -94,7 +95,7 @@
     if (app.editor.composing || app.sourcePane?.composing) return null;
     const source = app.sourcePane?.active;
     let slot;
-    if (source) slot = sourceRange(app);
+    if (source) slot = sourceRange(app,completion);
     else {
       slot = app.editor.noteSelection();
       if (slot) {

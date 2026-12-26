@@ -130,8 +130,19 @@ async function test() {
   assert.ok(await run('return !a.notes && $("tab-btn-relations").hidden'));
   await run('a.toggleSettings();$("settings-tab-association").click()');
   await shot('settings-off');
+  const preset = async (name,enabled) => {
+    const applied = await run('const b=document.querySelector("[data-act='+name+']");b.click();await a._settingsWrite;return b.getAttribute("aria-pressed")==="true"');
+    assert.ok(applied,name+' did not apply');
+    assert.equal(await run('return a.settings.noteLinks && !!a.notes && $("set-note-links").checked'),enabled);
+  };
+  for (const name of ['extCM','extGFM','extAll']) await preset(name,false);
+  await run('$("set-math").click();await a._settingsWrite');
   await run('$("set-note-links").click()');
   await until('a.notes?.state.phase==="single"');
+  assert.equal(await run('return a.settings.math'),false);
+  for (const name of ['extCM','extGFM','extAll']) await preset(name,true);
+  assert.equal(await run('return a.notes.state.phase'),'single');
+  console.log('PASS CommonMark, GFM, all and custom settings are independent of note associations');
   await run('$("note-choose").click()');
   await until('a.notes?.state.phase==="ready" && a.notes.state.total===5');
   assert.ok(await run('return $("set-note-links").checked'));
@@ -239,6 +250,8 @@ async function test() {
   await run('a.toggleSettings();$("settings-tab-association").click();$("set-note-links").click()');
   await until('!a.notes && $("tab-btn-relations").hidden');
   await second.until('!a.notes && $("tab-btn-relations").hidden');
+  assert.equal(await second.run('return a.doc && a.settings.math && !a.settings.noteLinks'),true);
+  assert.equal(await second.run('return a.doc.serializeDraft(a.editor.snapshotEdit())'),beforeCompletion);
   await run('a.closeSettings()');
   for (const [rel,text] of Object.entries(docs)) assert.equal(fs.readFileSync(file(rel),'utf8'),text);
   console.log('PASS cross-window switch without changing any file');
@@ -344,6 +357,16 @@ async function test() {
   assert.equal(await unsaved.run('return document.querySelector(".note-landed h3").id'),anchor[1].slice(1));
   assert.equal(await unsaved.run('return a.notes.draft()'),headings);
   console.log('PASS HTML and live reader resolve the same duplicate heading, no absolute library paths in exported note links');
+  await unsaved.run('await a.setMode("source");const cm=a.sourcePane.cm;cm.setCursor(0,0);cm.replaceSelection("[[","end","+input")');
+  await wait(60);
+  assert.equal(await unsaved.run('return !!'+list),false);
+  await unsaved.run('a.sourcePane.cm.replaceSelection("#","end","+input")');
+  await unsaved.until(list+'?.textContent.includes("核心论点")');
+  await unsaved.run(key('ArrowDown')+';'+key('Enter'));
+  await unsaved.until('a.notes.draft().startsWith("[核心论点](#核心论点-1)")');
+  await unsaved.run('await a.undo();await a.undo();await a.setMode("live")');
+  assert.equal(await unsaved.run('return a.notes.draft()'),headings);
+  console.log('PASS [[# in an unsaved source document works without a library and undoes cleanly');
   const dirtyText = await run('return a.notes.draft()');
   assert.ok(await run('return await a.notes.navigation.go({path:'+encode(file(excerpt))+'})'));
   const extra = manager.lastWindow;
