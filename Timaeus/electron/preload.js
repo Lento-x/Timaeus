@@ -55,6 +55,8 @@ contextBridge.exposeInMainWorld('markflow', {
   loadSettingsSync: () => ipcRenderer.sendSync('settings:getSync'),
   patchSettings: patch => ipcRenderer.invoke('settings:patch', patch),
   onSettingsUpdated: cb => subscribe('settings:updated', cb),
+  notes: data => ipcRenderer.invoke('notes:request', data),
+  onNotes: cb => subscribe('notes:updated', cb),
   onMenu: cb => subscribe('menu:action', cb),
   registerDesktop: desktop.register,
   focusWindowByFile: (p) => ipcRenderer.invoke('win:focusFile', p),

@@ -7,7 +7,7 @@ const MD_FILTERS = [
   { name: '所有文件', extensions: ['*'] }
 ];
 
-function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, senderWin, dialog, windowManager, store, addRecent }) {
+function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, senderWin, dialog, windowManager, store, addRecent, onSaved }) {
   const { readDoc, writeDestination, pathKey } = store;
   const grants = new WeakMap();
   function documentRequest(event) {
@@ -210,6 +210,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     if (versioned) document.expectedVersion = a.expectedVersion;
     const r = await writeDestination(a.path, a.text, a.force ? null : a.expectedMtime, document);
     if (r.error) return r;
+    onSaved?.(a.path);
     addRecent(a.path);
     const receipt = versioned || a.format || a.convertedCopy ? r : { bytes: r.bytes, mtime: r.mtime };
     return { ok: true, path: a.path, ...receipt };
@@ -235,7 +236,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const failure = await prepareImages(a, target, request, entry);
     if (failure) return failure;
     const w = await writeDestination(target, a.text, sameTarget ? a.expectedMtime : null, document);
-    if (!w.error) addRecent(target);
+    if (!w.error) { onSaved?.(target); addRecent(target); }
     return { path: target, name: path.basename(target), ...w };
   });
   handle('win:setFile', async (info, e) => {

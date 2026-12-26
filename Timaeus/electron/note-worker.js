@@ -1,0 +1,42 @@
+/* One worker per active library. No database, markup rendering, or writes.
+ * Results and change notifications are accepted only from the current worker. */
+'use strict';
+const {parentPort,workerData} = require('node:worker_threads');
+const {Library,outline,preview,snapshot,inside} = require('./note-library');
+const {root,syntax} = workerData;
+const library = new Library(root,syntax,status=>parentPort.postMessage({status}));
+
+async function request({op,file,draft,query,fragment,use,recent,headingsOnly,offset}) {
+  switch (op) {
+    case 'refresh': library.queue(); return true;
+    case 'saved': library.queue(file); return true;
+    case 'search':
+    case 'report': {
+      const from = Math.max(0,offset|0);
+      const matches = op==='search' ? library.search(query,recent,headingsOnly) : library.report();
+      return {total:matches.length,rows:matches.slice(from,from+60)};
+    }
+    case 'relations': return library.relations(file,draft);
+    case 'resolve': return library.check(library.destination(file,use));
+    case 'outline':
+    case 'preview': {
+      if (!inside(root,file)) return {problem:'outside'};
+      const checked = library.check({path:file});
+      if (checked.problem) return checked;
+      const {text,digest} = await snapshot(checked.path);
+      if (op==='preview') return preview(text,syntax,fragment);
+      return {path:checked.path,digest,headings:outline(text,syntax)};
+    }
+    default: throw new Error('未识别的笔记操作。');
+  }
+}
+
+parentPort.on('message',async message=>{
+  try {
+    const data = await request(message);
+    if (message.id) parentPort.postMessage({id:message.id,data});
+  } catch (err) {
+    if (message.id) parentPort.postMessage({id:message.id,data:{error:err.message}});
+  }
+});
+library.start();
