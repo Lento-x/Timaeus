@@ -13,6 +13,12 @@
 }
 #note-control button:hover,.note-foot button:hover,.note-pin:hover{text-decoration:underline;text-underline-offset:3px}
 #note-control #note-leave{color:var(--muted)}
+#note-scope{margin-top:7px;color:var(--muted);font:12px/1.6 var(--system-font)}
+#note-scope summary{cursor:pointer;width:fit-content}
+#note-scope :is(p,label){display:block;margin-top:8px}
+#note-scope div{display:flex;gap:8px;margin:5px 0}
+#note-exclusions{flex:1;min-width:0;color:var(--fg);background:var(--bg);border:var(--ui-border);
+  border-radius:6px;padding:5px 8px;font:inherit}
 @media(max-width:640px){
   .settings-tabs:has(#settings-tab-association:not([hidden])){grid-template-columns:repeat(6,minmax(0,1fr))}
 }

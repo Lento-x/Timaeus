@@ -77,6 +77,19 @@
       $('note-leave').onclick = () => this.request('leave');
       $('note-pause').onclick = () => this.request('pause');
       $('note-rebuild').onclick = () => this.request('rebuild');
+      const names = $('note-exclusions'), apply = $('note-apply');
+      names.oninput = () => { apply.disabled = names.value===this.scopeText; };
+      names.onkeydown = e=>{
+        if (e.key==='Enter' && !e.isComposing && e.keyCode!==229) {
+          e.preventDefault(); e.stopPropagation();
+          apply.click();
+        }
+      };
+      apply.onclick = async ()=>{
+        apply.disabled = true;
+        await this.request('scope',{text:names.value});
+        if (app.notes===this) names.oninput();
+      };
       this.navigation = MF.noteNavigation?.(this);
       this.picker = MF.notePicker?.(this);
       this.actions = MF.noteActions?.(this);
@@ -133,6 +146,12 @@
         this.picker?.cancel();
       }
       const changedLibrary = this.state.epoch!==state.epoch;
+      const scopeText = (state.exclusions || []).join(', ');
+      if (changedLibrary || scopeText!==this.scopeText) {
+        if (this.state.root!==state.root) $('note-scope').open = false;
+        $('note-exclusions').value = this.scopeText = scopeText;
+        $('note-apply').disabled = true;
+      }
       this.state = state;
       if (changedLibrary) this.actions?.refresh();
       const {root,phase} = state;
@@ -146,6 +165,7 @@
       $('note-choose').textContent = root ? '更换文件夹…' : '选择文件夹…';
       $('note-root').textContent = root || '尚未选择文件夹';
       $('note-control').hidden = !root;
+      $('note-scope').hidden = !root;
       $('note-pause').hidden = phase==='paused';
       $('note-rebuild').textContent = phase==='paused' ? '恢复追踪' : '重新检查';
       $('note-progress').textContent = progress(state);

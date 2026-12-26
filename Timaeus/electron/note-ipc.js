@@ -4,17 +4,19 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {Worker} = require('node:worker_threads');
+const scope = require('./note-scope');
 const expired = {cancelled:true};
 const syntaxKeys = ['tables','tasks','strike','autolink','mark','footnotes','math','frontmatter','html','sanitize'];
 
 function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRecent,powerMonitor}) {
   const config = path.join(profile,'note-library.json');
   let enabled = false, root = '', paused = false, syntax, worker, status = {}, epoch = 0, id = 0;
+  let exclusions = scope.defaults;
   const pending = new Map();
   const routes = new Map();
   const versions = new WeakMap();
   const picked = new WeakMap();
-  const state = () => ({...status,enabled,root,epoch});
+  const state = () => ({...status,enabled,root,epoch,exclusions});
   const send = () => notify('notes:updated',state());
   const resume = () => worker?.postMessage({op:'refresh'});
   function stop() {
@@ -41,7 +43,7 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
       send();
     };
     try {
-      const current = worker = new Worker(path.join(__dirname,'note-worker.js'),{workerData:{root,syntax}});
+      const current = worker = new Worker(path.join(__dirname,'note-worker.js'),{workerData:{root,syntax,exclusions}});
       powerMonitor?.on('resume',resume);
       current.on('message',message=>{
         if (worker!==current) return;
@@ -63,9 +65,13 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
     const rules = Object.fromEntries(syntaxKeys.map(k=>[k,data?.[k]!==false]));
     if (next===enabled && JSON.stringify(syntax)===JSON.stringify(rules)) return;
     if (!enabled && next) {
+      root = '';
+      paused = false;
+      exclusions = scope.defaults;
       try {
         const saved = JSON.parse(fs.readFileSync(config,'utf8'));
         if (typeof saved.root==='string' && path.isAbsolute(saved.root) && !/^[\\/]{2}/.test(saved.root)) {
+          if (Array.isArray(saved.exclusions)) exclusions = scope.names(saved.exclusions.join(','));
           root = path.resolve(saved.root);
           paused = saved.paused===true;
         }
@@ -75,8 +81,9 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
     enabled = next;
     configure();
   }
-  function select(next,pause=false) {
-    writeProfileJson(config,{root:next,paused:pause});
+  function select(next,pause=false,names=next && root && !path.relative(root,next)?exclusions:scope.defaults) {
+    writeProfileJson(config,{root:next,paused:pause,exclusions:names});
+    exclusions = names;
     root = next;
     paused = pause;
     configure();
@@ -189,6 +196,7 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
       return valid() && picked.get(owner)===choice ? fresh : expired;
     }
     if (op==='leave') return select('');
+    if (op==='scope' && root) return select(root,paused,scope.names(data.text));
     if (op==='pause' && root) return select(root,true);
     if (op==='rebuild' && root) return select(root);
     if (op==='search') return query({...data,recent:getRecent().map(x=>x.path)});

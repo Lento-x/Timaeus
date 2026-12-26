@@ -10,8 +10,7 @@ const {decodeText} = require('./text-codec');
 const links = require('../js/note-links');
 const {markdown,slash,key,basename,heading,resolve,analyze} = links;
 
-const ignored = new Set(['node_modules','dist','build','release','target','__pycache__']);
-const exclude = name => name.startsWith('.') || name.startsWith('~$') || /\.assets$/i.test(name) || ignored.has(name.toLowerCase());
+const {matcher} = require('./note-scope');
 const signature = st => [st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join('/');
 const collate = new Intl.Collator('zh-CN',{numeric:true});
 const compare = (a,b) => collate.compare(a.rel,b.rel);
@@ -64,10 +63,11 @@ function changeSet(map,id,value,add) {
 }
 
 class Library {
-  constructor(root,syntax={},notify=()=>{}) {
+  constructor(root,syntax={},notify=()=>{},exclusions) {
     this.root = path.resolve(root);
     this.syntax = syntax;
     this.notify = notify;
+    this.exclude = matcher(exclusions);
     this.files = new Map();
     this.names = new Map();
     this.incoming = new Map();
@@ -125,7 +125,7 @@ class Library {
     try {
       watcher = fs.watch(dir,{persistent:false},(_,name) => {
         if (!name) this.queue();
-        else if (!exclude(name)) this.queue(path.resolve(dir,name));
+        else if (!this.exclude(name)) this.queue(path.resolve(dir,name));
       });
       this.watchers.set(dir,watcher);
       watcher.on('error',failed);
@@ -157,7 +157,7 @@ class Library {
         if (!all) {
           for (const file of jobs) {
             const rel = path.relative(this.root,file);
-            if (rel.split(path.sep).some(exclude)) continue;
+            if (rel.split(path.sep).some(this.exclude)) continue;
             if (this.knownDirs.has(key(file))) { all = true; continue; }
             if (!markdown.test(file)) {
               if ((await disk.lstat(file).catch(()=>null))?.isDirectory()) all = true;
@@ -207,7 +207,7 @@ class Library {
         continue;
       }
       for (const e of entries) {
-        if (exclude(e.name) || e.isSymbolicLink()) { this.excluded++; continue; }
+        if (this.exclude(e.name) || e.isSymbolicLink()) { this.excluded++; continue; }
         const file = path.join(dir,e.name);
         if (e.isDirectory()) todo.push(file);
         else if (e.isFile() && markdown.test(file)) {
@@ -332,7 +332,7 @@ class Library {
     }
     if (!file) return {problem:'missing'};
     if (!inside(this.root,file)) return {problem:'outside',path:file,fragment};
-    if (path.relative(this.root,file).split(path.sep).some(exclude)) return {problem:'excluded',path:file,fragment};
+    if (path.relative(this.root,file).split(path.sep).some(this.exclude)) return {problem:'excluded',path:file,fragment};
     const id = key(file);
     const doc = override?.id===id ? override : this.files.get(id);
     if (!doc) return {problem:this.phase==='ready' && !this.directories.size ? 'missing':'unknown',path:file,fragment};

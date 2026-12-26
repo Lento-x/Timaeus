@@ -5,7 +5,7 @@ const {parentPort,workerData} = require('node:worker_threads');
 const {Library,outline,preview,snapshot,inside} = require('./note-library');
 const {key} = require('../js/note-links');
 const {root,syntax} = workerData;
-const library = new Library(root,syntax,status=>parentPort.postMessage({status}));
+const library = new Library(root,syntax,status=>parentPort.postMessage({status}),workerData.exclusions);
 
 async function request({op,file,draft,query,fragment,use,recent,headingsOnly,offset,pages,section,limit,digest}) {
   switch (op) {
