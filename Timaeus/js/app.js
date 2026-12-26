@@ -434,6 +434,16 @@
       case 'outlineTab': return this.showSidebarTab('outline',document.activeElement !== this.dom.tabOutline);
       case 'filesTab': return this.showSidebarTab('files',document.activeElement !== this.dom.tabFiles);
       case 'source': case 'toggleSource': return this.toggleSource();
+      case 'blockSource': {
+        if (this.mode !== 'live' || this._panel || this.isSettingsOpen()) return false;
+        let idx = context?.blockId != null ? this.doc.indexOfId(context.blockId) : this.editor.editing;
+        if (context?.blockId == null && idx < 0) {
+          const {first,last} = this.virt.visibleRange(), recent = this.editor.lastIndex;
+          idx = first <= recent && recent <= last ? recent : first;
+          while (idx < last && this.blocks[idx]?.type === 'blank') idx++;
+        }
+        return this.editor.toggleBlockSource(idx);
+      }
       case 'toggleFocus': return this.toggleFocusMode();
       case 'toggleTypewriter': return this.toggleTypewriter();
       case 'toggleToolbar': return this.toggleToolbar();
@@ -528,6 +538,7 @@
       [MF.commands.find.matches, dispatch('find')],
       [MF.commands.replace.matches, dispatch('replace')],
       [MF.commands.source.matches, dispatch('source')],
+      [MF.commands.blockSource.matches, e => { if (!e.repeat) self.dispatch('blockSource'); }],
       [byKey(','), function () { self.dispatch('settings'); }],
       [function (e) { return e.key === 'F1' || (mod(e) && e.shiftKey && (e.key === '?' || e.key === '/' || e.code === 'Slash')); }, function () { self.toggleHelp(); }],
       [byKey('l', true), function () { self.toggleTheme(); }],
@@ -587,6 +598,7 @@
       if (formInput && !settingsOpen && !(e.ctrlKey && e.shiftKey && /^Digit[12]$/.test(e.code))) {
         var mod = e.ctrlKey || e.metaKey, key = (e.key || '').toLowerCase();
         if (!(e.key === 'F1' || e.key === 'F3' || e.key === 'Escape' ||
+              (MF.commands.blockSource.matches(e) && target.matches('.mf-lang-input')) ||
               (mod && (/^(f|h|g|o|s|,)$/.test(key) || (e.shiftKey && key === 'l') ||
                 (MF.commands.source.matches(e) && target.matches('.mf-lang-input')))))) return;
       }

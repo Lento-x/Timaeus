@@ -57,7 +57,7 @@
       if (!snapshot) this.syncMarkerState();
       ({newRaw,emptyRich} = this.readRichDraft(idx,b,view,oldRaw));
     } else if (!cancel && ta) {
-      if ((!this.ui || !this.ui.getMode || this.ui.getMode() !== 'source') && this.containRawEdit &&
+      if (!ta._mfBlockSource && (!this.ui || !this.ui.getMode || this.ui.getMode() !== 'source') && this.containRawEdit &&
           isContainedRawType(b.type)) {
         newRaw = this.containRawEdit(idx, b, oldRaw, ta.value, !!ta._mfHadTrailingSameLine);
       } else {

@@ -7,6 +7,45 @@
 
   var REFDEF_DATA_IMG_RE = /^data:image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|tiff?);base64,/i;
 
+  // Use the normal draft, save and history paths. Only this block changes
+  // surface, so tables, fences and nonprinting delimiters have a local editor.
+  Editor.prototype.toggleBlockSource = function (idx,hit) {
+    if (this.composing || this.ui.getMode() !== 'live') return false;
+    if (idx == null) idx = this.editing >= 0 ? this.editing : this.lastIndex;
+    const b = this.doc.getBlock(idx);
+    if (!b || b.type === 'blank') return false;
+    const current = this.editing === idx;
+    if (current && this.editTarget()?.ta?._mfBlockSource) {
+      if (!this.commit(false)) return false;
+      this.viewport.getScroller().focus({preventScroll:true});
+      return true;
+    }
+    const first = this.doc.sourceLineOf(idx);
+    const chosen = hit && this.docPointFromDom(hit.startContainer,hit.startOffset);
+    const bookmark = chosen?.blockIdx === idx ? {selection:{start:chosen,end:chosen}} :
+      current ? this.livePosition() : null;
+    if (!this.commit(false,idx)) return false;
+    idx = current ? this.doc.indexAtLine(first) : this.doc.indexOfId(b.id);
+    const target = this.doc.getBlock(idx);
+    if (!target || target.type === 'blank') return false;
+    const point = bookmark && this.sourcePosition(bookmark);
+    const base = this.doc.sourceLineOf(idx)-1;
+    this.enterKeepingScroll(idx,{blockSource:true,atStart:true});
+    const ta = this.editing === idx && this.editTarget()?.ta;
+    if (!ta?._mfBlockSource) return false;
+    if (point?.source?.length === 1 && !point.reading) {
+      const {anchor,head} = point.source[0], lines = new MF.LineIndex(ta.value);
+      if ([anchor,head].every(p=>p.line>=base && p.line<base+lines.count)) {
+        const at = p=>Math.min(lines.lineEnd(p.line-base),lines.lineStart(p.line-base)+p.ch);
+        const a = at(anchor), h = at(head);
+        ta.setSelectionRange(Math.min(a,h),Math.max(a,h),a>h?'backward':'forward');
+      }
+    }
+    this.syncFieldCaret(ta);
+    this.alignField(ta,point?.y);
+    return true;
+  };
+
   function updateRefDefCardPreview(card, fullSource, parts, opts) {
     if (!card) return;
     var codeEl = card.querySelector('.mf-refdef-code');
@@ -239,6 +278,7 @@
   };
 
   Editor.prototype.guardRawSrcBeforeInput = function (e, ta) {
+    if (ta?._mfBlockSource) return false;
     if (!ta || (this.ui && this.ui.getMode && this.ui.getMode() === 'source')) return false;
     var block = this.doc && this.doc.getBlock ? this.doc.getBlock(this.editing) : null;
     if (!block || !isContainedRawType(block.type)) return false;
@@ -279,6 +319,7 @@
   };
 
   Editor.prototype.enforceRawSrcBoundary = function (ta) {
+    if (ta?._mfBlockSource) return false;
     if (!ta || this.composing || (this.ui && this.ui.getMode && this.ui.getMode() === 'source')) return false;
     var idx = this.blockIndexFrom(ta);
     if (idx < 0 || idx !== this.editing) return false;

@@ -329,9 +329,10 @@
 
   // CodeMirror and native fields both count LF as one character. Delimiters
   // and per-line indentation stay outside the editable runs in both directions.
-  function fieldMap(type,raw) {
+  function fieldMap(type,raw,blockSource = false) {
     const text = MF.blockSyntax.rawBody(raw), lines = new MF.LineIndex(text);
     const run = (start,length) => textRun(text,[{start,end:start+length}]);
+    if (blockSource) return {lines,body:run(0,text.length)};
     if (type === 'code') {
       const code = MF.blockSyntax.parseCodeRaw(raw);
       if (code.prefixes) {

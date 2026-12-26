@@ -247,7 +247,7 @@
     if (point.input) {
       const idx = this.doc.indexOfId(id), block = this.doc.getBlock(idx);
       if (block?.type !== point.input) return null;
-      const map = MF.containers.fieldMap(block.type,this.doc.getBlockText(block));
+      const map = MF.containers.fieldMap(block.type,this.doc.getBlockText(block),point.blockSource);
       const run = point.language ? map?.language : map?.body;
       if (!run) return null;
       const from = run.toRaw(point.start), to = run.toRaw(point.end);

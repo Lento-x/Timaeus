@@ -156,7 +156,7 @@
     }
 
     // Raw .mf-src handling
-
+    if (t._mfBlockSource) return;
     if (this.handleRawSrcKey && this.handleRawSrcKey(e, t)) return;
 
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {

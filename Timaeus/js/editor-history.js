@@ -170,7 +170,7 @@
   Editor.prototype.startFieldHistory = function (idx,el,ta) {
     const first = fieldEntry(this,el);
     const hist = this._draftHistory = history(idx,first);
-    hist.raw = {source:ta.value,base:first.layout.base,code:el.querySelector('.mf-code-editor')?._parsed,
+    hist.raw = {source:ta.value,base:first.layout.base,blockSource:ta._mfBlockSource,code:el.querySelector('.mf-code-editor')?._parsed,
       math:el.querySelector('.mf-math-editor')?._parsed};
   };
 
@@ -632,7 +632,7 @@
       const {el,b} = active;
       const current = el.contains(document.activeElement) && document.activeElement.matches('textarea,.mf-lang-input');
       const caret = pos != null ? hist.entries[pos].caret : fieldCaret(current ? document.activeElement : this.rawHistoryInput(el));
-      return {id:b.id,input:b.type,...caret};
+      return {id:b.id,input:b.type,blockSource:hist.raw.blockSource,...caret};
     }
     return {id:this.doc.getBlock(this.editing).id, caret:hist.entries[pos ?? hist.pos].caret, eol:this._editEol};
   };
@@ -649,8 +649,8 @@
     }
     const block = this.doc.getBlock(idx);
     if (point.input) {
-      if (block?.type !== point.input || this.isRichBlock(block) || this.ui.getMode() === 'source') return;
-      this.enterKeepingScroll(idx,{atStart:true});
+      if (block?.type !== point.input || (!point.blockSource && this.isRichBlock(block)) || this.ui.getMode() === 'source') return;
+      this.enterKeepingScroll(idx,{atStart:true,blockSource:point.blockSource});
       this.restoreFieldCaret(this.viewport.getMountedElement(idx),point);
       return;
     }
@@ -672,7 +672,7 @@
       let newRaw;
       if (hist.raw) {
         const value = editor.fieldSource(hist.raw,...fieldValues(entry));
-        newRaw = editor.readEdit(hist.idx,b,null,{value,_mfHadTrailingSameLine:entry.trailing},false,true).newRaw;
+        newRaw = editor.readEdit(hist.idx,b,null,{value,_mfBlockSource:hist.raw.blockSource,_mfHadTrailingSameLine:entry.trailing},false,true).newRaw;
       } else {
         const template = document.createElement('template');
         if (entry.html != null) template.innerHTML = entry.html;

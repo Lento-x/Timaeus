@@ -610,7 +610,12 @@
       if (self.dom.ctxTableSection) self.dom.ctxTableSection.classList.toggle('hidden', !ctxTable);
       if (self.dom.ctxBlockSection) self.dom.ctxBlockSection.classList.toggle('hidden', !!ctxTable);
 
-      self.showMenu(menu,{focus:keyboard,context:{x:e.clientX,y:e.clientY,list:ctxList,table:ctxTable}});
+      const item = menu.querySelector('[data-act="blockSource"]');
+      const block = self.mode === 'live' && idx >= 0 && self.blocks[idx];
+      item.classList.toggle('hidden',!block || block.type === 'blank');
+      item.querySelector('span').textContent = self.editor.editing === idx && idx >= 0 &&
+        self.editor.editTarget()?.ta?._mfBlockSource ? '收起区块源码' : MF.commands.blockSource.label;
+      self.showMenu(menu,{focus:keyboard,context:{x:e.clientX,y:e.clientY,list:ctxList,table:ctxTable,blockId:block?.id}});
     });
     document.addEventListener('mousedown', e => {
       if (self.openMenu === menu.id && !menu.contains(e.target)) self.closeMenus();

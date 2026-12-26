@@ -320,7 +320,7 @@
     const el = editor.viewport.getMountedElement(editor.editing);
     const input = editor.rawHistoryInput(el);
     if (!input) return false;
-    const contained = input.classList.contains('mf-src') && editor.ui.getMode() !== 'source' &&
+    const contained = !input._mfBlockSource && input.classList.contains('mf-src') && editor.ui.getMode() !== 'source' &&
       isContainedRawType(editor.doc.getBlock(editor.editing)?.type);
     if (!contained && !force) return false;
     if (contained) text = editor.sanitizeRawSrcPaste(input,text);
