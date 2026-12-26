@@ -32,7 +32,9 @@
         if (!app.filePath) app.toast('请先保存当前文稿，再拖入笔记链接。');
         return;
       }
-      drag = {path,file:app.filePath,doc:app._docId,epoch:notes.state.epoch};
+      const file = app.filePath, url = links.address(file,path);
+      const target = url && notes.request('resolve',{file,use:{kind:'inline',url}},true);
+      drag = {path,file,doc:app._docId,epoch:notes.state.epoch,target};
       e.dataTransfer.setData(format,'insert');
       e.dataTransfer.effectAllowed = 'copy';
     },{signal});
@@ -53,7 +55,7 @@
         if (rect.height) return {range,idx:Number(block.dataset.idx),rect};
       }
     }
-    function drop(e) {
+    async function drop(e) {
       if (!drag || !e.dataTransfer?.types.includes(format)) return;
       e.preventDefault(); e.stopPropagation();
       const where = point(e);
@@ -88,7 +90,13 @@
         app.toast('请将链接拖到普通正文的文字之间。');
         return;
       }
-      MF.noteInsert.apply(app,slot,url,links.basename(item.path));
+      const target = await item.target;
+      if (app.notes!==notes || item.epoch!==notes.state.epoch) return;
+      if (!target || target.problem || !MF.associations.same(target.path,item.path)) {
+        app.toast('这篇笔记尚未收录或无法读取，请先检查笔记库。');
+        return;
+      }
+      if (await notes.picker.verify(target)) MF.noteInsert.apply(app,slot,url,links.basename(item.path));
     }
     document.addEventListener('dragover',drop,{capture:true,signal});
     document.addEventListener('drop',drop,{capture:true,signal});

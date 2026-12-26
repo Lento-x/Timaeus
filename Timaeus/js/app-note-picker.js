@@ -88,10 +88,11 @@
     function sections(file,q,whole=true) {
       if (!file) return [];
       const rows = [];
-      if (whole && !q && !file.here) rows.push({path:file.path,name:links.basename(file.path),detail:'整篇笔记'});
+      const target = {path:file.path,here:file.here,picked:file.picked,digest:file.digest};
+      if (whole && !q && !file.here) rows.push({...target,name:links.basename(file.path),detail:'整篇笔记'});
       for (const h of file.headings || []) {
         if (!h.slug || !matches(h.text+' '+h.slug+' '+h.parent,q)) continue;
-        rows.push({path:file.path,here:file.here,name:h.text,section:h,
+        rows.push({...target,name:h.text,section:h,
           detail:[h.parent,h.slug!==h.text?'#'+h.slug:'','第 '+(h.line+1)+' 行',h.hint?.slice(0,38)].filter(Boolean).join(' · ')});
         if (rows.length>=80) break;
       }
@@ -200,7 +201,15 @@
       }
       return choice==='selected' ? result : null;
     }
-    function apply(slot,item) {
+    async function verify(item) {
+      if (item.here || same(item.path,app.filePath)) return true;
+      const ticket = session;
+      const ok = await notes.request('verify',{file:item.path,picked:item.picked,digest:item.digest});
+      if (ticket!==session || app.notes!==notes) return false;
+      if (ok===false) app.toast('目标笔记已变化或无法读取，请重新选择。');
+      return ok===true;
+    }
+    async function apply(slot,item) {
       if (!slot || !item || app.notes!==notes) return false;
       const {path,section} = item;
       const url = links.address(slot.path,item.here?slot.path:path,section?.slug);
@@ -208,6 +217,7 @@
         app.toast(!slot.path?'请先保存当前文稿，再插入跨文件链接。':'无法生成相对地址，请选择同一磁盘上的笔记。');
         return false;
       }
+      if (!await verify(item)) return false;
       return insert.apply(app,slot,url,section?.text || item.name || links.basename(path));
     }
     async function convert(slot) {
@@ -218,6 +228,7 @@
         const picked = await choose(target.candidates);
         if (!picked) return;
         target.path = picked.path;
+        target.digest = picked.digest;
         target.fragment = use.url.split('#')[1];
       } else if (target.problem) return app.toast(problems[target.problem]);
       const url = links.address(slot.path,target.path,target.slug || target.fragment);
@@ -226,7 +237,7 @@
       const answer = app.showDialog({title:'转为标准链接？',message:edit.insert,detail:'仅替换当前这一处，可撤销。',
         buttons:[{id:'cancel',label:'取消',default:true},{id:'convert',label:'转换',primary:true}]});
       active = app._modalResolve;
-      if (await answer==='convert' && app.notes===notes) insert.apply(app,slot,url,'');
+      if (await answer==='convert' && app.notes===notes && await verify(target)) insert.apply(app,slot,url,'');
       active = null;
     }
     async function prompt(opts,slot=safeCapture()) {
@@ -243,7 +254,7 @@
       if (choice==='convert') await convert(slot);
       if (choice==='note') {
         if (!slot) app.toast(unsafe);
-        else apply(slot,await choose());
+        else await apply(slot,await choose());
       }
       return null;
     }
@@ -330,6 +341,6 @@
       },{capture:true,signal});
       app.dom.scroller.addEventListener('scroll',()=>{ if (inline) place(inline.node); },{signal,passive:true});
     }
-    return {prompt,sourceCommand,choose,bind,typed,cancel,dispose(){ events.abort(); cancel(); }};
+    return {prompt,sourceCommand,choose,verify,bind,typed,cancel,dispose(){ events.abort(); cancel(); }};
   };
 })(window);
