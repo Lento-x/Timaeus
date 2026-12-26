@@ -560,6 +560,15 @@ async function runSmoke() {
   }
   async function readingCases() {
     await inkCases();
+    // Creating and discarding the export iframe can drop Chromium's
+    // emulated focus. Re-establish the background fixture *between* suites,
+    // never during a focus, keyboard, cancellation or selection assertion.
+    if (process.env.TIMAEUS_SMOKE_BACKGROUND === '1' && !await run('document.hasFocus()')) {
+      const debug = win.webContents.debugger;
+      await debug.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:false});
+      await debug.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+      rec('the hidden test window regains Chromium focus after the export iframe',await run('document.hasFocus()'));
+    }
     await tipCases();
     await require('./recent-files')({run,rec,wait,sendKey,win,shot});
     await require('./reading.js')({run,rec,sendKey,wait,win});
