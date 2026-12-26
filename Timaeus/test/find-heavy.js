@@ -47,6 +47,27 @@ module.exports = async function ({run,rec,win}) {
       row.before.join(',')==='桥𠮷,桥😀,桥𠮷' && row.after.join(',')==='河【𠮷】,河【😀】,河【𠮷】' &&
       row.partial && row.noWrite && row.count===3 && row.applied && row.replay,row);
   }
+  const interrupted=await call(async()=>{
+    const a=__app,f=a.finder,input=a.dom.findInput;
+    const raw='晴'.repeat(74000)+'数据';
+    await a.openText(raw,'输入中的查找.md',null);
+    input.value='';
+    a.openFind();
+    const pending=f.runFind(input.value='晴',{jump:false});
+    const paused=!f.done&&!f.matches.length;
+    input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+    // The first candidate has not replaced the old value yet. Comparing
+    // query strings alone cannot distinguish the two requests here.
+    await pending;
+    const result={paused,composing:f.composing,hits:f.matches.length,focused:document.activeElement===input,
+      original:a.readDraft()===raw};
+    input.value='';
+    input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:''}));
+    f.close(false);
+    return result;
+  });
+  rec('the previous long search cannot publish results over an IME candidate',
+    interrupted.paused&&interrupted.composing&&!interrupted.hits&&interrupted.focused&&interrupted.original,interrupted);
   const dense = await call(async () => {
     const a = window.__app, f = a.finder, d = a.dom;
     const raw = '夏日沿岸。桥甲。'.repeat(12000);
