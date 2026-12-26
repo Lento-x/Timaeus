@@ -278,4 +278,104 @@ module.exports = async function ({run,rec,win}) {
   rec('mixed identical hits count real edits and a no-op keeps redo',
     counts.noop===0 && counts.intact && counts.exact && counts.changed===2 &&
       counts.notice.includes('4 处匹配，改动 2 处'),counts);
+
+  const navigation=await call(async () => {
+    const a=window.__app,f=a.finder,d=a.dom,raw='桥1桥2桥3\n\n'+'岸'.repeat(2200)+'桥舟';
+    await a.openText(raw,'等候时移动.md',null);
+    d.findInput.value='';
+    a.openFind(true);
+    f.useRegex=true;
+    const find=()=>f.runFind(d.findInput.value='桥{1}',{jump:true});
+    const enter=field=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    try {
+      const switching=find();
+      await a.setMode('source');
+      const cm=a.sourcePane.cm;
+      const before=JSON.stringify(cm.listSelections());
+      await switching;
+      const held=before===JSON.stringify(cm.listSelections());
+      const pending=find();
+      const partial=!f.done && f.matches.length===3;
+      enter(d.findInput);
+      enter(d.findInput);
+      const second=f.matchPos===1 && cm.getCursor('from').ch===2;
+      await pending;
+      const steady=f.matchPos===1 && cm.getCursor('from').ch===2 && cm.getSelection()==='桥';
+      d.findInput.value='舟{1}';
+      d.findInput.dispatchEvent(new Event('input',{bubbles:true}));
+      d.replaceInput.value='改';
+      enter(d.replaceInput);
+      const guarded=!f.done && a.readDraft()===raw && !a.doc.undoStack.length;
+      await f._search.pending;
+      d.findInput.value='桥{1}';
+      d.findInput.dispatchEvent(new Event('input',{bubbles:true}));
+      a.findNext();
+      const current=f._search.query==='桥{1}' && !f.done && cm.getSelection()!=='舟';
+      await f._search.pending;
+      const exact=f.done && cm.getSelection()==='桥' && a.readDraft()===raw && !a.doc.undoStack.length;
+      return {held,partial,second,steady,guarded,current,exact};
+    } finally {
+      f.useRegex=false;
+      f.close(false);
+      await a.setMode('live');
+    }
+  });
+  rec('source switch and a manual second hit survive completion of a later block',
+    navigation.held && navigation.partial && navigation.second && navigation.steady,navigation);
+  rec('Enter during debounce cannot replace and F3 cannot pick a previous query',
+    navigation.guarded && navigation.current && navigation.exact,navigation);
+
+  for (const type of ['code','indented','frontmatter','math']) {
+    const fields=await call(async type=>{
+      const a=window.__app,f=a.finder,d=a.dom,render=a.renderOpts;
+      const fill='岸'.repeat(2200);
+      const [raw,query,selector]={
+        code:['~~~\r\n'+fill+'\r\n桥桥\r\n~~~','桥{1}','.mf-pre code'],
+        indented:['    '+fill+'\r\n    桥桥','桥{1}','.mf-pre code'],
+        frontmatter:['---\r\nkey: 桥桥'+fill+'\r\n---\r\n\r\n正文','---|桥{1}','.mf-frontmatter pre'],
+        math:['$$\r\n桥桥'+fill+'\r\n$$','\\$\\$|桥{1}','.mf-math-raw']
+      }[type];
+      try {
+        if (type==='math') a.renderOpts=function(){return {...render.call(this),katex:false};};
+        await a.openText(raw,'区块定位.md',null);
+        d.findInput.value='';
+        a.openFind(false);
+        f.useRegex=true;
+        const scan=f.runFind(d.findInput.value=query,{jump:false});
+        const re=f.matcher.regex, exec=re.exec;
+        let rescans=0, shortBlock=0;
+        re.exec=function(text){
+          // The two-character paragraph following the metadata is a
+          // separate searchable block. It must still be scanned once.
+          if (text==='正文') shortBlock++;
+          else rescans++;
+          return exec.call(this,text);
+        };
+        await scan;
+        const body=d.content.querySelector(selector);
+        if (!body) return {type,missing:true};
+        const positions=f.matches.map((hit,i)=>{
+          f.matchPos=i;
+          f.gotoMatch();
+          const r=f.activeTarget?.range;
+          if (!r) return {original:hit.text,object:!!f.activeTarget?.element};
+          const prefix=document.createRange();
+          prefix.selectNodeContents(body);
+          prefix.setEnd(r.startContainer,r.startOffset);
+          return {original:hit.text,text:r.toString(),at:prefix.toString().length};
+        });
+        return {type,positions,first:body.textContent.indexOf('桥'),rescans,shortBlock,unchanged:a.readDraft()===raw};
+      } finally {
+        a.renderOpts=render;
+        f.useRegex=false;
+        if (f.isOpen()) f.close(false);
+      }
+    },type);
+    const text=fields.positions?.filter(p=>p.original==='桥')||[];
+    const marks=fields.positions?.filter(p=>p.original!=='桥')||[];
+    rec(type+' projects adjacent CRLF hits and hidden syntax without rescanning the field',
+      fields.unchanged && fields.rescans===0 && fields.shortBlock===(type==='frontmatter'?1:0) && text.length===2 &&
+      text.every((p,i)=>p.text==='桥' && p.at===fields.first+i) &&
+      marks.length===(type==='math'||type==='frontmatter'?2:0) && marks.every(p=>p.object),fields);
+  }
 };

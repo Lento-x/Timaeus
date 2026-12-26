@@ -19,6 +19,8 @@ function host(text) {
       blockCount:()=>doc.blockCount(), getBlock:i=>doc.getBlock(i), indexOfId:b=>doc.indexOfId(b),
       searchTextAt:i=>doc.searchTextAt(i), sourceLineOf:i=>doc.sourceLineOf(i),
       getBlockCharLen:b=>MF.blockCharLen(doc.li,b),
+      getBlockText:b=>MF.blockText(doc.li,b),
+      applyEdit:(i,raw)=>doc.applyEdit(i,raw),
       applyBatchReplace(replace,job) {
         const count = r=>r?.totalReplaced || 0;
         if (!job) return count(doc.applyBatchReplace(replace));
@@ -81,6 +83,90 @@ function compare(raw,q,opts={},rep='改') {
   }
 }
 
+// Drive the real controller with delayed worker messages. Never depend on a
+// particular expression, processor or clock to make a race reproducible.
+async function delayedSearch() {
+  const old={Worker:global.Worker,location:global.location,PF:global.PF};
+  const raw='岸'.repeat(2200)+'桥舟';
+  const requests=[];
+  global.PF={isElectron:true};
+  global.location={protocol:'file:',href:'file:///example/index.html'};
+  global.Worker=class {
+    postMessage({source,text}) {
+      const ch=source==='桥{1}'?'桥':'舟';
+      assert.equal(source,ch+'{1}');
+      requests.push(()=>{
+        const offset=text.indexOf(ch);
+        this.onmessage({data:Uint32Array.of(offset,1)});
+      });
+    }
+    terminate(){this.stopped=true;}
+  };
+  try {
+    for (const action of ['word','edit','open','mode','review','direct','navigation','stale-nav']) {
+      const prefix=action.endsWith('nav') || action==='navigation' ? '桥1桥2桥3\n\n' : '';
+      const {finder:f,doc,dom,find,open}=host(prefix+raw);
+      const jumps=[];
+      const pane={clearHits(){},highlight:(f,jump)=>{ if(jump) jumps.push(f.matches[f.matchPos].offset); }};
+      let mode=prefix?'source':'live', expected=prefix+raw;
+      f.ui.getMode=()=>mode;
+      f.editor.source=()=>mode==='source'?pane:null;
+      f.useRegex=true;
+      dom.replaceInput.value='改';
+      const pending=find('桥{1}',{jump:true});
+      const complete=requests.at(-1);
+      assert.ok(!f.done);
+      if (action==='word' || action==='stale-nav') {
+        dom.findInput.value='舟{1}';
+        f.scheduleFind(110);
+        if (action==='word') assert.equal(f.replaceOne(),false);
+        else f.findNext();
+        assert.deepEqual(jumps,[]);
+        assert.ok(!f.done && requests.at(-1)!==complete);
+        requests.at(-1)();
+        await f._search.pending;
+        assert.equal(f.matches.length,1);
+        assert.equal(f.matches[0].text,'舟');
+      } else if (action==='edit') {
+        doc.applyEdit(0,expected='新'+raw);
+        f.onDocumentEdit();
+        assert.equal(f.replaceOne(),false);
+      } else if (action==='open') {
+        open(expected='新稿里也有桥。');
+        assert.equal(await f.replaceAll(),0);
+        assert.equal(f.replaceOne(),false);
+      } else if (action==='mode') {
+        mode='source';
+      } else if (action==='direct') {
+        assert.equal(await f.replaceAll(),0);
+        assert.equal(f.replaceOne(),false);
+      } else if (action==='review') {
+        let reviews=0;
+        f.ui.review=()=>{reviews++; return true;};
+        const review=f.reviewAll();
+        mode='source';
+        complete();
+        assert.equal(await review,0);
+        assert.equal(reviews,0);
+      } else {
+        f.findNext();
+        f.findNext();
+        assert.equal(f.matchPos,1);
+      }
+      if (action!=='review') complete();
+      await pending;
+      if (action==='navigation') {
+        assert.equal(f.matchPos,1);
+        assert.deepEqual(jumps,[0,2]);
+      }
+      if (action==='mode' || action==='review') assert.deepEqual(jumps,[]);
+      assert.equal(doc.serialize(),expected);
+      assert.equal(doc.undoStack.length,action==='edit'?1:0);
+      f.close(false);
+    }
+  } finally { Object.assign(global,old); }
+}
+
 async function test() {
   const at=65536;
   for (const [word,query,opts] of [
@@ -104,6 +190,17 @@ async function test() {
   compare('桥'.repeat(3000)+'𠮷😀岸','(?=桥)|(?=𠮷)|😀|岸|$',regex);
   compare('𠮷😀𠮷aa😀','a*',regex);
   compare('晴'.repeat(at)+'𠮷','^|$',regex);
+  await delayedSearch();
+  {
+    const prefix='prefix\n\n'.repeat(1300);
+    const {finder:f,dom,doc,find}=host(prefix+'数据\n');
+    dom.replaceInput.value='完成';
+    const pending=find('数据');
+    assert.ok(!f.done && f.replaceOne());
+    assert.equal(doc.serialize(),prefix+'完成\n');
+    f.close(false);
+    await pending;
+  }
   // A stand-alone page opened from disk need not be allowed to start a
   // worker. It must still search the complete original string.
   {
@@ -236,7 +333,7 @@ async function test() {
     assert.equal(doc.undoStack.length,action==='edit'?1:0);
     f.close(false);
   }
-  console.log('PASS find slices — 111 native comparisons, review, undo/redo, 15 interrupted searches/replacements');
+  console.log('PASS find slices — 111 native comparisons, review, undo/redo, 15 interruptions, 8 delayed worker paths');
 }
 if (process.argv.includes('--bench')) bench();
 else test();
