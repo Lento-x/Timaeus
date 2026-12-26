@@ -1,7 +1,7 @@
 {
   "name": "markflow",
   "productName": "Timaeus",
-  "version": "4.0.1",
+  "version": "4.1.0",
   "description": "Timaeus — A local Markdown reader and editor for short notes and long manuscripts.",
   "main": "electron/main.js",
   "author": "Timaeus contributors",
