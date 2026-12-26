@@ -355,7 +355,18 @@
 
   // The navigable href has already resolved "./". Keep spelling that
   // cannot be recovered from it, including brackets and title spacing.
-  const linkTarget = /(?<prefix>\(\s*)(?:<(?<angle>[^<>\r\n]*)>|(?<plain>[^\s<>)]*))(?:\s+(?:"(?<quoted>[^"]*)"|'(?<single>[^']*)'))?\s*\)/;
+  const destination = plain => new RegExp(/(?<prefix>\(\s*)/.source+
+    '(?:<(?<angle>[^<>\\r\\n]*)>|(?<plain>'+plain+'))'+
+    /(?:\s+(?:"(?<quoted>[^"]*)"|'(?<single>[^']*)'))?\s*\)/.source);
+  const linkTarget = destination(/[^\s<>)]*/.source);
+  // Older drafts often have unencoded, balanced parentheses in a filename.
+  // Keep the regular reader unchanged when note navigation is off. Alternatives
+  // in each group start with distinct characters, even on incomplete input.
+  const part = /(?:[^\s<>\\()]|\\[^\s])/.source;
+  let balanced = part + '*';
+  for (let depth=0; depth<4; depth++) balanced = '(?:'+part+'|\\('+balanced+'\\))*';
+  const noteTarget = destination(balanced);
+  const noteLink = new RegExp(/\[((?:\\[^\r\n]|[^\]\\])*)\]/.source+noteTarget.source,'y');
   function linkParts({prefix,angle,plain,quoted,single}) {
     return {prefix:prefix+(angle == null ? '' : '<'),url:angle ?? plain,title:quoted ?? single};
   }
@@ -373,7 +384,7 @@
 
   function originalLink(el) {
     const raw = el.getAttribute('data-mf-link-source');
-    const match = raw && linkTarget.exec(raw);
+    const match = raw && (noteTarget.exec(raw) || linkTarget.exec(raw));
     if (!match || match[0] !== raw) return null;
     const {prefix,url,title} = linkParts(match.groups);
     return {url,title:title || '',target:edited => edited == null ? raw :
@@ -765,8 +776,9 @@
         if (opts.math === false && r.n === 'math') continue;
         if (opts.inLink && /^(?:link|refLink|autolink|fnref)$/.test(r.n)) continue;
       }
-      r.re.lastIndex = at;
-      var m = r.re.exec(src);
+      const rule = opts?.noteLinks && r.n === 'link' ? noteLink : r.re;
+      rule.lastIndex = at;
+      var m = rule.exec(src);
       if (!m || !m[0].length) continue;
       if (r.guard && !r.guard(src, at, m, opts)) continue;
       const end = at + m[0].length;
@@ -844,7 +856,7 @@
   }
 
   MF.inline = {
-    referenceId, referenceAlt,
+    referenceId, referenceAlt, linkParts,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,

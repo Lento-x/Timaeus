@@ -1,0 +1,77 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const links = require('../js/note-links');
+const sample = require('./note-sample');
+const source = 'D:\\札记库\\20_写作\\论文\\初稿.md';
+const dest = 'D:\\札记库\\10_概念\\赠予.md';
+
+test('generated addresses stay readable, relative and round-trip through the Markdown parser', () => {
+  const base = '../../10_概念/';
+  for (const [file, written] of [
+    ['赠予.md','赠予.md'], ['A #1(修订)%.md','A%20%231%28修订%29%25.md'],
+    ['%20.md','%2520.md'], ['片段 [甲]&+.md','片段%20%5B甲%5D%26%2B.md']
+  ]) {
+    const target = dest.replace('赠予.md',file);
+    const url = links.address(source,target,'核心论点-1');
+    assert.equal(url,base+written+'#核心论点-1');
+    const raw = '[don]('+url+')';
+    const [use] = links.analyze(raw).uses;
+    assert.equal(use.url,url);
+    assert.equal(raw.slice(use.addressStart,use.addressEnd),url);
+    assert.deepEqual(links.resolve(source,url),{path:target,fragment:'核心论点-1'});
+    assert.match(MF.inline.render(raw,{}),/class="mf-link"/);
+  }
+  assert.equal(links.address(source,source,'辨析'),'#辨析');
+  assert.equal(links.address(source,source.replace('初稿','二稿')),'./二稿.md');
+  assert.equal(links.address(null,null,'本节'),'#本节');
+  assert.equal(links.address(null,dest),null);
+  assert.equal(links.address(source,'C:\\资料\\赠予.md'),null);
+  assert.equal(links.resolve(source,'./%E8%B5%A0%E4%BA%88.md').path,source.replace('初稿','赠予'));
+  for (const url of ['//server/path.md','file://server/share.md','../%2f.md','%5C.md','./%ZZ.md','a.md?raw','a.md#%ZZ']) {
+    assert.ok(links.resolve(source,url)?.problem,url);
+  }
+  for (const url of ['https://a.test/n.md','mailto:person@example.com','a.txt','a.jpeg','']) assert.equal(links.resolve(source,url),null);
+});
+
+test('two same-named sections, a definition shared by two citations, no implicit relationships', () => {
+  const [card,concept,excerpt,draft] = Object.values(sample(5000)).map(text => links.analyze(text));
+  assert.equal(card.uses.length,2);
+  assert.equal(card.uses[0].addressStart,card.uses[1].addressStart);
+  assert.equal(card.uses[0].label,'赠予的定义');
+  assert.deepEqual(card.uses.map(x => x.line),[0,2]);
+  assert.equal(excerpt.uses.length,0);
+  assert.deepEqual(draft.uses.map(x => links.resolve(source,x.url).path),[dest,dest.replace('10_概念','30_译名')]);
+  const h = links.heading(concept.headings,'核心论点-1');
+  assert.equal(h.parent,'赠予 › 辨析');
+  assert.ok(h.line>10000);
+  assert.equal(links.heading(concept.headings,'核心论点').parent,'赠予 › 原文');
+  assert.equal(links.heading(concept.headings,'消失'),null);
+  const headingList = links.analyze('## A **B**!\n\nA B\n===\n\n# A B-1\n\n# A B').headings;
+  assert.deepEqual(headingList.map(h=>h.slug),['a-b','a-b-1','a-b-1-1','a-b-2']);
+});
+
+test('the same inline and container boundaries as the editor, including literal examples', () => {
+  const raw = [
+    '---','example: [排除](x.md)','---','','# 题',
+    '> - **[甲](<./a b.md> "原题")**','>   和 [乙](./b(修订).md)','','[丙][d] [d][] [d]',
+    '','[d]: <sub/资料 一.md> "标题"','[unused]: other.md','','[d]: bad.md',
+    '','| 一 | 二 |','| --- | --- |','| [表](c.md) | [另](d.md) |',
+    '','[^a]: [注](f.md)','',
+    '`[行内代码](no.md)` ![图](no.md) \\[转义](no.md) $[公式](no.md)$',
+    '','<!-- [隐藏](no.md) -->','','~~~md','[示例](no.md) [[代码]]','~~~',
+    '','[空]() [外](https://example.org/no.md) [页脚](#题) [图](p.png)',
+    '','[[10_概念/赠予#辨析|don]] [[赠予]] \\[[排除]] ![[嵌入]] [[赠予#^p1]]'
+  ].join('\r\n');
+  const {uses} = links.analyze(raw);
+  assert.deepEqual(uses.map(x=>x.label),['甲','乙','丙','d','d','表','另','注','页脚','don','赠予']);
+  for (const use of uses) {
+    assert.ok(raw.slice(use.from,use.to).includes(use.label));
+    assert.equal(raw.slice(use.addressStart,use.addressEnd),use.url);
+    assert.equal(raw.slice(0,use.from).split('\n').length-1,use.line);
+  }
+  assert.equal(uses[2].url,'sub/资料 一.md');
+  assert.equal(uses[1].url,'./b(修订).md');
+  assert.equal(uses.at(-2).kind,'wiki');
+  assert.equal(links.analyze('赠予，赠予，don。').uses.length,0);
+});
