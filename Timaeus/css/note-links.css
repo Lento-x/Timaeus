@@ -19,9 +19,6 @@
 #note-scope div{display:flex;gap:8px;margin:5px 0}
 #note-exclusions{flex:1;min-width:0;color:var(--fg);background:var(--bg);border:var(--ui-border);
   border-radius:6px;padding:5px 8px;font:inherit}
-@media(max-width:640px){
-  .settings-tabs:has(#settings-tab-association:not([hidden])){grid-template-columns:repeat(6,minmax(0,1fr))}
-}
 #outline:has(#tab-btn-relations:not([hidden])){container-type:inline-size}
 @container(max-width:252px){
   .sb-tabs{padding-inline:5px;gap:1px}

@@ -200,6 +200,25 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     rec('narrow settings allow keyboard access to recovery limits and history controls',
       privacy.tab==='settings-tab-privacy'&&privacy.singleRow&&privacy.fit&&['明文','8 MiB','64 MiB','管理恢复草稿'].every(s=>privacy.text.includes(s)),privacy);
     await shot('privacy-small');
+    win.setContentSize(560,470);web.setZoomFactor(2);
+    await wait(190);
+    const labels=await call(()=>{
+      const list=document.querySelector('.settings-tabs'), r=document.createRange();
+      const wrapped=[];
+      for (const tab of list.querySelectorAll('[role=tab]:not([hidden])')) {
+        // The longer descriptions are still available to a screen reader.
+        // Only the direct text of each button is painted in a narrow row.
+        for (const node of tab.childNodes) if (node.nodeType===3 && node.data.trim()) {
+          r.selectNodeContents(node);
+          if (r.getClientRects().length!==1) wrapped.push(tab.id);
+        }
+      }
+      return {wrapped,width:list.clientWidth,scroll:list.scrollWidth};
+    });
+    rec('visible tab labels including keyboard shortcuts stay on one line at double zoom',
+      labels.width>0&&labels.scroll<=labels.width+1&&!labels.wrapped.length,labels);
+    web.setZoomFactor(1.5);win.setContentSize(740,650);
+    await wait(190);
     await key('Left');
     await key('Tab');
     const trigger=await call(()=>document.activeElement.dataset.act);
