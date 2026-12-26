@@ -145,6 +145,36 @@ module.exports = async function({run,rec,sendKey,sendChars,win,dir,wait,shot}) {
     rec('explicitly confirming this copy changes the window path and preserves the source',
       approved.path===file&&!approved.paused&&!approved.dirty&&bytes(copy,changed)&&bytes(file,changed),approved);
 
+    // Another window can open the target while the author considers the first
+    // dialog. Seeing C on disk does not imply having seen the second author.
+    const otherTarget=path.join(root,'另一扇窗口.md');
+    const previousPicker=dialog.showSaveDialog;
+    const manager=global.__markflowWindows;
+    let peer;
+    try {
+      fs.writeFileSync(otherTarget,'校本 C');
+      dialog.showSaveDialog=async()=>({canceled:false,filePath:otherTarget});
+      await startCopy();
+      await shown('同名文件');
+      peer=manager.createWindow({initialPath:otherTarget,parentWindow:win});
+      for (let i=0;i<130&&manager.noteDocument(peer).filePath!==otherTarget;i++) await wait(50);
+      if (manager.noteDocument(peer).filePath!==otherTarget) throw Error('Second author did not open C');
+      await select('overwrite');
+      const alert=await shown('另一窗口');
+      rec('an occupied target that appeared during the first dialog requires a separate decision',
+        alert.default==='cancel'&&alert.body.includes(otherTarget)&&bytes(otherTarget,'校本 C')&&
+        bytes(file,changed)&&bytes(copy,changed),alert);
+      await select('overwrite');
+      const saved=await done();
+      const held=await peer.webContents.executeJavaScript('__app.readDraft()');
+      rec('confirming that same occupant once publishes the copy and leaves the other draft intact',
+        saved.path===otherTarget&&!saved.dirty&&bytes(otherTarget,changed)&&bytes(file,changed)&&held==='校本 C',
+        {saved,held});
+    } finally {
+      dialog.showSaveDialog=previousPicker;
+      if (peer&&!peer.isDestroyed()) peer.destroy();
+    }
+
     // The picker first observes C. Compare must bind its approval to the
     // actual version read for display (D), even if C returns in the meantime.
     const compareFile=path.join(root,'同名校对.md');

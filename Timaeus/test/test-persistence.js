@@ -694,6 +694,59 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.equal(await fsp.readFile(src,'utf8'),'C');
   });
 
+  await t.test('a Save As retry checks the current occupant before copying and again before publishing',async t=>{
+    const {registerDocumentIPC} = require('../electron/document-ipc');
+    const {createDocumentStore} = require('../electron/document-store');
+    const src = path.join(dir,'独立作者.md');
+    await fsp.writeFile(src,'A');
+    const handlers = new Map(), writer = blank.webContents;
+    const first = {id:101,epoch:1}, second = {id:102,epoch:1};
+    let target, peer, acquired, preparations;
+    registerDocumentIPC({
+      handle:(key,fn)=>handlers.set(key,fn),senderWin:()=>blank,addRecent(){},
+      store:createDocumentStore(),dialog:{showSaveDialog:async()=>({filePath:target})},
+      windowManager:{rendererEpoch:w=>w.epoch||1,findWindowByFile:()=>peer},
+      images:{async prepare(){ preparations++; if (acquired) peer=acquired; }}
+    });
+    const call=(key,arg)=>handlers.get('doc:'+key)(arg,{sender:writer});
+    const a=await call('read',src);
+    const opts={sourcePath:src,text:'B',format:a.format,expectedVersion:a.version};
+    const retry=(r,notice=r.windowNotice)=>call('save',{...opts,path:target,force:true,
+      expectedVersion:r.observedVersion,windowNotice:notice});
+    for (const when of ['before','during']) {
+      target=path.join(dir,'窗口后来打开-'+when+'.md');
+      await fsp.writeFile(target,'C');
+      const disk=()=>fsp.readFile(target,'utf8');
+      peer=acquired=null;preparations=0;
+      const initial=await call('saveAs',opts);
+      assert.equal(initial.code,'external-modified');
+      assert.ok(!initial.otherWindow);
+      if (when==='before') peer=first; else acquired=first;
+      const claimed=await retry(initial);
+      assert.equal(await disk(),'C',when);
+      assert.equal(claimed.otherWindow,true);
+      assert.equal(claimed.code,'external-modified');
+      assert.ok(claimed.windowNotice);
+      assert.equal(preparations,when==='before'?0:1);
+      acquired=null;
+      peer=second;
+      const swapped=await retry(claimed);
+      assert.equal(swapped.otherWindow,true);
+      assert.equal(await disk(),'C');
+      second.epoch++;
+      const reloaded=await retry(swapped);
+      assert.equal(reloaded.otherWindow,true);
+      assert.equal(await disk(),'C');
+      const stale=await retry(reloaded,swapped.windowNotice);
+      assert.equal(stale.otherWindow,true);
+      assert.equal(await disk(),'C');
+      const approved=await retry(stale);
+      assert.ok(approved.version);
+      assert.equal(await disk(),'B');
+      assert.equal(await fsp.readFile(src,'utf8'),'A');
+    }
+  });
+
   await t.test('partial image copy reports its folder and retries without rewriting the first image',async t=>{
     const source=path.join(dir,'清单','岸.md'), target=path.join(dir,'副本 #%','岸.md');
     for (const file of [source,target]) await fsp.mkdir(path.dirname(file));

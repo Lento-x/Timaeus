@@ -264,6 +264,7 @@
           var targetName = r.name;
           var approval = Object.assign({}, options, { convertedCopy: convertedCopy });
           if (versioned) approval.expectedVersion = r.observedVersion;
+          if (r.otherWindow && r.windowNotice) approval.windowNotice = r.windowNotice;
           retried = true;
           r = await PF.save(target, snapshot.text, snapshot.mtime, true, approval);
           if (saveAs && r) r = Object.assign({ path: target, name: targetName, copyTarget }, r);

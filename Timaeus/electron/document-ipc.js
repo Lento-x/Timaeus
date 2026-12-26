@@ -38,6 +38,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       activate(file,documentId) {
         if (documentId !== state.documentId) {
           state.documentId = documentId;
+          state.windowNotice = null;
           state.pasted = new Map();
         }
         const key = file && pathKey(file);
@@ -218,12 +219,32 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       outside(request.session,a.sourcePath),dir=>{request.copiedTo=dir;});
     return request.valid() ? null : expired;
   }
+  // A disk version identifies bytes, not a second author. Carry a single
+  // notice across the dialog and recheck the occupant at both store barriers.
+  function guardWindow(request,target) {
+    const key = pathKey(target);
+    let seen = request.acknowledged;
+    return () => {
+      const peer = windowManager.findWindowByFile?.(target,request.owner);
+      if (!peer) { seen = null; return false; }
+      const epoch = windowManager.rendererEpoch(peer);
+      const doc = grants.get(peer.webContents)?.documentId;
+      if (seen && seen.key === key && seen.id === peer.id &&
+          seen.epoch === epoch && seen.doc === doc) return false;
+      request.occupied = {key,id:peer.id,epoch,doc};
+      return true;
+    };
+  }
+
   function saveHandle(channel,save) {
     documentHandle(channel, async (a,request,entry) => {
       const direct = channel === 'doc:save';
       if (!validWrite(a) || direct && !validPath(a.path)) return invalid;
       const current = () => direct ? request.mayWrite(a.path,a.force) : request.valid();
       if (!current()) return { code: 'target-denied', error: '请先打开目标文件，或使用另存为。' };
+      const notice = request.session.windowNotice;
+      request.session.windowNotice = null;
+      if (direct && a.force && notice && notice.ticket === a.windowNotice) request.acknowledged = notice;
       if (typeof a.text !== 'string') {
         entry.stage = 'receive';
         let text;
@@ -234,6 +255,10 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
         a = {...a,text};
       }
       const result = await save(a,request,entry);
+      if (result?.otherWindow && request.occupied && request.valid()) {
+        request.session.windowNotice = {...request.occupied,ticket:entry.id};
+        result.windowNotice = entry.id;
+      }
       if (result?.path && !result.error && request.session.pasted.size) {
         const pasted = request.session.pasted;
         for (const name of pasted.keys()) if (request.references?.has(name)) pasted.set(name,result.path);
@@ -254,7 +279,8 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
   saveHandle('doc:save', async (a, request, entry) => {
     if (a.force && !Object.hasOwn(a,'expectedVersion')) return invalid;
     const document = { format: a.format, convertedCopy: a.convertedCopy, sourcePath: a.sourcePath,
-      metrics: entry, canPublish: () => request.mayWrite(a.path,a.force) };
+      metrics: entry, canPublish: () => request.mayWrite(a.path,a.force),
+      confirmTarget: a.force ? guardWindow(request,a.path) : null };
     if ((a.sourcePath ? pathKey(a.sourcePath) !== pathKey(a.path) : a.force) ||
         outside(request.session,a.path).size) {
       document.prepare = () => prepareImages(a, a.path, request, entry);
@@ -283,7 +309,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const document = {
       metrics: entry, canPublish: () => request.valid() && (!a.sourcePath || request.mayWrite(a.sourcePath)),
       format: a.format, convertedCopy: a.convertedCopy, sourcePath: a.sourcePath,
-      confirmTarget: () => !!windowManager?.findWindowByFile?.(target, parent),
+      confirmTarget: guardWindow(request,target),
       prepare: sameTarget && !outside(request.session,target).size ? null : () => prepareImages(a, target, request, entry)
     };
     // A picker grants a path, never consent to replace unobserved content.
