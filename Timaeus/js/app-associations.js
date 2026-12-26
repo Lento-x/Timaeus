@@ -79,6 +79,7 @@
       $('note-rebuild').onclick = () => this.request('rebuild');
       this.navigation = MF.noteNavigation?.(this);
       this.picker = MF.notePicker?.(this);
+      this.actions = MF.noteActions?.(this);
     }
     async start() {
       this.off = PF.onNotes(s=>this.update(s));
@@ -92,6 +93,7 @@
       this.offRoute?.();
       this.navigation?.dispose();
       this.picker?.dispose();
+      this.actions?.dispose();
       this.generation++;
       clearTimeout(this.timer);
       this.update({enabled:false});
@@ -130,7 +132,9 @@
         this.navigation?.reset();
         this.picker?.cancel();
       }
+      const changedLibrary = this.state.epoch!==state.epoch;
       this.state = state;
+      if (changedLibrary) this.actions?.refresh();
       const {root,phase} = state;
       this.tab.hidden = !this.active;
       if (!this.active && this.app.sidebarTab==='relations') {
@@ -375,7 +379,17 @@
     } else if (!enabled && this.notes) {
       this.notes.dispose();
       this.notes = null;
-    }
+    } else return;
+    // Apply changed annotations to the current screen too. Never detach
+    // the active editor, an ongoing selection, or an input method's DOM.
+    const sel = global.getSelection();
+    this.virt.forEachMounted((node,i)=>{
+      if (this.editor.editing===i || this.editor.hasDocSelection() ||
+          sel.rangeCount && sel.getRangeAt(0).intersectsNode(node)) return;
+      const block = this.doc.getBlock(i);
+      if (!/^(paragraph|heading|list|quote|table|footnote)$/.test(block.type)) return;
+      if (/\[\[|\]\([^\n]*\(/.test(this.doc.searchTextAt(i)||'')) this.createBlock(block,i,node);
+    });
   };
   MF.associations = {element,button,same,problems};
 })(window);

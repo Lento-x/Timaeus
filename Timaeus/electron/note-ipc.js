@@ -12,6 +12,7 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
   let enabled = false, root = '', paused = false, syntax, worker, status = {}, epoch = 0, id = 0;
   const pending = new Map();
   const routes = new Map();
+  const versions = new WeakMap();
   const state = () => ({...status,enabled,root,epoch});
   const send = () => notify('notes:updated',state());
   const resume = () => worker?.postMessage({op:'refresh'});
@@ -98,6 +99,14 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
   // Keep at most one request per destination. A window may have been
   // created but not yet loaded its file. Wait for win:setFile in that case.
   function ready(w) {
+    if (worker) {
+      const doc = windows.noteDocument?.(w);
+      const prev = versions.get(w);
+      if (doc?.filePath!==prev?.filePath || doc?.dirty!==prev?.dirty) {
+        if (doc) versions.set(w,doc);
+        if (doc?.dirty || prev?.dirty) send();
+      }
+    }
     const route = routes.get(w);
     if (!route || route.sent || w.isDestroyed()) return;
     const doc = windows.noteDocument(w);

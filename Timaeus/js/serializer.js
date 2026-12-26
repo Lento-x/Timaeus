@@ -294,6 +294,10 @@
       return content && inlineDelimiters(el,content,spec.open,spec.close);
     }
     if (tag === 'SPAN' || tag === 'FONT') {
+      // A Wiki compatibility span contains the author's exact literal
+      // spelling. Editing a neighbour must not escape '_' in an old path.
+      if (el.classList.contains('mf-wiki') && el.childNodes.length===1 && el.firstChild.nodeType===3 &&
+          /^\[\[[^\[\]\r\n]+\]\]$/.test(el.textContent)) return el.textContent;
       const active = MF.inline.styleKinds(el).filter(kind => !ctx?.['in_'+kind]);
       if (!active.length) return inlineChildren(el,ctx);
       const nested = {...ctx};

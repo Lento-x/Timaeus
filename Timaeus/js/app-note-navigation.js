@@ -72,6 +72,16 @@
     const target = links.resolve(app.filePath,url);
     return target ? {target,url} : null;
   }
+  function sourceUse(app,e) {
+    if (!app.sourcePane?.active || composing(app) || !e.target.closest('.CodeMirror-line')) return;
+    const cm = app.sourcePane.cm;
+    const p = cm.coordsChar({left:e.clientX,top:e.clientY},'window');
+    if (p.outside) return;
+    const offset = cm.indexFromPos(p);
+    const use = links.analyze(cm.getValue('\n'),app.settings).uses.find(u=>u.from<=offset && offset<u.to);
+    if (!use) return;
+    return use.kind==='wiki' ? use : {...use,target:links.resolve(app.filePath,use.url)};
+  }
   function locate(app,target) {
     const {fragment} = target;
     let row = target.row, idx = 0, ch = 0;
@@ -249,6 +259,26 @@
     function listen() {
       const {signal} = events;
       const selector = 'a.mf-link,.mf-wiki';
+      const source = document.getElementById('source-pane');
+      source.addEventListener('mousedown',e=>{
+        if ((!e.ctrlKey && !e.metaKey) || e.button!==0) return;
+        const use = sourceUse(app,e);
+        if (!use) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        follow(use,e.shiftKey);
+      },{signal,capture:true});
+      source.addEventListener('mousemove',e=>{
+        if (e.target===hover?.node && peek && (e.ctrlKey || e.metaKey)) return;
+        dismiss();
+        if (!e.ctrlKey && !e.metaKey) return;
+        const token = hover = {node:e.target};
+        hoverTimer = setTimeout(()=>{
+          const use = sourceUse(app,e);
+          if (use) preview(e.target,use,token);
+        },300);
+      },{signal});
+      source.addEventListener('mouseleave',dismiss,{signal});
+      source.addEventListener('scroll',dismiss,{signal,capture:true,passive:true});
       app.content.addEventListener('click',e=>{
         const node = e.target.closest(selector);
         if (!node || !(e.ctrlKey || e.metaKey || e.isTrusted && e.detail===0 && node===document.activeElement)) return;

@@ -821,7 +821,8 @@
         // Keep every typed bracket in the editable text. This span only
         // distinguishes an explicit, unescaped example from plain prose.
         const wiki = /^\[\[([^\[\]\r\n|]+)(?:\|[^\[\]\r\n]*)?\]\](?!\])/.exec(src.slice(pos));
-        if (wiki && wiki[1].trim() && !wiki[1].includes('#^')) {
+        if (wiki && wiki[1].trim() && !wiki[1].includes('#^') &&
+            MF.inlineTree?.(wiki[0],{...opts,noteLinks:false,live:false,katex:false}).every(n=>n.type==='text')) {
           hit = {html:'<span class="mf-wiki">'+escapeHtml(wiki[0])+'</span>',end:pos+wiki[0].length};
         }
       }
