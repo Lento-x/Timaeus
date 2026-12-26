@@ -8,6 +8,19 @@
   Editor.prototype.routeBeforeInput = function (e,view) {
     const sel = global.getSelection();
     if (!sel?.rangeCount || !view.contains(sel.getRangeAt(0).commonAncestorContainer)) return false;
+    const head = this.footnoteHeadRange(sel);
+    if (head && !this.composing && !e.isComposing) {
+      if (/^insert(Text|ReplacementText)$/.test(e.inputType) && e.data != null) {
+        e.preventDefault();
+        this.replaceFootnoteHead(head,e.data,'insert');
+        return true;
+      }
+      if (/^delete/.test(e.inputType)) {
+        e.preventDefault();
+        this.footnoteHeadKey({key:/Forward$/.test(e.inputType) ? 'Delete' : 'Backspace',preventDefault() {}},null,sel);
+        return true;
+      }
+    }
     if (!sel.isCollapsed && /^(insert(Text|ReplacementText|Paragraph|LineBreak)|deleteContent(Backward|Forward))$/.test(e.inputType)) {
       const info = this.inspectRange(sel.getRangeAt(0));
       if (info.crossCell || info.partial) {
@@ -209,6 +222,7 @@
     var anchor = sel && sel.anchorNode;
     context = context || this.editContext(richView, sel);
     var anchorEl = context.anchor;
+    if (this.footnoteHeadKey(e,context,sel)) return;
 
     var deletion = (e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey;
     var inCell = context.cell;

@@ -205,7 +205,7 @@
       self.clearDocSelection(false);
       if (!anchor) return;
 
-      const manual = holdField || (!fromEditing && !!target.closest('.mf-view a, .mf-fnref'));
+      const manual = holdField || (!fromEditing && !!target.closest('.mf-view a, .mf-fnref, .mf-fn-label'));
       if (manual) e.preventDefault();
       self._selAnchor = anchor;
       self._dragOrigin = {
@@ -514,6 +514,13 @@
 
     if (isShiftSelection(e) || this._shiftClicked) {
       if (e.target.closest('a')) e.preventDefault();
+      return;
+    }
+
+    const fnHead = e.target.closest('.mf-footnote-def > .mf-fn-label');
+    if (fnHead) {
+      e.preventDefault();
+      if (!this.dragged && !this.hasDocSelection()) this.focusFootnoteHead(fnHead,e);
       return;
     }
 

@@ -1,4 +1,4 @@
-/* Editable footnote references use the same marker and character edges as other inline objects. */
+/* Footnote definitions and references own separate, literal Markdown source. */
 (function (global) {
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
@@ -7,6 +7,98 @@
   const {visibleTextLength,markerOwner} = MF.editContent;
   const {restoreViewFocus,buildUnwrappedFootnoteNodes,cleanDelimiterVal,placeCaretAtLinearOffset,
     mergeAdjacentRawDelims,caretOffsetInElement} = MF.markers;
+
+  // The gutter is part of the rich editing host. Read the prefix verbatim:
+  // indentation, tabs and a missing space after the colon all belong to it.
+  const headSelector = '.mf-fn-label[data-mf-fn-head]';
+  Editor.prototype.prepareFootnoteHeads = function (view) {
+    for (const label of view.querySelectorAll('[data-mf-fn-source] > .mf-fn-label:not([data-mf-fn-head])')) {
+      const raw = JSON.parse(label.parentElement.dataset.mfFnSource);
+      label.textContent = MF.footnoteSource(raw).prefixes[0];
+      label.dataset.mfFnHead = '';
+      label.removeAttribute('contenteditable');
+      label.removeAttribute('title');
+    }
+  };
+
+  function offsetIn(label,node,offset) {
+    if (label.firstChild === node && node.nodeType === 3) return offset;
+    const r = document.createRange();
+    r.selectNodeContents(label);
+    r.setEnd(node,offset);
+    return r.toString().length;
+  }
+
+  Editor.prototype.footnoteHeadRange = function (sel = global.getSelection()) {
+    if (!this.rich || !sel?.rangeCount) return;
+    const node = sel.anchorNode;
+    const label = (node.nodeType === 1 ? node : node.parentElement)?.closest(headSelector);
+    if (!label?.contains(sel.focusNode) || !this.activeView()?.contains(label)) return;
+    const a = offsetIn(label,node,sel.anchorOffset), b = offsetIn(label,sel.focusNode,sel.focusOffset);
+    return {label,from:Math.min(a,b),to:Math.max(a,b),anchor:a,head:b};
+  };
+
+  Editor.prototype.focusFootnoteHead = function (label,e) {
+    const idx = this.blockIndexFrom(label), view = label.closest('.mf-view');
+    if (idx < 0 || !view) return;
+    const ordinal = Array.prototype.indexOf.call(view.querySelectorAll('.mf-fn-label'),label);
+    const wasSource = label.matches(headSelector);
+    if (wasSource && this.footnoteHeadRange()?.label === label && e.detail > 1) return;
+    const hit = this.caretRangeAtPoint(e.clientX,e.clientY);
+    const pos = hit && label.contains(hit.startContainer) ? offsetIn(label,hit.startContainer,hit.startOffset) : 1;
+    if (this.editing !== idx) this.enter(idx,{focus:false});
+    const active = this.rich && this.activeView(), live = active && active.querySelectorAll(headSelector)[ordinal];
+    if (!live) return;
+    restoreViewFocus(active);
+    // Map the rendered [id] to [^id]:, keeping the character under the pointer.
+    const start = live.textContent.indexOf('[^');
+    this.placeCaretInSpan(live,wasSource ? pos : start + pos + Number(pos > 0));
+  };
+
+  // A deletion must never let Blink merge the two grid cells. Keep even an
+  // empty or temporarily invalid head editable until the normal block commit.
+  Editor.prototype.replaceFootnoteHead = function ({label,from,to},text,kind) {
+    this.syncRichHistoryCaret(this.activeView());
+    const old = label.textContent;
+    label.textContent = old.slice(0,from) + text + old.slice(to);
+    this.placeCaretInSpan(label,from + text.length);
+    if (old !== label.textContent) this.markChanged(kind ? {kind} : MF.editSession.STRUCTURAL_HISTORY);
+  };
+
+  Editor.prototype.footnoteHeadKey = function (e,ctx,sel) {
+    const {key} = e, field = this.footnoteHeadRange(sel);
+    if (!field) {
+      if (!ctx.note || !sel?.isCollapsed || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey ||
+          (key !== 'ArrowLeft' && key !== 'Backspace') || ctx.delimiter || ctx.cell ||
+          MF.editContent.hasSide(ctx.note,sel.anchorNode,sel.anchorOffset,true)) return false;
+      const label = ctx.note.previousElementSibling;
+      if (!label?.matches(headSelector)) return false;
+      e.preventDefault();
+      this.placeCaretInSpan(label,label.textContent.length);
+      return true;
+    }
+    const {label,from,to} = field, text = label.textContent;
+    const right = from === to && to === text.length;
+    if (key === 'Enter' || key === 'Tab' || (key === 'ArrowRight' && right && !e.shiftKey)) {
+      e.preventDefault();
+      this.placeCaret(label.nextElementSibling,true);
+      this.updateContext();
+    } else if (key === 'Backspace' || key === 'Delete') {
+      e.preventDefault();
+      if (from === to) {
+        const back = key === 'Backspace';
+        if (back && !from) return true;
+        if (!back && right) {
+          this.placeCaret(label.nextElementSibling,true);
+          this.updateContext();
+          return true;
+        }
+        field[back ? 'from' : 'to'] = graphemeStep(text,from,back);
+      }
+      this.replaceFootnoteHead(field,'','delete');
+    }
+    return true;
+  };
 
   Editor.prototype.ensureFootnoteAnchor = function (fnref) {
     if (!fnref) return null;

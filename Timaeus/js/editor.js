@@ -6,7 +6,7 @@
   var RAW_TYPES = { code: 1, math: 1, frontmatter: 1, html: 1, refdef: 1 };
   var STRUCTURAL_HISTORY = { kind: 'structural', forceNew: true };
   var DRAFT_HISTORY_LIMIT = 200;
-  var RICH_FIXED_CONTENT = '.mf-code-bar, .katex, .mf-math-inline, .mf-math-block, .mf-fn-label, .mf-fn-back';
+  var RICH_FIXED_CONTENT = '.mf-code-bar, .katex, .mf-math-inline, .mf-math-block, .mf-fn-back';
 
   function Editor(host) {
     this.doc = host.doc;
@@ -125,6 +125,7 @@
         math.after(p);
       }
       this.prepareFootnoteRefs(view);
+      this.prepareFootnoteHeads(view);
       if (this.prepareComments) this.prepareComments(view);
       this.prepareQuoteMarkers(view);
       MF.snapshotRichSource(view,b,this.doc.getLi(),this.ui.getRenderOpts());
@@ -259,7 +260,7 @@
       const node = global.getSelection()?.anchorNode;
       return node?.nodeType === 1 ? node : node?.parentElement;
     };
-    const source = anchor()?.closest('.mf-delimiter,.mf-raw-delim,.mf-quote-marker,.mf-comment,.mf-inline-html-raw');
+    const source = anchor()?.closest('.mf-delimiter,.mf-raw-delim,.mf-quote-marker,.mf-comment,.mf-inline-html-raw,.mf-fn-label');
     this.syncMarkerState();
     let reconciled = this.reconcileInlineMarkers(view) || comment.mutated || html.mutated || br;
     if (source?.matches('.mf-delimiter,.mf-raw-delim')) {

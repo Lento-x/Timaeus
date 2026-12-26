@@ -707,7 +707,8 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 .mf-footnote-def{font-size:.9em;color:color-mix(in srgb,var(--fg) 84%,var(--muted));display:grid;grid-template-columns:fit-content(25%) minmax(0,1fr) auto;gap:.5em;margin:.48em 0}
 .mf-fn-body > :first-child{margin-top:0}
 .mf-fn-body > :last-child{margin-bottom:0}
-.mf-fn-label{min-width:2.75em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;color:var(--note-ink);font-size:.94em;text-align:center}
+.mf-fn-label{min-width:2.75em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;color:var(--note-ink);font-size:.94em;text-align:center;align-self:start;cursor:text}
+.mf-fn-label[data-mf-fn-head]{white-space:break-spaces;tab-size:4;text-align:left;min-height:1lh;font-family:var(--mono-font);font-variant-ligatures:none;color:var(--syntax-ink)}
 .mf-fn-back{place-self:start;display:grid;place-items:center;min-width:24px;min-height:24px;text-decoration:none;color:var(--note-ink);border-radius:4px}
 .mf-fn-back:hover{color:var(--ui-accent);background:var(--hover-bg)}
 

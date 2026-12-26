@@ -410,7 +410,17 @@
     return this.editing === this.lastIndex ? this.snapshotEdit()?.text : this.doc.getBlockText(this.lastIndex);
   };
 
+  function copyHead(editor,e,cut) {
+    const head = editor.footnoteHeadRange();
+    if (!head || head.from === head.to) return false;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain',head.label.textContent.slice(head.from,head.to));
+    if (cut) editor.replaceFootnoteHead(head,'');
+    return true;
+  }
+
   Editor.prototype.onCopy = function (e) {
+    if (copyHead(this,e,false)) return;
     const bounds = this.activeDocSelectionBounds();
     if (largeCopy(bounds)) {
       e.preventDefault();
@@ -422,6 +432,7 @@
   };
 
   Editor.prototype.onCut = function (e) {
+    if (copyHead(this,e,true)) return;
     const current = this.rich && this.currentRange();
     if (current && !current.collapsed && this.activeView()?.contains(current.commonAncestorContainer)) {
       const info = this.inspectRange(current);
