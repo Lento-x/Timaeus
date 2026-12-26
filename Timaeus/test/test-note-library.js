@@ -122,9 +122,12 @@ test('draft overlays stay local, wiki duplicates never win by folder order, chan
   await write(article,mix);
   await eventually(()=>relations().incoming.length===4);
   await write('新建/读书卡.md','相同文件名');
-  await eventually(()=>relations(article).issues.length===3);
+  await eventually(()=>lib.phase==='ready' && relations(article).issues.length===3);
+  // Simulate the Windows child handle failing before the parent notification.
+  const watcher = lib.watchers.get(file('新建'));
+  watcher?.emit('error',Object.assign(new Error('folder removed'),{code:'EPERM'}));
   await disk.rm(file('新建'),{recursive:true});
-  await eventually(()=>relations(article).issues.length===2);
+  await eventually(()=>lib.phase==='ready' && relations(article).issues.length===2);
   const rebuilt = new Library(root);
   t.after(()=>rebuilt.close());
   await rebuilt.start();

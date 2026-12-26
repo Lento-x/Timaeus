@@ -68,6 +68,7 @@ class Library {
     this.incoming = new Map();
     this.bare = new Map();
     this.watchers = new Map();
+    this.knownDirs = new Set();
     this.pending = new Set();
     this.errors = new Map();
     this.directories = new Map();
@@ -90,6 +91,7 @@ class Library {
   close() {
     this.closed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.watchRetry);
     clearInterval(this.periodic);
     for (const w of this.watchers.values()) w.close();
     this.watchers.clear();
@@ -97,14 +99,26 @@ class Library {
   }
   watch(dir) {
     if (this.watchers.has(dir) || this.closed) return;
+    let watcher;
     const failed = () => {
-      this.watchers.get(dir)?.close();
+      if (this.closed || watcher && this.watchers.get(dir)!==watcher) return;
+      watcher?.close();
       this.watchers.delete(dir);
       this.watchFailed = true;
+      // On Windows, the child handle may fail before the parent receives
+      // the rename. Do not discard knowledge of that directory with it.
+      if (!this.watchRetry) {
+        this.watchRetry = setTimeout(()=>{
+          this.watchRetry = null;
+          this.queue();
+        },this.lastWatchFailure && Date.now()-this.lastWatchFailure<10000 ? 30000 : 350);
+        this.lastWatchFailure = Date.now();
+        this.watchRetry.unref();
+      }
       this.publish();
     };
     try {
-      const watcher = fs.watch(dir,{persistent:false},(_,name) => {
+      watcher = fs.watch(dir,{persistent:false},(_,name) => {
         if (!name) this.queue();
         else if (!exclude(name)) this.queue(path.resolve(dir,name));
       });
@@ -139,8 +153,9 @@ class Library {
           for (const file of jobs) {
             const rel = path.relative(this.root,file);
             if (rel.split(path.sep).some(exclude)) continue;
+            if (this.knownDirs.has(key(file))) { all = true; continue; }
             if (!markdown.test(file)) {
-              if (this.watchers.has(file) || (await disk.lstat(file).catch(()=>null))?.isDirectory()) all = true;
+              if ((await disk.lstat(file).catch(()=>null))?.isDirectory()) all = true;
               continue;
             }
             await this.read(file,true);
@@ -156,6 +171,7 @@ class Library {
       for (const doc of this.files.values()) this.remove(doc);
       for (const w of this.watchers.values()) w.close();
       this.watchers.clear();
+      this.knownDirs.clear();
       this.checked = 0;
       this.phase = 'error';
       this.directories.set(this.root,err.message);
@@ -202,6 +218,7 @@ class Library {
       }
     }
     if (this.closed) return;
+    this.knownDirs = new Set(Array.from(dirs,key));
     for (const [dir,w] of this.watchers) {
       if (!dirs.has(dir)) { w.close(); this.watchers.delete(dir); }
     }
