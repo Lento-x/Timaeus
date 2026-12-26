@@ -396,8 +396,9 @@
       if (touchesRefs) this.refs = MF.collectRefDefs(this.li, this.blocks);
       var receipt = makeReceipt(idx, count, nb, this.revision, oldLines, this.totalSourceLines(), touchesRefs, anyHeading);
       if (live && count > 1 && nb.length > 1) {
-        const li = this.li;
-        receipt.matchBlock = at => matchBlock(li,removed,nb,at);
+        const li = this.li, next = this.blocks[idx+nb.length];
+        const sectionEnd = !next || next.type === 'heading';
+        receipt.matchBlock = at => matchBlock(li,removed,nb,at,sectionEnd);
       }
       for (var b of nb) rememberEmpty(this._emptyStates, b);
       return finish ? finish(receipt) : receipt;
@@ -433,22 +434,40 @@
   // Relexing a moved passage assigns fresh IDs. Only follow a source
   // fragment that occurs exactly once on both sides of this splice. The
   // adjacent blocks distinguish recurring headings and blank separators.
-  function matchBlock(li,before,after,at) {
+  function matchBlock(li,before,after,at,sectionEnd) {
     if (at < 0 || at >= before.length) return -1;
-    const start = Math.max(0,at-2), end = Math.min(before.length,at+3);
-    function unique(blocks) {
+    const boundary = (blocks,i) => i === blocks.length ? sectionEnd : blocks[i].type === 'heading';
+    function unique(blocks,start,end,section) {
       let found = -1;
       outer: for (let i = at-start; i <= blocks.length-(end-at); i++) {
+        if (section && (blocks[i+start-at].type !== 'heading' || !boundary(blocks,i+end-at))) continue;
         if (!sameBlock(li,before[at],blocks[i])) continue;
         for (let j = start; j < end; j++) {
           if (j !== at && !sameBlock(li,before[j],blocks[i+j-at])) continue outer;
         }
-        if (found !== -1) return -1;
+        if (found !== -1) return null; // Ambiguous, not absent.
         found = i;
       }
       return found;
     }
-    return unique(before) === at ? unique(after) : -1;
+    const start = Math.max(0,at-2), end = Math.min(before.length,at+3);
+    if (unique(before,start,end) !== at) return -1;
+    const match = unique(after,start,end);
+    if (match !== -1) return match ?? -1;
+
+    // Moving just one section changes the neighbours across its edges. Retry
+    // only there, with the complete unchanged heading and body on both sides.
+    const readable = b => b.type !== 'blank' && !b.empty && !b.ephemeral && !b.isComment && !isRefDef(b);
+    if (!readable(before[at])) return -1;
+    let first = at, last = at+1;
+    while (first >= 0 && before[first].type !== 'heading') first--;
+    if (first < 0) return -1;
+    while (last < before.length && before[last].type !== 'heading') last++;
+    if ((first <= start && last >= end) || !boundary(before,last)) return -1;
+    let body = first+1;
+    while (body < last && !readable(before[body])) body++;
+    if (body === last || unique(before,first,last,true) !== at) return -1;
+    return unique(after,first,last,true) ?? -1;
   }
 
   function unmatchedFrontmatter(li, first) {

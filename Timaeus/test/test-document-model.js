@@ -1581,3 +1581,46 @@ test('a reader can follow an unchanged passage through a move but never ambiguou
   const duplicate = doc.mergeBlocks(0,end-1,section(2)+section(3)+section(4)+rotated);
   assert.equal(duplicate.matchBlock(moved),-1);
 });
+
+test('a single chapter move keeps its own heading and last paragraph through undo and redo', () => {
+  for (const repeated of [false,true]) {
+    const section = i => '## '+(repeated?'同名':'第'+i+'章')+'\r\n\r\n潮水第'+i+'尺。  \n\n';
+    const rows = Array.from({length:9},(_,i)=>section(i));
+    const original = rows.join('')+'# 尾声\n', doc = load(original);
+    const heading = () => doc.blocks.findIndex(b=>MF.blockText(doc.li,b).startsWith('潮水第6尺'))-2;
+    const from = heading(), end = doc.blocks.findIndex(b=>b.text==='尾声');
+    rows.splice(2,0,rows.splice(6,1)[0]);
+    const edit = doc.mergeBlocks(0,end-1,rows.join(''));
+    const to = heading();
+    assert.notEqual(from,to);
+    const check = (change,a,b) => {
+      assert.equal(change.matchBlock(a),b);
+      assert.equal(change.matchBlock(a+2),b+2);
+    };
+    check(edit,from,to);
+    check(doc.undo(),to,from);
+    assert.equal(doc.serialize(),original);
+    check(doc.redo(),from,to);
+    assert.equal(doc.serialize(),rows.join('')+'# 尾声\n');
+  }
+});
+
+test('chapter edges reject ambiguous, changed or incomplete sections and literal heading examples', () => {
+  const row = i => '## 同名\n\n第'+i+'页。\n\n';
+  const a=row(1), b=row(2), c=row(3), target=row(4);
+  const probe = (before,after,tail='# 尾声\n') => {
+    const doc = load(before+tail);
+    const at = doc.blocks.findIndex(b=>MF.blockText(doc.li,b)==='第4页。\n')-2;
+    const count = doc.blocks.findIndex(b=>MF.blockText(doc.li,b)===tail);
+    assert.ok(at>=0 && count>at);
+    return doc.mergeBlocks(0,count-1,after).matchBlock(at);
+  };
+  const old = a+target+b+c;
+  assert.equal(probe(old+target,b+target+a+c),-1);
+  assert.equal(probe(old,b+target+a+c+target),-1);
+  assert.equal(probe(old,b+target+'新增一段。\n\n'+a+c),-1);
+  assert.equal(probe(old,b+a+c+target,'下一段尚未移走。\n'),-1);
+  const example = '~~~md\n'+target+'~~~\n\n';
+  assert.equal(probe(old,b+example+a+c),-1);
+  assert.equal(probe(old,b+target+a+example+c),4);
+});

@@ -227,4 +227,44 @@ module.exports = async function ({run,rec}) {
     move.intact && move.record.every(x=>x.same&&x.chapter&&Math.abs(x.y-move.record[0].y)<2),move);
   rec('manual scrolling inside that passage takes priority on subsequent chapter moves',
     move.shift>4 && move.scrolled.every(x=>x.same&&x.chapter&&Math.abs(x.y-move.scrolled[0].y)<2),move.scrolled);
+
+  const single = await call(async () => {
+    const a=__app,v=a.virt, runs=[];
+    const settle=async()=>{
+      const until=performance.now()+1500;
+      do {await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}
+      while(a._olT&&performance.now()<until);
+    };
+    for(const offset of [0,2]){
+      const rows=Array.from({length:90},(_,i)=>
+        '## '+(offset&&(i===15||i===65)?'同名':'第'+i+'章')+'\n\n潮水第'+i+'尺，江上薄雾。\n\n');
+      const tail='# 尾声\n',raw=rows.join('')+tail;
+      await a.openText(raw,'单章移位.md',null);
+      a.showSidebarTab('outline');
+      const end=a.outline.at(-1).idx;
+      v.scrollToIndex(a.outline[65].idx+offset,'start');
+      await settle();
+      const current=()=>{
+        const i=v.readingBlock(),body=a.doc.getBlock(i-offset+2);
+        return {i,y:v.getMountedElement(i)?.getBoundingClientRect().top,
+          same:body && MF.blockText(a.doc.li,body)==='潮水第65尺，江上薄雾。\n',
+          chapter:a._outlineView.active?.idx===i-offset};
+      };
+      const record=[current()];
+      rows.splice(28,0,rows.splice(65,1)[0]);
+      a.mergeBlocks(0,end-1,rows.join(''));
+      await settle();
+      record.push(current());
+      const moved=a.doc.serialize()===rows.join('')+tail;
+      a.undo();
+      await settle();
+      record.push(current());
+      runs.push({offset,record,moved,intact:a.doc.serialize()===raw});
+    }
+    return runs;
+  });
+  for(const run of single) rec('moving a single section keeps the reader at its '+
+    (run.offset?'last paragraph among repeated headings':'heading')+' through undo',
+    run.intact && run.moved && run.record[1].i!==run.record[0].i &&
+    run.record.every(x=>x.same&&x.chapter&&Math.abs(x.y-run.record[0].y)<2),run);
 };
