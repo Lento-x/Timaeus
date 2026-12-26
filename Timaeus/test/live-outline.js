@@ -205,17 +205,26 @@ module.exports = async function ({run,rec}) {
     };
     const record=[current()];
     const end=a.outline.at(-1).idx;
-    for(const count of [1,120]){
-      const cycle=rows.slice(-count).concat(rows.slice(0,-count)).join('');
-      a.mergeBlocks(0,end-1,cycle);
-      await settle();
-      record.push(current());
-      a.undo();
-      await settle();
-      record.push(current());
-    }
-    return {record,intact:a.doc.serialize()===raw};
+    const cycleThrough=async (counts,record)=>{
+      for(const count of counts){
+        const cycle=rows.slice(-count).concat(rows.slice(0,-count)).join('');
+        a.mergeBlocks(0,end-1,cycle);
+        await settle();
+        record.push(current());
+        a.undo();
+        await settle();
+        record.push(current());
+      }
+    };
+    await cycleThrough([1,120,1,120,1,120],record);
+    v.scroller.scrollTop+=6;
+    await settle();
+    const scrolled=[current()];
+    await cycleThrough([120,1],scrolled);
+    return {record,scrolled,shift:record.at(-1).y-scrolled[0].y,intact:a.doc.serialize()===raw};
   });
   rec('moving a chapter by one row or many screens keeps the same passage at the same reading height through undo',
     move.intact && move.record.every(x=>x.same&&x.chapter&&Math.abs(x.y-move.record[0].y)<2),move);
+  rec('manual scrolling inside that passage takes priority on subsequent chapter moves',
+    move.shift>4 && move.scrolled.every(x=>x.same&&x.chapter&&Math.abs(x.y-move.scrolled[0].y)<2),move.scrolled);
 };

@@ -117,6 +117,14 @@
     if (this.pool.length < 100) this.pool.push(el);
   };
 
+  // A new scroll (even by one pixel), zoom or clamped jump takes priority.
+  function retainedPassage(v,st) {
+    const p = v._movedPassage;
+    if (p && p.st === st && p.scale === global.devicePixelRatio &&
+        Math.abs(v.heights.prefix(p.idx)+p.delta-st) <= SCROLL_TOLERANCE) return p;
+    v._movedPassage = null;
+  }
+
   Virtualizer.prototype.replaceRange = function (blocks, idx, removedCount, inserted, matchBlock) {
     var delta = inserted.length - removedCount;
     if (blocks.length !== this.heights.size + delta) {
@@ -134,10 +142,16 @@
     var prevAnchorOff = (savedSt - off) - prevAnchorTop;
     var editStrictlyAbove = prevAnchorIdx >= idx + removedCount;
     let moved;
+    const last = retainedPassage(this,savedSt);
+    this._movedPassage = null;
     if (matchBlock && !view.anchor && savedSt > 0 && savedSt < this.maxScrollTop(off,view.vh)) {
       const reading = this.heights.indexAt(relSt+START_INSET+SCROLL_TOLERANCE);
       const at = matchBlock(reading-idx);
-      if (at >= 0) moved = {idx:idx+at,delta:savedSt-this.heights.prefix(reading)};
+      if (at >= 0) {
+        // Chromium can truncate every scroll write to a physical pixel. A
+        // sequence of moves and undos must not add up those fractions.
+        moved = {idx:idx+at,delta:last?.idx === reading ? last.delta : savedSt-this.heights.prefix(reading)};
+      }
     }
 
     this.blocks = this.blockView(blocks);
@@ -190,6 +204,7 @@
       this.setScrollTop(this.heights.prefix(moved.idx)+moved.delta);
     }
     if (this._pageOffset !== before) this._positionNodes();
+    if (moved) this._movedPassage = {...moved,st:this.getScrollTop(),scale:global.devicePixelRatio};
   };
 
   Virtualizer.prototype.count = function () { return this.blocks.length; };
@@ -314,6 +329,7 @@
 
   Virtualizer.prototype.releaseAll = function () {
     var self = this;
+    this._movedPassage = null;
     this._point = null;
     this.nodes.forEach(function (el) { self._recycle(el); });
     this.nodes.clear();
@@ -389,7 +405,8 @@
     if (!n) { this.releaseAll(); this.applyTotal(); this.first = 0; this.last = -1; return; }
 
     const {off,st,vh,boundary} = view;
-    var anchor = this._measureAnchor(st,off,false,vh);
+    const anchor = this._measureAnchor(st,off,false,vh);
+    const passage = !skipReanchor && !anchor.end && retainedPassage(this,st);
     var first = Math.max(0, anchor.idx - this.overscanTop);
     // A neighbouring reading surface may extend below its source block.
     // Retain that source while it is still visible, with a hard node bound.
@@ -469,7 +486,14 @@
       }
     }
 
+    // The first scroll after a move can mount more predecessors. Carry
+    // the same passage through that measurement, never through user motion.
+    if (changed && passage) {
+      anchor.idx = passage.idx;
+      anchor.delta = passage.delta;
+    }
     this._layout(changed ? anchor : null,skipReanchor);
+    if (changed && passage) passage.st = this.getScrollTop();
 
     if (this.first !== first || this.last !== last || force) {
       this.first = first; this.last = last;
@@ -682,6 +706,7 @@
   };
 
   Virtualizer.prototype.scrollToIndex = function (idx, align) {
+    this._movedPassage = null;
     if (idx < 0) idx = 0;
     if (idx >= this.blocks.length) idx = this.blocks.length - 1;
     if (idx < 0) return null;

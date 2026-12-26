@@ -1484,6 +1484,29 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   mockVirt.render();
   ok('virtualizer only reports rendering during the render pass', renderingDuringPass && !mockVirt.isRendering());
   mockVirt.render = () => {};
+  // Use a deterministic, truncating scroll surface even on machines where
+  // the current display happens to round all the sample positions exactly.
+  {
+    let y = 248;
+    const scroller = {clientHeight:400,addEventListener:()=>{},
+      get scrollTop() { return y; }, set scrollTop(value) { y = Math.floor(value); }};
+    const estimate = b => b.h;
+    const v = new MF.Virtualizer({scroller,content:mockContent,estimate,create:()=>{}});
+    const rows = Array.from({length:30},(_,id)=>({id,h:id===29 ? 41.75 : 40}));
+    const rotated = [rows.at(-1),...rows.slice(0,-1)];
+    v.blocks = rows;
+    v.heights.rebuild(rows,estimate);
+    v.render = () => {};
+    const cycle = () => {
+      v.replaceRange(rotated,0,rows.length,rotated,i=>i+1);
+      v.replaceRange(rows,0,rows.length,rows,i=>i-1);
+    };
+    for (let i=0;i<12;i++) cycle();
+    eq('uneven device pixels do not accumulate through repeated moves and undo', y,248);
+    scroller.scrollTop++;
+    cycle();
+    eq('the reader can move by a single pixel before the next chapter move',y,249);
+  }
   mockScroller.scrollTop = 300;
   mockVirt.scrollToIndex(0, 'start');
   eq('scrollToIndex(0, start) restores top breathing margin scrollTop=0', mockScroller.scrollTop, 0);
