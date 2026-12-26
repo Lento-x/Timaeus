@@ -1,0 +1,165 @@
+/* Exercise the actual preview entry, main process, renderer, worker, IPC and
+ * restart. Only the native chooser and window presentation are suppressed. */
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const assert = require('node:assert/strict');
+const {setTimeout:wait} = require('node:timers/promises');
+const sample = require('./note-sample');
+const profileName = 'Timaeus Notes Preview';
+const base = process.env.TIMAEUS_NOTE_APP;
+assert.ok(base && path.isAbsolute(base),'Set TIMAEUS_NOTE_APP to the preview resources/app directory');
+const manifest = require(path.join(base,'package.json'));
+assert.equal(manifest.main,'electron/note-preview-entry.js');
+assert.equal(manifest.productName,profileName);
+
+if (!process.versions.electron) {
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'timaeus-main-notes-')));
+  const env = {...process.env,TIMAEUS_TEST_DATA:scratch};
+  delete env.ELECTRON_RUN_AS_NODE;
+  try {
+    for (const pass of ['first','restart']) {
+      const child = require('node:child_process').spawnSync(require('electron'),
+        [__filename,'--user-data-dir='+path.join(scratch,profileName),'--disable-gpu'],
+        {env:{...env,TIMAEUS_PASS:pass},windowsHide:true,stdio:'inherit',timeout:60000});
+      if (child.error) throw child.error;
+      if (child.status!==0) { process.exitCode = child.status || 1; break; }
+    }
+  } finally {
+    fs.rmSync(scratch,{recursive:true,force:true,maxRetries:6,retryDelay:140});
+  }
+  return;
+}
+
+const {app,dialog,screen} = require('electron');
+const restart = process.env.TIMAEUS_PASS==='restart', scratch = process.env.TIMAEUS_TEST_DATA;
+assert.ok(scratch && path.isAbsolute(scratch));
+app.setPath('appData',scratch);
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+const notes = sample(1800);
+const [card,concept,,article] = Object.keys(notes);
+const root = path.join(scratch,'测试札记'), file = rel=>path.join(root,rel);
+const profile = path.join(scratch,profileName);
+const fail = e=>{ console.error(e?.stack || e); app.exit(1); };
+process.on('uncaughtException',fail);
+process.on('unhandledRejection',fail);
+dialog.showErrorBox = (heading,body)=>fail(new Error(heading+' '+body));
+dialog.showOpenDialog = async(_owner,opts)=>{
+  assert.deepEqual(opts.properties,['openDirectory']);
+  return {filePaths:[root],canceled:false};
+};
+dialog.showSaveDialog = async()=>({canceled:true});
+dialog.showMessageBox = async()=>({response:0});
+if (!restart) for (const [name,body] of Object.entries(notes)) {
+  fs.mkdirSync(path.dirname(file(name)),{recursive:true});
+  fs.writeFileSync(file(name),body,{flag:'wx'});
+}
+process.argv.push(file(restart?concept:article));
+
+let left;
+const hidden = w=>{
+  const b = w.getBounds();
+  assert.ok(!w.isVisible() && !w.isFocused());
+  assert.ok(b.x>=left.x && b.y>=left.y && b.x+b.width<=left.x+left.width &&
+    b.y+b.height<=left.y+left.height,JSON.stringify({b,left}));
+};
+const created = [];
+app.on('browser-window-created',(_event,w)=>{
+  // In production the first paint and the theme handshake call show().
+  // Suppress presentation before either asynchronous event can fire.
+  for (const name of ['show','showInactive','focus','maximize','restore'])
+    Object.defineProperty(w,name,{value:()=>{},configurable:true});
+  w.setFocusable(false);
+  w.setSkipTaskbar(true);
+  w.once('show',()=>fail(new Error('test window appeared')));
+  w.once('focus',()=>fail(new Error('test took focus')));
+  // The native constructor applies x/y after the creation event. Verify
+  // placement when construction is finished, before loading any page.
+  assert.ok(!w.isVisible() && !w.isFocused());
+  const load = w.loadFile;
+  w.loadFile = function (...args) {
+    hidden(w);
+    return load.apply(w,args);
+  };
+  created.push(w);
+});
+app.whenReady().then(()=>{
+  const primary = screen.getPrimaryDisplay();
+  left = screen.getAllDisplays().find(d=>d.id!==primary.id &&
+    d.bounds.x+d.bounds.width<=primary.bounds.x && d.workArea.width>=800 && d.workArea.height>=560)?.bounds;
+  if (!left) fail(new Error('no left external display'));
+});
+require(path.join(base,manifest.main));
+
+const encode = JSON.stringify;
+function run(w,body) {
+  return w.webContents.executeJavaScript('(async()=>{const a=window.__app,$=id=>document.getElementById(id);'+body+'})()',true);
+}
+async function until(w,test) {
+  const start = Date.now();
+  while (Date.now()-start<12000) {
+    if (!w.webContents.isLoadingMainFrame() && await run(w,'return !!('+test+')')) return;
+    await wait(35);
+  }
+  const info = await run(w,'return [a?.filePath,a?.notes?.state,$("toast")?.textContent]');
+  throw new Error('Timed out '+test+' '+JSON.stringify(info));
+}
+
+async function test() {
+  assert.equal(app.getPath('userData'),profile);
+  assert.equal(app.getPath('sessionData'),profile);
+  assert.equal(app.getPath('temp'),path.join(profile,'Temp'));
+  assert.ok(app.hasSingleInstanceLock());
+  const main = global.__markflowWindows;
+  for (let tries=0;tries<80 && !main.getWindows().length;tries++) await wait(25);
+  const [w] = main.getWindows();
+  assert.ok(w,'window registration missing, created '+created.length);
+  const startFile = file(restart?concept:article);
+  await until(w,'a?.filePath==='+encode(startFile));
+  hidden(w);
+  assert.equal(main.findWindowByFile(startFile),w);
+  console.log('PASS isolated main, instance lock, startup file on left',JSON.stringify(w.getBounds()));
+  if (restart) {
+    await until(w,'a.notes?.state.phase==="ready"');
+    assert.equal(await run(w,'return a.notes.state.root'),root);
+    await run(w,'a.showSidebarTab("relations")');
+    await until(w,'$("note-relations").textContent.includes("1 篇 · 2 处")');
+    assert.equal(await run(w,'return $("note-relations").querySelectorAll("[data-kind=incoming] .note-use").length'),2);
+    console.log('PASS full application restart remembers library and rechecks the saved references');
+  } else {
+    assert.equal(await run(w,'return !!a.notes'),false);
+    await run(w,'a.toggleSettings();$("settings-tab-association").click();$("set-note-links").click()');
+    await until(w,'a.notes?.state.phase==="single"');
+    await run(w,'$("note-choose").click()');
+    await until(w,'a.notes?.state.phase==="ready" && a.notes.state.total===5');
+    await run(w,'a.closeSettings()');
+    const destination = file(concept);
+    assert.equal(await run(w,'return await a.notes.navigation.go({path:'+encode(destination)+',fragment:"核心论点-1",newWindow:true})'),true);
+    const target = main.findWindowByFile(destination);
+    assert.ok(target && target!==w);
+    assert.equal(main.getWindows().length,2);
+    hidden(target);
+    await until(target,'a.virt.getScrollTop()>60000 && !!a._trail.at(-1)?.association');
+    await run(target,'a.showSidebarTab("relations")');
+    await until(target,'$("note-relations").textContent.includes("2 篇 · 3 处")');
+    assert.ok(await run(target,'return await a.returnToReading()'));
+    assert.equal(main.findWindowByFile(file(article)),w);
+    assert.ok(await run(w,'return await a.notes.navigation.travel(1)'));
+    assert.equal(main.getWindows().length,2);
+    console.log('PASS production window routing, second duplicate section, Back, Forward and reuse');
+    await run(w,'await a.setMode("source");const cm=a.sourcePane.cm;cm.replaceRange("保留正文",{line:0,ch:0},{line:0,ch:cm.getLine(0).length},"+input")');
+    await until(target,'$("note-relations").textContent.includes("有未保存修改")');
+    assert.equal(fs.readFileSync(file(article),'utf8'),notes[article]);
+    const start = performance.now();
+    assert.ok(await run(w,'return await a.save()'));
+    await until(target,'$("note-relations").textContent.includes("1 篇 · 2 处")');
+    assert.equal(fs.readFileSync(file(article),'utf8'),notes[article].replace(/^[^\n]+/,'保留正文'));
+    console.log('PASS real save to neighbouring window update, ms',Math.round(performance.now()-start));
+  }
+  for (const w of created) hidden(w);
+  for (const name of [card,concept]) assert.equal(fs.readFileSync(file(name),'utf8'),notes[name]);
+  console.log('PASS no desktop input or visible windows during',restart?'restart':'first launch');
+  app.exit(0);
+}
+app.whenReady().then(test).catch(fail);
