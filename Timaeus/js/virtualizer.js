@@ -379,6 +379,12 @@
     const {off,st,vh,boundary} = view;
     var anchor = this._measureAnchor(st,off,false,vh);
     var first = Math.max(0, anchor.idx - this.overscanTop);
+    // A neighbouring reading surface may extend below its source block.
+    // Retain that source while it is still visible, with a hard node bound.
+    // During a directed jump, measure the same number of predecessors
+    // every pass. The following scroll render fills the remaining pixels.
+    if (this.overscanBefore>0 && !skipReanchor) first = Math.min(first,Math.max(anchor.idx-96,
+      this.heights.indexAt(Math.max(0,st-off-this.overscanBefore))));
     var last = Math.min(n - 1, this.heights.indexAt(Math.max(0, st + vh - off)) + this.overscanBottom);
 
     // Preserve blocks spanned by an active non-collapsed selection so scrolling
@@ -619,9 +625,18 @@
     }
   };
 
-  Virtualizer.prototype._remeasure = function (idx) {
+  Virtualizer.prototype._remeasure = function (idx,spacing) {
     if (!this.nodes.size || !this.scroller.clientHeight) return;
-    const anchor = this._measureAnchor(this.getScrollTop(),this.topOffset(),idx == null);
+    const st = this.getScrollTop(), off = this.topOffset();
+    const anchor = this._measureAnchor(st,off,idx == null);
+    // When only the gaps between paragraphs change, anchor to the first
+    // readable line. The normal resize sample is further down the page and
+    // can push a just-requested paragraph above the viewport. A live caret
+    // or a reader at the bottom still takes precedence.
+    if (spacing && st>0 && !anchor.end && !this.currentLine(st)?.edge) {
+      anchor.idx = this.heights.indexAt(Math.max(0,st-off+START_INSET+SCROLL_TOLERANCE));
+      anchor.delta = st-this.heights.prefix(anchor.idx);
+    }
     // An edit owns its own caret and should not force the reader to the end.
     if (idx != null && !anchor.paged) anchor.end = false;
     const measure = (el,i) => {
@@ -639,6 +654,10 @@
 
   Virtualizer.prototype.invalidateAll = function () {
     this._remeasure();
+  };
+
+  Virtualizer.prototype.invalidateSpacing = function () {
+    this._remeasure(null,true);
   };
 
   Virtualizer.prototype.scrollToIndex = function (idx, align) {

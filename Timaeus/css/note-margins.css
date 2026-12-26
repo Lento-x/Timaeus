@@ -28,6 +28,10 @@
 }
 .margin-origin{color:color-mix(in srgb,var(--fg) 65%,var(--bg));font:inherit;cursor:default}
 .margin-original{font-size:max(12px,.94em);line-height:1.46;text-wrap:balance;min-width:0}
+.margin-original[data-ordinal]::after{
+  content:attr(data-ordinal);margin-left:.38em;color:var(--ui-muted);font:400 .92em/1 var(--ui-font);
+  font-variant-numeric:tabular-nums
+}
 .margin-quote,.margin-book,.margin-sign{
   grid-column:1;display:grid;place-items:center;align-self:start;width:100%;
   color:color-mix(in srgb,var(--ui-accent) 82%,var(--muted))
