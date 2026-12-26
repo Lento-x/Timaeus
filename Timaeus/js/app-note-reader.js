@@ -39,7 +39,9 @@
     const block = link.closest('.mf-block'), text = block?.querySelector('.mf-view')?.getBoundingClientRect();
     const line = link.getClientRects()[0] || text;
     const page = dialog.querySelector('.linked-scroll');
-    const room = Math.min(frame.height,layer.height)-22;
+    // At large zoom the toolbar and status can leave less than one text
+    // line below the title. The modal already owns that space while open.
+    const room = Math.min(layer.height-22,Math.max(215,frame.height-22));
     const width = Math.min(frame.width-28,Math.max(430,(text?.width || 600)+16),800);
     const center = text ? text.left + text.width/2 : frame.left + frame.width/2;
     dialog.style.width = width+'px';
@@ -54,7 +56,10 @@
     page.style.height = Math.min(310,Math.max(250,frame.height*.44))+'px';
     const h = dialog.offsetHeight;
     const y = down ? bottom+12 : top-h-12;
-    dialog.style.top = Math.max(0,Math.max(frame.top+9,Math.min(frame.bottom-10-h,y))-layer.top)+'px';
+    const compact = h+19 > frame.height;
+    const start = compact ? layer.top+10 : frame.top+9;
+    const end = (compact ? layer.bottom : frame.bottom)-10-h;
+    dialog.style.top = Math.max(0,Math.max(start,Math.min(end,y))-layer.top)+'px';
   }
 
   MF.linkReader = notes => {

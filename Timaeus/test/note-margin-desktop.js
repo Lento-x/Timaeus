@@ -126,6 +126,24 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
   await open(2);
   await shot('compact-preview');
   await close();
+  const zoom = win.webContents.getZoomFactor();
+  try {
+    await resize(560,470);
+    win.webContents.setZoomFactor(2);
+    await wait(240);
+    await count(4);
+    await open(2);
+    const fit = await run('const layer=$("link-reader"),p=layer.querySelector(".linked-scroll"),'+
+      'r=layer.querySelector(".linked-page").getBoundingClientRect(),'+
+      'b=layer.querySelector(".linked-close").getBoundingClientRect();'+
+      'return {height:p.clientHeight,inside:r.top>=0&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1,'+
+      'reachable:!!document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.closest(".linked-close")};');
+    assert.ok(fit.height>=90&&fit.inside&&fit.reachable,JSON.stringify(fit));
+    await shot('zoom-preview');
+    await close();
+    await original(source);
+    console.log('PASS long linked title leaves space to read and close at double zoom',fit);
+  } finally {win.webContents.setZoomFactor(zoom);}
   await resize(1180);
   await geometry(false);
   await run('a.applyTheme("dark")');

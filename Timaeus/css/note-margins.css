@@ -26,7 +26,12 @@
   align-items:start;max-width:100%;min-width:0;padding-inline:var(--edge);pointer-events:auto;
   text-align:left;text-indent:0;overflow-wrap:anywhere;white-space:normal;line-break:strict
 }
-.margin-origin{color:color-mix(in srgb,var(--fg) 65%,var(--bg));font:inherit;cursor:default}
+/* Keep the cue quieter than the title, even on low-contrast papers. */
+html:is([data-theme="gazette"],[data-theme="blueprint"]) .margin-origin{--cue:66%}
+html:is([data-theme="ivory"],[data-theme="sepia"]) .margin-origin{--cue:70%}
+html[data-theme="pastel"] .margin-origin{--cue:75%}
+html[data-theme="pastel"] .margin-sign{color:var(--margin-ink)}
+.margin-origin{color:color-mix(in srgb,var(--fg) var(--cue,65%),var(--bg));font:inherit;cursor:default}
 .margin-original{font-size:max(12px,.94em);line-height:1.46;text-wrap:balance;min-width:0}
 .margin-original[data-ordinal]::after{
   content:attr(data-ordinal);margin-left:.38em;color:var(--ui-muted);font:400 .92em/1 var(--ui-font);
@@ -98,6 +103,7 @@
 .linked-scroll{
   overflow:auto;overflow-anchor:none;overscroll-behavior:contain;position:relative;
   border-block:18px solid var(--bg);padding:0 clamp(17px,2.7vw,32px);outline:none;cursor:text;user-select:text;min-height:0;
+  scroll-padding-bottom:clamp(0px,1.8 * var(--font-size) - 12.5%,45%);
   overflow-wrap:anywhere;line-break:strict;color:var(--fg)
 }
 .linked-scroll .note-text{letter-spacing:var(--letter-spacing);box-sizing:content-box}
@@ -111,5 +117,12 @@
   .linked-page .margin-book{width:16px}
   #linked-title{font-size:13.5px}
   .linked-page .linked-open{padding-inline:3px;font-size:12px}
+}
+@media(max-height:300px) and (max-width:580px){
+  /* Keep two full lines of the scrollable title and the saved-copy notice. */
+  .linked-page>header{padding-block:6px}
+  .linked-location{font-size:13.5px;max-height:2lh}
+  .linked-scroll{border-block-width:9px}
+  .linked-notice:not([hidden]) + .linked-scroll{border-block-width:5px}
 }
 @media print{.note-margins,#link-reader{display:none!important}}
