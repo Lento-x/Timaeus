@@ -246,6 +246,8 @@ async function test() {
   assert.ok(await run('return await a.save()'));
   assert.deepEqual(fs.readFileSync(compatible),Buffer.from(written));
   assert.equal(await run('return a.dirty'),false);
+  const exported = await run('const html=a.buildExportHtml(); return [...new DOMParser().parseFromString(html,"text/html").links].map(n=>n.getAttribute("href"))');
+  assert.deepEqual(exported,[link,'../../10_概念/原典%20摘录.md']);
   const oldDir = process.env.TIMAEUS_NOTE_LEGACY || path.join(__dirname,'../release/Timaeus-win32-x64/resources/app');
   if (fs.existsSync(path.join(oldDir,'index.html'))) {
     assert.equal(require(path.join(oldDir,'package.json')).version,'4.0.1');
@@ -321,6 +323,17 @@ async function test() {
   assert.equal(await run('return a.notes.draft()'),wikiText.replace('核对','[核对](../../10_概念/原典%20摘录.md)'));
   assert.equal(fs.readFileSync(mixed,'utf8'),wikiText);
   console.log('PASS old Wiki text preserved through neighbour edit, ambiguity, confirmed conversion, undo and no-library picker');
+  const unsaved = await create();
+  await unsaved.until('a.notes?.state.phase==="single"');
+  const headings = '[看第二处](#核心论点-1)\n\n### 核心论点\n\n第一处\n\n### 核心论点\n\n第二处';
+  assert.ok(await unsaved.run('return await a.openText('+encode(headings)+',"新稿.md",null)'));
+  const anchor = await unsaved.run('const html=a.buildExportHtml(),doc=new DOMParser().parseFromString(html,"text/html");return [doc.links[0].getAttribute("href"),"#"+doc.querySelectorAll("h3")[1].id]');
+  assert.equal(anchor[0],anchor[1]);
+  await unsaved.run(follow);
+  await unsaved.until('!!document.querySelector(".note-landed h3")');
+  assert.equal(await unsaved.run('return document.querySelector(".note-landed h3").id'),anchor[1].slice(1));
+  assert.equal(await unsaved.run('return a.notes.draft()'),headings);
+  console.log('PASS HTML and live reader resolve the same duplicate heading, no absolute library paths in exported note links');
   for (const w of manager.getWindows()) verifyWindow(w);
   assert.deepEqual(failures,[]);
   console.log('PASS all windows remained hidden on left external screen',out);

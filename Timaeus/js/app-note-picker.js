@@ -92,7 +92,7 @@
       for (const h of file.headings || []) {
         if (!h.slug || !matches(h.text+' '+h.slug+' '+h.parent,q)) continue;
         rows.push({path:file.path,here:file.here,name:h.text,section:h,
-          detail:[h.parent,h.slug!==h.text?'#'+h.slug:'','第 '+(h.line+1)+' 行'].filter(Boolean).join(' · ')});
+          detail:[h.parent,h.slug!==h.text?'#'+h.slug:'','第 '+(h.line+1)+' 行',h.hint?.slice(0,38)].filter(Boolean).join(' · ')});
         if (rows.length>=80) break;
       }
       return rows;

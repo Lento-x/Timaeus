@@ -81,6 +81,12 @@
   // the spelling the author used, even if another folder is now current.
   function urlAttribute(name,url,opts) {
     const origin = isLiveRich(opts) && isRelative(url) ? ' data-mf-relative="'+escapeHtml(url)+'"' : '';
+    if (name==='href' && opts?.noteLinks && opts.forExport && isRelative(url) &&
+        MF.noteLinks?.markdown.test(url.split(/[?#]/,1)[0])) {
+      // A stand-alone HTML page can keep the author's relative link. Do
+      // not publish the private absolute path used by the live reader.
+      return 'href="'+escapeHtml(resolveUrl(url))+'"';
+    }
     return name+'="'+escapeHtml(resolveUrl(url,opts))+'"'+origin;
   }
 
