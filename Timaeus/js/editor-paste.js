@@ -445,6 +445,10 @@
         var synEl = rawEl.querySelector('.mf-refdef-syntax[contenteditable="true"]');
         if (synEl && this.onRefDefSyntaxInput) {
           e.preventDefault();
+          if (this.crossesRefDefFold(synEl)) {
+            this.explainRefDefFold();
+            return;
+          }
           var synText = (mfMd || mfInlineMd || plain).replace(/\r?\n/g, ' ');
           document.execCommand('insertText', false, synText);
           this.onRefDefSyntaxInput(synEl);

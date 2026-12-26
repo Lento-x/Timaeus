@@ -71,6 +71,7 @@
       state.value = target.value;
       state.selection = [target.selectionStart,target.selectionEnd,target.selectionDirection];
     } else if (target.matches('.mf-refdef-syntax')) {
+      state.crossesFold = this.crossesRefDefFold(target);
       state.html = target.innerHTML;
       state.caret = this.captureRichCaret(target);
     } else return;
@@ -94,7 +95,8 @@
     if (!active?.el.contains(target)) return;
     if (state.range && data && this.commitRange(state.range,{text:data})) return;
     // A refused replacement has the same rollback as cancelling a candidate.
-    if (data === '' || state.range) {
+    if (data === '' || state.range || state.crossesFold) {
+      if (state.crossesFold && data) this.explainRefDefFold();
       const focused = target === document.activeElement;
       if (state.entry) this.restoreRichEntry(active.view,state.entry,focused);
       else if (state.selection) {
@@ -321,6 +323,12 @@
         e.preventDefault();
         if (e.inputType === 'historyUndo') self.doc.undo();
         else self.doc.redo();
+        return;
+      }
+      if (!self.rich && e.cancelable && /^(insert|delete)/.test(e.inputType) &&
+          e.target?._refdefState && self.crossesRefDefFold(e.target,e.getTargetRanges?.()[0])) {
+        e.preventDefault();
+        self.explainRefDefFold();
         return;
       }
       if (!self.rich) self.syncFieldCaret(e.target);

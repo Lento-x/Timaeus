@@ -114,6 +114,64 @@
     return true;
   };
 
+  // A short address is only a projection. Each history entry owns its
+  // projection, sharing the original image when just the label changes.
+  function refDefImage(parts, previous) {
+    if (!parts || !MF.abbreviateRefDefUrl) return null;
+    if (previous && parts.url === previous.url) return previous;
+    if (parts.url.includes('…')) return null;
+    const short = MF.abbreviateRefDefUrl(parts.url);
+    return short === parts.url ? null : {url:parts.url, short};
+  }
+
+  // A literal copy of the shortened URL can also appear in the label
+  // or title. Prefer the address field whenever the definition parses.
+  function refDefImageStart(display, image) {
+    const p = MF.parseRefDefParts?.(display);
+    if (!p) return display.indexOf(image.short);
+    return p.url === image.short ? p.open.length+p.label.length+p.sep.length : -1;
+  }
+
+  Editor.prototype.crossesRefDefFold = function (syntax, range) {
+    const st = syntax?._refdefState;
+    const entry = st?.history[st.pos];
+    if (!entry?.image) return false;
+    const sel = global.getSelection();
+    range = range || (sel?.rangeCount && sel.getRangeAt(0));
+    if (!range || range.collapsed || !syntax.contains(range.startContainer) ||
+        !syntax.contains(range.endContainer)) return false;
+    const start = refDefImageStart(entry.display,entry.image);
+    if (start < 0) return false;
+    const from = this.charOffsetAtPoint(syntax,range.startContainer,range.startOffset);
+    const to = this.charOffsetAtPoint(syntax,range.endContainer,range.endOffset);
+    const gap = start + entry.image.short.indexOf('…');
+    return from <= gap && to > gap && (from > start || to < start+entry.image.short.length);
+  };
+
+  Editor.prototype.explainRefDefFold = function () {
+    this.ui.toast('这段图片地址已折叠，原文已保留。请点「编辑完整源码」修改中间内容。');
+  };
+
+  function refDefSource(display, entry) {
+    const image = entry.image;
+    if (!image) return display;
+    const at = refDefImageStart(display,image);
+    if (at >= 0) return display.slice(0,at) + image.url + display.slice(at+image.short.length);
+    // A change to one visible end of the address can leave the other
+    // end and the folded middle intact. Expand only that original marker.
+    const gap = image.short.indexOf('…'), old = entry.display;
+    const start = refDefImageStart(old,image);
+    if (start < 0 || gap < 0) return display;
+    const pos = start + gap;
+    // Backspace on the synthetic marker must not delete all hidden bytes.
+    if (display === old.slice(0,pos)+old.slice(pos+1))
+      return old.slice(0,start)+image.url+old.slice(start+image.short.length);
+    const i = display.startsWith(old.slice(0,pos+1)) ? pos :
+      display.endsWith(old.slice(pos)) ? pos+display.length-old.length : -1;
+    if (i < 0 || display[i] !== '…') return display;
+    return display.slice(0,i) + image.url.slice(gap,gap+image.url.length-image.short.length+1) + display.slice(i+1);
+  }
+
   Editor.prototype.mountRefDefWidget = function (el, _b, raw, opts) {
     var card = el.querySelector('.mf-refdef-data');
     var syntaxEl = card && card.querySelector('.mf-refdef-syntax');
@@ -126,18 +184,14 @@
 
     var body = rawBody(raw);
     var parts = MF.parseRefDefParts ? MF.parseRefDefParts(body) : null;
-    var savedUrl = null, abbrUrl = null;
-    if (parts && /^data:image\//i.test(parts.url) && parts.url.length > 96) {
-      savedUrl = parts.url;
-      abbrUrl = MF.abbreviateRefDefUrl ? MF.abbreviateRefDefUrl(parts.url) : parts.url;
-    }
+    var image = refDefImage(parts);
 
     var clickedOffset = -1;
     if (opts && opts.range && syntaxEl.contains(opts.range.startContainer)) {
       clickedOffset = this.charOffsetAtPoint(syntaxEl, opts.range.startContainer, opts.range.startOffset);
     }
     syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml
-      ? MF.renderRefDefSyntaxHtml(parts, abbrUrl || (parts ? parts.url : null), body)
+      ? MF.renderRefDefSyntaxHtml(parts, image?.short || parts?.url, body)
       : MF.escapeHtml(body);
     syntaxEl.contentEditable = 'true';
 
@@ -148,10 +202,8 @@
           : (parts ? (parts.open.length + parts.label.length) : syntaxEl.textContent.length));
     initOffset = Math.max(0, Math.min(initOffset, syntaxEl.textContent.length));
     syntaxEl._refdefState = {
-      savedUrl: savedUrl,
-      abbrUrl: abbrUrl,
       initialSource: body,
-      history: [{ display: syntaxEl.textContent, offset: initOffset }],
+      history: [{ display: syntaxEl.textContent, offset: initOffset, image }],
       pos: 0
     };
 
@@ -162,49 +214,41 @@
     return true;
   };
 
-  Editor.prototype._applyRefDefSyntaxDisplay = function (el, syntaxEl, displayText, caretOffset, recordHistory) {
+  Editor.prototype._applyRefDefSyntaxDisplay = function (el, syntaxEl, displayText, caretOffset, replayPos) {
     var st = syntaxEl._refdefState;
     var ta = el && el.querySelector('.mf-src');
-    if (!st || !ta) return;
-    var cleanDisplay = String(displayText || '').replace(/[\u200b\r]/g, '');
-    var full = cleanDisplay;
-    if (st.savedUrl && st.abbrUrl && cleanDisplay.indexOf(st.abbrUrl) >= 0) {
-      full = cleanDisplay.replace(st.abbrUrl, st.savedUrl);
-    }
+    if (!st || !ta) return false;
+    const replay = replayPos != null;
+    const current = st.history[st.pos], origin = replay ? st.history[replayPos] : current;
+    const cleanDisplay = replay ? origin.display : String(displayText || '').replace(/[\u200b\r]/g, '');
+    const full = refDefSource(cleanDisplay,origin);
     var parts = MF.parseRefDefParts ? MF.parseRefDefParts(full) : null;
-    var nextDisplayUrl = null;
-    if (parts) {
-      if (/^data:image\//i.test(parts.url) && parts.url.length > 96) {
-        st.savedUrl = parts.url;
-        st.abbrUrl = MF.abbreviateRefDefUrl ? MF.abbreviateRefDefUrl(parts.url) : parts.url;
-        nextDisplayUrl = st.abbrUrl;
-      } else {
-        nextDisplayUrl = parts.url;
-      }
-    }
+    const image = parts ? refDefImage(parts,origin.image) :
+      origin.image && cleanDisplay.includes(origin.image.short) ? origin.image : null;
     syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml
-      ? MF.renderRefDefSyntaxHtml(parts, parts ? nextDisplayUrl : null, cleanDisplay)
-      : MF.escapeHtml(cleanDisplay);
+      ? MF.renderRefDefSyntaxHtml(parts, image?.short || parts?.url, parts || image ? cleanDisplay : full)
+      : MF.escapeHtml(full);
     var finalDisplay = syntaxEl.textContent;
     var clampedCaret = Math.max(0, Math.min(caretOffset == null ? finalDisplay.length : caretOffset, finalDisplay.length));
-    this.placeCaretAtTextOffset(syntaxEl,clampedCaret,true);
-
     ta.value = full;
-    updateRefDefCardPreview(el.querySelector('.mf-refdef-data'), full, parts, this.ui.getRenderOpts());
-
-    if (recordHistory) {
-      var cur = st.history[st.pos];
-      if (!cur || cur.display !== finalDisplay) {
-        st.history = st.history.slice(0, st.pos + 1);
-        st.history.push({ display: finalDisplay, offset: clampedCaret });
-        if (st.history.length > 120) st.history.shift();
-        st.pos = st.history.length - 1;
-      }
+    if (replay) st.pos = replayPos;
+    else if (current.display !== finalDisplay || current.image !== image) {
+      st.history.length = st.pos + 1;
+      st.history.push({ display: finalDisplay, offset: clampedCaret, image });
+      if (st.history.length > 120) st.history.shift();
+      st.pos = st.history.length - 1;
     }
-
     this._draftRevision++;
-    this.reportDraftChange(ta.value !== st.initialSource);
-    this.viewport.invalidate(this.editing);
+    try {
+      this.reportDraftChange(ta.value !== st.initialSource);
+      this.placeCaretAtTextOffset(syntaxEl,clampedCaret,true);
+      updateRefDefCardPreview(el.querySelector('.mf-refdef-data'), full, parts, this.ui.getRenderOpts());
+      this.viewport.invalidate(this.editing);
+    } catch (error) {
+      console.error('Reference field refresh failed',error);
+      this.ui.toast('图片定义已更新，预览或光标未能刷新。请核对后保存。','error');
+    }
+    return true;
   };
 
   Editor.prototype.onRefDefSyntaxInput = function (syntaxEl) {
@@ -214,7 +258,7 @@
     var off = sel && sel.rangeCount && syntaxEl.contains(sel.anchorNode)
       ? this.charOffsetAtPoint(syntaxEl, sel.anchorNode, sel.anchorOffset)
       : syntaxEl.textContent.length;
-    this._applyRefDefSyntaxDisplay(el, syntaxEl, syntaxEl.textContent, off, true);
+    this._applyRefDefSyntaxDisplay(el, syntaxEl, syntaxEl.textContent, off);
   };
 
   Editor.prototype.applyRefDefHistory = function (el, command) {
@@ -226,11 +270,15 @@
       if (this.changed || !(command === 'undo' ? this.doc.canUndo() : this.doc.canRedo()) || !this.commit(false)) return false;
       return this.doc[command]();
     }
-    st.pos = next;
     var entry = st.history[next];
-    try { syntaxEl.focus({ preventScroll: true }); } catch (_) { syntaxEl.focus(); }
-    this._applyRefDefSyntaxDisplay(el, syntaxEl, entry.display, entry.offset, false);
-    return true;
+    try {
+      try { syntaxEl.focus({ preventScroll: true }); } catch (_) { syntaxEl.focus(); }
+      return this._applyRefDefSyntaxDisplay(el,syntaxEl,entry.display,entry.offset,next);
+    } catch (error) {
+      console.error('Reference field history failed',error);
+      this.ui.toast('未能恢复图片定义，原有编辑仍保留。','error');
+      return false;
+    }
   };
 
   Editor.prototype.onRefDefSyntaxKey = function (e, syntaxEl) {

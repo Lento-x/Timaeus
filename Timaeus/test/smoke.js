@@ -503,6 +503,7 @@ async function runSmoke() {
   async function historySlots() {
     await require('./formula-history')({run,rec,sendKey,sendChars});
     await require('./history-slots')({run,rec,sendChars,sendKey});
+    await require('./history-refdef')({run,rec});
   }
   if (process.env.TIMAEUS_SMOKE_SLOTS === '1') {
     await historySlots();
