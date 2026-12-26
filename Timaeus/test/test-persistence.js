@@ -624,6 +624,7 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     registerDocumentIPC({
       handle:(key,fn)=>handlers.set(key,fn),senderWin:()=>blank,addRecent(){},
       windowManager:{rendererEpoch:()=>1,findWindowByFile:()=>claimed},
+      onSaved(){ if(phase==='clean') throw Object.assign(Error('stopped note index'),{code:'test-only'}); },
       store:createDocumentStore(),dialog:{showSaveDialog:async()=>({filePath:target,canceled:false})},
       images:{async prepare(from,to,text) {
         assert.equal(from,src);
@@ -657,6 +658,9 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
         assert.equal(await disk(),body);
         assert.deepEqual(await fsp.readFile(path.join(out,img.src)),bytes);
         assert.ok(r.version);
+        const second=await call('save',{path:target,expectedVersion:r.version,text:'后续'});
+        assert.ok(second.version);
+        assert.equal(await disk(),'后续');
         continue;
       }
       assert.equal(await disk(),({appear:'C',existing:'T'})[testCase]??null,testCase);

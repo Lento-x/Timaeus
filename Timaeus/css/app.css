@@ -1208,6 +1208,23 @@ body.source-mode #find-source{display:none}
 .source-sample em{font-style:normal;font-weight:600;background:#ffe2dc;color:#841d0e;padding:1px 2px;border-radius:2px}
 .modal-card:has(.source-sample){width:min(570px,100%)}
 .modal-card:has(.source-sample) .modal-badge{display:none}
+.modal-card:has(#modal-versions){width:min(1080px,100%)}
+#modal-versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+#modal-versions>div:not(.version-pages){display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:3px}
+#modal-versions>div{min-width:0;overflow-wrap:anywhere}
+#modal-versions strong{display:block;font-size:13px;font-weight:600}
+#modal-versions span{color:var(--muted);font-size:12px;user-select:text}
+#modal-versions pre{margin:8px 0 0;padding:12px 14px;border:1px solid var(--border);border-radius:10px;height:46vh;overflow:auto;background:var(--bg);color:var(--fg);font:14px/1.8 var(--mono-font);font-variant-ligatures:none;white-space:pre-wrap;tab-size:4;user-select:text}
+#modal-versions pre:empty::before{content:'文末';color:var(--muted)}
+#modal-versions pre:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(max-width:740px){
+  #modal-versions{grid-template-columns:minmax(0,1fr)}
+  #modal-versions pre{height:32vh}
+}
+.version-pages{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;grid-column:1/-1}
+.version-pages .btn{font-size:12px;padding:5px 8px}
+.version-pages .btn[aria-disabled=true]{color:var(--muted);cursor:default}
+.version-pages span{font-variant-numeric:tabular-nums;margin-inline:4px}
 .modal-input{display:block;width:100%;margin-top:16px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--border) 90%,transparent);border-radius:9px;background:color-mix(in srgb,var(--panel) 55%,var(--bg));color:var(--fg);font-family:var(--mono-font);font-size:13px;outline:none;transition:border-color .14s,background-color .14s,box-shadow .14s}
 .modal-input:focus{background:var(--bg);border-color:var(--accent);box-shadow:var(--focus-ring)}
 .modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:14px 20px;background:color-mix(in srgb,var(--panel) 78%,var(--bg));border-top:1px solid color-mix(in srgb,var(--border) 78%,transparent)}

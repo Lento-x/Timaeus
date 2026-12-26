@@ -56,6 +56,31 @@ test('format round trips preserve BOM, surrogate pairs and mixed line endings', 
   }
 });
 
+test('one 中 changes only the intended bytes and reopens in a fresh reader',async t=>{
+  const store=createDocumentStore();
+  const input='春😀  \r\n轻舟靠岸。\n丙\r没有末尾换行', changed=input.replace('轻舟','轻中舟');
+  for (const [encoding,bom] of [['utf8',false],['utf8',true],['utf16le',true],['utf16be',true]]) {
+    // Keep expectations independent of the application codec.
+    const encode=text=>{
+      const value=(bom?'\ufeff':'')+text;
+      if (encoding==='utf8') return Buffer.from(value);
+      const buffer=Buffer.from(value,'utf16le');
+      return encoding==='utf16be' ? buffer.swap16() : buffer;
+    };
+    const original=encode(input), expected=encode(changed), file=await fixture(t,original);
+    const opened=await store.readDoc(file);
+    const saved=await store.writeDestination(file,changed,opened.mtime,{expectedVersion:opened.version,format:opened.format});
+    assert.equal(saved.bytes-original.byteLength,encoding==='utf8'?3:2);
+    const reader=require('node:child_process').execFileSync(process.execPath,['-e',[
+      "const file=process.argv[1];",
+      "const store=require(process.argv[2]).createDocumentStore();",
+      "store.readDoc(file).then(({text,version})=>process.stdout.write(JSON.stringify({",
+      "text,version,bytes:require('node:fs').readFileSync(file).toString('hex')})))"
+    ].join(''),file,require.resolve('../electron/document-store')],{windowsHide:true,encoding:'utf8'});
+    assert.deepEqual(JSON.parse(reader),{text:changed,version:saved.version,bytes:expected.toString('hex')});
+  }
+});
+
 test('a leading character matching the signature survives a save and reopen',async t => {
   const store = createDocumentStore();
   const file = await fixture(t,'原稿');

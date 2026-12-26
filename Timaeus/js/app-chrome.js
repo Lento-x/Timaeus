@@ -857,6 +857,64 @@
     parent.append(row);
   }
 
+  // A read-only view of the two fixed sources. Bound the DOM even for a
+  // long book or a single Base64 line. Adjacent pages share an exact edge.
+  function showVersions(parent, versions) {
+    const root = document.createElement('div');
+    root.id = 'modal-versions';
+    const chunk = 32768;
+    const count = Math.max(1,...versions.map(v=>Math.ceil(v.text.length/chunk)));
+    const pages = versions.map(({text,label,path})=>{
+      const section = document.createElement('div'), title = document.createElement('strong');
+      const location = document.createElement('span'), pre = document.createElement('pre');
+      title.textContent = label;
+      location.textContent = path || '';
+      pre.setAttribute('role','region');
+      pre.setAttribute('aria-label',label);
+      pre.tabIndex = 0;
+      section.append(title,location,pre);
+      root.append(section);
+      const spans = text.length>chunk && MF.inline.graphemes.segment(text);
+      const edge = n => {
+        if (!n || n>=text.length) return Math.min(n,text.length);
+        const line = text.slice(n-2048,n).lastIndexOf('\n');
+        return line<0 ? spans.containing(n).index : n-2048+line+1;
+      };
+      return (index,end) => {
+        pre.textContent = text.slice(edge(index*chunk),edge((index+1)*chunk));
+        pre.scrollTop = end ? pre.scrollHeight : 0;
+      };
+    });
+    const nav = document.createElement('div'), status = document.createElement('span');
+    let index = 0;
+    const go = (i,end = false) => {
+      index = i;
+      for (const show of pages) show(i,end);
+      status.textContent = (i+1)+' / '+count;
+      for (const btn of nav.querySelectorAll('button')) {
+        btn.setAttribute('aria-disabled',String(i===(['first','prev'].includes(btn.dataset.page)?0:count-1)));
+      }
+    };
+    if (count>1) {
+      nav.className = 'version-pages';
+      status.setAttribute('role','status');
+      function turn(page,label,destination) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.page = page;
+        btn.className = 'btn';
+        btn.textContent = label;
+        btn.onclick = () => { if (btn.getAttribute('aria-disabled')!=='true') go(destination(),page==='last'); };
+        return btn;
+      }
+      nav.append(turn('first','首页',()=>0),turn('prev','上一页',()=>index-1),status,
+        turn('next','下一页',()=>index+1),turn('last','末页',()=>count-1));
+      root.prepend(nav);
+    }
+    go(0);
+    parent.append(root);
+  }
+
   App.prototype.showDialog = function (opts) {
     var self = this;
     if (this._modalResolve) this.closeDialog('cancel');
@@ -901,6 +959,7 @@
     if (this._panel) this._panel.layer.inert = true;
     byId('modal').classList.remove('hidden');
     const body = card.querySelector('.modal-body');
+    if (opts.versions) showVersions(body,opts.versions);
     body.scrollTop = 0;
     body.tabIndex = body.scrollHeight > body.clientHeight ? 0 : -1;
     return new Promise(function (resolve) {
@@ -939,7 +998,9 @@
   App.prototype.closeDialog = function (choice) {
     if (!this._modalResolve) return;
     var resolve = this._modalResolve; this._modalResolve = null;
-    byId('modal').classList.add('hidden'); resolve(choice);
+    byId('modal').classList.add('hidden');
+    byId('modal-versions')?.remove();
+    resolve(choice);
     var previous = this._modalPrevious; this._modalPrevious = null;
     if (this._panel) this._panel.layer.inert = false;
     if (previous) this.restoreChromeFocus(previous);

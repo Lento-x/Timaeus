@@ -3,7 +3,7 @@
 (function (global) {
   'use strict';
   const {MF,PF} = global;
-  const {App,DocumentSession:{sameTarget}} = MF;
+  const {App,DocumentSession:{sameTarget,hasPendingEdit,hasDraft}} = MF;
 
   Object.defineProperty(App.prototype,'_savePromise',{get() {
     return this._activeSave?.promise || null;
@@ -24,7 +24,7 @@
   };
 
   App.prototype.syncDirty = function () {
-    this.dirty = this.doc.revision !== this._savedRevision || !!this.sourcePane?.pending || !!(this.editor && this.editor.hasUncommittedChanges());
+    this.dirty = this.doc.revision !== this._savedRevision || hasPendingEdit(this);
     if (this.dirty || !this._lastWrite) dismissReceipt(this);
     scheduleBackup(this);
   };
@@ -84,11 +84,14 @@
   };
 
   App.prototype._compareSaveConflict = async function (target, snapshot, isCurrent) {
-    const disk = await PF.read(target, {preview:true});
+    let disk;
+    try { disk = await PF.read(target, {preview:true}); }
+    catch (error) { disk = {error:error.message}; }
     if (!isCurrent()) return;
     const title = '比较保存内容';
     if (typeof disk?.text !== 'string') {
-      return this.showDialog({title,message:disk?.error || '无法读取磁盘版本。',detail:target});
+      await this.showDialog({title,message:disk?.error || '无法读取磁盘版本。',detail:target});
+      return;
     }
     const label = App._internal.formatLabel;
     const a = snapshot.text, b = disk.text;
@@ -98,8 +101,9 @@
       {label:'磁盘 · '+name+' · '+label(disk.format),text:b}
     ];
     if (a === b) {
-      return this.showDialog({title,message:'解码后的文字相同。编码、原始字节或修改时间仍可能不同，请核对后决定。',
+      await this.showDialog({title,message:'解码后的文字相同。编码、原始字节或修改时间仍可能不同，请核对后决定。',
         detail:versions.map(v=>v.label).join('\n')+'\n'+target});
+      return disk.version;
     }
     let offset = 0;
     while (offset < a.length && a.charCodeAt(offset) === b.charCodeAt(offset)) offset++;
@@ -109,8 +113,15 @@
     const from = Math.min(...spans.map(s=>s?.index ?? offset));
     const samples = versions.map((v,i)=>({...v,from,
       to:spans[i] ? spans[i].index + spans[i].segment.length : offset}));
-    return this.showDialog({title,message:'首处差异 · '+name, samples,
-      buttons:[{id:'cancel',label:'返回选择',default:true}]});
+    const back = {id:'cancel',label:'返回选择',default:true};
+    const choice = await this.showDialog({title,message:'首处差异 · '+name+'\n下方只显示第一处，后文还可能有改动。',samples,
+      buttons:[{id:'review',label:'核对全文'},back]});
+    if (choice === 'review' && isCurrent()) {
+      await this.showDialog({title:'核对两份全文',hideIcon:true,
+        message:'两份文字均已固定，只供核对。返回后再选择保存方式。',
+        versions:[{...versions[0],path:snapshot.path},{...versions[1],path:target}],buttons:[back]});
+    }
+    return disk.version;
   };
 
   App.prototype._saveDocument = function (saveAs, silent) {
@@ -126,7 +137,7 @@
       }
       if (!tail && active?.snapshot && !active.saveAs && sameTarget(this,active.snapshot) &&
           active.snapshot.revision === this.doc.revision &&
-          !(this.editor && this.editor.hasUncommittedChanges())) {
+          !hasDraft(this)) {
         active.silent = active.silent && silent;
         return active.promise;
       }
@@ -228,7 +239,7 @@
           deleted ? '磁盘文件已被移动或删除' :
           retried ? '文件已在其他程序中再次修改' :
           copyTarget ? '这个位置已有同名文件' : '文件已在其他程序中修改';
-        const behind = self.doc.revision !== snapshot.revision || MF.DocumentSession.hasDraft(self);
+        const behind = self.doc.revision !== snapshot.revision || hasDraft(self);
         const action = deleted ? '将把窗口快照写入这个位置。' : '覆盖会用窗口快照替换磁盘上的版本。';
         var choice = await self.showDialog({
           title: heading,
@@ -242,7 +253,10 @@
         });
         if (!isCurrent()) return false;
         if (choice === 'compare') {
-          await self._compareSaveConflict(target,snapshot,isCurrent);
+          // The observed version may have changed between the conflict
+          // and Compare. A later confirmation covers only the one displayed.
+          const compared = await self._compareSaveConflict(target,snapshot,isCurrent);
+          if (compared) r = {...r,observedVersion:compared};
         } else if (choice === 'copy') {
           saveAs = true;
           r = await pickCopy(true);
@@ -328,15 +342,24 @@
     app._lastWrite = {time:Date.now(),behind:app.dirty};
 
     const message = app.dirty ? '已保存，后续修改仍未保存' : '已保存 '+app.fileName;
+    let resourceError = false;
     try {
+      // An explicit receipt separates typing before and after it. Do not
+      // commit B or reset its selection, and never split typing on autosave.
+      if (!silent && app.dirty) (app.sourcePane?.active ? app.sourcePane : app.editor)?.endTypingGroup?.();
       app._setSavePause('');
       app.baseUrl = app.computeBaseUrl(path);
       if (app.baseUrl) app._imageBases.add(app.baseUrl);
       if ((previousBase !== app.baseUrl || previousImages || app._pendingImages) && app.dom?.content) {
         // A later draft may still be active. Leave the DOM and selection
         // in place and update only the resolved addresses.
-        MF.inline.refreshUrls(app.dom.content,app.renderOpts(),
-          previousBase!==app.baseUrl && onMissingImage(app,snapshot.docId,path));
+        try {
+          MF.inline.refreshUrls(app.dom.content,app.renderOpts(),
+            previousBase!==app.baseUrl && onMissingImage(app,snapshot.docId,path));
+        } catch (error) {
+          resourceError = true;
+          console.error('Saved resources could not refresh',error);
+        }
       }
       app.updateTitle();
       app.updateStatus();
@@ -359,7 +382,8 @@
       app.toast(message+'。窗口显示未能完全更新，请核对文件位置。','error');
       return;
     }
-    if (!silent && (saveAs || !app.dom?.stSave)) app.toast(message,'saved');
+    if (resourceError) app.toast(message+'。图片和链接显示未能更新，请重新打开副本核对。','error');
+    else if (!silent && (saveAs || !app.dom?.stSave)) app.toast(message,'saved');
   };
 
   App.prototype.scheduleAutoSave = function () {

@@ -43,7 +43,7 @@
   };
 
 
-  var { sourceVersion, isSourceCurrent } = MF.DocumentSession;
+  var { sourceVersion, isSourceCurrent, needsDecision } = MF.DocumentSession;
 
   function checkOpenSource(app, source) {
     if (isSourceCurrent(app, source)) return true;
@@ -281,8 +281,7 @@
       if (proceed !== 'continue') return 'cancel';
     }
     if (opts && opts.current && !opts.current()) return 'cancel';
-    var isDirty = !!(this.dirty || (this.editor && this.editor.hasUncommittedChanges()));
-    if (!isDirty) return 'discard';
+    if (!needsDecision(this)) return 'discard';
     var choice = await ask(unsavedPrompt(this,quitting ? '退出前保存更改？' : '关闭前保存更改？',
       quitting ? '保存并退出' : '保存并关闭'));
     if (choice === 'discard') {
@@ -291,15 +290,15 @@
     }
     if (choice === 'save') {
       var ok = await this.save();
-      if (ok && !this.dirty && !(this.editor && this.editor.hasUncommittedChanges())) return 'saved';
-      if (ok && this.dirty) this.toast('保存期间又产生了修改，已取消关闭；请再次保存。');
+      if (ok && !needsDecision(this)) return 'saved';
+      if (ok && this.dirty) this.toast('保存期间又产生了修改，已取消关闭。请再次保存。');
     }
     return 'cancel';
   };
 
   App.prototype.isBlankWindow = function () {
     if (this.dom.welcome && !this.dom.welcome.classList.contains('hidden')) return true;
-    return !this.filePath && !this.dirty && !(this.editor && this.editor.hasUncommittedChanges()) && !this.li.text &&
+    return !this.filePath && !needsDecision(this) && !this.li.text &&
       this.blocks.length <= 1 && (!this.blocks[0] || this.blocks[0].empty || !MF.blockText(this.li, this.blocks[0]).trim());
   };
 
@@ -309,7 +308,7 @@
         documentId: this._docId,
         path: this.filePath || null,
         name: this.fileName || '未命名.md',
-        dirty: !!(this.dirty || (this.editor && this.editor.hasUncommittedChanges())),
+        dirty: needsDecision(this),
         isBlank: this.isBlankWindow()
       });
     }

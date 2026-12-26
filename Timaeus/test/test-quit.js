@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
+const path = require('node:path');
 const { test } = require('node:test');
 const { setImmediate: tick } = require('node:timers/promises');
 const vm = require('node:vm');
@@ -365,6 +366,39 @@ test('quit waits for queued disk writes and preserves an already successful save
   assert.equal(a.dirty, false);
   assert.equal(a.autosaveSchedules, 0);
 });
+
+for (const reverse of [false,true]) {
+  test('same named windows keep separate permits when '+(reverse?'the newer':'the first')+' document is still writing', async t=>{
+    const {app,first,add}=await boot(t);
+    const a=renderer(true), b=renderer(true), written=reverse ? b : a, waiting=reverse ? a : b;
+    a.filePath=path.join('one','渡口.md');
+    b.filePath=path.join('two','渡口.md');
+    const gate=deferred();
+    written._savePromise=gate.promise.then(()=>{
+      written._savePromise=null;
+      written.dirty=false;
+    });
+    first.ready(a);
+    const peer=add(b);
+    app.quit();
+    await tick();
+    waiting.doc.changeSeq++;
+    waiting.doc.revision++;
+    waiting.editor.changed=true;
+    gate.resolve();
+    await waiting.opened.promise;
+    waiting.prompt.resolve('cancel');
+    await tick();
+    assert.equal(first.isDestroyed(),false);
+    assert.equal(peer.isDestroyed(),false);
+    assert.equal(written.dirty,false);
+    assert.equal(waiting.dirty,true);
+    assert.equal(waiting.doc.revision,2);
+    assert.notEqual(a.filePath,b.filePath);
+    assert.equal(written.confirmCount,0);
+    assert.equal(waiting.confirmCount,1);
+  });
+}
 
 test('native confirmation stays available when a renderer cannot confirm', async t => {
   const { app, dialog, first, exits } = await boot(t);

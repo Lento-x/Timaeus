@@ -245,6 +245,12 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       return result;
     });
   }
+  function notifySaved(file) {
+    // A stopped note index or an unavailable profile does not undo a
+    // verified write. Keep the receipt independent of these observers.
+    try { onSaved?.(file); } catch (error) { console.warn('Index update failed',error.code); }
+    try { addRecent(file); } catch (error) { console.warn('Recent update failed',error.code); }
+  }
   saveHandle('doc:save', async (a, request, entry) => {
     if (a.force && !Object.hasOwn(a,'expectedVersion')) return invalid;
     const document = { format: a.format, convertedCopy: a.convertedCopy, sourcePath: a.sourcePath,
@@ -258,8 +264,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const r = await writeDestination(a.path, a.text, a.force ? null : a.expectedMtime, document);
     if (r.error) return r;
     if (a.force) request.approve(a.path);
-    onSaved?.(a.path);
-    addRecent(a.path);
+    notifySaved(a.path);
     const receipt = versioned || a.format || a.convertedCopy ? r : { bytes: r.bytes, mtime: r.mtime };
     return { ok: true, path: a.path, ...receipt };
   });
@@ -288,8 +293,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const w = await writeDestination(target, a.text, sameTarget ? a.expectedMtime : null, document);
     if (!w.error) {
       request.approve(target);
-      onSaved?.(target);
-      addRecent(target);
+      notifySaved(target);
     } else if (w.code === 'external-modified' && !w.recoveryPath && !request.mayWrite(target)) {
       // Cancelling a copy must not turn its picker into an ordinary save grant.
       request.approve(target,'retry');

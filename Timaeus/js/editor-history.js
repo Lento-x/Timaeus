@@ -140,6 +140,10 @@
     return {idx,entries:[first],pos:0,lastAt:0,lastKind:null};
   }
 
+  Editor.prototype.endTypingGroup = function () {
+    if (this._draftHistory) this._draftHistory.lastKind = null;
+  };
+
   Editor.prototype.startRichHistory = function (idx,view) {
     const first = this.captureRichSnapshot(view);
     // A cursor movement without a DOM change needs only logical points.

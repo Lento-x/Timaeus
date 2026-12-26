@@ -231,6 +231,9 @@
       this.app.scheduleAutoSave();
       this.schedule();
     }
+    endTypingGroup() {
+      if (this.pending && !this.composing) this.cm.changeGeneration(true);
+    }
     record(changes,depth,before,after) {
       // Use CodeMirror's grouping except for inserted line breaks. Enter
       // stands alone, typing over a multiline selection still forms a word.

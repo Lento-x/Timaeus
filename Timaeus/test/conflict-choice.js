@@ -145,6 +145,79 @@ module.exports = async function({run,rec,sendKey,sendChars,win,dir,wait,shot}) {
     rec('explicitly confirming this copy changes the window path and preserves the source',
       approved.path===file&&!approved.paused&&!approved.dirty&&bytes(copy,changed)&&bytes(file,changed),approved);
 
+    // The picker first observes C. Compare must bind its approval to the
+    // actual version read for display (D), even if C returns in the meantime.
+    const compareFile=path.join(root,'同名校对.md');
+    const middle='一叶轻舟过江南。\r\n\r\n'.repeat(3600);
+    const left='轻舟  \r\n\r\n'+middle+'## 末章\r\n\r\n春水还在。<img id="fake-picture">';
+    const right='轻舟 \r\n\r\n'+middle+'## 末章\r\n\r\n船已离岸。<script>未执行</script>';
+    fs.writeFileSync(compareFile,'纸本初稿。');
+    await call(async (file,raw)=>{
+      const a=__app;
+      await a.openDoc(await PF.read(file));
+      a.applyEdit(0,raw);
+    },compareFile,left);
+    const c='早到的校对稿。';
+    fs.writeFileSync(compareFile,c);
+    const stamp=new Date(1688888888000);
+    fs.utimesSync(compareFile,stamp,stamp);
+    const beforeCompare=fs.statSync(compareFile).mtimeMs;
+    await save();
+    fs.writeFileSync(compareFile,right);
+    await select('compare');
+    const first=await shown('比较');
+    const review=await call(()=>!!document.querySelector('#modal [data-choice="review"]'));
+    rec('a first space is labelled as one difference with full texts available',
+      first.highlights.includes('␠')&&first.body.includes('首处')&&review,first);
+    if (review) {
+      fs.writeFileSync(compareFile,c);
+      fs.utimesSync(compareFile,stamp,stamp);
+      web.setZoomFactor(1);
+      win.setContentSize(1190,808);
+      await wait(180);
+      await select('review');await shown('全文');
+      const full=await call(()=>{
+        const area=document.querySelector('#modal-versions');
+        const panes=[...area.querySelectorAll('pre')];
+        const text=()=>panes.map(p=>p.textContent);
+        const start=text(),end=area.querySelector('[data-page="last"]');
+        end?.click();
+        const done=text();
+        const rects=panes.map(p=>p.getBoundingClientRect());
+        const raw=start.map((s,i)=>s+done[i]);
+        return {raw,visible:rects.every(r=>r.top>0&&r.bottom<innerHeight&&r.width>area.clientWidth*.46) &&
+          panes.every(p=>Math.abs(p.scrollHeight-p.scrollTop-p.clientHeight)<2),
+          safe:!area.querySelector('img,script,iframe')&&panes.every(p=>!p.isContentEditable&&p.tabIndex===0),
+          focus:document.activeElement.dataset.choice,choice:!!end,ends:done.map(s=>s.slice(-50))};
+      });
+      const {raw,...details}=full;
+      rec('both complete snapshots stay fixed after the disk is changed and the last chapter remains selectable',
+        raw[0]===left&&raw[1]===right&&full.focus==='cancel'&&full.safe&&full.visible&&full.choice,details);
+      await wait(185);
+      await shot('conflict-full');
+      web.setZoomFactor(2);
+      win.setContentSize(720,540);
+      await wait(200);
+      const narrow=await call(()=>{
+        const area=document.querySelector('#modal-versions');
+        const [a,b]=[...area.querySelectorAll('pre')].map(p=>p.getBoundingClientRect());
+        const btn=document.querySelector('#modal [data-choice=cancel]').getBoundingClientRect();
+        return {stacked:a.bottom<=b.top,overflow:area.scrollWidth-area.clientWidth,
+          visible:btn.top>=0&&btn.right<=innerWidth&&btn.bottom<=innerHeight};
+      });
+      rec('at 200 percent the two sources stack, with a reachable way back',
+        narrow.stacked&&narrow.overflow<=1&&narrow.visible,narrow);
+      await sendKey('Escape');await shown('其他程序');
+      await select('overwrite');
+      const changedAgain=await shown('再次修改');
+      rec('a version which returned after comparison still requires its own decision',
+        changedAgain.default==='cancel'&&bytes(compareFile,c)&&fs.statSync(compareFile).mtimeMs===beforeCompare&&
+        await call(()=>!document.querySelector('#modal-versions pre')),changedAgain);
+    }
+    await sendKey('Escape');
+    if (!review) {await shown('其他程序');await sendKey('Escape');}
+    await done();
+
     // Check the same preview without attempting to save these examples.
     web.setZoomFactor(2);
     win.setContentSize(740,508);

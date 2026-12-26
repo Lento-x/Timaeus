@@ -139,6 +139,86 @@ module.exports = async function ({run,rec,sendKey,sendChars,dir}) {
     oldDisk && later.dirty && later.raw === text.replace('轻舟','轻甲乙舟') &&
     matches(pending,text.replace('轻舟','轻甲乙中舟')),{oldDisk,later});
 
+  // Hold a real, already-verified Save As receipt across another edit.
+  // No synthetic document mutations: type in the same focused control.
+  const {dialog} = require('electron'), picker = dialog.showSaveDialog;
+  try {
+    for (const [name,body] of [
+      ['正文','轻舟靠岸。'], ['表格','| 岸 | 船 |\r\n|---|---|\r\n| 北 | 轻舟 |'],
+      ['围栏','~~~js\r\n轻舟\r\n~~~'],['公式','$$\r\n轻舟+x\r\n$$'],['源码','轻舟靠岸。']
+    ]) {
+      const raw=body+tail, from=await start('暂缓'+name,raw), to=path.join(folder,name+'副本.md');
+      dialog.showSaveDialog=async()=>({filePath:to,canceled:false});
+      if(name==='源码') await key('/');
+      await sendChars('春');
+      const A=raw.replace('轻舟','轻春舟'), B=raw.replace('轻舟','轻春中舟');
+      await call(async()=>{
+        const actual=PF.saveAs;
+        let ready;
+        const sent=new Promise(resolve=>{ready=resolve});
+        PF.saveAs=async(...args)=>{
+          PF.saveAs=actual;
+          const result=await actual(...args);
+          return new Promise(resolve=>{
+            window.deliverReceipt=()=>resolve(result);
+            ready();
+          });
+        };
+        window.writingA=__app.saveAs();
+        await Promise.race([sent,window.writingA.then(()=>{throw Error('save was not sent')})]);
+      });
+      await sendChars('中');
+      const ok=await call(async()=>{deliverReceipt();return writingA;});
+      const second=await read(), verified=matches(to,A);
+      const pathAfter=await call(()=>__app.filePath);
+      await sendChars('文');
+      const continued=await read();
+      await key('Z');
+      const restored=await read();
+      await save();
+      const done=await read();
+      rec(name+' keeps B when A is acknowledged, then handles 文, undo and the next save',
+        ok&&verified&&second.dirty&&second.raw===B&&pathAfter===to&&continued.raw===B.replace('中舟','中文舟')&&
+        restored.raw===B&&done.raw===B&&!done.dirty&&matches(to,B)&&matches(from,raw),
+        {ok,verified,second,continued,restored,done});
+    }
+    const automatic=await start('静默写入',text);
+    await sendChars('春');
+    await call(()=>{
+      const save=PF.save;
+      PF.save=(...args)=>{
+        PF.save=save;
+        return new Promise(resolve=>{window.finishSilent=()=>resolve(save(...args));});
+      };
+      window.silentSave=__app.save({silent:true});
+    });
+    await sendChars('中');
+    await call(()=>{finishSilent();return silentSave;});
+    await sendChars('文');
+    await key('Z');
+    const silent=await read(), A=text.replace('轻舟','轻春舟');
+    rec('a silent receipt does not break an uninterrupted word into two undo steps',
+      silent.raw===A && matches(automatic,A) && !silent.dirty,silent);
+
+    const to=path.join(folder,'另存后','图片刷新.md');
+    fs.mkdirSync(path.dirname(to));
+    dialog.showSaveDialog=async()=>({filePath:to,canceled:false});
+    const refresh=await call(async()=>{
+      const urls=MF.inline.refreshUrls, a=__app;
+      let faults=0;
+      MF.inline.refreshUrls=()=>{faults++;throw Error('injected image refresh failure')};
+      try {
+        const ok=await a.saveAs();
+        return {faults,ok,path:a.filePath,dirty:a.dirty,version:!!a.fileVersion,warning:a.dom.toast.textContent};
+      } finally {MF.inline.refreshUrls=urls;}
+    });
+    await sendChars('江');
+    await save();
+    rec('an image refresh observer cannot revoke the disk receipt, title or next write',
+      refresh.ok&&refresh.faults===1&&refresh.version&&!refresh.dirty&&refresh.path===to&&
+      refresh.warning.includes('图片')&&matches(automatic,A)&&matches(to,A.replace('春','春江')),refresh);
+  } finally {dialog.showSaveDialog=picker;}
+
   for (const action of ['cancel','error','export','toolbar']) {
     const output = await start(action,text);
     await sendChars('江');

@@ -2,9 +2,18 @@
 (function (global) {
   'use strict';
 
+  function hasPendingEdit(app) {
+    const e = app.editor;
+    return !!app.sourcePane?.pending || !!(e?.hasUncommittedChanges ? e.hasUncommittedChanges() : e?.changed);
+  }
+
   function hasDraft(app) {
-    var editor = app.editor;
-    return !!app.sourcePane?.pending || !!app.sourcePane?.composing || !!(editor && (editor.composing || (editor.hasUncommittedChanges ? editor.hasUncommittedChanges() : editor.changed)));
+    return !!app.sourcePane?.composing || !!app.editor?.composing || hasPendingEdit(app);
+  }
+
+  // An IME candidate is not saved text, but must block a change of owner.
+  function needsDecision(app) {
+    return !!app.dirty || hasDraft(app);
   }
 
   // Saving may legitimately change a path without changing the source.
@@ -34,5 +43,5 @@
       (saved ? !app.dirty : sameTarget(app, version) && app.dirty === version.dirty);
   }
 
-  global.MF.DocumentSession = Object.freeze({ hasDraft, sameTarget, sourceVersion, isSourceCurrent, closeVersion, canClose });
+  global.MF.DocumentSession = Object.freeze({ hasPendingEdit, hasDraft, needsDecision, sameTarget, sourceVersion, isSourceCurrent, closeVersion, canClose });
 })(typeof window !== 'undefined' ? window : globalThis);
