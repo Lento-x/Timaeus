@@ -467,6 +467,7 @@
     if (this.folderData.partial) h.push('<div class="ol-empty">部分目录或文件读取失败</div>');
     if (this.folderData.truncated) h.push('<div class="ol-empty">已达到扫描深度或文件数量上限</div>');
     d.filesList.innerHTML = h.join('');
+    this.notes?.actions?.refresh();
   };
 
   App.prototype.buildOutline = function (out = MF.outline.headings(this.doc)) {

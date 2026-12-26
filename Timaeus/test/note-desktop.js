@@ -256,6 +256,7 @@ async function test() {
       [['don',link],['核对另一篇','../../10_概念/原典 摘录.md']]);
     assert.equal(await legacy.run('await a.setMode("source");return a.sourcePane.snapshot()'),written);
     assert.equal(await legacy.run('await a.setMode("live");return a.serialize()'),written);
+    legacy.win.destroy();
     console.log('PASS unmodified v4.0.1 renderer opens saved Markdown, both links, source/live and CRLF');
   } else console.log('SKIP unmodified v4.0.1 renderer unavailable');
   const pandoc = require('node:child_process').spawnSync('pandoc',['-f','commonmark','-t','json',compatible],{windowsHide:true,encoding:'utf8'});
@@ -267,6 +268,59 @@ async function test() {
     assert.ok(fs.existsSync(path.resolve(path.dirname(compatible),refs[0][0].split('#')[0])));
     console.log('PASS Pandoc CommonMark reads both destinations, fragment and original title');
   }
+  await run('await a.setMode("source");await a.loadFolderForPath('+encode(root)+');a.showSidebarTab("files")');
+  await until('$("files-list").querySelectorAll(".file-item[draggable]").length>=5');
+  const drag = await run('const cm=a.sourcePane.cm,rect=cm.cursorCoords({line:0,ch:2},"window");'+
+    'const target=document.elementFromPoint(rect.left+1,(rect.top+rect.bottom)/2);'+
+    'const dataTransfer=new DataTransfer(), event=type=>new DragEvent(type,{dataTransfer,clientX:rect.left+1,clientY:(rect.top+rect.bottom)/2,bubbles:true,cancelable:true});'+
+    'const item=[...document.querySelectorAll(".file-row")].find(r=>r.dataset.path==='+encode(file(other))+');'+
+    'item.querySelector(".file-item").dispatchEvent(event("dragstart"));target.dispatchEvent(event("dragover"));'+
+    'const guide=!!document.querySelector(".note-drop-guide");target.dispatchEvent(event("drop"));return [guide,a.notes.draft()]');
+  assert.deepEqual(drag,[true,written.replace('这里','这里[赠予](../../30_译名/赠予.md)')]);
+  await run('await a.undo()');
+  assert.equal(await run('return a.notes.draft()'),written);
+  await run('const cm=a.sourcePane.cm,r=cm.cursorCoords({line:0,ch:7},"window");'+
+    'document.elementFromPoint(r.left+1,(r.top+r.bottom)/2).dispatchEvent(new MouseEvent("mousedown",{ctrlKey:true,clientX:r.left+1,clientY:(r.top+r.bottom)/2,bubbles:true,cancelable:true}))');
+  await until('a.filePath==='+encode(file(concept))+' && a.sourcePane.cm.getCursor().line==='+line);
+  await run('a.showSidebarTab("outline");a.editor.copyText=async t=>{window.__section=t;return true}');
+  await until('document.querySelectorAll(".ol-item").length===5');
+  await run('[...document.querySelectorAll(".ol-item")].at(-1).dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}));document.querySelector("[data-choice=copy]").click()');
+  await until('window.__section');
+  assert.equal(await run('return window.__section'),'[核心论点](#核心论点-1)');
+  console.log('PASS internal drag, precise source Ctrl-click and chapter copy payload (clipboard stub)');
+  const mixed = file('20_写作/论文/旧稿.md');
+  const wikiText = '核对 [[10_概念/赠予#辨析|don]] 与 [[赠予]]。\n\n用词赠予只在这里出现。';
+  fs.writeFileSync(mixed,wikiText,{flag:'wx'});
+  await until('a.notes.state.total===7');
+  await run('await a.setMode("live");await a.openPath('+encode(mixed)+');a.showSidebarTab("relations")');
+  await until('!!$("note-relations").querySelector("[data-kind=issues]")');
+  await run('$("note-relations").querySelector("[data-kind=issues]").open=true');
+  assert.ok(await run('return $("note-relations").innerText.includes("有多个同名目标")'));
+  assert.equal(await run('return document.querySelectorAll(".mf-wiki").length'),2);
+  await run('a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"改");');
+  assert.equal(await run('return a.notes.draft()'),'改'+wikiText);
+  await run('await a.undo();a.editor.enter(0);a.editor.selectText(a.editor.activeView(),"don");a.fmt("link")');
+  await until('!!document.querySelector("[data-choice=convert]")','explicit wiki conversion available');
+  await run('document.querySelector("[data-choice=convert]").click()');
+  await until('$("modal-title").textContent.includes("转为标准链接")');
+  await run('document.querySelector("[data-choice=convert]").click()');
+  const canonical = wikiText.replace('[[10_概念/赠予#辨析|don]]','[don](../../10_概念/赠予.md#辨析)');
+  assert.equal(await run('return a.notes.draft()'),canonical);
+  await run('await a.undo()');
+  assert.equal(await run('return a.notes.draft()'),wikiText);
+  await run('a.toggleSettings();$("settings-tab-association").click();$("note-leave").click()');
+  await until('a.notes.state.phase==="single" && $("tab-btn-relations").hidden');
+  await run('a.closeSettings();a.editor.enter(0);a.editor.selectText(a.editor.activeView(),"核对");a.fmt("link")');
+  await run(pickLocal);
+  await until('$("note-options")?.innerText.includes("选择本地文件")');
+  chosen = file(excerpt);
+  await run('$("note-options").querySelector(".note-option").click()');
+  await until('$("note-options")?.innerText.includes("整篇笔记")');
+  await run('$("note-options").querySelector(".note-option").click()');
+  await wait(100);
+  assert.equal(await run('return a.notes.draft()'),wikiText.replace('核对','[核对](../../10_概念/原典%20摘录.md)'));
+  assert.equal(fs.readFileSync(mixed,'utf8'),wikiText);
+  console.log('PASS old Wiki text preserved through neighbour edit, ambiguity, confirmed conversion, undo and no-library picker');
   for (const w of manager.getWindows()) verifyWindow(w);
   assert.deepEqual(failures,[]);
   console.log('PASS all windows remained hidden on left external screen',out);

@@ -87,3 +87,7 @@ body.note-enabled.mf-mod-key .mf-wiki{cursor:pointer}
 .note-suggest .note-options{margin:0;max-height:min(230px,32vh)}
 .note-option-hint{padding:7px 9px 1px;margin-top:4px;font:11.5px/1.6 var(--system-font);color:var(--ui-muted);
   border-top:var(--ui-border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note-drop-guide{position:fixed;z-index:850;border-left:2px solid var(--accent);pointer-events:none}
+.note-drop-guide span{position:absolute;white-space:nowrap;bottom:calc(100% + 4px);left:-8px;
+  color:var(--ui-accent);background:var(--bg);border:var(--ui-border);border-radius:6px;
+  box-shadow:var(--shadow);padding:4px 8px;font:12px/1.5 var(--system-font)}
