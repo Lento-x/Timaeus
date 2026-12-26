@@ -162,6 +162,7 @@
       this.hideFloatingBar();
       this.hideReadingTip?.();
       this.closePanel(this.dom.noteReader);
+      this.closePanel(this.dom.linkReader);
       this.editor.clearDocSelection(false);
       // The editor and finder keep references to this model instance.
       this.flushScrollPosition();

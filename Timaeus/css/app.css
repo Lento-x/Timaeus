@@ -1375,7 +1375,7 @@ body:not(.source-mode) #st-position,body.source-mode #statusbar #st-scroll{displ
 body.dragging-file::after{content:"释放以打开 Markdown 文档或插入图片";position:fixed;inset:12px;z-index:900;display:flex;align-items:center;justify-content:center;border:2px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--accent);font-size:18px;font-weight:650;pointer-events:none;backdrop-filter:blur(3px)}
 
 /* ---------- subtle scrollbars ---------- */
-:is(#scroller,#welcome,#outline-list,.files-list,.mf-pre,.mf-table-wrap,.settings-tabs,.settings-body,.help-body,.note-page,.note-scroll,.note-options,#recent-list,.dropdown,.ctx-menu,#stats-popover,
+:is(#scroller,#welcome,#outline-list,.files-list,.mf-pre,.mf-table-wrap,.settings-tabs,.settings-body,.help-body,.note-page,.note-scroll,.note-options,.linked-scroll,.linked-location,#recent-list,.dropdown,.ctx-menu,#stats-popover,
     #source-pane .CodeMirror-vscrollbar,#source-pane .CodeMirror-hscrollbar){
   &::-webkit-scrollbar{width:9px;height:9px}
   &::-webkit-scrollbar-thumb{

@@ -1,0 +1,111 @@
+/* Only the movable reading surface knows that a note library exists. */
+#scroller.with-note-margin #write{
+  right:var(--note-shift);
+  max-width:calc(min(var(--line-width),100% - 2 * var(--note-margin)) + 2 * var(--page-gutter))
+}
+#scroller:is(.with-note-margin,.after-note-margin) #write>.mf-block{padding-bottom:var(--note-after,0)}
+.note-margins{
+  position:absolute;top:0;left:0;right:0;height:0;z-index:6;
+  pointer-events:none;user-select:none;cursor:default;
+  --spine:1.31em;--inner-gap:.46em;--edge:.56em;
+  --margin-ink:color-mix(in srgb,var(--fg) 43%,var(--ui-accent));
+  font:400 clamp(13px,calc(var(--font-size) * .844),18px)/1.51 var(--prose-font);
+  color:var(--margin-ink);line-break:strict;letter-spacing:normal
+}
+.note-margins.slim{
+  --spine:1.25em;--inner-gap:.36em;--edge:.44em;
+  font-size:clamp(12.5px,calc(var(--font-size) * .8),16px)
+}
+.margin-item{
+  display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;align-items:start;
+  row-gap:.19em;position:absolute;width:var(--rail-width);left:var(--rail-left);min-width:0
+}
+.margin-item[hidden],.margin-origin[hidden],.margin-path:empty{display:none}
+.margin-origin,.margin-entry{
+  display:grid;grid-template-columns:var(--spine) minmax(0,1fr);column-gap:var(--inner-gap);
+  align-items:start;max-width:100%;min-width:0;padding-inline:var(--edge);pointer-events:auto;
+  text-align:left;text-indent:0;overflow-wrap:anywhere;white-space:normal;line-break:strict
+}
+.margin-origin{color:color-mix(in srgb,var(--fg) 65%,var(--bg));font:inherit;cursor:default}
+.margin-original{font-size:max(12px,.94em);line-height:1.46;text-wrap:balance;min-width:0}
+.margin-quote,.margin-book,.margin-sign{
+  grid-column:1;display:grid;place-items:center;align-self:start;width:100%;
+  color:color-mix(in srgb,var(--ui-accent) 82%,var(--muted))
+}
+.margin-quote{height:1.38em;color:color-mix(in srgb,var(--ui-accent) 54%,var(--bg))}
+.margin-quote svg{width:.98em;height:.81em}
+.margin-book{height:1.51em;position:relative;top:.06em}
+.margin-book svg{display:block;width:100%;grid-area:1 / 1}
+.margin-entry{
+  --tint:5.6%;width:fit-content;margin:0;padding-block:calc(.33em + 1px) calc(.33em + 2px);
+  color:inherit;font:inherit;row-gap:3px;border-radius:7px;border:0;cursor:pointer;
+  background-color:color-mix(in srgb,var(--accent) var(--tint),var(--bg))
+}
+.margin-entry:enabled:is(:hover,:focus-visible){--tint:8.5%}
+.margin-entry:enabled[aria-expanded=true]{--tint:11%}
+.margin-entry:disabled{cursor:default;--tint:3%;color:var(--ui-muted)}
+.margin-entry:disabled .margin-book,.margin-entry:disabled .margin-section{color:inherit}
+.margin-title,.margin-section{grid-column:2;min-width:0;text-wrap:balance}
+.margin-title{font-weight:500}
+.margin-word{display:inline-block;max-width:100%;vertical-align:baseline;overflow-wrap:anywhere}
+.margin-section{line-height:1.48;color:color-mix(in srgb,var(--margin-ink) 74%,var(--fg))}
+.margin-sign{height:1.41em;font:400 1.05em/1 Georgia,"Times New Roman",serif}
+.margin-path{
+  grid-column:2;display:flex;align-items:baseline;flex-wrap:wrap;min-width:0;max-width:100%;
+  font:400 max(12px,.906em)/1.48 var(--prose-font);color:var(--ui-muted);
+  overflow-wrap:anywhere;line-break:strict
+}
+.margin-dir{flex-basis:100%;min-width:0}
+.margin-step{min-width:0;max-width:100%;display:inline-flex;align-items:baseline}
+.margin-step>span{min-width:0}
+.margin-next{flex:none;padding:0 .4em;color:color-mix(in srgb,var(--ui-accent) 66%,var(--bg))}
+::highlight(note-pair){background-color:color-mix(in srgb,var(--accent) 14%,transparent)}
+.note-enabled:not(.mf-mod-key) #scroller:is(.with-note-margin,.after-note-margin) .mf-view a.mf-link:not(.mf-refdef-url){cursor:text}
+#link-reader{
+  display:block;background:none;backdrop-filter:none;animation:none;padding:0;
+  font:400 var(--font-size)/var(--line-height) var(--prose-font)
+}
+.linked-page{
+  display:flex;flex-direction:column;position:absolute;border-radius:9px;overflow:hidden;min-height:0;
+  background:var(--bg);border:1px solid color-mix(in srgb,var(--accent) 14%,var(--border));
+  box-shadow:0 14px 42px rgba(15,23,42,.12),0 2px 7px rgba(15,23,42,.08)
+}
+.linked-page>header{
+  display:flex;align-items:center;gap:9px;flex:none;min-width:0;max-height:min(27vh,180px);padding:8px 13px 8px 21px;
+  background:color-mix(in srgb,var(--accent) 4.8%,var(--bg));border-bottom:1px solid var(--border);
+  font:400 13px/1.45 var(--ui-font);color:var(--ui-muted)
+}
+.linked-page .margin-book{width:18px;height:22px;flex:none;align-self:flex-start;top:3px}
+.linked-location{flex:1;min-width:0;max-height:calc(min(27vh,180px) - 17px);overflow:auto;overscroll-behavior:contain}
+#linked-title{display:block;font-weight:600;font-size:14.5px;color:var(--fg);text-wrap:balance;overflow-wrap:anywhere;line-break:strict}
+.linked-location .margin-path{margin-top:2px}
+.linked-page>header button{
+  cursor:pointer;flex:none;padding:6px;border-radius:5px;white-space:nowrap;color:inherit;
+  border:0;background:transparent;font-size:12.5px
+}
+.linked-page>header button:enabled:hover{color:var(--ui-accent);background:var(--ui-selected)}
+.linked-page .linked-open{margin-left:auto}
+.linked-page>header button:disabled{opacity:.55;cursor:default}
+.linked-page>header .linked-close{position:relative}
+.linked-close:before{
+  content:"";position:absolute;left:-5px;top:7px;bottom:7px;border-left:1px solid var(--border)
+}
+.linked-notice{padding:6px 21px 0;color:var(--ui-muted);font:400 12px/1.45 var(--ui-font)}
+.linked-scroll{
+  overflow:auto;overflow-anchor:none;overscroll-behavior:contain;position:relative;
+  border-block:18px solid var(--bg);padding:0 clamp(17px,2.7vw,32px);outline:none;cursor:text;user-select:text;min-height:0;
+  overflow-wrap:anywhere;line-break:strict;color:var(--fg)
+}
+.linked-scroll .note-text{letter-spacing:var(--letter-spacing);box-sizing:content-box}
+.linked-scroll .note-text :is(h1,h2,h3,h4,h5,h6){font-size:1.16em;line-height:1.5;font-weight:650;font-family:var(--heading-font)}
+.linked-scroll .note-text h1{font-size:1.44em}
+.linked-scroll .note-text h2{font-size:1.3em}
+.linked-scroll .note-text :is(h1,h2,h3,h4,h5,h6)+p{margin-top:0}
+.linked-scroll .note-text blockquote{border-left-width:3px;margin-inline:.4em}
+@media(max-width:580px){
+  .linked-page>header{padding:8px 6px 8px 12px;gap:6px}
+  .linked-page .margin-book{width:16px}
+  #linked-title{font-size:13.5px}
+  .linked-page .linked-open{padding-inline:3px;font-size:12px}
+}
+@media print{.note-margins,#link-reader{display:none!important}}

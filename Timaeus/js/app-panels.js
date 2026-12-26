@@ -81,7 +81,7 @@
 
   App.prototype.bindPanels = function () {
     const {settings,helpModal,helpFilter,helpBody,outline} = this.dom;
-    for (const layer of [settings,helpModal,this.dom.noteReader]) bindLayer(this,layer);
+    for (const layer of [settings,helpModal,this.dom.noteReader,this.dom.linkReader]) bindLayer(this,layer);
     tabKeys(outline.querySelector('[role=tablist]'));
     const list = settings.querySelector('[role=tablist]');
     const horizontal = global.matchMedia('(max-width:640px)');
@@ -113,7 +113,7 @@
   App.prototype.openPanel = function (layer,focus,dispose) {
     if (!layer || this._modalResolve) return false;
     this.closeMenus(true);
-    if (layer !== this.dom.noteReader && this.finder?.isOpen()) this.closeFind();
+    if (!layer.matches('.reading-layer') && this.finder?.isOpen()) this.closeFind();
     const previous = this._panel?.previous || this.modalFocus();
     if (this._panel) dismiss(this._panel);
     this._panel = {layer,previous,focus,dispose};

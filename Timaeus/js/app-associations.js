@@ -91,6 +91,7 @@
         if (app.notes===this) names.oninput();
       };
       this.navigation = MF.noteNavigation?.(this);
+      this.margins = MF.noteMargins?.(this);
       this.picker = MF.notePicker?.(this);
       this.actions = MF.noteActions?.(this);
     }
@@ -153,6 +154,7 @@
         $('note-apply').disabled = true;
       }
       this.state = state;
+      this.margins?.sync();
       if (changedLibrary) this.actions?.refresh();
       const {root,phase} = state;
       this.tab.hidden = !this.active;
@@ -186,10 +188,12 @@
     opened() {
       this.picker?.cancel();
       this.navigation?.opened();
+      this.margins?.sync();
       if (!this.pin) { this.section = ''; this.pages = {}; }
       if (this.visible) this.refresh();
     }
     changed(delay=290) {
+      this.margins?.sync();
       if (!this.visible) return;
       clearTimeout(this.timer);
       this.timer = setTimeout(()=>this.refresh(),delay);

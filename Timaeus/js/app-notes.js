@@ -78,17 +78,26 @@
     }
   }
 
-  function typesetNote(app,note,page,body) {
-    const opts = readingOptions(app);
-    const {li,blocks,length} = contents(note,opts);
+  function typeset({li,blocks,length},opts,page,body,start=0) {
     if (!blocks.length) { body.textContent = empty; return; }
     // Normal notes are a single selectable document. Book-length notes
     // use the same measured, scroll-anchored window as the main text.
     if (blocks.length<=128 && length<=8192) {
       const out = document.createDocumentFragment();
-      for (const child of blocks) out.append(typography(li,child,opts));
+      let anchor;
+      for (const [i,child] of blocks.entries()) {
+        const part = typography(li,child,opts);
+        if (i===start) anchor = part.firstElementChild;
+        out.append(part);
+      }
       body.replaceChildren(out);
       if (!body.textContent.trim()) body.textContent = empty;
+      if (anchor && start) {
+        const top = anchor.getBoundingClientRect().top-body.getBoundingClientRect().top;
+        const extra = top+page.clientHeight-page.scrollHeight;
+        if (extra>0) body.style.paddingBottom = (parseFloat(getComputedStyle(body).paddingBottom)+extra+1)+'px';
+        page.scrollTop = top;
+      }
       return MF.watchReadingPosition(page,body);
     }
     body.classList.add('note-book');
@@ -109,6 +118,13 @@
     };
     try {
       view.setDocument(li,blocks,true);
+      if (start) {
+        view.scrollToIndex(start,'start');
+        const extra = view.topOf(start)+page.clientHeight-page.scrollHeight;
+        if (extra>0) body.style.paddingBottom = (parseFloat(getComputedStyle(body).paddingBottom)+extra+1)+'px';
+        view.setScrollTop(view.topOf(start));
+        view.render(true,true);
+      }
       page.addEventListener('keydown',edge);
       return () => {
         page.removeEventListener('keydown',edge);
@@ -119,6 +135,29 @@
       throw error;
     }
   }
+
+  // Read another manuscript with its own syntax facts. Neither definition
+  // lookup nor relative resources can inherit the document being edited.
+  MF.readLinkedNote = async (app,text,chapter,page,body,current) => {
+    const opts = {...readingOptions(app),baseUrl:'',imageBases:null,refs:null};
+    const result = text.length>128*1024 ?
+      await MF.lexChunked(text,null,4096,()=>!current(),opts) : MF.lex(text,opts);
+    if (!current() || !result) return;
+    const {li,blocks:source} = result;
+    opts.refs = MF.collectRefDefs(li,source);
+    const blocks = [];
+    let start = -1;
+    for (const block of source) {
+      if (block.type==='blank' || block.type==='refdef') continue;
+      if (block.type==='heading' && block.start===chapter?.line) start = blocks.length;
+      if (MF.blockCharLen(li,block)>65536) {
+        for (const part of textRuns(MF.blockText(li,block))) blocks.push(part);
+      } else blocks.push(block);
+    }
+    if (chapter && start<0) throw new Error('Missing preview heading');
+    if (!blocks.length) { body.textContent = '这篇笔记还没有正文。'; return; }
+    return typeset({li,blocks,length:text.length},opts,page,body,Math.max(0,start));
+  };
 
   App.prototype.bindNoteReader = function () {
     const layer = this.dom.noteReader, slip = layer.querySelector('.note-slip');
@@ -133,11 +172,13 @@
     });
     // Never let a document shortcut (including cut/paste over an existing
     // reverse selection) reach the writing surface behind the reader.
-    for (const name of ['keydown','keypress','copy','cut','paste','drop']) {
-      layer.addEventListener(name,e => {
-        e.stopPropagation();
-        if (name === 'cut' || name === 'paste' || name === 'drop') e.preventDefault();
-      });
+    for (const dialog of [layer,this.dom.linkReader]) {
+      for (const name of ['keydown','keypress','copy','cut','paste','drop']) {
+        dialog.addEventListener(name,e => {
+          e.stopPropagation();
+          if (name === 'cut' || name === 'paste' || name === 'drop') e.preventDefault();
+        });
+      }
     }
   };
 
@@ -167,7 +208,10 @@
     try {
       const note = await this.locateNote(id,current);
       if (!current()) return;
-      if (note) release = typesetNote(this,note,page,body);
+      if (note) {
+        const opts = readingOptions(this);
+        release = typeset(contents(note,opts),opts,page,body);
+      }
       else body.textContent = missing;
     } catch (error) {
       if (current()) body.textContent = '暂时无法显示这条脚注。请按 Ctrl 单击查看原文。';

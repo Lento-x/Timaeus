@@ -151,7 +151,9 @@
     this.hideFloatingBar();
     this.hideReadingTip?.();
     this.closePanel(this.dom.noteReader);
+    this.closePanel(this.dom.linkReader);
     this.mode = m;
+    this.notes?.margins?.sync();
     document.body.classList.toggle('source-mode', source);
     this.dom.stMode.textContent = source ? '源码' : '实时';
     if (source) {

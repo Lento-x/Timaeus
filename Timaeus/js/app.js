@@ -105,6 +105,7 @@
     d.ctxTableSection = byId('ctx-table-section'); d.ctxBlockSection = byId('ctx-block-section');
     d.ctxListSection = byId('ctx-list-section'); d.ctxListDim = byId('ctx-list-dim');
     d.noteReader = byId('note-reader');
+    d.linkReader = byId('link-reader');
     d.helpModal = byId('help-modal'); d.helpFilter = byId('help-filter'); d.helpBody = byId('help-body');
     d.stFile = byId('st-file'); d.stPath = byId('st-path'); d.stMode = byId('st-mode');
     d.stPosition = byId('st-position'); d.stWords = byId('st-words');
@@ -134,6 +135,7 @@
       onRange: function () { if (self.mode !== 'source') self.updateScrollStatus(); },
       hasDocSelection: function () { return self.editor && self.editor.hasDocSelection(); },
       onRender: function (first, last) {
+        self.notes?.margins?.rendered();
         if (self.finder && self.finder.isOpen()) self.finder.paintHighlights();
         if (self.editor) {
           self.editor.syncSelectionAfterRender(first, last);
@@ -659,7 +661,7 @@
     this._unsubs = this._unsubs || [];
     var unsubMenu = PF.onMenu(function (a) {
       if (!a || !a.action) return;
-      if (self._panel?.layer === self.dom.noteReader && a.action !== 'closeWindow') return;
+      if (self._panel?.layer.matches('.reading-layer') && a.action !== 'closeWindow') return;
       if (self.openMenu === 'window-menu') self.closeMenus(true);
       self.dispatch(a.action, a.inNewWindow ? { inCurrentWindow: true } : undefined);
     });
