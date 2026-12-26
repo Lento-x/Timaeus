@@ -936,8 +936,9 @@
   }
 
   /**
-   * The callback receives (raw, block, idx) and returns { text, count } for a
-   * replacement. It must not mutate the document. All replacements undo together.
+   * The callback receives (raw, block, idx) and returns { text, count } or
+   * an iterator yielding fractions of one block before returning that result.
+   * It must not mutate the document. All replacements undo together.
    */
   DocumentModel.prototype.applyBatchReplace = function (replaceBlock, opts) {
     return MF.work.finish(this.batchReplaceSteps(replaceBlock,opts));
@@ -950,34 +951,37 @@
     const epoch = this.partitionEpoch, current = checkVersion(this);
     var plans = [], total = 0, shift = 0, lineShift = 0, structural = 0;
     let sameLines = true;
-    // Search and replace must skip the same blocks. Scan a page without
-    // suspending in the middle of a callback or reparsing its neighbours.
-    const scan = (start,end) => {
-      for (let i = start; i < end; i++) {
-        const raw = this.searchTextAt(i);
-        if (raw == null) continue;
-        const b = this.blocks[i], res = replaceBlock(raw,b,i+shift);
-        if (!res?.count || typeof res.text !== 'string' || res.text === raw) continue;
-        const base = this.sourceLines.prefix(i) + lineShift;
-        const plain = this._plainReplacement(i,1,res.text,base);
-        const local = plain || (res.text ? MF.relex(res.text,base,false,this.syntax) : [MF.createEmptyParagraph(base)]);
-        local[0].id = b.id;
-        plans.push({idx:i,blocks:local,needsContext:!plain,line:base});
-        if (!plain) structural++;
-        total += res.count;
-        shift += local.length - 1;
-        lineShift -= this.sourceLines.get(i);
-        for (const part of local) lineShift += newlineCount(this.li,part);
-        if (lineShift) sameLines = false;
-      }
-    };
     const length = this.blocks.length;
-    for (let start = 0; start < length; start += 512) {
-      if (start) {
-        yield 0.8*start/length;
+    for (let i = 0; i < length; i++) {
+      if (i && i % 512 === 0) {
+        yield 0.8*i/length;
         if (!current()) return null;
       }
-      scan(start,Math.min(length,start+512));
+      const raw = this.searchTextAt(i);
+      if (raw == null) continue;
+      const b = this.blocks[i];
+      let res = replaceBlock(raw,b,i+shift);
+      if (typeof res?.next === 'function') {
+        let step = res.next();
+        while (!step.done) {
+          yield 0.8*(i+step.value)/length;
+          if (!current()) return null;
+          step = res.next();
+        }
+        res = step.value;
+      }
+      if (!res?.count || typeof res.text !== 'string' || res.text === raw) continue;
+      const base = this.sourceLines.prefix(i) + lineShift;
+      const plain = this._plainReplacement(i,1,res.text,base);
+      const local = plain || (res.text ? MF.relex(res.text,base,false,this.syntax) : [MF.createEmptyParagraph(base)]);
+      local[0].id = b.id;
+      plans.push({idx:i,blocks:local,needsContext:!plain,line:base});
+      if (!plain) structural++;
+      total += res.count;
+      shift += local.length - 1;
+      lineShift -= this.sourceLines.get(i);
+      for (const part of local) lineShift += newlineCount(this.li,part);
+      if (lineShift) sameLines = false;
     }
     if (!plans.length || !current()) return null;
     let staged, range, op;
