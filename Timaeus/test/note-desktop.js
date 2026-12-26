@@ -343,7 +343,7 @@ async function test() {
   await run('a.closeSettings()');
   for (const [rel,text] of Object.entries(docs)) assert.equal(fs.readFileSync(file(rel),'utf8'),text);
   console.log('PASS cross-window switch without changing any file');
-  const compatible = file('20_写作/论文/兼容测试.md');
+  const compatible = file('20_写作/论文/原稿往返.md');
   const original = '这里的 don 不能直接理解为交换。\r\n\r\n[核对另一篇](<../../10_概念/原典 摘录.md> "保留说明")。\r\n';
   const link = '../../10_概念/赠予.md#核心论点-1';
   const written = original.replace('don','[don]('+link+')');

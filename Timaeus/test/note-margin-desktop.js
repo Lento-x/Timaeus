@@ -139,9 +139,96 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
   await load(rich,3);
   await shot('references');
   await original(rich);
+  const manuscript = pieces[rich];
+  const clickText = async (selector)=>{
+    await run('const n=document.querySelector('+encode(selector)+'),rect=n.getClientRects()[0];'+
+      'for(const type of ["mousedown","mouseup","click"]) n.dispatchEvent(new MouseEvent(type,{detail:1,button:0,'+
+      'buttons:type==="mousedown"?1:0,clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2,'+
+      'view:window,bubbles:true,cancelable:true}));');
+    await wait(80);
+  };
+  const markers = () => run('const v=a.editor.activeView(),link=v?.querySelector("a.mf-link");'+
+    'const g=a.editor.inlineMarkerGroupFor(link);if(!g)return "";'+
+    'return g.order.map(role=>role?g.spans[role].textContent:link.textContent.replace(/\\u200b/g,"")).join("")');
+  const raw = manuscript.slice(1,manuscript.indexOf('乙'));
+  await clickText('#write a.mf-link');
+  assert.ok(await run('return a.editor.rich && !a._panel && !!a.editor.activeView()'));
+  assert.equal(await markers(),raw,'the working page must expose all the authored punctuation, spaces and title');
+  await original(rich);
+  await shot('markers');
+  for (const before of [true,false]) {
+    await run('const e=a.editor,v=e.activeView(),p=v.querySelector("p");'+
+      'getSelection().collapse(p.lastChild,p.lastChild.length);e.updateContext();'+
+      'const s='+before+'?p.firstChild:p.querySelector("a").nextSibling;'+
+      'getSelection().collapse(s,'+before+'?s.length:0);e.updateContext()');
+    assert.equal(await markers(),raw,'adjacent caret, before='+before);
+  }
+  const select = async (role,part,reverse=false)=>{
+    await run('const e=a.editor,v=e.activeView(),g=e.inlineMarkerGroupFor(v.querySelector("a.mf-link"));'+
+      'const n=g.spans['+encode(role)+'].firstChild,i=n.data.indexOf('+encode(part)+'),j=i+'+part.length+';'+
+      'if(i<0)throw new Error(n.data);getSelection().setBaseAndExtent(n,'+(reverse?'j,n,i':'i,n,j')+');e.updateContext()');
+  };
+  await select('url','随风潜入夜',true);
+  const selection = 'const s=getSelection();return [s.toString(),s.anchorOffset>s.focusOffset,s.anchorNode.parentElement.dataset.mfRole,a.editor.editing]';
+  const selected = await run(selection);
+  assert.deepEqual(selected,['随风潜入夜',true,'url',0]);
+  await open(0);
+  await run('const n=$("link-reader").querySelector("p").firstChild;getSelection().setBaseAndExtent(n,0,n,2)');
+  await close();
+  assert.deepEqual(await run(selection),selected);
+  await original(rich);
+  await run('document.execCommand("insertText",false,"失效")');
+  const missing = manuscript.replace('随风潜入夜','失效');
+  assert.equal(await run('return a.notes.draft()'),missing);
+  await until('document.querySelector(".margin-entry:disabled")?.textContent.includes("失效")');
+  await run('await a.undo()');
+  assert.equal(await run('return a.notes.draft()'),manuscript);
+  await until('document.querySelector(".margin-entry:enabled .margin-section")?.textContent==="随风潜入夜"');
+  await run('await a.redo()');
+  assert.equal(await run('return a.notes.draft()'),missing);
+  await run('await a.undo()');
+  await select('close','保留说明');
+  await run('document.execCommand("insertText",false,"新的说明")');
+  const retitled = manuscript.replace('保留说明','新的说明');
+  assert.equal(await run('return a.notes.draft()'),retitled);
+  assert.equal(await markers(),raw.replace('保留说明','新的说明'));
+  await run('await a.setMode("source")');
+  assert.equal(await run('return a.notes.draft()'),retitled);
+  await run('await a.setMode("live");await a.undo()');
+  assert.equal(await run('return a.notes.draft()'),manuscript);
+  console.log('PASS click, both edges, full target spelling, reversed URL selection through preview, edits to URL and title, undo/redo');
+  await run('a.commitActiveEdit();const e=a.editor;const i=Number(document.querySelector("#write .mf-block-refdef").dataset.idx);'+
+    'e.enter(i);const t=document.activeElement;if(t.tagName!=="TEXTAREA")throw new Error("Expected the definition source");'+
+    'const p=t.value.indexOf("谷雨-1");t.setSelectionRange(p,p+4);document.execCommand("insertText",false,"谷雨");a.commitActiveEdit()');
+  assert.equal(await run('return a.notes.draft()'),manuscript.replace('谷雨-1','谷雨'));
+  await until('[...document.querySelectorAll(".margin-entry .margin-path")].filter(n=>n.textContent.includes("一九六三年")).length===2');
+  await run('await a.undo()');
+  assert.equal(await run('return a.notes.draft()'),manuscript);
+  await until('[...document.querySelectorAll(".margin-entry .margin-path")].filter(n=>n.textContent.includes("一九六四年")).length===2');
+  console.log('PASS shared definition edits and undo move both occurrences, never the definition itself');
   for (const [i,name] of Object.keys(copy).entries()) {
     assert.equal(fs.readFileSync(file(name),'utf8'),copy[name]);
     assert.equal(fs.statSync(file(name)).mtimeMs,times[i]);
   }
   console.log('PASS all fixture bytes and write times unchanged');
+  // Make a separate copy. Give the previous release an ordinary paragraph
+  // edit. Reading that copy here must require no conversion or repair.
+  const oldDir = process.env.TIMAEUS_NOTE_LEGACY || path.join(__dirname,'../release/Timaeus-win32-x64/resources/app');
+  if (fs.existsSync(path.join(oldDir,'index.html'))) {
+    const old = await create(oldDir);
+    const oldFile = file('40_旁注/交给另一位读者.md');
+    fs.writeFileSync(oldFile,pieces[source],{flag:'wx'});
+    assert.ok(await old.run('return await a.openPath('+encode(oldFile)+')'));
+    assert.equal(await old.run('return a.content.querySelectorAll("a.mf-link").length'),4);
+    const edited = pieces[source].replace('我最喜欢','不过，我最喜欢');
+    assert.ok(await old.run('const p=a.content.querySelectorAll(".mf-block-paragraph")[1];a.editor.enter(+p.dataset.idx,{atStart:true});'+
+      'document.execCommand("insertText",false,"不过，");return await a.save()'));
+    assert.deepEqual(fs.readFileSync(oldFile),Buffer.from(edited));
+    verifyWindow(old.win);
+    old.win.destroy();
+    await load('40_旁注/交给另一位读者.md',4);
+    assert.equal(await run('return a.notes.draft()'),edited);
+    assert.deepEqual(fs.readFileSync(oldFile),Buffer.from(edited));
+    console.log('PASS plain Markdown edited in v4.0.1 and reopened here, only the intended three characters changed');
+  }
 };

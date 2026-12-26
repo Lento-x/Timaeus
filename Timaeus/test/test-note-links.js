@@ -8,6 +8,27 @@ const sample = require('./note-sample');
 const source = 'D:\\札记库\\20_写作\\论文\\初稿.md';
 const dest = 'D:\\札记库\\10_概念\\赠予.md';
 
+test('the editable link parts reproduce every bracket, space, quote and line break',()=>{
+  for (const [url,before,after] of [
+    ['./礼物.md','(',')'],
+    ['./原典 摘录.md#读书','(  <','>   "说明"  )'],
+    ['../(甲)/乙.md','(\t',"   '题名'  )"],
+    ['./丙.md','(\n<','>\n"第一行\n第二行")']
+  ]) {
+    const raw = before+url+after;
+    const target = MF.inline.parseLinkTarget(raw);
+    assert.equal(target.url,url);
+    assert.equal(target.prefix,before);
+    assert.equal(target.suffix,after);
+    assert.equal(target.target('./新.md'),before+'./新.md'+after);
+  }
+  for (const invalid of ['(./a.md)后文','(./a.md','( <a.md)']) {
+    assert.equal(MF.inline.parseLinkTarget(invalid),null);
+  }
+  assert.equal(links.sameTitle('《春夜喜雨》','春夜喜雨'),true);
+  assert.equal(links.sameTitle('赠语的条件','赠语'),false);
+});
+
 test('neither switch position overrides footnote clipboard rendering or exported return links',()=>{
   const {li,blocks} = MF.lex('本文[^one]\n\n[^one]: [出处](./原典.md)',{});
   for (const noteLinks of [true,false]) {

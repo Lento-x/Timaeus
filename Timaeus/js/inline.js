@@ -390,13 +390,16 @@
     return img ? image(m[1],url,title,opts,null,source) : link(m[1],url,title,opts,source);
   }
 
-  function originalLink(el) {
-    const raw = el.getAttribute('data-mf-link-source');
+  function parseLinkTarget(raw) {
     const match = raw && (noteTarget.exec(raw) || linkTarget.exec(raw));
     if (!match || match[0] !== raw) return null;
     const {prefix,url,title} = linkParts(match.groups);
-    return {url,title:title || '',target:edited => edited == null ? raw :
-      prefix + edited + raw.slice(prefix.length + url.length)};
+    const suffix = raw.slice(prefix.length + url.length);
+    return {url,prefix,suffix,title:title || '',target:edited => edited == null ? raw : prefix+edited+suffix};
+  }
+
+  function originalLink(el) {
+    return parseLinkTarget(el.getAttribute('data-mf-link-source'));
   }
 
   function link(body, url, title, opts, attrs, emptySource) {
@@ -874,7 +877,7 @@
   }
 
   MF.inline = {
-    referenceId, referenceAlt, linkParts,
+    referenceId, referenceAlt, linkParts, parseLinkTarget,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
