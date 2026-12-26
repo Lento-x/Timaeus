@@ -95,6 +95,7 @@
 
   App.prototype.returnToReading = function (at = this._trail.length-1) {
     const origin = this._trail[at];
+    if (origin?.association) return this.notes?.navigation?.travel(-1);
     if (!origin || !this.commitActiveEdit()) return false;
     if (this.finder?.isOpen()) this.finder.close(false);
     this._trail.length = at;

@@ -241,7 +241,7 @@ function registerHandlers(options) {
     catch { return false; }
   }
   handle('notes:request',(data,event)=>notes.request(data,senderWin(event)));
-  registerDocumentIPC({ recovery, recoveryEnabled, onSaved: notes.saved,
+  registerDocumentIPC({ recovery, recoveryEnabled, onSaved: notes.saved, onReady: notes.ready,
     images, handle, senderWin, dialog, windowManager, store, addRecent });
   registerExportIPC({handle,senderWin,windowManager,store});
   handle('doc:stat', statDoc);

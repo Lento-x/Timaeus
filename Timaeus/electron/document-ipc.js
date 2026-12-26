@@ -7,7 +7,7 @@ const MD_FILTERS = [
   { name: '所有文件', extensions: ['*'] }
 ];
 
-function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, senderWin, dialog, windowManager, store, addRecent, onSaved }) {
+function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, senderWin, dialog, windowManager, store, addRecent, onSaved, onReady }) {
   const { readDoc, writeDestination, pathKey } = store;
   const grants = new WeakMap();
   function documentRequest(event) {
@@ -243,7 +243,9 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const request = documentRequest(e);
     if (!request || (info?.path && !validPath(info.path))) return false;
     request.activate(info?.path || null);
-    return windowManager.setWindowFile(request.owner, info);
+    const result = windowManager.setWindowFile(request.owner, info);
+    if (result && info?.path) onReady?.(request.owner);
+    return result;
   });
   handle('win:close', async (_arg, e) => {
     const w = documentRequest(e)?.owner;

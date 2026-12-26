@@ -348,6 +348,7 @@
   App.prototype.syncAssociations = function () {
     if (!PF.notes) return;
     const enabled = this.settings.noteLinks;
+    document.body.classList.toggle('note-enabled',enabled);
     $('set-note-links').checked = enabled;
     if (enabled && !this.notes) {
       this.notes = new Associations(this);

@@ -11,11 +11,13 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
   const config = path.join(profile,'note-library.json');
   let enabled = false, root = '', paused = false, syntax, worker, status = {}, epoch = 0, id = 0;
   const pending = new Map();
+  const routes = new Map();
   const state = () => ({...status,enabled,root,epoch});
   const send = () => notify('notes:updated',state());
   const resume = () => worker?.postMessage({op:'refresh'});
   function stop() {
     epoch++;
+    for (const route of routes.values()) route.finish(expired);
     powerMonitor?.removeListener('resume',resume);
     if (worker) { worker.terminate().catch(()=>{}); worker = null; }
     for (const resolve of pending.values()) resolve(expired);
@@ -93,11 +95,60 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
     return windows?.getWindows?.().map(w=>windows.noteDocument?.(w))
       .filter(doc=>doc?.filePath && doc.dirty).map(doc=>doc.filePath) || [];
   }
+  // Keep at most one request per destination. A window may have been
+  // created but not yet loaded its file. Wait for win:setFile in that case.
+  function ready(w) {
+    const route = routes.get(w);
+    if (!route || route.sent || w.isDestroyed()) return;
+    const doc = windows.noteDocument(w);
+    if (doc?.filePath && path.relative(doc.filePath,route.file)==='') {
+      route.sent = true;
+      try { w.webContents.send('notes:route',route.packet); }
+      catch { route.finish(expired); }
+    }
+  }
+  async function route(data,owner) {
+    const {file,history,target,newWindow} = data;
+    if (typeof file!=='string' || !path.isAbsolute(file) || /^[\\/]{2}/.test(file) ||
+        !/\.(md|markdown|mdown|mkd|mkdn)$/i.test(file)) return {error:'请选择本机 Markdown 文件。'};
+    let w = windows.findWindowByFile(file,owner);
+    if (!w && !newWindow) return {here:true};
+    if (!w) {
+      await require('./note-library').checkedPath(file);
+      if (owner.isDestroyed() || data.epoch!==epoch) return expired;
+      w = windows.openFileInWindow(file,{forceNewWindow:true,parentWindow:owner})?.window;
+    }
+    if (!w || w.isDestroyed()) return expired;
+    routes.get(w)?.finish(expired);
+    return new Promise(resolve=>{
+      const packet = {id:++id,epoch,file,history,target};
+      const timer = setTimeout(()=>finish({error:'目标窗口尚未就绪，未记录这次跳转。'}),30000);
+      const closed = () => finish(expired);
+      function finish(result) {
+        clearTimeout(timer);
+        routes.delete(w);
+        w.removeListener('closed',closed);
+        resolve(result);
+      }
+      w.once('closed',closed);
+      routes.set(w,{file,packet,finish});
+      ready(w);
+    });
+  }
   async function request(data,owner) {
     const {op,file} = data || {};
     if (!enabled) return expired;
     if (op==='status') return state();
     if (data.epoch!==epoch) return expired;
+    if (op==='route') return route(data,owner);
+    if (op==='arrived') {
+      const route = routes.get(owner);
+      if (!route || route.packet.id!==data.id) return expired;
+      const arrived = data.ok && windows.findWindowByFile(route.file)===owner;
+      route.finish({arrived:!!arrived});
+      if (arrived) windows.focusWindowByFile(route.file);
+      return true;
+    }
     const renderer = windows.rendererEpoch(owner);
     const valid = () => enabled && epoch===data.epoch && !owner.isDestroyed() && windows.rendererEpoch(owner)===renderer;
     if (op==='choose' || op==='pick') {
@@ -138,6 +189,6 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
     }
     return expired;
   }
-  return {settings,request,saved,stop,state};
+  return {settings,request,saved,stop,state,ready};
 }
 module.exports = {createNoteService};
