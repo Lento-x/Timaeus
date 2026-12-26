@@ -676,8 +676,13 @@ async function runSmoke() {
     await require('./selection-flow.js')({run,rec,sendKey,sendChars,sendMouseDrag,win,wait});
     return finishSmoke();
   }
+  const boatCases = plansOnly => require('./boat-range')({run,rec,sendKey,sendChars,wait,win,plansOnly});
+  if (process.env.TIMAEUS_SMOKE_BOAT === '1') {
+    await boatCases(true);
+    return finishSmoke();
+  }
   async function crossCases() {
-    await require('./boat-range')({run,rec,sendKey,sendChars,wait});
+    await boatCases(false);
     await require('./block-paste')({run,rec,sendKey,sendChars});
     await require('./range-owners')({run,rec,sendKey,sendChars,wait});
     await require('./batch-commands.js')({run,rec});

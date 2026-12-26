@@ -93,9 +93,8 @@
     const next = MF.containers.reparseText(text,map.type,map.base,opts);
     const inserted = next?.objects.find(o => o.kind === type && o.from === before.length && o.to === before.length+object.length);
     if (!inserted) return reject();
-    const retained = MF.containers.sourceRange(map,0,0).after;
-    const others = MF.containers.sourceRange({...next,objects:next.objects.filter(o => o !== inserted)},0,0).after;
-    if (retained.length !== others.length || retained.some((s,i) => s !== others[i])) return reject();
+    const retained = MF.containers.sourceRange(map).after;
+    if (!MF.containers.preservesObjects(next,retained,inserted)) return reject();
     const index = next.objects.filter(o => o.kind === type).indexOf(inserted);
     this.syncRichHistoryCaret(map.root);
     return this.transact({first:this.editing,draft,raw:text+map.terminal,joinTypes:[map.type]},
@@ -159,7 +158,7 @@
       const before = head + x.close + closing + inner;
       const expected = action.enter ? [left+x.close,right] :
         (left+x.close + insert.replace(/\r\n?/g,'\n') + right).split(/\n\n/);
-      if (action.enter && context.box) objects.push('task:'+context.box);
+      if (action.enter && context.box) objects.push({kind:'task',source:context.box});
       return {text:before + y.open + tail,caret:before.length,expected,objects:objects.concat(rest.after)};
     }
     // Typed text inherits the retained style. Pasted Markdown brings its
@@ -213,8 +212,7 @@
     if (!next) return null;
     const runs = next.runs;
     if (expected) {
-      const actual = MF.containers.sourceRange(next,0,0).after;
-      if (actual.length !== result.objects.length || actual.some((item,i) => item !== result.objects[i])) return null;
+      if (!MF.containers.preservesObjects(next,result.objects)) return null;
       const sources = [...map.runs.slice(0,a.index).map(r => r?.src), ...expected,
         ...b.map.runs.slice(b.index+Number(!b.boundary)).map(r => r?.src)];
       if (sources.length !== runs.length || sources.some((src,i) => src !== runs[i]?.src)) return null;

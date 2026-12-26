@@ -76,6 +76,23 @@ function eq(name, a, b) { ok(name, a === b, 'got ' + JSON.stringify(a) + ' want 
     eq(o.kind+' empty',coverage(o,o.from+1,o.from+1),'outside');
   }
   eq('task syntax disabled has no task scope',textMap(MF.lex(raw).blocks[0],raw,{tasks:false}).objects.length,2);
+  const {sourceRange,preservesObjects}=MF.containers;
+  const expected=sourceRange(map).after;
+  const reread=text=>textMap(MF.lex(text).blocks[0],text,{});
+  eq('retain exact task marker while typing in its body',preservesObjects(reread(raw.replace('乙','乙中')),expected),true);
+  eq('changing the original task case is not a safe side effect',preservesObjects(reread(raw.replace('[X]','[x]')),expected),false);
+  eq('keep the alignment row and its CRLF',preservesObjects(reread(raw.replace('--- |\r\n','--- |\n')),expected),false);
+  eq('fence spellings belong to the surviving object',preservesObjects(reread(raw.replaceAll('~~~','~~~~')),expected),false);
+  eq('cut at task body leaves its marker',sourceRange(map,task.body,task.to).before[0].source,'[X]  ');
+  eq('partial task prefix refused',sourceRange(map,0,task.body).blocked,'task');
+  eq('cut ending in table refused',sourceRange(map,task.to,table.to-1).blocked,'table');
+  const cut=sourceRange(map,table.from,table.to);
+  eq('a whole table may be removed',preservesObjects({...map,objects:[task,code]},cut.before.concat(cut.after)),true);
+  eq('the same objects in a new order are not equivalent',preservesObjects({...map,objects:[task,code,table]},expected),false);
+  const extra={...table},next={...map,objects:[task,extra,table,code]};
+  eq('insert a second, identical table',preservesObjects(next,expected,extra),true);
+  eq('missing insertion identity cannot excuse a duplicate',preservesObjects(next,expected,{...table}),false);
+  eq('insertion does not excuse lost neighbours',preservesObjects({...map,objects:[task,extra,code]},expected,extra),false);
 }
 
 {

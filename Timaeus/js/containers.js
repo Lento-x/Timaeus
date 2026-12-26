@@ -224,10 +224,28 @@
     return start <= from && end >= to ? 'whole' : 'partial';
   }
 
+  function objectSource(map,object) {
+    return object.marker ?? map.lines.text.slice(object.from,object.to);
+  }
+
+  // Compare in source order. A newly placed object is exempt only by
+  // identity, never by kind or by matching another table's contents.
+  function preservesObjects(map,expected,inserted) {
+    const objects = map.objects || [];
+    if (objects.length !== expected.length + Number(!!inserted)) return false;
+    let i = 0;
+    for (const object of objects) {
+      if (object === inserted) continue;
+      const old = expected[i++];
+      if (!old || old.kind !== object.kind || old.source !== objectSource(map,object)) return false;
+    }
+    return i === expected.length;
+  }
+
   // A task exposes a marker and an editable body. Everything else is
   // indivisible at block level. A selection may cover any number of whole
-  // objects. Retain signatures in order for verification after parsing.
-  function sourceRange(map,from,to) {
+  // objects. Without a cut, preserve all of them in their original order.
+  function sourceRange(map,from=0,to=from) {
     const before = [], after = [];
     for (const object of map.objects || []) {
       const relation = coverage(object,from,to);
@@ -236,7 +254,7 @@
         return {blocked:object.kind};
       }
       const side = object.from < from ? before : after;
-      side.push(object.kind + ':' + (object.marker ?? map.lines.text.slice(object.from,object.to)));
+      side.push({kind:object.kind,source:objectSource(map,object)});
     }
     return {from,to,before,after};
   }
@@ -356,7 +374,8 @@
     if (MF.blockSyntax.isContainedRawType(type)) return {lines,body:run(0,text.length)};
   }
 
-  MF.containers = {parse,parseLines,quoteLines,offsets,prefixes,MAX_DEPTH,proseLine,textMap,fieldMap,reparseText,coverage,sourceRange};
+  MF.containers = {parse,parseLines,quoteLines,offsets,prefixes,MAX_DEPTH,proseLine,textMap,fieldMap,reparseText,
+    coverage,sourceRange,preservesObjects};
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;
 })(typeof window !== 'undefined' ? window : globalThis);
