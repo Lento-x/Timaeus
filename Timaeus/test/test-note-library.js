@@ -189,6 +189,50 @@ test('previews are a bounded plain string, exact chapter only, no document rende
   assert.ok(result.text.length<=550);
 });
 
+test('margin labels use the actual file, heading hierarchy and use, without reading any files',async t=>{
+  const notes = sample();
+  notes['日记.md'] = '# 《日记》\n\n## 一九六三年 › 四月\n\n#### 春\n\n###### 谷雨\n\n'+
+    '## 一九六四年\n\n### 春\n\n#### 谷雨\n\n又是一年。';
+  const {lib,file} = await fixture(t,notes);
+  await lib.start();
+  const count = lib.reads;
+  const see = (url,kind='inline')=>lib.caption(file(card),{url,kind});
+  const first = see('../日记.md#谷雨');
+  assert.deepEqual(first.chapter,{text:'谷雨',parents:['一九六三年 › 四月','春'],line:6,level:6});
+  assert.equal(first.name,'日记');
+  assert.deepEqual(see('日记#谷雨-1','wiki').chapter,
+    {text:'谷雨',parents:['一九六四年','春'],level:4,line:12});
+  assert.equal(see('../日记.md#失效').problem,'section');
+  assert.equal(see('../日记.md').chapter,undefined);
+  assert.equal(see('赠予','wiki'),null);
+  assert.equal(see('../10_概念/赠予.md','reference').directory,'10_概念');
+  assert.equal(see('../30_译名/赠予.md').directory,'30_译名');
+  for (const url of ['../无此文件.md','../../库外.md','#谷雨','./读书卡.md','../a.png','https://example.org/a.md']) {
+    assert.equal(see(url),null,url);
+  }
+  assert.equal(lib.caption(file('../../库外.md'),{url:'日记',kind:'wiki'}),null);
+  assert.equal(lib.reads,count);
+  assert.equal(lib.relations(file('日记.md')).incoming.length,0);
+});
+
+test('a reading request returns both sides of the exact heading and refuses stale or mismatched captions',async t=>{
+  const notes = sample(250);
+  const {lib,file,write} = await fixture(t,notes);
+  await lib.start();
+  const source = file(article), use = {url:'../../10_概念/赠予.md#核心论点-1'};
+  const label = lib.caption(source,use);
+  const opened = await lib.readNote(source,use,label);
+  assert.equal(opened.text,notes[concept]);
+  assert.deepEqual(opened.target.chapter.parents,['辨析']);
+  assert.equal(opened.text.split('\n')[label.chapter.line],'### 核心论点');
+  assert.ok(opened.text.length>550);
+  assert.deepEqual(await lib.readNote(source,use,{...label,path:file(other)}),{problem:'changed'});
+  await write(concept,'# 赠予\n\n已改写。');
+  assert.deepEqual(await lib.readNote(source,use,label),{problem:'changed'});
+  await eventually(()=>lib.caption(source,use)?.problem==='section');
+  assert.equal((await lib.readNote(source,use,lib.caption(source,use))).text,undefined);
+});
+
 test('paged views count the entire library and filter before pagination',async t=>{
   const notes = sample();
   for (let i=0;i<129;i++) notes['稿件'+i+'.md'] = '[出典](./10_概念/赠予.md#辨析)';
@@ -231,6 +275,9 @@ test('master switch, explicit selection, pause, cross-window drafts, library iso
   assert.equal(notices.length,0);
   service.settings({noteLinks:true});
   assert.equal((await call('status')).phase,'single');
+  const uses = [{url:'../../10_概念/赠予.md#核心论点-1'},{url:'../../30_译名/赠予.md'}];
+  const captions = ()=>call('captions',{file:file(article),uses});
+  assert.ok((await captions()).cancelled);
   chosen = file(concept);
   assert.equal((await call('pick')).headings.at(-1).slug,'核心论点-1');
   assert.equal((await call('status')).root,'');
@@ -241,6 +288,11 @@ test('master switch, explicit selection, pause, cross-window drafts, library iso
   const stats = await call('relations',{file:file(concept)});
   assert.equal(stats.incoming.length,3);
   assert.deepEqual(stats.dirty,[file(article)]);
+  const labels = await captions();
+  assert.deepEqual(labels.map(l=>l.directory),['10_概念','30_译名']);
+  assert.equal(labels[0].chapter.text,'核心论点');
+  const read = ()=>call('readNote',{file:file(article),use:uses[0],expected:labels[0]});
+  assert.equal((await read()).text,sample()[concept]);
   const defaults = service.state().exclusions.join(', ');
   await assert.rejects(call('scope',{text:'../另一个库'}),/文件或文件夹/);
   assert.equal(service.state().phase,'ready');
@@ -265,6 +317,8 @@ test('master switch, explicit selection, pause, cross-window drafts, library iso
   const inFlight = call('search',{query:''});
   service.settings({noteLinks:false});
   assert.ok((await inFlight).cancelled);
+  assert.ok((await read()).cancelled);
+  assert.ok((await captions()).cancelled);
   assert.equal(powerMonitor.listenerCount('resume'),0);
   const count = notices.length;
   await write(card,'取消了两条关联');
@@ -279,6 +333,8 @@ test('master switch, explicit selection, pause, cross-window drafts, library iso
   assert.equal((await call('search',{query:''})).rows[0].rel,article);
   assert.equal((await call('preview',{file:alternate.file('本库笔记.md')})).problem,'outside');
   assert.equal((await call('pause')).phase,'paused');
+  assert.ok((await captions()).cancelled);
+  assert.ok((await read()).cancelled);
   assert.equal(powerMonitor.listenerCount('resume'),0);
   assert.ok((await call('search',{query:''})).cancelled);
   await call('rebuild');

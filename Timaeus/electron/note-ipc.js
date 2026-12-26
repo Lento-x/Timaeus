@@ -200,6 +200,18 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
     if (op==='pause' && root) return select(root,true);
     if (op==='rebuild' && root) return select(root);
     if (op==='search') return query({...data,recent:getRecent().map(x=>x.path)});
+    if (op==='captions' || op==='readNote') {
+      if (!worker || !file || typeof file!=='string') return expired;
+      if (op==='captions') {
+        if (!Array.isArray(data.uses) || data.uses.length>128) return expired;
+        return query(data);
+      }
+      const result = await query(data);
+      if (!valid() || result.cancelled) return expired;
+      const key = require('../js/note-links').key;
+      const dirty = result.target && dirtyFiles().some(p=>key(p)===key(result.target.path));
+      return {...result,dirty};
+    }
     if (op==='report' || op==='relations') {
       const result = await query(data);
       return valid() && !result.cancelled ? {...result,dirty:dirtyFiles()} : expired;

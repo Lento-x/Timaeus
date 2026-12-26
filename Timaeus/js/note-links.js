@@ -102,6 +102,25 @@
     return matches.length===1 ? matches[0] : null;
   }
 
+  // A chevron can be part of a heading. Never split the presentation
+  // string used in the picker, or infer parents from the fragment spelling.
+  function sameTitle(label,name) {
+    const clean = value => value.trim().normalize('NFC').replace(/^《(.+)》$/u,'$1').trim();
+    return clean(label)===clean(name);
+  }
+  function chapter(headings,target,name) {
+    if (!target) return null;
+    const parents = [];
+    let level = target.level;
+    for (let i=headings.indexOf(target)-1; i>=0 && level>1; i--) {
+      const h = headings[i];
+      if (h.level>=level) continue;
+      level = h.level;
+      if (h.text && !(level===1 && sameTitle(h.text,name))) parents.unshift(h.text);
+    }
+    return {text:target.text,level:target.level,line:target.line,parents};
+  }
+
   function definitions(li,blocks,refs) {
     const positions = new Map();
     for (const block of blocks) {
@@ -175,6 +194,6 @@
     return {headings:headingTable(items),uses};
   }
 
-  MF.noteLinks = {address,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,analyze};
+  MF.noteLinks = {address,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,chapter,sameTitle,analyze};
   if (typeof module !== 'undefined' && module.exports) module.exports = MF.noteLinks;
 })(typeof window !== 'undefined' ? window : globalThis);
