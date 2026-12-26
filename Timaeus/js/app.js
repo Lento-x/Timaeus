@@ -11,7 +11,7 @@
 
   var DEFAULTS = {
     fontSize: 16, lineWidth: 740, clickMode: 'single',
-    recovery: false, autoSave: false, hideRecent: false, smartPasteSpaces: true,
+    recovery: false, autoSave: false, hideRecent: false, smartPasteSpaces: true, noteLinks: false,
     focusMode: false, typewriter: false, showToolbar: true, compactToolbar: false,
     tables: true, tasks: true, strike: true, autolink: true,
     mark: true, footnotes: true, math: true, frontmatter: true, html: true, sanitize: true,
@@ -271,6 +271,7 @@
     this.bindDialog(); this.bindPanels(); this.bindToolbar(); this.bindMenus(); this.bindContextMenu();
     this.bindLoading(); this.bindKeys(); this.bindDrop(); this.bindFind(); this.bindSidebar(); this.bindZoom();
     this.bindSettings(); this.bindPlatform();
+    this.initAssociations?.();
 
     d.scroller.addEventListener('scroll', function () {
       self.updateScrollStatus();
@@ -293,7 +294,7 @@
 
   /* ---------------- rendering ---------------- */
   App.prototype.renderOpts = function () {
-    return { live: true, baseUrl: this.baseUrl, imageBases: this._imageBases, refs: this.refs, katex: this.settings.math && !!global.katex, sanitize: this.settings.sanitize !== false, tables: this.settings.tables !== false, tasks: this.settings.tasks !== false, strike: this.settings.strike !== false, autolink: this.settings.autolink !== false, mark: this.settings.mark !== false, footnotes: this.settings.footnotes !== false, math: this.settings.math !== false, frontmatter: this.settings.frontmatter !== false, html: this.settings.html !== false };
+    return { live: true, noteLinks: this.settings.noteLinks === true, baseUrl: this.baseUrl, imageBases: this._imageBases, refs: this.refs, katex: this.settings.math && !!global.katex, sanitize: this.settings.sanitize !== false, tables: this.settings.tables !== false, tasks: this.settings.tasks !== false, strike: this.settings.strike !== false, autolink: this.settings.autolink !== false, mark: this.settings.mark !== false, footnotes: this.settings.footnotes !== false, math: this.settings.math !== false, frontmatter: this.settings.frontmatter !== false, html: this.settings.html !== false };
   };
 
   App.prototype.createBlock = function (b, i, el) {

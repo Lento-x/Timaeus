@@ -312,6 +312,7 @@
   };
 
   App.prototype.scheduleAutoSave = function () {
+    this.notes?.changed();
     scheduleBackup(this);
     clearTimeout(this._autoSaveT);
     this._autoSaveT = null;

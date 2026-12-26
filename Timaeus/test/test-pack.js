@@ -28,12 +28,12 @@ const ENTRY_SCRIPTS = [
   'node_modules/codemirror/lib/codemirror.js', 'node_modules/codemirror/mode/xml/xml.js',
   'node_modules/codemirror/mode/markdown/markdown.js', 'node_modules/codemirror/addon/selection/active-line.js',
   'js/source-pane.js', 'js/commands.js', 'js/app.js', 'js/document-view.js', 'js/app-save.js', 'js/app-document.js', 'js/app-navigation.js', 'js/app-recovery.js', 'js/outline.js', 'js/app-export.js', 'js/app-status.js', 'js/selection-tools.js', 'js/app-menus.js', 'js/app-window-bar.js', 'js/app-panels.js', 'js/app-settings.js', 'js/app-guide.js', 'js/app-tips.js', 'js/app-notes.js', 'js/app-toolbar.js', 'js/app-chrome.js',
-  'js/extra entry.js',
+  'js/note-links.js', 'js/app-associations.js', 'js/extra entry.js',
 ];
 const ENTRY_FILES = [...ENTRY_SCRIPTS, 'node_modules/katex/dist/katex.min.css',
-  'node_modules/codemirror/lib/codemirror.css', 'css/app.css', 'css/themes.css', 'css/imported.css', 'css/fonts/example.woff2'];
+  'node_modules/codemirror/lib/codemirror.css', 'css/app.css', 'css/themes.css', 'css/note-links.css', 'css/imported.css', 'css/fonts/example.woff2'];
 const RUNTIME_FILES = [...ENTRY_FILES, 'electron/preload.js', 'electron/print-preload.js', 'electron/handlers.js', 'electron/export.js',
-  'electron/note-ipc.js', 'electron/note-worker.js', 'electron/note-library.js', 'js/note-links.js',
+  'electron/note-ipc.js', 'electron/note-worker.js', 'electron/note-library.js',
   'electron/document-ipc.js', 'electron/managed-images.js', 'electron/recovery.js', 'electron/document-store.js', 'electron/text-codec.js', 'electron/quit-coordinator.js', 'electron/desktop-ipc.js', 'electron/window-frame.js',
   'electron/publication.js', 'assets/icon.png'];
 const ENTRY_HTML = `<!doctype html>
@@ -41,6 +41,7 @@ const ENTRY_HTML = `<!doctype html>
 <link rel=stylesheet href=node_modules/katex/dist/katex.min.css>
 <link rel=stylesheet href=node_modules/codemirror/lib/codemirror.css>
 <link rel="stylesheet" href="css/themes.css">
+<link rel="stylesheet" href="css/note-links.css">
 <LINK HREF='css/app.css?version=1' rel="alternate stylesheet">
 <link rel="preconnect" href="ignored-link">
 <link rel="stylesheet" href="//example.test/remote.css">

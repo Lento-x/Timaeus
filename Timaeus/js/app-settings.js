@@ -273,6 +273,7 @@
     for (const [id,key] of Object.entries(switches))
       byId('set-'+id).checked = s[key] ?? DEFAULTS[key];
     byId('set-sanitize').disabled = s.html === false;
+    this.syncAssociations?.();
     byId('sanitize-note').textContent = s.html === false ? '开启原始 HTML 渲染后可用。' : '渲染原始 HTML 时过滤不安全的内容。';
     this.syncExtensionPresets();
     this.syncThemeMenu();
