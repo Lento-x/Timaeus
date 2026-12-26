@@ -109,5 +109,33 @@ module.exports = async function ({create,file,verifyWindow}) {
   await type('甲');
   assert.equal(await draft(),'[^甲]: 原文');
   console.log('PASS empty and multiline definitions, native text insertion, whole grapheme deletion');
+  const data = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  for (const [token,img] of [
+    ['[前文](  <./原 文.md#小节>  "说明"  )',false],
+    ["[外链](<https://example.org/1>  '说明' )",false],
+    ['[外链](https://example.org/1\n  "说明")',false],
+    ['![图]( <./图 片.png>   "说明" )',true],
+    ['![图]('+data+'  "说明" )',true]
+  ]) {
+    const src = '甲'+token+'乙\n';
+    assert.ok(await load(src));
+    const owner = img ? 'img.mf-img' : 'a.mf-link';
+    await click('#write '+owner);
+    const group = 'const o=v.querySelector('+encode(owner)+'),g=e.inlineMarkerGroupFor(o);';
+    const shown = () => editor(group+'return g?.order.map(k=>k?g.spans[k].textContent:o.textContent).join("")');
+    const visible = token.includes(data) ? token.replace(data,data.slice(0,32)+'…') : token;
+    assert.equal(await shown(),visible);
+    assert.equal(await draft(),src);
+    await editor(group+'const n=g.spans.close.firstChild,i=n.data.indexOf("说明");g.spans.close.focus();'+
+      's.setBaseAndExtent(n,i+2,n,i);document.execCommand("insertText",false,"新题")');
+    assert.equal(await draft(),src.replace('说明','新题'));
+    await run('await a.undo()');
+    assert.equal(await draft(),src);
+    await run('await a.redo()');
+    assert.equal(await draft(),src.replace('说明','新题'));
+    assert.ok(await editor('return e.commit(false)'));
+    assert.equal(await run('return a.serialize()'),src.replace('说明','新题'));
+  }
+  console.log('PASS direct links and images expose exact target syntax with notes off, including titles around folded image data');
   verifyWindow(win);
 };

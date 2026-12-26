@@ -337,6 +337,12 @@
     return {style,defaults:{...head,...tail}};
   }
 
+  function directTarget(owner,url) {
+    const raw = MF.inline.originalLink(owner), title = owner.getAttribute('title') || '';
+    if (raw && raw.title === title) return {sep:']'+raw.prefix,url,close:raw.suffix};
+    return {sep:'](',url,close:title ? ' "'+title.replace(/"/g,'\\"')+'")' : ')'};
+  }
+
   function describe(editor,owner) {
     if (isRawHtmlOwner(owner)) {
       const tag = owner.tagName.toLowerCase();
@@ -355,15 +361,11 @@
       const head = {open:'![',alt:owner.getAttribute('alt') || ''};
       if (owner.hasAttribute('data-mf-ref')) return {kind:'image',isRef:true,...reference(owner,head)};
       const fullUrl = editor.imageUrl(owner), url = abbreviateDataUrl(fullUrl);
-      return {kind:'image',isRef:false,fullUrl,abbreviatedDisplay:url === fullUrl ? null : url,
-        defaults:{...head,sep:'](',url,close:')'}};
+      return {kind:'image',isRef:false,direct:true,fullUrl,abbreviatedDisplay:url === fullUrl ? null : url,
+        defaults:{...head,...directTarget(owner,url)}};
     }
     if (owner.tagName === 'A') {
-      const url = editor.linkUrl(owner);
-      const noteTarget = editor.ui.getRenderOpts().noteLinks && MF.noteLinks?.isNoteUrl(url);
-      const raw = noteTarget && MF.inline.originalLink(owner);
-      const exact = raw && raw.title===(owner.getAttribute('title') || '');
-      return {noteTarget,defaults:{open:'[',sep:exact?']'+raw.prefix:'](',url,close:exact?raw.suffix:')'}};
+      return {direct:true,defaults:{open:'[',...directTarget(owner,editor.linkUrl(owner))}};
     }
     const {open,close} = inlineDefaultDelimiters(owner);
     return {defaults:{open,close}};
@@ -416,9 +418,9 @@
   // Keep the address as a distinct editable span. The spans on each side
   // also carry the author's angle brackets, title quotes and spacing. A
   // valid edit to that spelling must survive marker dismissal and undo.
-  function syncNoteTarget(editor,group,value) {
+  function syncDirectTarget(editor,group,value,url = value('url')) {
     const {owner,defaults} = group;
-    const sep = value('sep'), close = value('close'), url = value('url');
+    const sep = value('sep'), close = value('close');
     if (sep!==defaults.sep || close!==defaults.close) {
       const raw = sep.slice(1)+url+close;
       const parsed = sep[0]===']' && MF.inline.parseLinkTarget(raw);
@@ -430,7 +432,7 @@
         defaults.close = close;
       }
     }
-    if (url!==defaults.url) {
+    if (owner.tagName === 'A' && url!==defaults.url) {
       owner.dataset.mfUrl = url;
       owner.setAttribute('href',MF.inline.resolveUrl(url,editor.ui.getRenderOpts()));
       defaults.url = url;
@@ -441,7 +443,7 @@
     for (const group of this._inlineMarkerGroups || []) {
       const {owner,kind,spans,defaults} = group;
       if (!owner.isConnected || kind === 'escape' || kind === 'heading') continue;
-      const value = role => markerText(spans[role],group.noteTarget);
+      const value = role => markerText(spans[role],group.direct && (role === 'sep' || role === 'close'));
       if (kind === 'entity') {
         const raw = value('entity');
         if (ENTITY_EXACT_RE.test(raw) && !ENTITY_ZW_RE.test(raw) && raw !== owner.dataset.mfEntity) {
@@ -472,6 +474,7 @@
         if (spans.ref?.isConnected && value('ref') !== owner.dataset.mfRef) owner.dataset.mfRef = value('ref');
         if (!spans.url?.isConnected) continue;
         const url = value('url');
+        syncDirectTarget(this,group,value,url === group.abbreviatedDisplay ? group.fullUrl : url);
         if (url === group.abbreviatedDisplay) continue;
         group.abbreviatedDisplay = null;
         spans.url.removeAttribute('data-mf-url-abbreviated');
@@ -482,7 +485,7 @@
           owner.classList.toggle('mf-img-empty',!url);
         }
       } else {
-        if (group.noteTarget) syncNoteTarget(this,group,value);
+        if (group.direct) syncDirectTarget(this,group,value);
         for (const role of Object.keys(spans)) {
           if (role === 'ref' && !spans.ref.isConnected) continue;
           const attr = 'data-mf-'+role, old = owner.getAttribute(attr), next = value(role);
@@ -667,7 +670,7 @@
     const inside = opening === after;
     if (inside && !paired && !link) return false;
     span.textContent = expected;
-    if (paired || link && !group.noteTarget) owner.setAttribute('data-mf-'+role,expected);
+    if (paired) owner.setAttribute('data-mf-'+role,expected);
     else owner.removeAttribute('data-mf-'+role);
     if (inside && link && !opening) {
       const url = cleanDelimiterVal(spans.url.textContent)+text;
@@ -708,7 +711,7 @@
         continue;
       }
       const {spans,defaults} = group;
-      const open = markerText(spans.open), close = markerText(spans.close,group.noteTarget);
+      const open = markerText(spans.open), close = markerText(spans.close,group.direct);
       if (owner.classList.contains('mf-fnref')) {
         if (open === defaults.open && close === defaults.close) continue;
         if (!spill(this,view,group,open,close)) {
@@ -726,7 +729,7 @@
         else if (!spill(this,view,group,open,close)) this.unwrapInlineOwner(owner,null);
         mutated = true;
       } else if (owner.tagName === 'A') {
-        const sep = markerText(spans.sep,group.noteTarget), url = markerText(spans.url);
+        const sep = markerText(spans.sep,group.direct), url = markerText(spans.url);
         if (url !== this.linkUrl(owner)) {
           owner.dataset.mfUrl = url;
           owner.setAttribute('href',MF.inline.resolveUrl(url,this.ui.getRenderOpts()));
