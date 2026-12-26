@@ -39,6 +39,7 @@
     constructor(app) {
       this.app = app;
       this.state = {};
+      this.pages = {};
       this.read = 0;
       this.generation = 0;
       this.tab = $('tab-btn-relations');
@@ -118,6 +119,7 @@
         this.generation++;
         this.read++;
         this.pin = null;
+        this.pages = {};
         this.section = '';
         this.view = '';
         this.input.value = '';
@@ -160,7 +162,7 @@
     opened() {
       this.picker?.cancel();
       this.navigation?.opened();
-      if (!this.pin) this.section = '';
+      if (!this.pin) { this.section = ''; this.pages = {}; }
       if (this.visible) this.refresh();
     }
     changed(delay=290) {
@@ -205,7 +207,7 @@
       if (!file) { panel.replaceChildren(this.empty('打开库内笔记后，可在这里查看引用。')); return; }
       const editing = same(app.filePath,file) && (app.dirty || app.editor.hasUncommittedChanges());
       const draft = editing ? this.draft() : undefined;
-      const data = await this.request('relations',{file,draft});
+      const data = await this.request('relations',{file,draft,pages:this.pages,section:this.section});
       if (!valid() || !data) return;
       const fragment = document.createDocumentFragment();
       const header = element('div','note-heading');
@@ -215,6 +217,7 @@
       if (!data.pending || this.pin) {
         const pin = button('note-pin',this.pin?'取消固定':'固定',()=>{
           this.pin = this.pin ? null : file;
+          this.pages = {};
           this.section = '';
           this.refresh();
         });
@@ -227,11 +230,12 @@
       else {
         if (editing) fragment.append(element('p','note-sub',draft==null?'暂时显示已保存版本':'含本窗口未保存的修改'));
         else if (data.dirty.some(p=>same(p,file))) fragment.append(element('p','note-sub','其他窗口有修改，显示已保存版本'));
-        this.group(fragment,'incoming','引用本文',data.incoming,data.dirty);
-        this.group(fragment,'outgoing','本文引用',data.outgoing,data.dirty);
+        this.group(fragment,'incoming','引用本文',data);
+        this.group(fragment,'outgoing','本文引用',data);
         if (data.issues.length) {
-          const details = this.details('issues','待核对',data.issues.length+' 处',false);
+          const details = this.details('issues','待核对',data.counts.issues.uses+' 处',false);
           for (const row of data.issues) details.append(this.issue(row));
+          this.pager(details,'issues',data.counts.issues);
           fragment.append(details);
         }
       }
@@ -258,21 +262,35 @@
       details.append(summary);
       return details;
     }
-    group(parent,kind,title,all,dirty) {
+    pager(details,kind,{offset,uses}) {
+      if (uses<=60) return;
+      const nav = element('div','note-pages');
+      const show = async start=>{
+        this.pages[kind] = start;
+        await this.refresh();
+        const summary = this.panel.querySelector('summary[data-identity="'+kind+'"]');
+        summary?.focus({preventScroll:true});
+        summary?.scrollIntoView({block:'start'});
+      };
+      const prev = button('','上一页',()=>show(offset-60));
+      const next = button('','下一页',()=>show(offset+60));
+      prev.disabled = !offset;
+      next.disabled = offset+60>=uses;
+      nav.append(prev,element('span','',(offset+1)+'–'+Math.min(uses,offset+60)),next);
+      details.append(nav);
+    }
+    group(parent,kind,title,data) {
+      const {dirty} = data, rows = data[kind], count = data.counts[kind];
       const incoming = kind==='incoming';
-      const sections = new Map();
-      if (incoming) {
-        for (const {target} of all) if (target.slug) sections.set(target.slug,target.fragment);
-        if (!sections.has(this.section)) this.section = '';
-      }
-      const rows = incoming && this.section ? all.filter(row=>row.target.slug===this.section) : all;
+      const sections = new Map(incoming ? data.sections : []);
+      if (incoming && !sections.has(this.section)) this.section = '';
       const groups = new Map();
       for (const row of rows) {
         const path = incoming ? row.path : row.target.path;
         if (!groups.has(path)) groups.set(path,[]);
         groups.get(path).push(row);
       }
-      const details = this.details(kind,title,groups.size+' 篇 · '+rows.length+' 处');
+      const details = this.details(kind,title,count.notes+' 篇 · '+count.uses+' 处');
       if (sections.size) {
         const filter = element('select','note-filter');
         filter.ariaLabel = '按被引用的小节筛选';
@@ -280,14 +298,14 @@
         filter.add(new Option('全部小节',''));
         for (const [slug,label] of sections) filter.add(new Option(label,slug));
         filter.value = this.section || '';
-        filter.onchange = () => { this.section = filter.value; this.refresh(); };
+        filter.onchange = () => { this.section = filter.value; this.pages.incoming = 0; this.refresh(); };
         details.append(filter);
       }
       if (!rows.length) details.append(this.empty(incoming?'库内还没有笔记引用本文。':'本文没有指向其他笔记的链接。'));
       for (const [path,items] of groups) {
         const first = items[0];
         const head = element('div','note-source');
-        head.append(element('b','',links.basename(path)),element('span','',items.length+' 处'));
+        head.append(element('b','',links.basename(path)),element('span','',first.groupCount+' 处'));
         const rel = incoming ? first.rel : first.target.rel;
         details.append(head,element('div','note-path',rel+(dirty.some(p=>same(p,path))?' · 有未保存修改':'')));
         for (const row of items) {
@@ -301,6 +319,7 @@
           details.append(btn);
         }
       }
+      this.pager(details,kind,count);
       parent.append(details);
     }
     issue(row,report=false) {

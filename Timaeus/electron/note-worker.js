@@ -6,7 +6,7 @@ const {Library,outline,preview,snapshot,inside} = require('./note-library');
 const {root,syntax} = workerData;
 const library = new Library(root,syntax,status=>parentPort.postMessage({status}));
 
-async function request({op,file,draft,query,fragment,use,recent,headingsOnly,offset}) {
+async function request({op,file,draft,query,fragment,use,recent,headingsOnly,offset,pages,section,limit}) {
   switch (op) {
     case 'refresh': library.queue(); return true;
     case 'saved': library.queue(file); return true;
@@ -16,7 +16,7 @@ async function request({op,file,draft,query,fragment,use,recent,headingsOnly,off
       const matches = op==='search' ? library.search(query,recent,headingsOnly) : library.report();
       return {total:matches.length,rows:matches.slice(from,from+60)};
     }
-    case 'relations': return library.relations(file,draft);
+    case 'relations': return library.relations(file,draft,{pages,section,limit:Math.max(1,Math.min(120,limit||60))});
     case 'resolve': return library.check(library.destination(file,use));
     case 'outline':
     case 'preview': {
