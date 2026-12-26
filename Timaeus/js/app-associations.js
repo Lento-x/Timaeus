@@ -52,17 +52,17 @@
       this.input.oninput = () => this.list(this.input.value ? 'search' : '');
       this.input.onclick = () => { if (!this.view) this.list('search'); };
       this.input.onkeydown = e => {
-        if (e.isComposing) return;
+        if (e.isComposing || e.keyCode===229) return;
         if (e.key==='ArrowDown' || e.key==='Enter') {
           e.preventDefault();
           if (!this.view) return this.list('search');
-          const first = this.results.querySelector('button');
+          const first = this.results.querySelector('.note-hit:not(:disabled)');
           if (e.key==='Enter') first?.click();
           else first?.focus();
         }
       };
       $('pane-relations').addEventListener('keydown',e=>{
-        if (e.isComposing) return;
+        if (e.isComposing || e.keyCode===229) return;
         if (e.key==='Escape' && this.view) {
           e.preventDefault(); e.stopPropagation();
           this.list('');
@@ -176,6 +176,8 @@
     }
     list(view) {
       this.view = view;
+      // Never let Enter choose a row left over from an earlier query.
+      this.results.replaceChildren();
       if (view!=='search') this.input.value = '';
       this.results.hidden = !view;
       this.panel.hidden = !!view;
