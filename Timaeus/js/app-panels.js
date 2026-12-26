@@ -84,10 +84,17 @@
     for (const layer of [settings,helpModal,this.dom.noteReader,this.dom.linkReader]) bindLayer(this,layer);
     tabKeys(outline.querySelector('[role=tablist]'));
     const list = settings.querySelector('[role=tablist]');
-    const horizontal = global.matchMedia('(max-width:640px)');
-    const orient = () => list.setAttribute('aria-orientation',horizontal.matches ? 'horizontal' : 'vertical');
+    // The CSS layout can change before a pending media/resize notification.
+    // Read the displayed direction at the key as well as on resize, so the
+    // first arrow after zoom uses the same row or column the reader sees.
+    const orient = () => {
+      const axis = global.getComputedStyle(list).flexDirection === 'row' ? 'horizontal' : 'vertical';
+      if (list.getAttribute('aria-orientation') !== axis) list.setAttribute('aria-orientation',axis);
+    };
     orient();
-    horizontal.addEventListener('change',orient);
+    global.matchMedia('(max-width:640px)').addEventListener('change',orient);
+    list.addEventListener('focusin',orient);
+    list.addEventListener('keydown',orient);
     for (const tab of helpModal.querySelectorAll('[role=tab]')) {
       tab.tabIndex = tab.ariaSelected === 'true' ? 0 : -1;
       tab.setAttribute('aria-controls',helpBody.id);

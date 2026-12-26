@@ -1131,8 +1131,8 @@ body.source-mode #find-source{display:none}
 .settings-foot .settings-done:hover{filter:brightness(1.09)}
 @media (max-width:640px){
   .settings-layout{flex-direction:column}
-  .settings-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex:none;padding:6px 9px;border-right:0;border-bottom:var(--ui-border);overflow:visible}
-  .settings-tabs button{justify-content:center;min-height:32px;padding-inline:2px}
+  .settings-tabs{flex-direction:row;flex:none;padding:6px 9px;border-right:0;border-bottom:var(--ui-border)}
+  .settings-tabs button{flex:1 1 auto;justify-content:center;min-height:32px;padding-inline:2px}
   .settings-tabs .ic{display:none}
   .settings-tabs span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   .settings-foot{display:grid;grid-template-columns:1fr auto;gap:5px;padding:7px 12px}

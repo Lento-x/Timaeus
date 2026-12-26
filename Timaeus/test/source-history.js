@@ -109,6 +109,13 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     const cm = a.sourcePane.cm, where = cm.getCursor();
     a.setMode('live');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const trial = window.pageDownTrial = {before:scroller.scrollTop,height:scroller.clientHeight};
+    trial.observe = ev => {
+      if (ev.key!=='PageDown') return;
+      trial.key = {target:ev.target.id,focused:document.hasFocus(),time:ev.timeStamp};
+      queueMicrotask(()=>{trial.key.prevented=ev.defaultPrevented;});
+    };
+    window.addEventListener('keydown',trial.observe,true);
     return {reading:document.activeElement === scroller && !a.editor.isEditing(),
       same:el === v.getMountedElement(first),delta:el.getBoundingClientRect().top-y,
       line:where.line,firstLine:a.doc.sourceLineOf(first)-1,dirty:a.dirty};
@@ -118,11 +125,14 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     reader.line >= reader.firstLine && reader.line < reader.firstLine+10,reader);
   await sendKey('PageDown');
   await wait(350);
-  rec('PageDown continues reading after a source round trip',
-    await call(line => {
-      const a = window.__app;
-      return a.doc.sourceLineOf(a.virt.visibleRange().first) > line;
-    },reader.firstLine+1));
+  const advance = await call(() => {
+    const a=window.__app, trial=window.pageDownTrial;
+    window.removeEventListener('keydown',trial.observe,true);
+    delete window.pageDownTrial;
+    return {before:trial.before,height:trial.height,key:trial.key,after:a.dom.scroller.scrollTop,
+      focused:document.hasFocus(),active:document.activeElement.id,line:a.doc.sourceLineOf(a.virt.visibleRange().first)};
+  });
+  rec('PageDown continues reading after a source round trip',advance.line>reader.firstLine+1,{reader,advance});
 
   for (const failure of ['reject','rollback','notification']) {
     await open('岸');

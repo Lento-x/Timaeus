@@ -156,7 +156,10 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     await key('Tab');
     const slider=()=>call(()=>{
       const slider=document.getElementById('set-font');
+      const tabs=document.querySelector('.settings-tabs');
       return {focus:slider===document.activeElement,value:__app.settings.fontSize,
+        viewport:[innerWidth,innerHeight],focused:document.hasFocus(),active:document.activeElement.id,
+        orientation:tabs.getAttribute('aria-orientation'),tab:tabs.querySelector('[aria-selected=true]')?.id,
         label:document.getElementById('fs-val').textContent,height:slider.getBoundingClientRect().height};
     });
     const start=await slider();
@@ -167,6 +170,17 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
       start.focus&&start.height>=24&&Math.abs(inc.value-start.value)===1&&inc.label===inc.value+'px'&&
       (await slider()).value===start.value,{start,inc});
     await key('Tab','shift');
+    // A keyboard event can land before Chromium delivers the orientation
+    // change. Keep that earlier timing deterministic without pausing a key.
+    const firstArrow=await call(()=>{
+      const list=document.querySelector('.settings-tabs'),tab=document.getElementById('settings-tab-editing');
+      tab.focus();tab.click();
+      list.setAttribute('aria-orientation','horizontal');
+      tab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+      return {axis:list.getAttribute('aria-orientation'),active:document.activeElement.id};
+    });
+    rec('an immediate arrow uses the displayed column even before the orientation event',
+      firstArrow.axis==='vertical'&&firstArrow.active==='settings-tab-reading',firstArrow);
     web.setZoomFactor(1.5);win.setContentSize(740,650);
     await wait(200);
     await key('End');
@@ -176,12 +190,15 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
       const list=el.querySelector('.settings-tabs'), body=el.querySelector('.settings-body');
       const tab=document.activeElement;
       const view=document.getElementById(tab.getAttribute('aria-controls'));
-      return {tab:tab.id,fit:list.scrollWidth<=list.clientWidth+1&&body.scrollWidth<=body.clientWidth+1&&
+      const tabs=[...list.querySelectorAll('[role=tab]:not([hidden])')];
+      return {tab:tab.id,singleRow:list.getAttribute('aria-orientation')==='horizontal'&&
+        tabs.every(t=>Math.abs(t.getBoundingClientRect().top-tab.getBoundingClientRect().top)<1),
+        fit:list.scrollWidth<=list.clientWidth+1&&body.scrollWidth<=body.clientWidth+1&&
         el.querySelector('.settings-done').getBoundingClientRect().bottom<=innerHeight+1,
         text:view?.innerText};
     });
     rec('narrow settings allow keyboard access to recovery limits and history controls',
-      privacy.tab==='settings-tab-privacy'&&privacy.fit&&['明文','8 MiB','64 MiB','管理恢复草稿'].every(s=>privacy.text.includes(s)),privacy);
+      privacy.tab==='settings-tab-privacy'&&privacy.singleRow&&privacy.fit&&['明文','8 MiB','64 MiB','管理恢复草稿'].every(s=>privacy.text.includes(s)),privacy);
     await shot('privacy-small');
     await key('Left');
     await key('Tab');
