@@ -120,6 +120,10 @@
       this.ui.toast('请在同一容器内选择完整内容后粘贴。');
       return {handled:true};
     }
+    if (!plain && !fallbackMd && (info.protectedSource || info.inPre || info.literal)) {
+      this.ui.toast('剪贴板里没有可粘贴的文字，原文已保留。');
+      return {handled:true};
+    }
     if (info.protectedSource?.matches('.mf-fn-label')) {
       const head = this.footnoteHeadRange(sel);
       if (head) this.replaceFootnoteHead(head,String(plain || fallbackMd || '').replace(/\r\n?/g,'\n'));
@@ -324,11 +328,14 @@
       isContainedRawType(editor.doc.getBlock(editor.editing)?.type);
     if (!contained && !force) return false;
     if (contained) text = editor.sanitizeRawSrcPaste(input,text);
-    if (text !== null) editor.replaceRawSelection(input,text,input.selectionStart,input.selectionEnd);
+    // A sanitized-away closing tag is a refused paste, never a deletion.
+    if (text) editor.replaceRawSelection(input,text,input.selectionStart,input.selectionEnd);
+    else editor.ui.toast('没有可粘贴到此处的文字，原文已保留。');
     return true;
   }
 
   function pasteText(editor,value,markdown) {
+    if (editor.composing) return false;
     const text = String(value || '').replace(/\r\n?/g,'\n');
     if (!text) return false;
     const bounds = editor.editing < 0 && editor.activeDocSelectionBounds();
@@ -376,37 +383,50 @@
     return bounds ? editor.editDocumentRange(bounds,action) : editor.editSelectedRange(view,action,info);
   }
 
-  Editor.prototype.onPaste = function (e) {
-    var cd = e.clipboardData;
-    if (!cd) return;
-    var replacingDocSelection = this.editing < 0 && this.activeDocSelectionBounds();
-    if (this.editing < 0 && !replacingDocSelection) return;
-
-    // 1. Clipboard image paste -> save to .assets/ beside the document
+  function readPasteData(cd) {
     var items = cd.items || [];
     for (var i = 0; i < items.length; i++) {
       if (items[i].kind === 'file' && /^image\//i.test(items[i].type)) {
         var file = items[i].getAsFile();
-        if (file) {
-          e.preventDefault();
-          var imageView = this.rich && this.activeView();
-          if (imageView) this.syncRichHistoryCaret(imageView);
-          this.pasteImageFile(file, replacingDocSelection);
-          return;
-        }
+        if (file) return {file};
       }
     }
-
-    const mfMd = cd.getData(TIMAEUS_MARKDOWN) || '', mfInlineMd = cd.getData(TIMAEUS_INLINE_MARKDOWN) || '';
+    const types = cd.types;
+    const read = type => types?.length && !types.includes(type) ? '' : cd.getData(type) || '';
+    const mfMd = read(TIMAEUS_MARKDOWN), mfInlineMd = read(TIMAEUS_INLINE_MARKDOWN);
     // Windows can advertise a format but return no data while another
     // reader has the clipboard open. Our own source entries are never empty.
-    if (!mfMd && !mfInlineMd && (cd.types?.includes(TIMAEUS_MARKDOWN) || cd.types?.includes(TIMAEUS_INLINE_MARKDOWN))) {
+    if (!mfMd && !mfInlineMd && (types?.includes(TIMAEUS_MARKDOWN) || types?.includes(TIMAEUS_INLINE_MARKDOWN))) {
+      return {missingMarkdown:true};
+    }
+    const plain = read('text/plain').replace(/\r\n?/g,'\n');
+    const html = read('text/html');
+    return {mfMd,mfInlineMd,plain,html};
+  }
+
+  Editor.prototype.onPaste = function (e) {
+    if (e.defaultPrevented) return;
+    const replacingDocSelection = this.editing < 0 && this.activeDocSelectionBounds();
+    if (this.editing < 0 && !replacingDocSelection) return;
+    // A paste can arrive without an editor keydown. The IME owns the
+    // candidate and its replacement range until compositionend.
+    if (this.composing) { e.preventDefault(); return; }
+    let data;
+    try { data = e.clipboardData && readPasteData(e.clipboardData); } catch (_) {}
+    if (!data || data.missingMarkdown) {
       e.preventDefault();
-      this.ui.toast('未读到剪贴板里的 Markdown，原文已保留。请再粘贴一次。','error');
+      this.ui.toast(data?.missingMarkdown ? '未读到剪贴板里的 Markdown，原文已保留。请再粘贴一次。' :
+        '未能读取剪贴板，原文已保留。请再粘贴一次。','error');
       return;
     }
-    const plain = (cd.getData('text/plain') || '').replace(/\r\n?/g,'\n');
-    const html = cd.getData('text/html') || '';
+    const {file,mfMd,mfInlineMd,plain,html} = data;
+    if (file) {
+      e.preventDefault();
+      const imageView = this.rich && this.activeView();
+      if (imageView) this.syncRichHistoryCaret(imageView);
+      this.pasteImageFile(file,replacingDocSelection);
+      return;
+    }
     if (!mfMd && !mfInlineMd && !plain && !html) { e.preventDefault(); return; }
     if (replacingDocSelection) {
       e.preventDefault();
@@ -414,8 +434,12 @@
     }
     if (this.editing < 0) return;
     const view = this.rich && this.activeView();
-    if (view) this.syncRichHistoryCaret(view);
     if (!this.rich) {
+      if (!mfMd && !mfInlineMd && !plain) {
+        e.preventDefault();
+        this.ui.toast('剪贴板里没有可粘贴的文字，原文已保留。');
+        return;
+      }
       var rawEl = this.viewport.getMountedElement(this.editing);
       if (rawEl && rawEl.classList.contains('mf-refdef-widget-editing')) {
         var synEl = rawEl.querySelector('.mf-refdef-syntax[contenteditable="true"]');
@@ -430,10 +454,14 @@
       if (pasteRaw(this,(mfMd || mfInlineMd || plain).replace(/\r\n?/g,'\n'),replacingDocSelection)) e.preventDefault();
       return;
     }
-    if (!view) return;
     var sel = global.getSelection();
-    if (!sel || !sel.rangeCount) return;
-    var range = sel.getRangeAt(0);
+    var range = sel?.rangeCount && sel.getRangeAt(0);
+    if (!range || !view?.contains(range.commonAncestorContainer)) {
+      e.preventDefault();
+      this.ui.toast('粘贴位置已改变，原文已保留。');
+      return;
+    }
+    this.syncRichHistoryCaret(view);
 
     if (pasteRange(this,{view,range,keepEol:!!mfMd},plain,mfMd || mfInlineMd,html)) {
       e.preventDefault();

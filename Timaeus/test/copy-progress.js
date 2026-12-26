@@ -2,6 +2,7 @@
 const {clipboard} = require('electron');
 
 module.exports = async function ({run,rec,sendKey,wait,win}) {
+  await require('./clipboard-cases')({run,rec});
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
   const waitFor = async predicate => {
     const start=Date.now();
@@ -37,26 +38,42 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
   await copy();
   const done=await waitFor(()=>plain()===expected);
   const state=await snapshot();
-  const inspectPaste=()=>call(()=>{
-    window.roundtrip=null;
+  const inspectPaste=(asText=false)=>call(asText=>{
+    const focus=()=>document.activeElement===__app.dom.scroller?'reader':
+      document.activeElement===__app.editor.activeView()?'editor':'outside';
+    // Keep the first attempt, even if an event or a format never arrives.
+    // Diagnostics describe the transport, never the manuscript or clipboard.
+    const result=window.roundtrip={step:1,branch:asText?'text':'markdown',focus:focus(),
+      received:false,types:[],lengths:{},exact:false,reason:'missing-event'};
     window.addEventListener('paste',e=>{
       e.preventDefault();e.stopImmediatePropagation();
-      const text=e.clipboardData.getData('application/x-timaeus-markdown');
-      window.roundtrip={exact:text===__app.doc.li.text,types:[...e.clipboardData.types]};
+      result.received=true;
+      result.focus=focus();
+      const wanted=asText?'text/plain':MF.clipboardTypes.TIMAEUS_MARKDOWN;
+      try {
+        result.types=[...e.clipboardData.types];
+        for (const type of result.types) {
+          const text=e.clipboardData.getData(type);
+          result.lengths[type]=text.length;
+          if (!asText && type===wanted) result.exact=text===__app.doc.li.text;
+        }
+        result.reason=!result.types.includes(wanted)?'missing-format':!result.lengths[wanted]?'empty-format':
+          !asText&&!result.exact?'different-source':null;
+      } catch (_) {result.reason='read-failed';}
     },{once:true,capture:true});
-  });
+  },asText);
   const pasted=async()=>{
-    await waitFor(()=>call(()=>!!window.roundtrip));
+    await waitFor(()=>call(()=>window.roundtrip.received));
     return call(()=>window.roundtrip);
   };
-  const pasteBack=async()=>{
-    await inspectPaste();
+  const pasteBack=async asText=>{
+    await inspectPaste(asText);
     win.webContents.paste();
     return pasted();
   };
   const restored=await pasteBack();
   rec('large Ctrl+C carries exact CRLF source and visible text through a native clipboard round trip',
-    done&&restored?.exact&&state.reversed&&state.clean&&state.same,{state,restored});
+    done&&restored?.exact&&!restored.reason&&state.reversed&&state.clean&&state.same,{state,restored});
 
   await load();
   await call(()=>{window.pendingCopy=__app.dispatch('ctxCopy')});
@@ -74,7 +91,7 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
   }
   const soon=await pasted();
   rec('an immediately following paste shortcut sees the new copy before native paste',
-    plain()===expected&&soon?.exact,soon);
+    plain()===expected&&soon?.exact&&!soon.reason,soon);
 
   await load();
   const rejected=await call(async()=>{
@@ -117,15 +134,16 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
       const copy=plain=>plain?__app.copySelectionText('text'):__app.dispatch('ctxCopy');
       return Promise.all([copy(!asText),copy(asText)]);
     },asText);
-    const newest=await pasteBack();
+    const newest=await pasteBack(asText);
     rec('only the latest request writes '+(asText?'plain text':'Markdown')+' for the same selection',
-      !first[0]&&first[1]&&plain()===expected&&(asText?newest?.types.join()==='text/plain':newest?.exact),{first,newest});
+      !first[0]&&first[1]&&plain()===expected&&!newest?.reason&&
+      (asText?newest?.types.join()==='text/plain':newest?.exact),{first,newest});
     await load();
   }
   const only=await call(()=>__app.copySelectionText('text'));
-  const plainOnly=await pasteBack();
+  const plainOnly=await pasteBack(true);
   rec('explicit plain copy carries only the requested text, even for a large virtual selection',
-    only&&plain()===expected&&plainOnly?.types.join()==='text/plain',plainOnly);
+    only&&plain()===expected&&plainOnly?.types.join()==='text/plain'&&!plainOnly.reason,plainOnly);
   await load();
   await sendKey('X',['control']);
   const cut=await call(()=>({raw:__app.readDraft().slice(0,30),undos:__app.doc.undoStack.length}));

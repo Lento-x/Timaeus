@@ -147,20 +147,49 @@
     return range;
   };
 
-  function writePayload(event,{text,html,markdown},block) {
+  function writePayload(event,{text,html,markdown},block,cut) {
     const data = event.clipboardData;
     if (!data) return false;
-    data.setData('text/plain',text);
-    if (html) data.setData('text/html',html);
-    if (markdown) {
-      const type = block || /\n[ \t]*\n/.test(markdown) ? TIMAEUS_MARKDOWN : TIMAEUS_INLINE_MARKDOWN;
-      data.setData(type,markdown);
+    // Some stores silently ignore a format, others throw. Keep all accepted
+    // formats on Copy. Cut requires a lossless representation of the source.
+    const put = (type,value) => {
+      try {
+        data.setData(type,value);
+        if (data.types && !data.types.includes(type)) return false;
+        // Read back the exact source of a cut if the event exposes it.
+        // Presence in types alone also covers a rejected, empty entry.
+        return !cut || type === 'text/html' || !data.getData || data.getData(type) === value;
+      } catch (_) { return false; }
+    };
+    const plain = put('text/plain',text);
+    if (!html && !markdown) return plain;
+    const rich = html && put('text/html',html);
+    const source = markdown && put(block || /\n[ \t]*\n/.test(markdown) ?
+      TIMAEUS_MARKDOWN : TIMAEUS_INLINE_MARKDOWN,markdown);
+    if (cut && !source) return plain && !!text && (!markdown || text === markdown);
+    return !!(source || rich || plain && text);
+  }
+
+  // Once the editor owns the range, never let a failed write fall through
+  // to a native cut of just the mounted part. A synchronous clipboard hook
+  // can also have moved the selection before we get to the deletion.
+  function copySelection(editor,event,write,cut,bounds) {
+    event?.preventDefault();
+    const current = cut && editor.insertionCheck(null,bounds);
+    let copied = false;
+    try { copied = write(); } catch (_) {}
+    if (!copied) {
+      editor.ui.toast(cut ? '未能完整复制，已取消剪切。' : '未能复制，请检查剪贴板后重试。','error');
+      return false;
     }
-    event.preventDefault();
+    if (cut && !current()) {
+      editor.ui.toast('选区已改变，已复制但未删除原文。');
+      return false;
+    }
     return true;
   }
 
-  Editor.prototype.writeCleanClipboard = function (e, range) {
+  Editor.prototype.writeCleanClipboard = function (e, range, cut) {
     if (!e.clipboardData) return false;
     var payload = this.extractCleanSelection(range);
     var anc = range.commonAncestorContainer;
@@ -175,7 +204,7 @@
       hasBlockMarkup = !!(fragCheck && fragCheck.querySelector && fragCheck.querySelector('p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,table,tr,hr'));
     }
     if (!payload.text && !payload.html && !mdSlice) return false;
-    return writePayload(e,{text:payload.text || (payload.html ? '' : mdSlice),html:payload.html,markdown:mdSlice},hasBlockMarkup);
+    return writePayload(e,{text:payload.text || (payload.html ? '' : mdSlice),html:payload.html,markdown:mdSlice},hasBlockMarkup,cut);
   };
 
   Editor.prototype.extractDocSelectionPayload = function (bounds, format) {
@@ -249,14 +278,14 @@
     return {text:source || whitespace ? markdown : text.join('\n\n'),html:html.join('\n'),markdown};
   }
 
-  Editor.prototype.writeDocClipboard = function (e, bounds, format, prepared) {
+  Editor.prototype.writeDocClipboard = function (e, bounds, {format,prepared,cut} = {}) {
     if (!e.clipboardData || !bounds) return false;
     const payload = prepared || this.extractDocSelectionPayload(bounds,format);
     if (format) return writePayload(e,{text:payload[format]});
     const {start,end} = bounds;
     const block = start.blockIdx !== end.blockIdx || (start.charOffset === 0 && end.charOffset === Infinity &&
       /^(heading|quote|list|footnote|table|code|math|hr|frontmatter|refdef|html)$/.test(this.doc.getBlock(start.blockIdx)?.type));
-    return writePayload(e,payload,block);
+    return writePayload(e,payload,block,cut);
   };
 
   function copyDirect(write) {
@@ -276,7 +305,7 @@
     function copy(e) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      copied = write(e);
+      try { copied = write(e); } catch (_) { copied = false; }
     }
     document.addEventListener('copy', copy, true);
     try {
@@ -300,12 +329,11 @@
   // touching it, then write every format together in one native copy. A cut
   // always writes and deletes in the original event, never in a continuation.
   async function prepareCopy(editor,bounds,format,send) {
-    const {ui,_docSel:selection} = editor, version = editor.editVersion();
+    const {ui} = editor, valid = editor.insertionCheck(null,bounds);
     editor._copyJob?.abort();
     const controller = editor._copyJob = new AbortController(), {signal} = controller;
     const cancel = () => controller.abort();
-    const current = () => !signal.aborted && !editor.composing && editor._docSel === selection &&
-      editor.isCurrentEdit(version) && editor.canUseDocSelection() && editor.sameDocSelection(bounds);
+    const current = () => !signal.aborted && valid();
     const steps = selectionPayload.call(editor,bounds,format);
     let copied = false;
     const fail = () => {
@@ -319,29 +347,29 @@
       if (!copied) fail();
       else if (!format) ui.toast('已复制');
     };
-    // A following shortcut can consume the clipboard immediately. Finish the
-    // same iterator before Chromium dispatches the default action.
-    function nextInput(e) {
-      if (!current() || e.isComposing) return;
+    // Only a paste shortcut needs the data before Chromium's default action.
+    // Let all other input run first, then recheck focus and the selection in
+    // the next slice instead of blocking a click or keystroke on a whole book.
+    function shortcut(e) {
+      if (e.isComposing || e.keyCode === 229 || !current()) return;
       if (e.key === 'Escape') {
         cancel();
         ui.toast('复制已取消');
       } else {
         const command = e.ctrlKey || e.metaKey;
         if (command && /^[cx]$/i.test(e.key)) return cancel();
+        if (!(command && e.key?.toLowerCase() === 'v') && !(e.shiftKey && e.key === 'Insert')) return;
         try { publish(MF.work.finish(steps)); }
         catch (_) { fail(); }
-        const paste = (command && e.key?.toLowerCase() === 'v') || (e.shiftKey && e.key === 'Insert');
-        if (copied || !paste) return;
+        if (copied) return;
       }
       e.stopImmediatePropagation();
       e.preventDefault();
     }
     try {
       const capture = {signal,capture:true};
-      window.addEventListener('keydown',nextInput,capture);
-      window.addEventListener('pointerdown',nextInput,capture);
-      window.addEventListener('blur',cancel,{signal});
+      window.addEventListener('keydown',shortcut,capture);
+      window.addEventListener('blur',cancel,capture);
       window.addEventListener('copy',cancel,capture);
       window.addEventListener('cut',cancel,capture);
       window.addEventListener('paste',e => {
@@ -363,20 +391,23 @@
   }
 
   Editor.prototype.copyDocSelectionDirect = function (cut, format) {
+    if (cut && this.composing) return false;
     const bounds = this.activeDocSelectionBounds();
     if (!bounds) return false;
     const send = payload => {
       const hidden = global.getSelection().isCollapsed;
-      const copied = copyDirect(e => this.writeDocClipboard(e,bounds,format,payload));
+      const copied = copyDirect(e => this.writeDocClipboard(e,bounds,{format,prepared:payload,cut}));
       if (hidden) this.syncDocSelectionVisual();
-      return copied && (!cut || this.deleteContentSelection());
+      return copied;
     };
-    return !cut && largeCopy(bounds,format) ? prepareCopy(this,bounds,format,send) : send();
+    if (!cut && largeCopy(bounds,format)) return prepareCopy(this,bounds,format,send);
+    return copySelection(this,null,send,cut,bounds) && (!cut || this.deleteContentSelection());
   };
 
   // Explicit text copies must not expose HTML or our internal paste formats.
   Editor.prototype.copyText = async function (text) {
     if (text == null) return false;
+    this._copyJob?.abort();
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
@@ -413,25 +444,31 @@
   function copyHead(editor,e,cut) {
     const head = editor.footnoteHeadRange();
     if (!head || head.from === head.to) return false;
-    e.preventDefault();
-    e.clipboardData.setData('text/plain',head.label.textContent.slice(head.from,head.to));
-    if (cut) editor.replaceFootnoteHead(head,'');
+    const write = () => writePayload(e,{text:head.label.textContent.slice(head.from,head.to)},false,cut);
+    if (copySelection(editor,e,write,cut) && cut) editor.replaceFootnoteHead(head,'');
     return true;
   }
 
   Editor.prototype.onCopy = function (e) {
+    if (e.defaultPrevented) return;
     if (copyHead(this,e,false)) return;
     const bounds = this.activeDocSelectionBounds();
     if (largeCopy(bounds)) {
       e.preventDefault();
       return this.copyDocSelectionDirect(false);
     }
-    if (this.writeDocClipboard(e,bounds)) return;
+    if (bounds) return copySelection(this,e,() => this.writeDocClipboard(e,bounds));
     var range = this.activeClipboardRange();
-    if (range) this.writeCleanClipboard(e, range);
+    if (range) return copySelection(this,e,() => this.writeCleanClipboard(e,range));
   };
 
   Editor.prototype.onCut = function (e) {
+    if (e.defaultPrevented) return;
+    // The document listener also sees cuts in Find and other non-editor fields.
+    if (this.composing && (!e.target || this.viewport.getContent().contains(e.target) || this.activeDocSelectionBounds())) {
+      e.preventDefault();
+      return;
+    }
     if (copyHead(this,e,true)) return;
     const current = this.rich && this.currentRange();
     if (current && !current.collapsed && this.activeView()?.contains(current.commonAncestorContainer)) {
@@ -443,13 +480,14 @@
         return;
       }
     }
-    if (this.writeDocClipboard(e, this.activeDocSelectionBounds())) {
-      this.deleteContentSelection();
+    const bounds = this.activeDocSelectionBounds();
+    if (bounds) {
+      if (copySelection(this,e,() => this.writeDocClipboard(e,bounds,{cut:true}),true,bounds)) this.deleteContentSelection();
       return;
     }
     var range = this.activeClipboardRange();
     if (!range) return;
-    if (!this.writeCleanClipboard(e,range)) { e.preventDefault(); return; }
+    if (!copySelection(this,e,() => this.writeCleanClipboard(e,range,true),true)) return;
 
     if (this.editing < 0) {
       if (this.contentSelectionBlocks(range).length) this.deleteContentSelection();

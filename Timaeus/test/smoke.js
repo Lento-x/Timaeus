@@ -695,6 +695,15 @@ async function runSmoke() {
     await boatCases(true);
     return finishSmoke();
   }
+  async function clipboardCases() {
+    await require('./copy-intent.js')({run,rec,sendKey,sendChars,wait});
+    await require('./copy-progress.js')({run,rec,sendKey,wait,win});
+  }
+  if (process.env.TIMAEUS_SMOKE_CLIPBOARD === '1') {
+    await clipboardCases();
+    await require('./block-paste')({run,rec,sendKey,sendChars});
+    return finishSmoke();
+  }
   async function crossCases() {
     await boatCases(false);
     await require('./block-paste')({run,rec,sendKey,sendChars});
@@ -796,8 +805,7 @@ async function runSmoke() {
 
   const ioTests = {run,rec,sendChars,dialog,dir:SHOTS};
   await require('./resource-paths.js')(ioTests);
-  await require('./copy-intent.js')({run,rec,sendKey,sendChars,wait});
-  await require('./copy-progress.js')({run,rec,sendKey,wait,win});
+  await clipboardCases();
   await require('./export.js')(ioTests);
   if (process.env.TIMAEUS_SMOKE_INTEROP === '1') return finishSmoke();
 
