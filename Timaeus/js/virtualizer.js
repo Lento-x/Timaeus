@@ -480,7 +480,10 @@
       const node = this.nodes.get(idx);
       if (!node) continue;
       var measured = this.measure(node, this.blocks[idx]);
-      if (Math.abs(measured - this.heights.get(idx)) > 0.4) {
+      // offsetHeight is integral, estimates are not. Store the same value
+      // ResizeObserver will compare, even for subpixel differences. Small
+      // errors across several predecessors otherwise cause a second jump.
+      if (measured !== this.heights.get(idx)) {
         this.heights.set(idx, measured);
         changed = true;
       }

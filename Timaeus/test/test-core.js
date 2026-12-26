@@ -1484,6 +1484,21 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   mockVirt.render();
   ok('virtualizer only reports rendering during the render pass', renderingDuringPass && !mockVirt.isRendering());
   mockVirt.render = () => {};
+  // At 17 px, a one-line paragraph estimates to 46.75 px. Leaving even
+  // a quarter pixel per mounted predecessor makes the first observer
+  // delivery reposition an otherwise unchanged chapter.
+  {
+    const estimate = () => 46.75;
+    const scroller = {scrollTop:0,clientHeight:400,addEventListener:()=>{}};
+    const v = new MF.Virtualizer({scroller,content:mockContent,estimate,create:()=>{}});
+    v.blocks = Array.from({length:12},(_,id)=>({id,type:'paragraph'}));
+    v.heights.rebuild(v.blocks,estimate);
+    v.pool = v.blocks.map(()=>({style:{},setAttribute(){},offsetHeight:47}));
+    v.render(true);
+    eq('first layout keeps the measured height of every 17 px paragraph',v.heights.prefix(8),8*47);
+    eq('an unchanged first resize delivery sees no stale estimates',
+      [...v.nodes].filter(([i,node])=>node.offsetHeight!==v.heights.get(i)).length,0);
+  }
   // Use a deterministic, truncating scroll surface even on machines where
   // the current display happens to round all the sample positions exactly.
   {
