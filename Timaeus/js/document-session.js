@@ -16,6 +16,17 @@
     return !!app.dirty || hasDraft(app);
   }
 
+  // A read never commits, changes focus or treats a failed snapshot as
+  // permission to fall back to older model text. SourcePane.snapshot()
+  // replays only its accepted steps, independently of an IME candidate.
+  function readDraft(app) {
+    if (app.sourcePane?.active) return app.sourcePane.snapshot();
+    if (!hasPendingEdit(app)) return app.doc.serialize();
+    if (app.editor?.composing) return null;
+    const edit = app.editor?.snapshotEdit();
+    return edit ? app.doc.serializeDraft(edit) : null;
+  }
+
   // Saving may legitimately change a path without changing the source.
   // A write receipt, in contrast, must still belong to the original target.
   function sameTarget(app, snapshot) {
@@ -43,5 +54,5 @@
       (saved ? !app.dirty : sameTarget(app, version) && app.dirty === version.dirty);
   }
 
-  global.MF.DocumentSession = Object.freeze({ hasPendingEdit, hasDraft, needsDecision, sameTarget, sourceVersion, isSourceCurrent, closeVersion, canClose });
+  global.MF.DocumentSession = Object.freeze({ hasPendingEdit, hasDraft, needsDecision, readDraft, sameTarget, sourceVersion, isSourceCurrent, closeVersion, canClose });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -596,7 +596,7 @@ async function runSmoke() {
   async function saveCases() {
     await require('./save-continuation.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./save-transfer')({run,rec,sendChars});
-    await require('./file-truth')({run,rec,sendKey,sendChars,wait,shot,dir:SHOTS});
+    await require('./file-truth')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});
     await require('./conflict-choice')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});
   }
   if (process.env.TIMAEUS_SMOKE_FILES === '1') {

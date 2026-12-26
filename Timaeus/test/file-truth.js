@@ -3,7 +3,7 @@
 // the test profile or a fresh temporary subdirectory.
 const fs = require('node:fs'), path = require('node:path');
 
-module.exports = async function({run,rec,dir,shot,wait,sendKey,sendChars}) {
+module.exports = async function({run,rec,dir,shot,wait,sendKey,sendChars,win}) {
   const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
   const file = path.join(fs.mkdtempSync(path.join(dir,'versions-')),'渡口 · 春.md');
   const source = '\ufeff轻舟靠岸。\r\n\r\n尾声。  \n';
@@ -82,6 +82,44 @@ module.exports = async function({run,rec,dir,shot,wait,sendKey,sendChars}) {
     const unnamed=await read();
     rec('an unnamed manuscript cannot inherit time, format or path from a previous save',
       unnamed.state==='未保存'&&!unnamed.location&&!unnamed.format?.includes('BOM')&&!unnamed.disk?.includes('已写入'),unnamed);
+    const hint=await call(()=>document.querySelector('#recovery-hint').textContent);
+    rec('the preferences show the storage limits, privacy model and manual save route',
+      hint.includes('8 MiB')&&hint.includes('64 MiB')&&hint.includes('明文')&&hint.includes('手动保存'),hint);
+    const debug=win.webContents.debugger, disconnect=require('./debug-session')(debug);
+    const compose=text=>debug.sendCommand('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
+    const draft=async()=>{
+      await checkpoint();
+      const copy=await call(()=>__app._draft?.receipt?.path);
+      return copy ? JSON.parse(fs.readFileSync(copy,'utf8')).text : null;
+    };
+    try {
+      await call(()=>__app.editor.enter(0,{atStart:true}));
+      await sendChars('中');
+      await compose('zhong');
+      const candidate=await draft();
+      const composing=await call(()=>__app.editor.composing);
+      await compose('');
+      const restored=await draft();
+      rec('recovery waits for a live composition and catches up after cancellation',
+        composing&&candidate===null&&restored==='中新稿',{composing,candidate,restored});
+      await call(async()=>{
+        const a=__app;
+        await a.setMode('source');
+        a.sourcePane.cm.focus();
+        a.sourcePane.cm.setCursor({line:0,ch:1});
+      });
+      await sendChars('岸');
+      await compose('zhong');
+      const accepted=await draft();
+      const state=await call(()=>({preedit:__app.sourcePane.composing,line:__app.sourcePane.cm.getLine(0)}));
+      await compose('');
+      const after=await draft();
+      rec('a source preedit never replaces the last accepted step in a real recovered file',
+        state.preedit&&state.line.includes('zhong')&&accepted==='中岸新稿'&&after===accepted,{state,accepted,after});
+    } finally {
+      disconnect();
+      await call(()=>__app.setMode('live'));
+    }
   } finally {
     await call(async()=>{
       const a=__app,q=__diskQA;

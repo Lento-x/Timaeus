@@ -2,10 +2,12 @@
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
+const MiB = 1024 * 1024;
+const limits = Object.freeze({textBytes:8*MiB,totalBytes:64*MiB});
 
 // Only IDs minted by this process can be updated. A restarted app can read
 // old snapshots or explicitly delete them, never overwrite them in place.
-function createRecovery(root, { disk = fs, limit = 64 * 1024 * 1024 } = {}) {
+function createRecovery(root, { disk = fs, limit = limits.totalBytes, textLimit = limits.textBytes } = {}) {
   const active = new Map();
   const valid = id => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
   const file = id => path.join(root, id + '.json');
@@ -53,24 +55,35 @@ function createRecovery(root, { disk = fs, limit = 64 * 1024 * 1024 } = {}) {
         return list;
       }
       if (op === 'release' || op === 'discard') {
+        // A busy file must not keep another draft owned by a dead window.
+        let failure;
         for (const [id, current] of active) if (current === owner) {
           active.delete(id);
-          if (op === 'discard') await disk.unlink(file(id));
+          if (op !== 'discard') continue;
+          try { await disk.unlink(file(id)); }
+          catch (error) { if (error.code !== 'ENOENT') failure ??= error; }
         }
+        if (failure) throw failure;
         return true;
       }
       if (op === 'write') {
         const id = data.id || randomUUID();
         if (data.id && active.get(id) !== owner) throw new Error('草稿已失效');
-        if (typeof data.text !== 'string' || typeof data.name !== 'string' ||
-            Buffer.byteLength(data.text) > 8 * 1024 * 1024) throw new Error('草稿超过 8 MiB，未备份');
-        const bytes = JSON.stringify({ ...data, id });
+        if (typeof data.text !== 'string' || typeof data.name !== 'string') throw new Error('无法读取当前草稿');
+        if (Buffer.byteLength(data.text) > textLimit) throw new Error('草稿超过 '+textLimit/MiB+' MiB，未备份');
+        const bytes = Buffer.from(JSON.stringify({ ...data, id }));
         const used = (await entries()).reduce((sum, item) => sum + (item.id === id ? 0 : item.size), 0);
-        if (used + Buffer.byteLength(bytes) > limit) throw new Error('恢复空间已满，请清理旧草稿');
+        if (used + bytes.length > limit) throw new Error('恢复空间已满，请清理旧草稿');
         await disk.mkdir(root, { recursive: true });
         const tmp = path.join(root, randomUUID() + '.tmp');
         try {
           await disk.writeFile(tmp, bytes, { flag: 'wx', flush: true, mode: 0o600 });
+          // Never displace the previous complete draft with a short or
+          // corrupted write, including a same-size change to the JSON.
+          const stat = await disk.lstat(tmp);
+          if (!stat.isFile() || stat.size !== bytes.length || !(await disk.readFile(tmp)).equals(bytes)) {
+            throw new Error('临时草稿核对失败，未替换上次备份');
+          }
           await disk.rename(tmp, file(id));
         } finally { await disk.unlink(tmp).catch(() => {}); }
         active.set(id, owner);
@@ -87,4 +100,4 @@ function createRecovery(root, { disk = fs, limit = 64 * 1024 * 1024 } = {}) {
     });
   };
 }
-module.exports = { createRecovery };
+module.exports = { createRecovery, limits };

@@ -575,7 +575,7 @@
         <section id="settings-privacy" role="tabpanel" aria-labelledby="settings-tab-privacy" hidden>
           <label id="recent-controls" class="chk settings-save" hidden><input id="set-hide-recent" type="checkbox"><span class="chk-label">隐藏最近打开<small>偏好保存成功后，所有窗口的首页和文件菜单都不显示记录。仍在本机记录最近打开的文件，取消勾选即可再看。</small></span></label>
           <div id="recovery-controls" class="hidden">
-            <label class="chk settings-save" data-search="恢复草稿"><input id="set-recovery" type="checkbox"><span class="chk-label">崩溃恢复<small>停笔约 1 秒或连续书写约 5 秒，尝试将已确认的文字以明文备份到本机配置目录。每篇最多 8 MiB，共 64 MiB。关闭后停止更新，当前备份保留到保存或放弃修改。历史草稿可手动删除。</small></span></label>
+            <label class="chk settings-save" data-search="恢复草稿"><input id="set-recovery" type="checkbox"><span class="chk-label">崩溃恢复<small id="recovery-hint"></small></span></label>
             <button type="button" class="btn" id="manage-drafts">管理恢复草稿</button>
             <span id="draft-count" role="status"></span>
           </div>

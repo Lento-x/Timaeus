@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('markflow', {
   revealInFolder: (p) => ipcRenderer.invoke('shell:reveal', p),
   openFolder: (defaultPath) => ipcRenderer.invoke('folder:open', defaultPath),
   listFolder: (dirPath) => ipcRenderer.invoke('folder:list', dirPath),
+  recoveryLimits: require('./recovery').limits,
   recovery: (op, data) => ipcRenderer.invoke('draft:request', { op, data }),
   saveImage: (docPath, dataBase64, ext) => ipcRenderer.invoke('doc:saveImage', { docPath, dataBase64, ext }),
   pickImage: (docPath) => ipcRenderer.invoke('doc:pickImage', docPath),

@@ -18,7 +18,7 @@
       newWindow: mf.newWindow, openInWindows: mf.openInWindows,
       closeWindow: mf.closeWindow, windowCount: mf.windowCount,
       info: mf.info, openExternal: mf.openExternal, revealInFolder: mf.revealInFolder, pathForFile: mf.pathForFile,
-      recovery: mf.recovery,
+      recovery: mf.recovery, recoveryLimits: mf.recoveryLimits,
       openFolder: mf.openFolder, listFolder: mf.listFolder, saveImage: mf.saveImage, pickImage: mf.pickImage,
       onMenu: mf.onMenu, registerDesktop: mf.registerDesktop
     };

@@ -3,7 +3,27 @@
   'use strict';
   var App = global.MF.App, PF = global.PF;
   if (!PF?.recovery) return;
-  const IDLE_MS = 1200, MAX_WAIT_MS = 5000, MAX_BYTES = 8 * 1024 * 1024;
+  const IDLE_MS = 1200, MAX_WAIT_MS = 5000, MiB = 1024 * 1024;
+  const {textBytes,totalBytes} = PF.recoveryLimits;
+  const tooLarge = '草稿超过 '+textBytes/MiB+' MiB';
+
+  // Each UTF-16 unit takes 1–3 bytes in UTF-8 (a pair takes 4).
+  // Inspect only the undecided middle, without a full-size Blob or an
+  // extra encoded manuscript. Never split a pair at a buffer boundary.
+  function fits(text,limit) {
+    const chunk = 65536;
+    let offset = 0, encoder, buffer;
+    while (text.length-offset<=limit) {
+      if ((text.length-offset)*3<=limit) return true;
+      encoder ??= new TextEncoder();
+      buffer ??= new Uint8Array(3*chunk);
+      let end = Math.min(offset+chunk,text.length);
+      if (end<text.length && /[\ud800-\udbff]/.test(text[end-1])) end--;
+      limit -= encoder.encodeInto(text.slice(offset,end),buffer).written;
+      offset = end;
+    }
+    return false;
+  }
 
   async function request(op, data) {
     var result = await PF.recovery(op, data);
@@ -13,6 +33,10 @@
 
   App.prototype.initRecovery = function () {
     var byId = App._internal.byId;
+    byId('recovery-hint').textContent =
+      '停笔约 '+IDLE_MS/1000+' 秒或连续书写约 '+MAX_WAIT_MS/1000+' 秒，尝试将已确认的文字以明文备份到本机。'+
+      '每篇按 UTF-8 计，最多 '+textBytes/MiB+' MiB。恢复目录共 '+totalBytes/MiB+' MiB，包含文件信息。'+
+      '超限请手动保存。关闭后停止更新，当前备份保留到保存或放弃修改。历史草稿可手动删除。';
     byId('recovery-controls').classList.remove('hidden');
     byId('set-recovery').onchange = async event => {
       this.settings.recovery = event.target.checked;
@@ -71,17 +95,15 @@
         if (this._draft !== session || !this.dirty || !this.settings.recovery) return;
         // The live DOM can contain an unconfirmed candidate. Keep the
         // deadline so confirmation or cancellation can catch up immediately.
-        var editing = this.editor.hasUncommittedChanges();
-        if (editing && this.editor.composing) return;
+        const sessionDoc = global.MF.DocumentSession;
+        if (this.editor.composing && sessionDoc.hasPendingEdit(this)) return;
         session.deadline = null;
         // Counts describe the committed document. The author can just have
         // shortened a large block or deleted most of the source selection.
-        if (!editing && !this.sourcePane?.pending && this.doc.charCount > MAX_BYTES)
-          throw new Error('草稿超过 8 MiB');
-        var edit = editing && this.editor.snapshotEdit();
-        if (editing && !edit) throw new Error('暂时无法读取当前编辑段，请手动保存');
-        var text = this.sourcePane?.active ? this.sourcePane.snapshot() : this.doc.serializeDraft(edit);
-        if (text.length > MAX_BYTES || new Blob([text]).size > MAX_BYTES) throw new Error('草稿超过 8 MiB');
+        if (!sessionDoc.hasPendingEdit(this) && this.doc.charCount > textBytes) throw new Error(tooLarge);
+        const text = sessionDoc.readDraft(this);
+        if (typeof text !== 'string') throw new Error('暂时无法读取当前编辑段');
+        if (!fits(text,textBytes)) throw new Error(tooLarge);
         session.receipt = await request('write', { id: session.id, name: this.fileName,
           source: this.filePath, version: this.fileVersion, revision: this.doc.revision,
           documentId: this._docId, syntax: global.MF.markdownSyntax(this.settings), text: text });
