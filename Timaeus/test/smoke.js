@@ -537,6 +537,7 @@ async function runSmoke() {
   }
   async function compositionCases() {
     await require('./composition.js')({run,rec,sendKey,sendChars,win,wait});
+    await require('./late-composition.js')({run,rec,sendKey,sendChars,win,wait});
     await require('./ime-ranges.js')({run,rec,sendKey,sendChars,win,wait});
   }
   if (process.env.TIMAEUS_SMOKE_COMPOSITION === '1') {
