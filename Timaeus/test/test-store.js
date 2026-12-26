@@ -42,9 +42,14 @@ test('format round trips preserve BOM, surrogate pairs and mixed line endings', 
       const bytes = encodeText(text, { encoding, bom });
       const file = await fixture(t, bytes);
       const doc = await readDoc(file);
+      const before = await fs.stat(file,{bigint:true});
       assert.equal(doc.text, text);
       assert.deepEqual(doc.format, { encoding, bom, lossy: false, dominantEol: '\r\n', mixedEol: true });
       const saved = await writeDestination(file, doc.text, doc.mtime, { expectedVersion: doc.version, format: doc.format });
+      assert.deepEqual(saved,{version:doc.version,bytes:doc.bytes,mtime:doc.mtime,format:doc.format});
+      const after = await fs.stat(file,{bigint:true});
+      assert.equal(after.ino,before.ino);
+      assert.equal(after.mtimeNs,before.mtimeNs);
       assert.deepEqual(saved.version, (await readDoc(file)).version);
       assert.deepEqual(await fs.readFile(file), bytes);
     }
@@ -53,6 +58,176 @@ test('format round trips preserve BOM, surrogate pairs and mixed line endings', 
     const bytes = Buffer.from(hex, 'hex');
     const { text, format } = decodeText(bytes);
     assert.deepEqual(encodeText(text, format), bytes);
+  }
+  // The text alone cannot decide whether a write is needed.
+  const file = await fixture(t,text);
+  const saved = await writeDestination(file,text,null,{format:{encoding:'utf8',bom:true}});
+  assert.ok(saved.version,saved.error);
+  assert.deepEqual(await fs.readFile(file),Buffer.from('\ufeff'+text));
+});
+
+test('unchanged saves read once and still publish a later edit',async t => {
+  const original = '甲'.repeat(180000)+'乙';
+  const file = await fixture(t,original);
+  const doc = await createDocumentStore().readDoc(file);
+  const fsp = Object.create(fs);
+  const opened = [];
+  fsp.open = async (name,mode) => {
+    opened.push([name,mode]);
+    return fs.open(name,mode);
+  };
+  const store = createDocumentStore({fsp});
+  const options = {expectedVersion:doc.version,format:doc.format};
+  for (let i=0; i<2; i++) {
+    const saved = await store.writeDestination(file,doc.text,null,options);
+    assert.deepEqual(saved.version,doc.version);
+    assert.equal(saved.bytes,doc.bytes);
+  }
+  assert.deepEqual(opened,[[file,'r'],[file,'r']]);
+  const edited = original.slice(0,-1)+'丙';
+  const saved = await store.writeDestination(file,edited,null,options);
+  assert.ok(saved.version,saved.error);
+  assert.notEqual(saved.version.digest,doc.version.digest);
+  assert.equal(await fs.readFile(file,'utf8'),edited);
+});
+
+test('unchanged text still needs an approved version, complete images and a live window',async t => {
+  const file = await fixture(t,'');
+  const store = createDocumentStore();
+  const first = await store.readDoc(file);
+  const stamp = new Date(1700000000000);
+  await fs.utimes(file,stamp,stamp);
+  const {version} = await store.readDoc(file);
+  const save = options => store.writeDestination(file,'',null,{expectedVersion:version,...options});
+  for (const expectedVersion of [null,first.version]) {
+    const result = await save({expectedVersion,prepare:()=>assert.fail('stale approval')});
+    assert.equal(result.code,'external-modified');
+    assert.deepEqual(result.observedVersion,version);
+  }
+  const error = {code:'missing-image',error:'missing'};
+  assert.deepEqual(await save({prepare:async()=>error}),error);
+  let prepared = false;
+  const prepare = async () => { prepared = true; };
+  assert.equal((await save({prepare,canPublish:()=>!prepared})).code,'window-expired');
+  prepared = false;
+  const occupied = await save({prepare,confirmTarget:()=>prepared});
+  assert.equal(occupied.otherWindow,true);
+  assert.deepEqual(occupied.observedVersion,version);
+  prepared = false;
+  assert.deepEqual((await save({prepare})).version,version);
+  assert.equal(prepared,true);
+  assert.deepEqual((await store.readDoc(file)).version,version);
+  assert.equal((await store.writeDestination(file+'.new','',null,{expectedVersion:null})).bytes,0);
+  assert.equal((await fs.stat(file+'.new')).size,0);
+});
+
+test('unchanged save rechecks content and file identity after closing the initial read and preparing images',async t => {
+  const stamp = new Date(1700000000000);
+  for (const phase of ['close','prepare']) for (const operation of ['edit','swap','delete']) {
+    const file = await fixture(t,'甲');
+    await fs.utimes(file,stamp,stamp);
+    const fsp = Object.create(fs), store = createDocumentStore({fsp});
+    const {version} = await store.readDoc(file);
+    async function change() {
+      if (operation === 'delete') return fs.unlink(file);
+      if (operation === 'swap') await fs.rename(file,file+'.old');
+      await fs.writeFile(file,operation === 'swap' ? '甲' : '乙');
+      await fs.utimes(file,stamp,stamp);
+    }
+    if (phase === 'close') {
+      fsp.open = async (...args) => {
+        delete fsp.open;
+        const handle = await fs.open(...args);
+        const close = handle.close.bind(handle);
+        handle.close = async () => { await close(); await change(); };
+        return handle;
+      };
+    }
+    const result = await store.writeDestination(file,'甲',null,{
+      expectedVersion:version,prepare:phase === 'prepare' ? change : null
+    });
+    assert.equal(result.code,'external-modified',phase+' '+operation);
+    if (operation === 'delete') {
+      assert.equal(result.observedVersion,null);
+      await assert.rejects(fs.stat(file),{code:'ENOENT'});
+    } else {
+      const after = await store.readDoc(file);
+      assert.equal(after.text,operation === 'swap' ? '甲' : '乙');
+      assert.equal(after.mtime,version.mtimeMs);
+      assert.deepEqual(result.observedVersion,after.version);
+      if (operation === 'swap') assert.deepEqual(result.observedVersion,version);
+    }
+  }
+});
+
+test('unchanged save cannot acknowledge an unreadable target after preparation',async t => {
+  const file = await fixture(t,'甲');
+  const fsp = Object.create(fs);
+  const store = createDocumentStore({fsp});
+  const {version} = await store.readDoc(file);
+  await assert.rejects(store.writeDestination(file,'甲',null,{expectedVersion:version,async prepare() {
+    fsp.open = async () => { throw Object.assign(new Error('unreadable'),{code:'EIO'}); };
+  }}),{code:'EIO'});
+  assert.deepEqual(await fs.readdir(path.dirname(file)),['note.md']);
+  await fs.writeFile(file,'乙'); // The read guard was released even on error.
+  assert.equal(await fs.readFile(file,'utf8'),'乙');
+});
+
+test('unchanged save keeps a file symlink and rejects a retargeted link',async t => {
+  const file = await fixture(t,'甲');
+  const other = file+'.other', link = file+'.link';
+  const stamp = new Date(1700000000000);
+  await fs.writeFile(other,'甲');
+  for (const name of [file,other]) await fs.utimes(name,stamp,stamp);
+  try { await fs.symlink(file,link,'file'); }
+  catch (error) {
+    if (error.code === 'EPERM' && process.platform === 'win32') return t.skip('file symlinks unavailable');
+    throw error;
+  }
+  const store = createDocumentStore();
+  const {version} = await store.readDoc(link);
+  const saved = await store.writeDestination(link,'甲',null,{expectedVersion:version});
+  assert.deepEqual(saved.version,version);
+  assert.equal((await fs.lstat(link)).isSymbolicLink(),true);
+  const result = await store.writeDestination(link,'甲',null,{expectedVersion:version,async prepare() {
+    await fs.unlink(link);
+    await fs.symlink(other,link,'file');
+  }});
+  assert.equal(result.code,'external-modified');
+  assert.deepEqual(result.observedVersion,version);
+  assert.equal((await fs.lstat(link)).isSymbolicLink(),true);
+});
+
+test('Windows unchanged save preserves the file through a junction and detects a switch during preparation',
+  {skip:process.platform !== 'win32'},async t => {
+  const first = await fixture(t,'甲'), second = await fixture(t,'甲');
+  const link = path.join(path.dirname(await fixture(t,'')),'current');
+  const file = path.join(link,path.basename(first));
+  const stamp = new Date(1700000000000);
+  for (const name of [first,second]) await fs.utimes(name,stamp,stamp);
+  const store = createDocumentStore();
+  const identity = async name => (await fs.stat(name,{bigint:true})).ino;
+  const a = await identity(first), b = await identity(second);
+  assert.notEqual(a,b);
+  const pointTo = async name => fs.symlink(await fs.realpath(path.dirname(name)),link,'junction');
+  await pointTo(first);
+  try {
+    const {version} = await store.readDoc(file);
+    assert.deepEqual((await store.readDoc(second)).version,version);
+    const saved = await store.writeDestination(file,'甲',null,{expectedVersion:version});
+    assert.deepEqual(saved.version,version);
+    assert.equal(await identity(file),a);
+    const result = await store.writeDestination(file,'甲',null,{expectedVersion:version,async prepare() {
+      await fs.unlink(link);
+      await pointTo(second);
+    }});
+    assert.equal(result.code,'external-modified');
+    assert.deepEqual(result.observedVersion,version);
+    assert.equal(await identity(file),b);
+    assert.equal((await fs.lstat(link)).isSymbolicLink(),true);
+    for (const name of [first,second]) assert.deepEqual((await store.readDoc(name)).version,version);
+  } finally {
+    await fs.unlink(link).catch(error => { if (error.code !== 'ENOENT') throw error; });
   }
 });
 
@@ -329,6 +504,7 @@ test('Windows protects the approved file from an in-place writer', {skip:!public
   try {
     const store = createDocumentStore({wait:async()=>{}});
     await assert.rejects(store.writeDestination(file,'draft'),{code:'EBUSY'});
+    await assert.rejects(store.writeDestination(file,'initial',null,{}),{code:'EBUSY'});
     assert.equal(await fs.readFile(file,'utf8'),'initial');
   } finally { await writer.close(); }
   await createDocumentStore().writeDestination(file,'unlocked');

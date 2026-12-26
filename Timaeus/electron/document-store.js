@@ -35,6 +35,15 @@ function conflict(snapshot) {
   };
 }
 
+function publicationError(observed,current,canPublish,confirmTarget) {
+  if (!sameVersion(observed?.version ?? null,current?.version ?? null) ||
+      (observed && !sameFile(observed.stat,current.stat))) return conflict(current);
+  if (canPublish && !canPublish()) return {code:'window-expired',error:'窗口已失效，写入已取消。'};
+  if (confirmTarget?.()) return {...conflict(current),otherWindow:true};
+}
+
+const receipt = version => ({bytes:version.size,mtime:version.mtimeMs,version});
+
 function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.platform, publisher = publication } = {}) {
   const destinationWrites = new Map();
   const renameRetryDelays = platform === 'win32' ? [15, 30, 60, 120] : [];
@@ -110,13 +119,36 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
         if (!sameStat(previous.stat,await fsp.lstat(backup,precise))) return recovery(backup);
         await fsp.unlink(backup);
       }
-      const version = result.version;
-      return {bytes:version.size,mtime:version.mtimeMs,version};
+      return receipt(result.version);
     } catch (err) {
       if (!backup) throw err;
       return recovery(backup);
     } finally {
       release?.();
+    }
+  }
+
+  // A second Ctrl+S must not replace the file or advance its mtime. The
+  // initial read already checked every byte. Rehash after asynchronous
+  // work or a metadata change, and follow links just as readSnapshot does.
+  async function confirmUnchanged(destination,observed,document) {
+    const {metrics,canPublish,confirmTarget} = document;
+    const recheck = document.prepare || (document.convertedCopy && document.sourcePath);
+    for (let attempt = 0; ; attempt++) {
+      if (metrics) { metrics.stage = 'verify'; metrics.retries = attempt; }
+      let release;
+      try {
+        release = publisher.holdPublished?.(destination);
+        const stable = !recheck && attempt === 0 && sameStat(observed.stat,await fsp.stat(destination,precise));
+        const current = stable ? observed : await observe(destination);
+        return publicationError(observed,current,canPublish,confirmTarget) || receipt(current.version);
+      } catch (err) {
+        if (err.code === 'ENOENT') return conflict(await observe(destination));
+        if (attempt === renameRetryDelays.length || !renameRetryCodes.has(err.code)) throw err;
+      } finally {
+        release?.();
+      }
+      await wait(renameRetryDelays[attempt]);
     }
   }
 
@@ -155,10 +187,8 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
         try {
           if (observed) release = publisher.hold?.(destination);
           const current = await observe(destination);
-          if (!sameVersion(observed?.version ?? null, current?.version ?? null) ||
-              (observed && !sameFile(observed.stat,current.stat))) return conflict(current);
-          if (canPublish && !canPublish()) return { code: 'window-expired', error: '窗口已失效，写入已取消。' };
-          if (confirmTarget?.()) return { ...conflict(current), otherWindow:true };
+          const error = publicationError(observed,current,canPublish,confirmTarget);
+          if (error) return error;
           if (metrics) metrics.stage = 'publish';
           await publisher.publish(tmp,destination,backup);
           renamed = true;
@@ -251,12 +281,14 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
       const bom = !!outputFormat.bom || data.startsWith('\ufeff');
       const output = encodeText(data, { encoding, bom });
       // Keep resource work inside this destination's queue. Never wait
-      // for a user decision here. atomicWrite checks the same snapshot again.
+      // for a user decision here. Both paths recheck the original snapshot.
       if (document.prepare) {
         const failure = await document.prepare();
         if (failure) return failure;
       }
-      const saved = await atomicWrite(destination, output, observed, document.canPublish, document.metrics, document.confirmTarget);
+      const saved = observed?.stat.isFile() && observed.bytes.equals(output)
+        ? await confirmUnchanged(destination, observed, document)
+        : await atomicWrite(destination, output, observed, document.canPublish, document.metrics, document.confirmTarget);
       if (saved.error) return saved;
       return { ...saved, format: { encoding, bom, ...describeEol(data), lossy: false } };
     });
