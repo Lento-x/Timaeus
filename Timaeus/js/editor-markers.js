@@ -36,8 +36,9 @@
 
   // A removed marker counts as empty. An inactive marker has no span and
   // takes its value from the owner's source attributes or its defaults.
-  function markerText(span) {
-    return span?.isConnected ? cleanDelimiterVal(span.textContent) : '';
+  function markerText(span,retainLines=false) {
+    if (!span?.isConnected) return '';
+    return retainLines ? span.textContent.replace(/\u200b/g,'') : cleanDelimiterVal(span.textContent);
   }
 
   function pairedText(owner,group,role) {
@@ -357,7 +358,13 @@
       return {kind:'image',isRef:false,fullUrl,abbreviatedDisplay:url === fullUrl ? null : url,
         defaults:{...head,sep:'](',url,close:')'}};
     }
-    if (owner.tagName === 'A') return {defaults:{open:'[',sep:'](',url:editor.linkUrl(owner),close:')'}};
+    if (owner.tagName === 'A') {
+      const url = editor.linkUrl(owner);
+      const noteTarget = editor.ui.getRenderOpts().noteLinks && MF.noteLinks?.isNoteUrl(url);
+      const raw = noteTarget && MF.inline.originalLink(owner);
+      const exact = raw && raw.title===(owner.getAttribute('title') || '');
+      return {noteTarget,defaults:{open:'[',sep:exact?']'+raw.prefix:'](',url,close:exact?raw.suffix:')'}};
+    }
     const {open,close} = inlineDefaultDelimiters(owner);
     return {defaults:{open,close}};
   }
@@ -406,11 +413,35 @@
     this.syncMarkerState();
   };
 
+  // Keep the address as a distinct editable span. The spans on each side
+  // also carry the author's angle brackets, title quotes and spacing. A
+  // valid edit to that spelling must survive marker dismissal and undo.
+  function syncNoteTarget(editor,group,value) {
+    const {owner,defaults} = group;
+    const sep = value('sep'), close = value('close'), url = value('url');
+    if (sep!==defaults.sep || close!==defaults.close) {
+      const raw = sep.slice(1)+url+close;
+      const parsed = sep[0]===']' && MF.inline.parseLinkTarget(raw);
+      if (parsed && parsed.url===url && sep===']'+parsed.prefix) {
+        owner.dataset.mfLinkSource = raw;
+        if (parsed.title) owner.setAttribute('title',parsed.title);
+        else owner.removeAttribute('title');
+        defaults.sep = sep;
+        defaults.close = close;
+      }
+    }
+    if (url!==defaults.url) {
+      owner.dataset.mfUrl = url;
+      owner.setAttribute('href',MF.inline.resolveUrl(url,editor.ui.getRenderOpts()));
+      defaults.url = url;
+    }
+  }
+
   Editor.prototype.syncMarkerState = function () {
     for (const group of this._inlineMarkerGroups || []) {
       const {owner,kind,spans,defaults} = group;
       if (!owner.isConnected || kind === 'escape' || kind === 'heading') continue;
-      const value = role => markerText(spans[role]);
+      const value = role => markerText(spans[role],group.noteTarget);
       if (kind === 'entity') {
         const raw = value('entity');
         if (ENTITY_EXACT_RE.test(raw) && !ENTITY_ZW_RE.test(raw) && raw !== owner.dataset.mfEntity) {
@@ -451,6 +482,7 @@
           owner.classList.toggle('mf-img-empty',!url);
         }
       } else {
+        if (group.noteTarget) syncNoteTarget(this,group,value);
         for (const role of Object.keys(spans)) {
           if (role === 'ref' && !spans.ref.isConnected) continue;
           const attr = 'data-mf-'+role, old = owner.getAttribute(attr), next = value(role);
@@ -635,7 +667,7 @@
     const inside = opening === after;
     if (inside && !paired && !link) return false;
     span.textContent = expected;
-    if (paired || link) owner.setAttribute('data-mf-'+role,expected);
+    if (paired || link && !group.noteTarget) owner.setAttribute('data-mf-'+role,expected);
     else owner.removeAttribute('data-mf-'+role);
     if (inside && link && !opening) {
       const url = cleanDelimiterVal(spans.url.textContent)+text;
@@ -676,7 +708,7 @@
         continue;
       }
       const {spans,defaults} = group;
-      const open = markerText(spans.open), close = markerText(spans.close);
+      const open = markerText(spans.open), close = markerText(spans.close,group.noteTarget);
       if (owner.classList.contains('mf-fnref')) {
         if (open === defaults.open && close === defaults.close) continue;
         if (!spill(this,view,group,open,close)) {
@@ -694,7 +726,7 @@
         else if (!spill(this,view,group,open,close)) this.unwrapInlineOwner(owner,null);
         mutated = true;
       } else if (owner.tagName === 'A') {
-        const sep = markerText(spans.sep), url = markerText(spans.url);
+        const sep = markerText(spans.sep,group.noteTarget), url = markerText(spans.url);
         if (url !== this.linkUrl(owner)) {
           owner.dataset.mfUrl = url;
           owner.setAttribute('href',MF.inline.resolveUrl(url,this.ui.getRenderOpts()));

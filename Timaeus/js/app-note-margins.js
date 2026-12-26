@@ -20,7 +20,7 @@
     if (!use || use.target?.problem || use.url.startsWith('#')) return;
     const wiki = use.kind==='wiki';
     if (!wiki && MF.associations.same(use.target.path,notes.app.filePath)) return;
-    const label = labelFor(link,use).replace(/[\r\n]+/g,' ').trim();
+    const label = labelFor(link,use).replace(/\u200b/g,'').replace(/[\r\n]+/g,' ').trim();
     if (link.hasAttribute('data-mf-ref')) {
       const ref = link.dataset.mfRefStyle==='full' ? link.dataset.mfRef : label;
       if (notes.app.refs?.[MF.normalizeRefLabel(ref)]?.url!==use.url) return;
