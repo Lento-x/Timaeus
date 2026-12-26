@@ -89,6 +89,16 @@ module.exports = async function ({create,file,verifyWindow}) {
   await editor('e.commit(false)');
   assert.equal(await run('return a.serialize()'),'[^雨]:起甲乙\n');
   console.log('PASS keyboard boundary, incomplete delimiters, cancellation, literal cut and paste, body edit with no padding');
+  for (const prefix of ['[^n]: ','[^n]: > ']) {
+    assert.ok(await load(prefix+'## 甲'));
+    await editor('e.enter(0,{atStart:true});const h=e.activeView().querySelector("h2");'+
+      'const t=[...h.childNodes].find(n=>n.nodeType===3 && n.data==="甲");s.collapse(t,0);e.updateContext()');
+    await key('Backspace');
+    assert.equal(await draft(),prefix+'甲');
+    await run('await a.undo()');
+    assert.equal(await draft(),prefix+'## 甲');
+  }
+  console.log('PASS Backspace at nested headings edits the inner syntax before the footnote prefix');
   for (const [before,after] of [
     ['[^a]:\n','[^山]:\n'],
     ['[^a]:\n\n    首段。\n\n    > 引文。','[^山]:\n\n    首段。\n\n    > 引文。'],
