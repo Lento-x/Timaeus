@@ -139,32 +139,68 @@
     }
   }
 
+  // A preview, an expanded reading and a jump often visit the same distant
+  // definition. Remember only confirmed positions in this partition, never
+  // the text or parsed container. A draft can introduce an earlier match.
+  const notePositions = new WeakMap(), noteBatch = 512;
+  function visitedNotes(app) {
+    const {doc} = app, session = MF.DocumentSession;
+    if (doc.blockCount()<=noteBatch || session.hasDraft(app)) return;
+    let index = notePositions.get(doc.li);
+    if (!index || index.epoch!==doc.partitionEpoch || !session.isSourceCurrent(app,index)) {
+      index = {...session.sourceVersion(app),epoch:doc.partitionEpoch,positions:new Map()};
+      notePositions.set(doc.li,index);
+    }
+    return index.positions;
+  }
+
   // Hover can yield or defer an expensive container to an explicit read.
   // Navigation commits first. A preview must leave the writer's draft intact.
   function* noteSteps(app,id,peek = false) {
     const needle = '[^'+id+']:', opts = app.renderOpts();
-    for (let i = 0; i < app.doc.blockCount(); i++) {
-      if (i && !(i%512)) yield;
-      const block = app.doc.getBlock(i);
-      if (!/^(footnote|quote|list)$/.test(block.type)) continue;
-      const draft = app.editor.editing === i && app.editor.changed;
-      const direct = block.footnoteId === id;
-      const possible = direct || MF.blockText(app.li,block).includes(needle);
-      if (!possible && !draft) continue;
-      if (peek && (draft || !direct) && MF.blockCharLen(app.li,block)>16384) {
-        if (possible) return {index:i,deferred:true};
-        continue;
+    const {doc,li,editor} = app, editing = editor.changed ? editor.editing : -1;
+    const {revision,changeSeq} = doc;
+    const positions = visitedNotes(app), known = positions?.get(id);
+    const start = known ?? 0, pristine = positions && known == null && changeSeq===0;
+    for (let i = start; i < doc.blockCount(); i++) {
+      if (!(i%noteBatch)) {
+        if (i !== start) {
+          yield;
+          if (app.li!==li || doc.revision!==revision || doc.changeSeq!==changeSeq) return;
+        }
+        // Only before the first edit do source offsets describe every block.
+        // Skip whole batches with no marker. A hit still needs the real parser.
+        if (pristine) {
+          const end = Math.min(i+noteBatch,doc.blockCount());
+          const span = {start:doc.getBlock(i).start,end:doc.getBlock(end-1).end};
+          if (MF.blockCharLen(li,span)<=128*1024 && !MF.blockText(li,span).includes(needle)) {
+            i = end-1;
+            continue;
+          }
+        }
       }
-      let part = {li:app.li,blocks:[block]};
+      const block = doc.getBlock(i), draft = editing === i;
+      if (!draft && !/^(footnote|quote|list)$/.test(block.type)) continue;
+      const direct = block.footnoteId === id;
+      const possible = direct || MF.blockText(li,block).includes(needle);
+      if (!possible && !draft) continue;
+      // A large unsaved block can already own a new label. Its old spelling
+      // cannot rule it out and thereby give a later duplicate precedence.
+      if (peek && (draft || !direct) && MF.blockCharLen(li,block)>16384)
+        return {index:i,deferred:true};
+      let part = {li,blocks:[block]};
       if (draft) {
-        const snapshot = app.editor.snapshotEdit();
+        const snapshot = editor.snapshotEdit();
         if (!snapshot) return;
         if (!snapshot.text.includes(needle)) continue;
         part = MF.containers.parseLines(MF.blockLinesT(null,{raw:snapshot.text}),opts);
       }
       for (const child of part.blocks) {
         const hit = nestedNote(part.li,child,id,opts,0);
-        if (hit) return {index:i,...hit};
+        if (hit) {
+          positions?.set(id,i);
+          return {index:i,...hit};
+        }
       }
     }
   }

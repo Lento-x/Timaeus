@@ -81,6 +81,7 @@
       target = null;
       tip.classList.remove('show');
       tip.setAttribute('aria-hidden','true');
+      if (tip === peek) peek.querySelector('.note-head').replaceChildren();
     };
     const start = e => {
       const el = e.target.closest(selector);

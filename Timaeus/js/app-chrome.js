@@ -45,6 +45,10 @@
       this.buildOutline();
       this.updateStatus(true);
       if (this.finder) this.finder.onDocumentEdit();
+      // Another window can change the grammar while a footnote page is
+      // still loading. Invalidate it only after translating the return point.
+      this.hideReadingTip?.();
+      if (this.dom.noteReader) this.closePanel(this.dom.noteReader);
     }
     if (source && !previous) this.editor.restoreSourcePosition(source);
     return true;

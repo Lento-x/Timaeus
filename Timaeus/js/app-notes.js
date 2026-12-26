@@ -54,7 +54,7 @@
     const note = await this.locateNote(id,current,true);
     if (!current()) return;
     if (!note) return {lead:missing};
-    if (note.deferred) return {lead:'此处有一条长注。',more:true};
+    if (note.deferred) return {lead:'展开时读取脚注正文。',more:true};
     const limit = 2048, opts = readingOptions(this);
     const {li,blocks,length} = contents(note,opts,limit);
     const first = blocks[0], more = length>limit || blocks.length>1;

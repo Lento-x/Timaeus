@@ -411,4 +411,5 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
   await call(async() => { await __app.openText('另一篇。','已切换.md',null); });
   await wait(330);
   rec('a delayed hover never publishes over a different document',!(await current()).show);
+  await require('./reading-footnotes')({call,open,wait,sendKey,sendChars,sendMouseClick,rec});
 };
