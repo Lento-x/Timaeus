@@ -187,6 +187,19 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
     const clear=await call(()=>!__app.dom.floatBar.offsetWidth&&getSelection().toString()==='轻舟');
     rec('immediate 中, two undos and Shift preserve the mixed line endings and reverse selection',
       typed===note.replace('轻舟','**中**')&&restored.raw===note&&restored.reverse&&clear,{typed,restored,clear});
+    // A selectionchange left by undo can still have a frame queued when
+    // Shift dismisses the bar. A new selection must remain free to show it.
+    const frame=await call(async()=>{
+      const a=__app,e=a.editor;
+      e.scheduleContext();
+      await new Promise(r=>requestAnimationFrame(r));
+      const hidden=!a.dom.floatBar.offsetWidth&&getSelection().toString()==='轻舟';
+      e.selectText(e.activeView(),'轻');
+      e.updateContext();
+      return {hidden,shown:a.dom.floatBar.offsetWidth>0,text:getSelection().toString()};
+    });
+    rec('a pending frame respects Shift until the selection changes',
+      frame.hidden&&frame.shown&&frame.text==='轻',frame);
   }
 
   // Reproduce the two-line drag from the release essay on the newsprint
