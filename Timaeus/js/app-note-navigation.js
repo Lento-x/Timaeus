@@ -68,7 +68,7 @@
       return use?.kind==='wiki' ? use : null;
     }
     const url = MF.inline.sourceUrl(node,app.renderOpts());
-    if (!url || /^#(?:fn(?:ref)?-|h-\d+$)/.test(url)) return null;
+    if (!links.isNoteUrl(url) || /^#(?:fn(?:ref)?-|h-\d+$)/.test(url)) return null;
     const target = links.resolve(app.filePath,url);
     return target ? {target,url} : null;
   }

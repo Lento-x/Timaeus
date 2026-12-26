@@ -3,9 +3,34 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const links = require('../js/note-links');
 const insert = require('../js/note-insert');
+require('../js/render');
 const sample = require('./note-sample');
 const source = 'D:\\札记库\\20_写作\\论文\\初稿.md';
 const dest = 'D:\\札记库\\10_概念\\赠予.md';
+
+test('neither switch position overrides footnote clipboard rendering or exported return links',()=>{
+  const {li,blocks} = MF.lex('本文[^one]\n\n[^one]: [出处](./原典.md)',{});
+  for (const noteLinks of [true,false]) {
+    const opts = {noteLinks,footnotes:true,live:false};
+    const clip = MF.renderDocument(li,blocks,{...opts,forClipboard:true});
+    assert.match(clip,/mf-footnote-def/);
+    assert.match(clip,/原典\.md/);
+    const exported = MF.renderDocument(li,blocks,{...opts,forExport:true,
+      footnoteReturns:label=>'<a href="#fnref-'+label+'">↩</a>'});
+    assert.match(exported,/<a href="#fnref-one">↩<\/a>/);
+  }
+});
+
+test('a percent-encoded attachment is not a broken note, encoded extensions still count',()=>{
+  const raw = '[照片](./原图%20A.jpg) [文章](./有%20空格.pdf) [网页](https://外部/a%2Emd) '+
+    '[稿件](./文档%2Em%64) [错码](./a%ZZ.md) [附件](./资料.zip?file=%20) [空](#)';
+  assert.deepEqual(links.analyze(raw).uses.map(u=>u.label),['稿件','错码']);
+  assert.equal(links.resolve(source,'./文档%2Em%64').path,source.replace('初稿','文档'));
+  assert.equal(links.literal('A&amp;B [1] & Q'),'A&amp;amp;B &#91;1&#93; & Q');
+  const exported = MF.inline.render(raw,{noteLinks:true,forExport:true,baseUrl:'file:///private'});
+  assert.match(exported,/href="\.\/文档%2Em%64"/);
+  assert.doesNotMatch(exported,/private\/文档/);
+});
 
 function inspect(raw,from,to,completion=false) {
   const {li,blocks} = MF.lex(raw,{});
