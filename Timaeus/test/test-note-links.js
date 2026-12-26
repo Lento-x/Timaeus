@@ -51,6 +51,16 @@ test('single-use splices preserve surrounding Markdown and existing address styl
   assert.equal(insert.plan(slot,url,'赠予').next,raw.replace('原典 摘录.md',url));
   const wiki = '[[10_概念/赠予#辨析|don]]';
   assert.equal(insert.plan(inspect(wiki,5,5),'../../10_概念/赠予.md#辨析','').next,'[don](../../10_概念/赠予.md#辨析)');
+  const pair = '[前文][g] 和 [后文][g]\n\n[g]: old.md "共享说明"';
+  const second = pair.indexOf('后文');
+  const edit = inspect(pair,second,second+2);
+  assert.equal(insert.plan(edit,'old.md','').next,pair);
+  assert.equal(insert.plan(edit,url,'').next,pair.replace('[后文][g]','[后文]('+url+' "共享说明")'));
+  const duplicate = '[甲](old.md) 与 [乙](old.md)';
+  const at = duplicate.indexOf('乙');
+  assert.equal(insert.plan(inspect(duplicate,at,at+1),url,'').next,'[甲](old.md) 与 [乙]('+url+')');
+  const fragile = '原句有[方括号]';
+  assert.equal(insert.plan(inspect(fragile,0,fragile.length),url,''),null);
 });
 test('only literal openings in prose may initiate completion',()=>{
   const beforeLink = '[[这里的 [don](./赠予.md)';
