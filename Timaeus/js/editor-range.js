@@ -297,6 +297,30 @@
       () => this.restoreSourcePosition(plan));
   };
 
+  // Resolve a single continuous selection without changing focus, delimiters,
+  // or history. A completion may be cancelled while the draft is still live.
+  Editor.prototype.noteSelection = function () {
+    if (!this.isEditing() || !this.rich || this.composing) return null;
+    const view = this.activeView(), range = this.currentRange();
+    if (!range || !view?.contains(range.commonAncestorContainer)) return null;
+    const info = this.inspectRange(range,true);
+    if (info.crossCell || info.sourceLocked || info.inPre || info.literal) return null;
+    const input = readRange(this,{view,range,info});
+    const {first,draft,map,a,b,opts} = input;
+    if (input.error) {
+      if (!range.collapsed || this.changed || !this.doc.getBlock(this.editing)?.empty) return null;
+      const raw = this.doc.getBlockText(this.doc.getBlock(this.editing));
+      return {raw,first:this.editing,draft:this.editVersion(),from:0,to:0,opts:this.ui.getRenderOpts()};
+    }
+    if (a.boundary || b.boundary || a.run!==b.run) return null;
+    const raw = map.lines.text+map.terminal;
+    const offset = (point,bias) => point.run.toRaw(point.inline.toSource(point.pos,
+      range.collapsed ? point.affinity : {bias}));
+    const from = offset(a,1), to = offset(b,-1);
+    if (from==null || to==null || from>to || /[\r\n]/.test(raw.slice(from,to))) return null;
+    return {raw,first,draft,from,to,opts,run:a.run};
+  };
+
   Editor.prototype.editDocumentRange = function (bounds,action) {
     const {start,end,reversed} = bounds;
     if (start.boundary?.kind === 'cell' || end.boundary?.kind === 'cell') {

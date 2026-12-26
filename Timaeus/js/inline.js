@@ -366,7 +366,9 @@
   let balanced = part + '*';
   for (let depth=0; depth<4; depth++) balanced = '(?:'+part+'|\\('+balanced+'\\))*';
   const noteTarget = destination(balanced);
-  const noteLink = new RegExp(/\[((?:\\[^\r\n]|[^\]\\])*)\]/.source+noteTarget.source,'y');
+  // A stray opening bracket (including an unfinished [[ completion) must
+  // not swallow the next ordinary link and turn its prose into a label.
+  const noteLink = new RegExp(/\[((?:\\[^\r\n]|[^\[\]\\]|\[(?:\\[^\r\n]|[^\[\]\\])*\])*)\]/.source+noteTarget.source,'y');
   function linkParts({prefix,angle,plain,quoted,single}) {
     return {prefix:prefix+(angle == null ? '' : '<'),url:angle ?? plain,title:quoted ?? single};
   }

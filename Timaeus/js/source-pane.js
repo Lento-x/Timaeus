@@ -111,6 +111,8 @@
           return;
         }
         this.accept(changes,cm.historySize().undo,this.before);
+        if (this.app.notes && changes.length===1 && changes[0].origin==='+input')
+          this.app.notes.picker?.typed(changes[0].text.join('\n'));
         this.before = null;
       });
       cm.on('cursorActivity', () => {

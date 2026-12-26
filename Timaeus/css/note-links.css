@@ -66,3 +66,22 @@ body.note-enabled.mf-mod-key .mf-wiki{cursor:pointer}
 }
 .note-preview strong{display:block;font:500 12px/1.55 var(--system-font);color:var(--ui-muted)}
 .note-preview p{margin:8px 0 0;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden}
+.modal-card:has(#note-options){width:min(500px,100%)}
+.note-options{margin-top:9px;max-height:min(355px,45vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.note-option{
+  display:flex;align-items:center;text-align:left;justify-content:space-between;gap:6px;padding:7px 10px;
+  width:100%;border:0;background:none;color:var(--fg);border-radius:7px;cursor:pointer;font:13px/1.5 var(--system-font)
+}
+.note-option>span:first-child{display:block;min-width:0}
+.note-option :is(strong,small){display:block;overflow-wrap:anywhere}
+.note-option strong{font-weight:560}
+.note-option small{font:400 11.5px/1.5 var(--system-font);color:var(--ui-muted);margin-top:2px}
+.note-option[aria-selected=true]{background:var(--accent-soft);color:var(--accent)}
+.note-option[aria-selected=false]:hover,.note-drill:hover{background:var(--hover-bg)}
+.note-drill{font:15px/1.5 var(--mono-font);color:var(--ui-muted);padding:2px 8px;border-radius:5px}
+.note-nothing{color:var(--ui-muted);margin:6px 9px;font:12px/1.6 var(--system-font)}
+.note-suggest{position:fixed;z-index:900;max-width:calc(100vw - 24px);width:326px;background:var(--bg);
+  padding:6px;border-radius:10px;box-shadow:var(--shadow);border:var(--ui-border);user-select:none}
+.note-suggest .note-options{margin:0;max-height:min(230px,32vh)}
+.note-option-hint{padding:7px 9px 1px;margin-top:4px;font:11.5px/1.6 var(--system-font);color:var(--ui-muted);
+  border-top:var(--ui-border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
