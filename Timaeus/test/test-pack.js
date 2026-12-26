@@ -164,6 +164,11 @@ async function testFailures(root) {
   const target = await makePackage(path.join(root, APP_DIR), 'old');
   const before = await manifest(target);
   const candidate = await makePackage(path.join(root, 'candidate'), 'new');
+  const notices = path.join(candidate,'resources/app/assets/notices/katex.css');
+  await fs.truncate(notices, 0);
+  await assert.rejects(publishCandidate(candidate,target), /Missing or empty packaged file "resources\/app\/assets\/notices\/katex.css"/);
+  assert.deepEqual(await manifest(target),before);
+  await makePackage(candidate,'new');
   await fs.truncate(path.join(candidate, 'resources/app/electron/main.js'), 0);
   await assert.rejects(publishCandidate(candidate, target), /Missing or empty packaged file "resources\/app\/electron\/main.js"/);
   assert.deepEqual(await manifest(target), before);

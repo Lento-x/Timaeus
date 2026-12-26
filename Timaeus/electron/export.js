@@ -9,7 +9,7 @@ const {fileURLToPath,pathToFileURL} = require('node:url');
 const {randomUUID} = require('node:crypto');
 const mathSheet = require('../js/math-sheet');
 const prepareHtml = mathSheet(file => fsp.readFile(
-  path.join(__dirname,'..','node_modules','katex','dist',file),
+  path.join(__dirname,'..',file),
   file.endsWith('.css') ? 'utf8' : 'base64'
 ));
 

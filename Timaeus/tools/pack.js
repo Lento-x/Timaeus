@@ -14,6 +14,7 @@ const APP_DIR = 'Timaeus-win32-x64';
 const WORK_PREFIX = '.timaeus-pack-';
 const REQUIRED_FILES = [
   'Timaeus.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak',
+  'LICENSE', 'LICENSES.chromium.html',
   '笔记关联.md', '示例笔记库/40_旁注/等一场雨.md', '示例笔记库/10_概念/赠予.md',
   'resources.pak', 'icudtl.dat', 'snapshot_blob.bin', 'v8_context_snapshot.bin',
   'd3dcompiler_47.dll', 'ffmpeg.dll', 'libEGL.dll', 'libGLESv2.dll',
@@ -29,7 +30,11 @@ const REQUIRED_FILES = [
   'resources/app/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node',
   'resources/app/js/find-regex-worker.js',
   'resources/app/assets/icon.ico', 'resources/app/assets/icon.png',
-  // HTML export reads this stylesheet directly as well.
+  'resources/app/assets/notices/README.md', 'resources/app/node_modules/koffi/LICENSE.txt',
+  'resources/app/assets/notices/mermaid.txt', 'resources/app/assets/notices/micromark.txt',
+  'resources/app/assets/notices/dompurify.txt', 'resources/app/assets/notices/js-yaml.txt',
+  // Exported formula pages carry their styles and font notices offline.
+  'resources/app/assets/notices/katex.css',
   'resources/app/node_modules/katex/dist/katex.min.css',
 ];
 

@@ -160,7 +160,7 @@
     } catch (err) { return failure(err); }
   }
   const prepareHtml = global.MF.mathSheet(async file => {
-    const res = await fetch('node_modules/katex/dist/'+file,{mode:'same-origin'});
+    const res = await fetch(file,{mode:'same-origin'});
     if (!res.ok) throw new Error('无法读取本地公式资源 '+file);
     if (file.endsWith('.css')) return res.text();
     const font = await res.blob();

@@ -310,7 +310,7 @@ test('browser settings use one independent store and surface write failures', as
 test('offline formula pages use the local stylesheet, retry a missing font, and share one complete sheet', async () => {
   const mathSheet = require('../js/math-sheet');
   const page = '<head>'+mathSheet.marker+'</head><body>甲</body>';
-  const folder = path.join(__dirname,'..','node_modules','katex','dist');
+  const folder = path.join(__dirname,'..');
   const reads = new Map();
   let fail = true;
   const prepare = mathSheet(async file => {
@@ -326,6 +326,12 @@ test('offline formula pages use the local stylesheet, retry a missing font, and 
   const [a,b]=await Promise.all([prepare(page),prepare(page.replace('甲','乙'))]);
   assert.equal(a.replace('甲','乙'),b);
   assert.equal(await prepare(page),a);
+  assert.equal(reads.get('assets/notices/katex.css'),1);
+  assert.match(a,/Copyright \(c\) 2013-2020 Khan Academy/);
+  assert.match(a,/SIL OPEN FONT LICENSE Version 1\.1/);
+  assert.equal((a.match(/with Reserved Font Name KaTeX_\w+\./g)||[]).length,12);
+  assert.equal((a.match(/url\(data:font\//g)||[]).length,60);
+  assert.equal((a.match(/<\/style>/gi)||[]).length,1);
   assert.match(a,/url\(data:font\/woff2;base64,d09GMg/);
   assert.doesNotMatch(a,/MARKFLOW_KATEX|url\((?!data:)|https?:\/\//);
   assert.ok(reads.size>1 && [...reads.values()].every(n=>n===1));
@@ -338,6 +344,7 @@ test('browser HTML and print share local fonts and leave the destination closed 
     fetch: async (file,opts)=>{
       requests.push(file);
       assert.equal(opts.mode,'same-origin');
+      if(file==='assets/notices/katex.css')return {ok:true,text:async()=>'/* font notice */'};
       if(file==='node_modules/katex/dist/katex.min.css')
         return {ok:true,text:async()=>'@font-face{src:url("fonts/Test.woff2")}'};
       assert.equal(file,'node_modules/katex/dist/fonts/Test.woff2');
@@ -361,7 +368,8 @@ test('browser HTML and print share local fonts and leave the destination closed 
   assert.match(html,/url\(data:font\/woff2;base64,Zm9udA==\)/);
   assert.ok((await PF.print(page)).printed);
   assert.equal(printed,html);
-  assert.equal(requests.length,4);
+  assert.ok(html.includes('/* font notice */'));
+  assert.equal(requests.length,5);
 });
 
 test('browser export preserves the open draft and aborts if the destination changes', async () => {
