@@ -1,6 +1,6 @@
 /* Timaeus - main-process IPC handlers (shared by app and smoke test). */
 'use strict';
-const { ipcMain, dialog, shell, app, BrowserWindow, clipboard } = require('electron');
+const { ipcMain, dialog, shell, app, BrowserWindow, clipboard, powerMonitor } = require('electron');
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
@@ -168,7 +168,7 @@ async function savePersistedSettings(settings) {
   }
 }
 
-function registerSettingsHandlers() {
+function registerSettingsHandlers(notes) {
   if (typeof ipcMain.on !== 'function') return;
   ipcMain.on('settings:getSync', event => { event.returnValue = senderWin(event) ? loadPersistedSettings() : null; });
   let queue = Promise.resolve(), version = 0;
@@ -190,6 +190,7 @@ function registerSettingsHandlers() {
         ? Object.fromEntries(Object.entries(data).filter(([key]) => changedKeys.includes(key))) : data;
       const settings = { ...current, ...updates };
       if (!await savePersistedSettings(settings)) return { ok: false, requestId };
+      notes.settings(settings);
       const receipt = { ok: true, requestId, settings, version: ++version };
       if (hideRecent !== (settings.hideRecent === true)) {
         hideRecent = settings.hideRecent === true;
@@ -214,9 +215,16 @@ function senderWin(e) {
 function registerHandlers(options) {
   onRecentChange = options && options.onRecentChange;
   trackRecent = !options || options.trackRecent !== false;
-  hideRecent = loadPersistedSettings()?.hideRecent === true;
+  const settings = loadPersistedSettings();
+  hideRecent = settings?.hideRecent === true;
   windowManager = (options && options.windowManager) || null;
-  registerSettingsHandlers();
+  const notes = require('./note-ipc').createNoteService({
+    profile:app.getPath('userData'),writeProfileJson,dialog,windows:windowManager,
+    notify:notifyWindows,getRecent,powerMonitor
+  });
+  notes.settings(settings);
+  app.once?.('will-quit',notes.stop);
+  registerSettingsHandlers(notes);
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, arg) => {
     if (!senderWin(e)) {
       if (ch.startsWith('win:')) return false;
@@ -232,7 +240,8 @@ function registerHandlers(options) {
     try { return JSON.parse(await fsp.readFile(settingsFile(), 'utf8'))?.recovery === true; }
     catch { return false; }
   }
-  registerDocumentIPC({ recovery, recoveryEnabled,
+  handle('notes:request',(data,event)=>notes.request(data,senderWin(event)));
+  registerDocumentIPC({ recovery, recoveryEnabled, onSaved: notes.saved,
     images, handle, senderWin, dialog, windowManager, store, addRecent });
   registerExportIPC({handle,senderWin,windowManager,store});
   handle('doc:stat', statDoc);

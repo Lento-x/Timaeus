@@ -7,6 +7,7 @@ const path = require('node:path');
 const {setTimeout: wait} = require('node:timers/promises');
 const {Library,preview,outline} = require('../electron/note-library');
 const sample = require('./note-sample');
+const {createNoteService} = require('../electron/note-ipc');
 const [card,concept,excerpt,article,other] = Object.keys(sample());
 
 async function fixture(t,notes=sample()) {
@@ -167,4 +168,74 @@ test('previews are a bounded plain string, exact chapter only, no document rende
   const result = preview(raw,{},'核心论点-1');
   assert.match(result.text,/第二处/);
   assert.ok(result.text.length<=550);
+});
+
+test('master switch, explicit selection, pause, cross-window drafts, library isolation and restart',async t=>{
+  const {root,file,write} = await fixture(t);
+  const alternate = await fixture(t,{'本库笔记.md':'只属于另一个资料夹'});
+  const profile = await disk.mkdtemp(path.join(os.tmpdir(),'timaeus-profile-test-'));
+  const powerMonitor = new (require('node:events').EventEmitter)();
+  const notices = [], fs = require('node:fs');
+  let chosen = root;
+  const owner = {isDestroyed:()=>false};
+  const service = createNoteService({
+    profile,powerMonitor,notify:(type,data)=>notices.push(data),getRecent:()=>[{path:file(article)}],
+    writeProfileJson:(f,data)=>fs.writeFileSync(f,JSON.stringify(data)),
+    dialog:{showOpenDialog:async()=>({filePaths:[chosen]})},
+    windows:{getWindows:()=>[owner],rendererEpoch:()=>1,noteDocument:()=>({filePath:file(article),dirty:true})}
+  });
+  t.after(async()=>{
+    service.stop();
+    await disk.rm(profile,{recursive:true,force:true,maxRetries:3});
+  });
+  const call = (op,data)=>service.request({op,epoch:service.state().epoch,...data},owner);
+  const ready = ()=>eventually(()=>service.state().phase==='ready');
+  service.settings({});
+  assert.equal((await call('choose')).cancelled,true);
+  service.saved(file(card));
+  assert.equal(notices.length,0);
+  service.settings({noteLinks:true});
+  assert.equal((await call('status')).phase,'single');
+  chosen = file(concept);
+  assert.equal((await call('pick')).headings.at(-1).slug,'核心论点-1');
+  assert.equal((await call('status')).root,'');
+  assert.deepEqual(await disk.readdir(profile),[]);
+  chosen = root;
+  await call('choose');
+  await ready();
+  const stats = await call('relations',{file:file(concept)});
+  assert.equal(stats.incoming.length,3);
+  assert.deepEqual(stats.dirty,[file(article)]);
+  assert.equal(powerMonitor.listenerCount('resume'),1);
+  const epoch = service.state().epoch;
+  const inFlight = call('search',{query:''});
+  service.settings({noteLinks:false});
+  assert.ok((await inFlight).cancelled);
+  assert.equal(powerMonitor.listenerCount('resume'),0);
+  const count = notices.length;
+  await write(card,'取消了两条关联');
+  service.saved(file(card));
+  await wait(200);
+  assert.equal(notices.length,count);
+  assert.ok((await call('relations',{file:file(concept)})).cancelled);
+  service.settings({noteLinks:true});
+  await ready();
+  assert.ok((await call('leave',{epoch})).cancelled);
+  assert.equal((await call('relations',{file:file(concept)})).incoming.length,1);
+  assert.equal((await call('search',{query:''})).rows[0].rel,article);
+  assert.equal((await call('preview',{file:alternate.file('本库笔记.md')})).problem,'outside');
+  assert.equal((await call('pause')).phase,'paused');
+  assert.equal(powerMonitor.listenerCount('resume'),0);
+  assert.ok((await call('search',{query:''})).cancelled);
+  await call('rebuild');
+  chosen = alternate.root;
+  await call('choose');
+  await ready();
+  assert.equal(service.state().root,alternate.root);
+  assert.equal((await call('search',{query:''})).rows.length,1);
+  assert.ok((await call('relations',{file:file(concept)})).outside);
+  await call('leave');
+  assert.equal(service.state().phase,'single');
+  assert.equal(service.state().root,'');
+  assert.equal(powerMonitor.listenerCount('resume'),0);
 });

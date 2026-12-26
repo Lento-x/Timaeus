@@ -9,6 +9,7 @@
     global.PF = {
       isElectron: true, windowMenu: mf.windowMenu,
       loadSettingsSync: mf.loadSettingsSync, patchSettings: mf.patchSettings, onSettingsUpdated: mf.onSettingsUpdated,
+      notes: mf.notes, onNotes: mf.onNotes,
       open: mf.open, read: mf.read, save: mf.save, saveAs: mf.saveAs,
       export: mf.export, print: mf.print, pdf: mf.pdf, stat: mf.stat,
       recent: mf.recent, clearRecent: mf.clearRecent, removeRecent: mf.removeRecent, onRecentUpdated: mf.onRecentUpdated,

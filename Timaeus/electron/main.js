@@ -704,6 +704,10 @@ function openFilesInWindows(filePaths, opts) {
 }
 
 const windowManager = {
+  noteDocument(w) {
+    const {filePath,dirty} = getMeta(w);
+    return {filePath,dirty};
+  },
   isDocumentWindow: w => windows.has(w) || (isSmoke && BrowserWindow.getAllWindows().includes(w)),
   closingNormally: w => !!getMeta(w).allowClose,
   rendererEpoch: w => getMeta(w).rendererEpoch,
