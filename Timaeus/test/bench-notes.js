@@ -7,6 +7,7 @@ const path = require('node:path');
 const {Worker} = require('node:worker_threads');
 const {once} = require('node:events');
 const assert = require('node:assert/strict');
+const app = process.env.TIMAEUS_NOTE_APP || path.resolve(__dirname,'..');
 
 async function trial(count) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'timaeus-metrics-')));
@@ -37,7 +38,7 @@ async function trial(count) {
       } else await fs.writeFile(path.join(root,'资料','短稿'+i+'.md'),text);
     }
     const start = performance.now(), initial = process.memoryUsage.rss();
-    worker = new Worker(require.resolve('../electron/note-worker'),{workerData:{root,syntax:{}}});
+    worker = new Worker(path.join(app,'electron/note-worker.js'),{workerData:{root,syntax:{}}});
     worker.on('message',({status,id,data})=>{
       if (status) {
         peak = Math.max(peak,process.memoryUsage.rss()-initial);
@@ -61,6 +62,22 @@ async function trial(count) {
       assert.equal(result.counts?.incoming?.uses ?? result.incoming.length,count-1);
     });
     const testFile = path.join(root,'资料','短稿1.md');
+    // As in the live editor, unsaved addresses share one index round trip.
+    // Opening one original is a separate, explicit request with a digest.
+    const uses = Array.from({length:128},(_,i)=>({kind:'inline',url:i?'./短稿'+(i+1)+'.md#比较':'../来源.md#解释'}));
+    let expected;
+    const captions128P95 = await measure(async()=>{
+      const rows = await call({op:'captions',file:testFile,uses});
+      assert.equal(rows.length,uses.length);
+      assert.equal(rows[0].chapter.text,'解释');
+      assert.ok(rows.slice(1).every((r,i)=>r.name==='短稿'+(i+2) && r.chapter.text==='比较' && r.digest && !r.text));
+      expected = {path:rows[0].path,digest:rows[0].digest};
+    });
+    const readNoteP95 = await measure(async()=>{
+      const result = await call({op:'readNote',file:testFile,use:uses[0],expected});
+      assert.equal(result.target.path,target);
+      assert.equal(result.text,'# 来源\n\n## 解释\n\n正文。');
+    });
     const saved = performance.now();
     const settled = once(worker,'ready');
     await fs.writeFile(testFile,'移除了显式引用。');
@@ -68,7 +85,7 @@ async function trial(count) {
     await settled;
     const result = await call({op:'relations',file:target,limit:60});
     assert.equal(result.counts?.incoming?.uses ?? result.incoming.length,count-2);
-    console.log(JSON.stringify({count,bytes,scanMs,quickP95,incomingP95,
+    console.log(JSON.stringify({count,bytes,scanMs,quickP95,incomingP95,captions128P95,readNoteP95,
       saveToResultMs:Math.round(performance.now()-saved),scanRssChangeMiB:Math.round(peak/1048576)}));
   } finally {
     await worker?.terminate();
