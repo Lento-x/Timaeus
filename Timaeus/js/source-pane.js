@@ -111,8 +111,10 @@
           return;
         }
         this.accept(changes,cm.historySize().undo,this.before);
-        if (this.app.notes && changes.length===1 && changes[0].origin==='+input')
-          this.app.notes.picker?.typed(changes[0].text.join('\n'));
+        if (this.app.notes?.picker) {
+          const typed = changes.length===1 && changes[0].origin==='+input';
+          this.app.notes.picker.typed(typed ? changes[0].text.join('\n') : '');
+        }
         this.before = null;
       });
       cm.on('cursorActivity', () => {
@@ -164,6 +166,7 @@
         } else if (changes.length) {
           this.accept(changes,cm.historySize().undo,before);
         }
+        this.app.notes?.picker?.typed('');
         cm.changeGeneration(true);
       });
       this.resizeObserver = new ResizeObserver(() => {

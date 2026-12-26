@@ -155,7 +155,7 @@
     }
     draft() {
       const {editor,sourcePane,doc} = this.app;
-      if (editor.composing || sourcePane?.cm?.state?.composing) return null;
+      if (editor.composing || sourcePane?.composing) return null;
       try {
         if (sourcePane?.active) return sourcePane.snapshot();
         const editing = editor.hasUncommittedChanges();
