@@ -63,6 +63,7 @@
             const label = n.raw.slice(1,n.raw.length-n.close.length);
             const at = n.destination ? end-n.close.length+1+n.destination.prefix.length : null;
             existing = {label,kind:n.ref?'reference':'inline',url:n.destination?.url ?? opts.refs?.[n.ref]?.url,
+              title:n.ref ? opts.refs?.[n.ref]?.title : n.destination?.title,
               at:at==null?null:run.toRaw(at),from:run.toRaw(start),to:run.toRaw(end)};
           } else if (['code','rawHtml','link','atom','escape','break'].includes(n.type)) {
             if (n.type!=='escape' || completion && start<=first) blocked = true;
@@ -118,13 +119,27 @@
     const label = existing?.kind==='wiki' ? links.literal(existing.label) : slot.label || links.literal(alias || name);
     if (!url || !label || /[\r\n]/.test(label+url)) return null;
     let insert = '['+label+']('+url+')';
+    if (existing?.kind==='reference') {
+      // A definition may also serve other links or images. Change only the
+      // selected occurrence, carrying its title with it.
+      if (existing.url===url) return {insert:raw.slice(from,to),next:raw,caret:to};
+      if (existing.title) {
+        const quote = existing.title.includes('"') ? "'" : '"';
+        if (existing.title.includes(quote) || /[\r\n]/.test(existing.title)) return null;
+        insert = '['+label+']('+url+' '+quote+existing.title+quote+')';
+      }
+    }
     if (existing?.kind==='inline') {
       const {at} = existing;
       if (raw.slice(at,at+existing.url.length)!==existing.url) return null;
       insert = raw.slice(from,at)+url+raw.slice(at+existing.url.length,to);
     }
-    const parsed = MF.inlineTree(insert,{...opts,noteTokens:true,noteLinks:true,live:false,katex:false});
-    if (parsed.length!==1 || parsed[0].type!=='link' || parsed[0].destination?.url!==url) return null;
+    // New links must also be readable by the standard reader with all
+    // note-specific parsing turned off.
+    for (const noteLinks of [true,false]) {
+      const parsed = MF.inlineTree(insert,{...opts,noteTokens:true,noteLinks,live:false,katex:false});
+      if (parsed.length!==1 || parsed[0].type!=='link' || parsed[0].destination?.url!==url) return null;
+    }
     const next = raw.slice(0,from)+insert+raw.slice(to);
     return {insert,next,caret:from+insert.length};
   }
