@@ -16,10 +16,14 @@
   'use strict';
 
   var MF = global.MF || (global.MF = {});
+  if (typeof module !== 'undefined' && module.exports) require('./work.js');
 
   var LIVE_SKIP = '.mf-code-bar, .mf-table-tools, .mf-delimiter, .mf-quote-marker, .mf-fn-back, .mf-comment-toggle, .katex, .mf-math-inline, script, style';
   var SYNC_BLOCK_LIMIT = 2500;
   const CHUNK_BLOCKS = 512;
+  const CHUNK_CHARS = 65536;
+  const CHUNK_HITS = 2048;
+  const REGEX_TASK_CHARS = 2048;
 
   function isSameDocument(doc, docId, epoch) {
     return doc.getDocId() === docId && doc.getPartitionEpoch() === epoch;
@@ -63,6 +67,13 @@
     }
     try {
       var re = new RegExp(pattern, flags);
+      // V8 can defer compiling a large pattern until the first exec for
+      // each string representation. Check both before publishing any hits.
+      if (pattern.length > 4096) {
+        re.exec('');
+        re.exec('文');
+        re.lastIndex = 0;
+      }
       return {
         empty: false,
         error: null,
@@ -75,30 +86,64 @@
         wholeWord: word
       };
     } catch (err) {
-      return { empty: false, error: (err && err.message) || 'Invalid regex' };
+      return { empty: false, isRegex, error: (err && err.message) || 'Invalid regex' };
     }
   }
 
-  // Both scans consume the expression to the end. Skip zero-width matches
-  // by a whole code point so Unicode mode cannot step back onto the same hit.
-  function nextMatch(text,re) {
-    let m;
-    while ((m = re.exec(text)) && !m[0]) {
-      re.lastIndex += text.codePointAt(re.lastIndex) > 0xffff ? 2 : 1;
+  // Consume at most one batch. lastIndex lives only inside this call; a
+  // highlight pass is free to reuse the same expression between batches.
+  function scanPart(input,re,start,end,base,visit) {
+    re.lastIndex = start;
+    let budget = CHUNK_HITS, m;
+    while ((m = re.exec(input)) && m.index < end) {
+      if (m[0]) visit(m,base+m.index);
+      // Unicode mode can otherwise step back onto the same empty match.
+      else re.lastIndex += input.codePointAt(re.lastIndex) > 0xffff ? 2 : 1;
+      if (re.lastIndex >= end || !--budget) return re.lastIndex;
     }
-    return m;
+    return end;
+  }
+
+  // Each hit, including one of zero width, advances by at least one UTF-16
+  // unit. A short block therefore needs no iterator or resumable state.
+  function visitMatches(text,matcher,visit) {
+    if (text.length > CHUNK_HITS) return matchSteps(text,matcher,visit);
+    scanPart(text,matcher.regex,0,text.length,0,visit);
+    matcher.regex.lastIndex = 0;
+  }
+
+  // A literal owns matches starting in its window. Look past the edge for
+  // the rest of the literal and the two neighbours needed by \b. A hit that
+  // crosses the edge advances the next window past its *end*, as /g does.
+  // Regexes always see the complete block, including lookarounds and anchors.
+  function* matchSteps(text, matcher, visit) {
+    const re = matcher.regex, length = text.length;
+    const width = matcher.isRegex ? length : Math.max(CHUNK_CHARS,matcher.query.length);
+    let from = 0;
+    while (from < length) {
+      const end = Math.min(length,from+width);
+      const base = Math.max(0,from-2);
+      const input = !base && end === length ? text : text.slice(base,end+matcher.query.length+2);
+      let next = from;
+      do {
+        next = base+scanPart(input,re,next-base,end-base,base,visit);
+        if (next < end) yield next/length;
+      } while (next < end);
+      if (next >= length) break;
+      from = text.codePointAt(next-1) > 0xffff ? next+1 : next;
+      yield from/length;
+    }
+    re.lastIndex = 0;
   }
 
   /** Find all non-empty matches of a compiled matcher inside a string. */
   function findInText(text, matcher) {
     var out = [];
     if (!text || !matcher || matcher.empty || matcher.error || !matcher.regex) return out;
-    const re = matcher.regex;
-    re.lastIndex = 0;
-    let m;
-    while ((m = nextMatch(text,re))) {
-      out.push({ offset: m.index, length: m[0].length, text: m[0], occurrence: out.length });
-    }
+    const steps = visitMatches(text,matcher,(m,offset) => {
+      out.push({ offset, length:m[0].length, text:m[0], occurrence:out.length });
+    });
+    if (steps) MF.work.finish(steps);
     return out;
   }
 
@@ -107,14 +152,16 @@
     var full = matchObj[0];
     var start = matchObj.index;
     var groups = matchObj.groups || null;
-    return String(template).replace(/\$([$&`']|\d{1,2}|<[^>]+>)/g, function (token, key) {
+    // Without named groups, $<...> is ordinary text. Tokens nested in it
+    // (for example $<id-$1>) must still be expanded by the normal rules.
+    const tokens = groups ? /\$([$&`']|\d{1,2}|<[^>]*>)/g : /\$([$&`']|\d{1,2})/g;
+    return String(template).replace(tokens, function (token, key) {
       if (key === '$') return '$';
       if (key === '&') return full;
       if (key === '`') return rawText.slice(0, start);
       if (key === "'") return rawText.slice(start + full.length);
       if (key.charAt(0) === '<' && key.charAt(key.length - 1) === '>') {
         var name = key.slice(1, -1);
-        if (!groups) return token;
         return groups[name] !== undefined ? groups[name] : '';
       }
       var num = parseInt(key, 10);
@@ -131,37 +178,68 @@
 
   /** Recheck the original context before expanding captures. A stale hit
    * must never fall back to a match against just the selected substring. */
-  function expandReplacement(rawText, match, replacement, matcher) {
-    const exact = new RegExp(matcher.source,matcher.flags.replace('g','y'));
+  function exactMatch(rawText,match,exact) {
     exact.lastIndex = match.offset;
     const found = exact.exec(rawText);
     if (!found || found.index !== match.offset || !match.length ||
         found[0].length !== match.length || found[0] !== match.text) return null;
+    return found;
+  }
+
+  function expandReplacement(rawText, match, replacement, matcher) {
+    const found = exactMatch(rawText,match,new RegExp(matcher.source,matcher.flags.replace('g','y')));
+    if (!found) return null;
     const rep = String(replacement ?? '');
     return matcher.isRegex ? expandRegexTemplate(rawText,found,rep) : rep;
   }
 
   /** Replace all non-empty matches in rawText and return { text, count }. */
   function replaceAllInText(rawText, replacement, matcher) {
+    const result = prepareReplacement(rawText,replacement,matcher);
+    return result.next ? MF.work.finish(result) : result;
+  }
+
+  function prepareReplacement(rawText, replacement, matcher, known, report) {
     if (!rawText || !matcher || matcher.empty || matcher.error || !matcher.regex) {
       return { text: rawText, count: 0 };
     }
     var rep = replacement == null ? '' : String(replacement);
     var out = '';
     var lastEnd = 0;
-    var count = 0;
-    const re = matcher.regex;
-    re.lastIndex = 0;
-    let m;
-    while ((m = nextMatch(rawText,re))) {
-      out += rawText.slice(lastEnd, m.index);
-      out += matcher.isRegex ? expandRegexTemplate(rawText, m, rep) : rep;
-      lastEnd = m.index + m[0].length;
+    var count = 0, changed = 0;
+    function write(m,offset) {
+      const value = matcher.isRegex ? expandRegexTemplate(rawText, m, rep) : rep;
+      // Leave identical hits in the source slice. An entirely unchanged
+      // paragraph can be returned by identity, without building a copy.
+      if (value !== m[0]) {
+        out += rawText.slice(lastEnd, offset);
+        out += value;
+        lastEnd = offset + m[0].length;
+        changed++;
+      }
       count++;
     }
-    if (!count) return { text: rawText, count: 0 };
-    out += rawText.slice(lastEnd);
-    return { text: out, count: count };
+    function* replay() {
+      // The worker already scanned the gaps between matches. Recheck only
+      // the reviewed positions, against the full block, to recover captures.
+      const exact = new RegExp(matcher.source,matcher.flags.replace('g','y'));
+      for (const hit of known) {
+        const m = exactMatch(rawText,hit,exact);
+        if (!m) throw new Error('Search result changed before replacement');
+        write(m,hit.offset);
+        if (count % CHUNK_HITS === 0) yield count/known.length;
+      }
+    }
+    function result() {
+      if (report) report.total += count;
+      if (!changed) return { text:rawText,count };
+      out += rawText.slice(lastEnd);
+      if (report && out !== rawText) report.changed += changed;
+      return { text:out,count };
+    }
+    const steps = known ? replay() : visitMatches(rawText,matcher,write);
+    if (!steps) return result();
+    return (function* () { yield* steps; return result(); })();
   }
 
   /** Binary search for the first match at or after { idx, offset }, wrapping to 0. */
@@ -280,6 +358,43 @@
     }
   }
 
+  // A long plain paragraph can contain more hits than can be passed to a
+  // Highlight constructor. Each hit has the same offset in the source and in
+  // these text nodes. Find the lines in view by their actual layout, keeping
+  // the active range even before gotoMatch has scrolled it into view.
+  function paragraphWindow(el,block,raw,hits,scroller) {
+    if (!scroller || block.type !== 'paragraph' || hits.length < CHUNK_HITS) return;
+    const p = el.querySelector('.mf-view > .mf-p');
+    if (!p || p.childElementCount) return;
+    const map = collectTextMap(p);
+    const lastHit = hits[hits.length-1];
+    if (!raw.startsWith(map.text) || !/^(?:\r\n|\r|\n)?$/.test(raw.slice(map.text.length)) ||
+        lastHit.offset+lastHit.length > map.text.length) return;
+    const resolve = match => ({match,range:rangeFromSpan(map,match.offset,match.offset+match.length)});
+    function boundary(y,edge) {
+      let lo = 0, hi = hits.length;
+      while (lo < hi) {
+        const mid = (lo+hi) >> 1;
+        const rect = resolve(hits[mid]).range.getBoundingClientRect();
+        if (rect[edge] < y) lo = mid+1;
+        else hi = mid;
+      }
+      return lo;
+    }
+    let from, to, visible;
+    return active => {
+      const {top,bottom} = scroller.getBoundingClientRect();
+      const first = boundary(top,'bottom'), last = boundary(bottom,'top');
+      if (from == null || first < from || last > to) {
+        from = Math.max(0,first-64);
+        to = Math.min(hits.length,last+64);
+        visible = hits.slice(from,to).map(resolve);
+      }
+      if (active && (active.occurrence < from || active.occurrence >= to)) return visible.concat(resolve(active));
+      return visible;
+    };
+  }
+
   /** Compute the body start offset in a fenced code block's raw Markdown text. */
   function fencedBodyStart(rawSrc, block) {
     if (!block || block.indented) return 0;
@@ -380,7 +495,10 @@
     if (view?.querySelector('a.mf-link,img.mf-img,.katex,.mf-math-inline')) return fromSource();
 
     const map = collectTextMap(view,LIVE_SKIP);
-    const visible = findInText(map.text,matcher);
+    // A worker search has already resolved the raw offsets. Do not repeat a
+    // potentially long, unsuccessful regex scan when painting plain text.
+    if (matcher.deferred && map.text !== rawSrc && view?.querySelector('.mf-p,.mf-h,td,th')) return fromSource();
+    const visible = map.text === rawSrc ? blockMatches : findInText(map.text,matcher);
     if (visible.length !== blockMatches.length && view?.querySelector('.mf-p,.mf-h,td,th')) return fromSource();
     for (const [i,match] of blockMatches.entries()) {
       const hit = visible[i];
@@ -393,6 +511,59 @@
   /* ====================================================================== *
    * FindReplace Controller
    * ====================================================================== */
+  function stopSearch(finder) {
+    finder._search?.stop?.();
+    return ++finder._token;
+  }
+
+  // A single exec cannot yield. Quantified regexes on longer blocks may
+  // need an interruptible task, even when the result is empty. Keep at most
+  // one worker and one pending block, only for the life of this query.
+  async function resumeSearch(search,steps,step,current,progress,finish,failed) {
+    let worker, reply;
+    search.stop = () => {
+      worker?.terminate();
+      worker = null;
+      reply?.(null);
+      reply = null;
+    };
+    function* localSteps() {
+      while (!step.done && !step.value?.text) {
+        yield;
+        step = steps.next();
+      }
+    }
+    try {
+      while (current()) {
+        if (step.done) return finish();
+        if (!step.value?.text) {
+          await MF.work.inSlices(localSteps(),current,progress);
+          continue;
+        }
+        progress();
+        let spans;
+        try {
+          worker ??= new global.Worker(new URL('js/find-regex-worker.js',global.location.href));
+          spans = await new Promise((resolve,reject) => {
+            reply = resolve;
+            worker.onmessage = e => resolve(e.data);
+            worker.onerror = worker.onmessageerror = reject;
+            const {source,flags} = search.matcher;
+            worker.postMessage({text:step.value.text,source,flags});
+          });
+        } catch {
+          if (current()) failed();
+          return;
+        }
+        if (!spans || !current()) return;
+        step = steps.next(spans);
+      }
+    } finally {
+      search.stop();
+      delete search.stop;
+    }
+  }
+
   function FindReplace(host) {
     this.doc = host.doc;
     this.viewport = host.viewport;
@@ -463,6 +634,7 @@
 
     inp.addEventListener('compositionstart', function () {
       self.composing = true;
+      stopSearch(self);
       clearTimeout(self._debounceT);
     });
     inp.addEventListener('compositionend', function () {
@@ -540,6 +712,7 @@
     var self = this;
     clearTimeout(this._debounceT);
     if (!this.dom.findInput) return;
+    stopSearch(this);
     this.ui.describeMatch?.(null);
     var q = this.dom.findInput.value;
     if (!delay) {
@@ -554,7 +727,7 @@
   };
 
   FindReplace.prototype.onDocumentEdit = function () {
-    this._token++;
+    stopSearch(this);
     if (this._suppressEditRefind || !this.isOpen() || this.composing) return;
     this.ui.describeMatch?.(null);
     var self = this;
@@ -570,9 +743,9 @@
     clearTimeout(this._debounceT);
     clearTimeout(this._editRefindT);
     this._debounceT = null;
+    stopSearch(this);
     this._search = null;
     this._highlightCache = new WeakMap();
-    this._token++;
     this.matches = [];
     this.byBlock = new Map();
     this.matchPos = -1;
@@ -652,9 +825,9 @@
     clearTimeout(this._debounceT);
     clearTimeout(this._editRefindT);
     this._debounceT = null;
+    stopSearch(this);
     this._search = null;
     this._highlightCache = new WeakMap();
-    this._token++;
     this.composing = false;
     if (d.findbar) {
       d.findbar.classList.add('hidden');
@@ -680,7 +853,7 @@
     this.done = done;
 
     if (d.findCount && invalid) {
-      d.findCount.textContent = '正则无效';
+      d.findCount.textContent = this.matcher.failed ? '查找未完成' : this.matcher.isRegex ? '正则无效' : '查找内容过长';
     } else if (d.findCount) {
       d.findCount.textContent = count
         ? ((this.matchPos >= 0 ? this.matchPos + 1 : 0) + ' / ' + count + (done ? '' : '…'))
@@ -692,7 +865,7 @@
     var noNav = !count || invalid;
     if (d.findPrev) d.findPrev.disabled = noNav;
     if (d.findNext) d.findNext.disabled = noNav;
-    if (d.btnReplaceOne) d.btnReplaceOne.disabled = noNav;
+    if (d.btnReplaceOne) d.btnReplaceOne.disabled = noNav || !done;
     if (d.btnReplaceAll) d.btnReplaceAll.disabled = noNav;
   };
 
@@ -717,7 +890,7 @@
     opts = opts || {};
     var self = this;
     var doc = this.doc, viewport = this.viewport;
-    var token = ++this._token;
+    var token = stopSearch(this);
     clearTimeout(this._debounceT);
     clearTimeout(this._editRefindT);
     this._debounceT = null;
@@ -736,8 +909,9 @@
     if (!anchor && jump && viewport && size) {
       anchor = { idx: viewport.getVisibleRange().first, offset: 0 };
     }
-    this._search = { token, docId: docId, revision: revision, epoch: epoch, query: query,
+    const search = this._search = { token, docId: docId, revision: revision, epoch: epoch, query: query,
       options: options, matcher: matcher, anchor: anchor };
+    this._highlightCache = new WeakMap();
     this.matcher = matcher;
     this.matches = [];
     this.byBlock = new Map();
@@ -752,34 +926,55 @@
 
     var matches = this.matches;
     var byBlock = this.byBlock;
+    const interruptible = !opts.sync && matcher.isRegex && /[+*{]/.test(matcher.source) &&
+      typeof global.Worker === 'function' && (global.PF?.isElectron || /^https?:$/.test(global.location?.protocol));
 
     function isCurrent() {
       return token === self._token && isSameDocument(doc, docId, epoch) && doc.getRevision() === revision;
     }
 
-    function scanRange(start, end) {
-      for (var i = start; i < end; i++) {
-        var rawSrc = doc.searchTextAt(i);
-        if (rawSrc == null) continue;
-        var found = findInText(rawSrc, matcher);
-        if (!found.length) continue;
-        var b = doc.getBlock(i);
-        var snapshot = Object.freeze({ block: b, raw: rawSrc });
-        var list = [];
-        for (var j = 0; j < found.length; j++) {
-          var item = {
-            idx: i,
-            blockId: b.id,
-            offset: found[j].offset,
-            length: found[j].length,
-            text: found[j].text,
-            occurrence: found[j].occurrence,
-            snapshot: snapshot
-          };
-          matches.push(item);
-          list.push(item);
+    function* scan() {
+      let chars = 0, hits = 0;
+      let i, rawSrc, list, snapshot;
+      function collect(text,offset) {
+        if (!list) {
+          list = [];
+          snapshot = Object.freeze({block:doc.getBlock(i),raw:rawSrc});
         }
-        byBlock.set(i, list);
+        list.push({idx:i,blockId:snapshot.block.id,offset,length:text.length,
+          text,occurrence:list.length,snapshot});
+      }
+      const capture = (m,offset) => collect(m[0],offset);
+      for (i = 0; i < size; i++) {
+        if ((size > SYNC_BLOCK_LIMIT && i && i % CHUNK_BLOCKS === 0) ||
+            chars >= CHUNK_CHARS || hits >= CHUNK_HITS) {
+          yield;
+          chars = hits = 0;
+        }
+        rawSrc = doc.searchTextAt(i);
+        if (rawSrc == null) continue;
+        list = null;
+        if (interruptible && rawSrc.length >= REGEX_TASK_CHARS) {
+          const spans = yield {text:rawSrc};
+          for (let j=0; j<spans.length; j+=2) {
+            const offset = spans[j];
+            collect(rawSrc.slice(offset,offset+spans[j+1]),offset);
+            if (list.length % CHUNK_HITS === 0) yield;
+          }
+          matcher.deferred = true;
+          (search.scanned ||= new Map()).set(rawSrc,list || []);
+        } else {
+          const steps = visitMatches(rawSrc,matcher,capture);
+          if (steps) yield* steps;
+        }
+        chars += rawSrc.length;
+        if (!list) continue;
+        // Only complete blocks may be painted or used for navigation. In
+        // particular never remap a whole paragraph on every partial batch.
+        byBlock.set(i,list);
+        hits += list.length;
+        if (size === 1) self.matches = matches = list;
+        else for (let j = 0; j < list.length; j++) matches.push(list[j]);
       }
     }
 
@@ -804,23 +999,39 @@
       }
     }
 
-    if (opts.sync || size <= SYNC_BLOCK_LIMIT) {
-      scanRange(0, size);
-      finish();
-      return;
+    const steps = scan();
+    if (opts.sync) {
+      MF.work.finish(steps);
+      return finish();
     }
-
-    function* scan() {
-      for (let i = 0; i < size; i += CHUNK_BLOCKS) {
-        scanRange(i, Math.min(size,i+CHUNK_BLOCKS));
-        if (i+CHUNK_BLOCKS < size) yield;
-      }
-    }
-    this._search.pending = MF.work.inSlices(scan(), () => isCurrent() && (!self.dom.findInput || self.dom.findInput.value === query), () => {
+    // Keep a short search synchronous. After the first pause, inSlices must
+    // return control before taking another step, even on a single block.
+    const first = steps.next();
+    if (first.done) return finish();
+    let painted = -1;
+    // Starting IME input in the query invalidates the token. Composing in
+    // the separate replacement field must not strand an unfinished search.
+    const current = () => isCurrent() && (!self.dom.findInput || self.dom.findInput.value === query);
+    const progress = () => {
       self.updateUI(false);
-      self.paintHighlights();
-    },finish);
-    return this._search.pending;
+      if (painted !== byBlock.size) {
+        painted = byBlock.size;
+        self.paintHighlights();
+      }
+    };
+    const failed = () => {
+      matcher.failed = matcher.error = true;
+      search.scanned?.clear();
+      self._highlightCache = new WeakMap();
+      self.matches = [];
+      self.matchPos = -1;
+      byBlock.clear();
+      self.clearHighlights();
+      self.updateUI(true);
+      self.ui.toast?.('未能完成正则查找，已清除部分结果，原文未修改。','error');
+    };
+    search.pending = resumeSearch(search,steps,first,current,progress,finish,failed);
+    return search.pending;
   };
 
   FindReplace.prototype.findNext = function () {
@@ -1013,7 +1224,9 @@
   };
 
   FindReplace.prototype.paintHighlights = function () {
-    if (!this.viewport || !this.isOpen() || !this.matches.length || !this.matcher || this.matcher.empty || this.matcher.error) {
+    const s = this._search;
+    if (!this.viewport || !this.isOpen() || !this.matches.length || !this.matcher || this.matcher.empty || this.matcher.error ||
+        !s || s.token !== this._token || s.revision !== this.doc.getRevision() || !isSameDocument(this.doc,s.docId,s.epoch)) {
       this.clearHighlights();
       return;
     }
@@ -1038,24 +1251,27 @@
       var block = doc.getBlock(idx);
       if (!block) return;
       var rawSrc = doc.getBlockText(block);
-      var resolved = null;
+      var resolved = null, windowHits;
       var canCache = idx !== editingIdx;
       if (canCache) {
         var cached = self._highlightCache.get(el);
         if (cached && cached.token === cacheToken && cached.rev === cacheRev && cached.mode === cacheMode &&
             cached.blockId === block.id && cached.rawSrc === rawSrc && cached.count === blockMatches.length) {
           resolved = cached.resolved;
+          windowHits = cached.windowHits;
         }
       }
-      if (!resolved) {
-        resolved = resolveBlockMatches(el, block, rawSrc, blockMatches, self.matcher, self.ui.getRenderOpts);
+      if (!resolved && !windowHits) {
+        windowHits = paragraphWindow(el,block,rawSrc,blockMatches,viewport.getScroller?.());
+        if (!windowHits) resolved = resolveBlockMatches(el, block, rawSrc, blockMatches, self.matcher, self.ui.getRenderOpts);
         if (canCache) {
           self._highlightCache.set(el, {
             token: cacheToken, rev: cacheRev, mode: cacheMode,
-            blockId: block.id, rawSrc: rawSrc, count: blockMatches.length, resolved: resolved
+            blockId: block.id, rawSrc: rawSrc, count: blockMatches.length, resolved, windowHits
           });
         }
       }
+      if (windowHits) resolved = windowHits(activeMatch?.idx === idx ? activeMatch : null);
       for (const r of resolved) {
         var isActive = activeMatch && r.match === activeMatch;
         if (isActive) {
@@ -1082,7 +1298,9 @@
     if (this._supportsHighlight) {
       try {
         if (passiveRanges.length) {
-          global.CSS.highlights.set('mf-find-match', new global.Highlight(...passiveRanges));
+          const highlights = new global.Highlight();
+          for (const range of passiveRanges) highlights.add(range);
+          global.CSS.highlights.set('mf-find-match', highlights);
         } else {
           global.CSS.highlights.delete('mf-find-match');
         }
@@ -1154,6 +1372,9 @@
     if (this.replacement) return false;
     var doc = this.doc, d = this.dom;
     if (this.composing || !d.findInput) return false;
+    // Enter in the replacement field must not restart an in-flight search
+    // synchronously or edit a hit before its result set has been published.
+    if (!this.done && this._search?.token === this._token && sameQuery(this,d.findInput.value)) return false;
     var docId = doc.getDocId(), epoch = doc.getPartitionEpoch();
     if (!commitBeforeReplace(this)) return false;
 
@@ -1258,6 +1479,8 @@
       return 0;
     }
     if (!q || this.composing) return 0;
+    const previous = this.done && sameQuery(this,q) ? this._search : null;
+    if (previous?.matcher.failed) return 0;
 
     var matcher = compileMatcher(q, {
       caseSensitive: this.caseSensitive,
@@ -1267,7 +1490,7 @@
     this.matcher = matcher;
     if (matcher.error) {
       this.updateUI(true);
-      if (this.ui.toast) this.ui.toast('正则表达式无效：' + matcher.error, 'error');
+      if (this.ui.toast) this.ui.toast(matcher.isRegex ? '正则表达式无效：' + matcher.error : '查找内容过长', 'error');
       return 0;
     }
     if (matcher.empty) return 0;
@@ -1275,19 +1498,35 @@
     if (!commitBeforeReplace(this)) return 0;
 
     var rep = d.replaceInput ? (d.replaceInput.value || '') : '';
-    const replace = raw => replaceAllInText(raw,rep,matcher);
+    const scanned = previous?.token === this._token && previous.revision === doc.getRevision() &&
+      isSameDocument(doc,previous.docId,previous.epoch) ? previous.scanned : null;
+    const report = {total:0,changed:0};
+    const replace = raw => prepareReplacement(raw,rep,matcher,scanned?.get(raw),report);
     const finish = count => {
       if (count) {
         clearTimeout(this._editRefindT);
         this.runFind(q,{jump:false});
-        this.ui.toast?.('已全部替换 ' + count + ' 处');
+        this.ui.toast?.(report.changed === report.total
+          ? '已全部替换 ' + report.changed + ' 处'
+          : '已处理 ' + report.total + ' 处匹配，改动 ' + report.changed + ' 处');
+        return report.changed;
       } else {
         this.ui.toast?.('没有需要更改的内容');
       }
       return count;
     };
 
-    if (doc.blockCount() <= SYNC_BLOCK_LIMIT || !this.isOpen()) {
+    let large = doc.blockCount() > SYNC_BLOCK_LIMIT || !!this._search?.pending;
+    // Programmatic replacements may start without a preceding search.
+    if (!large && doc.getBlockCharLen) {
+      for (let i = 0; i < doc.blockCount(); i++) {
+        if (doc.getBlockCharLen(doc.getBlock(i)) > CHUNK_CHARS) {
+          large = true;
+          break;
+        }
+      }
+    }
+    if (!large || !this.isOpen()) {
       this._suppressEditRefind = true;
       try { return finish(doc.applyBatchReplace(replace)); }
       finally { this._suppressEditRefind = false; }
@@ -1298,7 +1537,7 @@
     clearTimeout(this._editRefindT);
     clearTimeout(this._debounceT);
     this._debounceT = null;
-    const token = ++this._token;
+    const token = stopSearch(this);
     const job = {
       current: () => this.replacement === job && token === this._token && !this.composing &&
         d.findInput.value === q && (d.replaceInput?.value || '') === rep,
@@ -1334,6 +1573,7 @@
 
   // Expose pure helpers for unit testing
   FindReplace.compileMatcher = compileMatcher;
+  FindReplace.matchSteps = matchSteps;
   FindReplace.findInText = findInText;
   FindReplace.expandReplacement = expandReplacement;
   FindReplace.replaceAllInText = replaceAllInText;

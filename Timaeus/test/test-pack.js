@@ -36,7 +36,7 @@ const ENTRY_FILES = [...ENTRY_SCRIPTS, 'node_modules/katex/dist/katex.min.css',
 const RUNTIME_FILES = [...ENTRY_FILES, 'electron/preload.js', 'electron/print-preload.js', 'electron/handlers.js', 'electron/export.js',
   'electron/note-ipc.js', 'electron/note-worker.js', 'electron/note-library.js', 'electron/note-scope.js',
   'electron/document-ipc.js', 'electron/managed-images.js', 'electron/recovery.js', 'electron/document-store.js', 'electron/text-codec.js', 'electron/quit-coordinator.js', 'electron/desktop-ipc.js', 'electron/window-frame.js',
-  'electron/publication.js', 'assets/icon.png'];
+  'electron/publication.js', 'js/find-regex-worker.js', 'assets/icon.png'];
 const ENTRY_HTML = `<!doctype html>
 <!-- <script src="ignored-comment.js"></script> -->
 <link rel=stylesheet href=node_modules/katex/dist/katex.min.css>

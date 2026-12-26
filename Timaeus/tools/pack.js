@@ -27,6 +27,7 @@ const REQUIRED_FILES = [
   'resources/app/electron/text-codec.js', 'resources/app/electron/quit-coordinator.js', 'resources/app/electron/desktop-ipc.js', 'resources/app/electron/window-frame.js',
   'resources/app/electron/publication.js', 'resources/app/node_modules/koffi/index.cjs',
   'resources/app/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node',
+  'resources/app/js/find-regex-worker.js',
   'resources/app/assets/icon.ico', 'resources/app/assets/icon.png',
   // HTML export reads this stylesheet directly as well.
   'resources/app/node_modules/katex/dist/katex.min.css',
