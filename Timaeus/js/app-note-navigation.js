@@ -5,7 +5,7 @@
   const {MF,PF} = global;
   const links = MF.noteLinks, {same,element,problems} = MF.associations;
   const clean = app => !MF.DocumentSession.needsDecision(app);
-  const composing = app => app.editor.composing || app.sourcePane?.composing;
+  const composing = MF.DocumentSession.isComposing;
   function lineText(app,line) {
     const i = app.doc.sourceLines.indexAt(line);
     const raw = app.doc.searchTextAt(i) || '';

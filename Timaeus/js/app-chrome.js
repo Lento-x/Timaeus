@@ -555,7 +555,7 @@
     var self = this, menu = this.dom.ctxMenu;
     if (!menu) return;
     byId('editor-wrap').addEventListener('contextmenu', function (e) {
-      if (e.target.closest('#findbar,#welcome') || self.editor?.composing || self.sourcePane?.composing) return;
+      if (e.target.closest('#findbar,#welcome') || MF.DocumentSession.isComposing(self)) return;
       e.preventDefault();
       self.closeMenus();
       // Chromium targets the editing host for Shift+F10, not the list item
@@ -1012,7 +1012,7 @@
     // Escape must reach the loader before the underlying editing surface.
     window.addEventListener('keydown',e => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || this._modalResolve ||
-          this.editor?.composing || this.sourcePane?.composing || this.dom.loading.classList.contains('hidden')) return;
+          MF.DocumentSession.isComposing(this) || this.dom.loading.classList.contains('hidden')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       stop.click();

@@ -129,6 +129,35 @@
     this.syncDocSelectionVisual();
   };
 
+  Editor.prototype.rememberNativeAnchor = function (sel,idx) {
+    if (this._docSel || !sel?.anchorNode) return;
+    const point = this.docPointFromDom(sel.anchorNode,sel.anchorOffset);
+    if (point && (idx == null || point.blockIdx === idx)) this._selAnchor = point;
+  };
+
+  Editor.prototype.startDragSelection = function (anchor,x,y,fromEditing,manual) {
+    this._selAnchor = anchor;
+    this._dragOrigin = {anchorDocPoint:anchor,idx:this.resolveBlockIdx(anchor),
+      blockId:anchor.blockId,x,y,fromEditing,manual,crossed:false};
+  };
+
+  // Captured before preparing history. An intentional move before the
+  // write invalidates it. A host that clears a rejected range owes it back.
+  Editor.prototype.guardDocSelection = function (bounds,version) {
+    const selection = this._docSel;
+    if (!selection && !bounds) return null;
+    const anchor = this._selAnchor, original = version || this.editVersion();
+    return {
+      current:() => selection === this._docSel && (!selection || !bounds || this.sameDocSelection(bounds)),
+      restore:() => {
+        if (!selection || this._docSel || !this.isCurrentEdit(original)) return;
+        this._docSel = selection;
+        this._selAnchor = anchor;
+        this.syncDocSelectionVisual();
+      }
+    };
+  };
+
   // Block indices are transient. History never retains a DOM range or an
   // index that could refer to a different paragraph after replay.
   Editor.prototype.selectionBookmark = function (bounds) {
@@ -228,9 +257,8 @@
     if (last && (eof.empty || eof.type === 'blank') && !this.doc.getBlockText(eof)) last--;
     // Blank lines belong to the manuscript. Only the visible highlight
     // may skip them, never the range used for copy, cut or undo.
-    this._selAnchor = { blockIdx: 0, blockId: this.doc.getBlock(0).id, charOffset: 0 };
-    this._docSel = { anchor: this._selAnchor, focus: { blockIdx: last, blockId: this.doc.getBlock(last).id, charOffset: Infinity } };
-    this.syncDocSelectionVisual();
+    this.showSelection({blockIdx:0,blockId:this.doc.getBlock(0).id,charOffset:0},
+      {blockIdx:last,blockId:this.doc.getBlock(last).id,charOffset:Infinity});
     return true;
   };
 
@@ -259,9 +287,9 @@
     e.preventDefault();
     if (!sameEditingBlock && this.editing >= 0 && !this.closeSelectionEditor()) return;
     this._shiftClicked = true;
-    this._selAnchor = anchor;
     var idx = this.resolveBlockIdx(anchor);
     if (idx === this.resolveBlockIdx(focus)) {
+      this._selAnchor = anchor;
       this.clearDocSelection(true);
       var el = this.viewport.getMountedElement(idx);
       if (el) {
@@ -275,8 +303,7 @@
     }
 
     this._shiftSelecting = true;
-    this._docSel = { anchor: anchor, focus: focus };
-    this.syncDocSelectionVisual();
+    this.showSelection(anchor,focus);
   };
 
   Editor.prototype.syncDocSelectionVisual = function () {
@@ -310,6 +337,7 @@
     } finally {
       this._syncingDocSel = false;
     }
+    if (this.composing) this.paintSelectionInput();
     this.scheduleContext();
   };
 
@@ -404,7 +432,7 @@
     var focus = this.resolveDocPoint(x, y);
     if (!focus) return false;
     if (this._shiftSelecting && this._docSel) {
-      this._docSel.focus = focus;
+      this.showSelection(this._docSel.anchor,focus);
     } else if (origin) {
       if (!origin.crossed && origin.idx !== focus.blockIdx) {
         if (origin.fromEditing && this.editing >= 0 && !this.beginCrossBlockDrag(origin)) return false;
@@ -412,10 +440,8 @@
         this.dragged = true;
       }
       if (!origin.crossed && !(origin.manual && this.dragged)) return false;
-      this._docSel = { anchor: origin.anchorDocPoint, focus: focus };
-      this._selAnchor = origin.anchorDocPoint;
-    }
-    this.syncDocSelectionVisual();
+      this.showSelection(origin.anchorDocPoint,focus);
+    } else return false;
     return true;
   };
 

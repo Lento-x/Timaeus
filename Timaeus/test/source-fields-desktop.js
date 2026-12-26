@@ -246,6 +246,11 @@ module.exports = async function ({create,file,verifyWindow}) {
   assert.ok(await editor('return !!v.querySelector("h2")'));
   assert.ok(await editHeading('headingTail',2,5,'--?'));
   assert.equal(await run('return a.readDraft()'),underlined.replace('====','--?'));
+  // An unfinished underline stays editable until the author leaves it.
+  // Observing the draft must not itself finish this edit.
+  assert.ok(await editor('return e.changed && v.querySelector(".mf-delimiter-headingTail")?.contains(s.focusNode)'));
+  assert.ok(await editor('return e.commit(false)'));
+  assert.equal(await run('return a.doc.serialize()'),underlined.replace('====','--?'));
   assert.equal(await run('return !!document.querySelector("#write h1,#write h2")'),false);
   console.log('PASS real ATX prefixes and closing hashes, Setext underline, changes of level and unfinished syntax');
 

@@ -43,7 +43,7 @@
   };
 
 
-  var { sourceVersion, isSourceCurrent, needsDecision } = MF.DocumentSession;
+  var { sourceVersion, isSourceCurrent, needsDecision, isComposing } = MF.DocumentSession;
 
   function checkOpenSource(app, source) {
     if (isSourceCurrent(app, source)) return true;
@@ -52,7 +52,7 @@
   }
 
   function commitBeforeOpen(app) {
-    if (app.editor && app.editor.composing) {
+    if (isComposing(app)) {
       app.toast('请先完成当前输入，再切换文档。');
       return false;
     }
@@ -266,6 +266,10 @@
   };
 
   App.prototype.confirmWindowClose = async function (opts) {
+    if (isComposing(this)) {
+      this.toast('请先确认或取消正在输入的文字，再关闭窗口。');
+      return 'cancel';
+    }
     var quitting = !!(opts && opts.quitting);
     var ask = dialog => {
       var result = this.showDialog(dialog);
@@ -280,7 +284,7 @@
       });
       if (proceed !== 'continue') return 'cancel';
     }
-    if (opts && opts.current && !opts.current()) return 'cancel';
+    if (isComposing(this) || (opts && opts.current && !opts.current())) return 'cancel';
     if (!needsDecision(this)) return 'discard';
     var choice = await ask(unsavedPrompt(this,quitting ? '退出前保存更改？' : '关闭前保存更改？',
       quitting ? '保存并退出' : '保存并关闭'));
@@ -504,6 +508,11 @@
       }
     }
     restorePosition(this,receipt,fromSource);
+    try { this.scheduleAutoSave(); }
+    catch (error) {
+      console.error('Save scheduling failed',error);
+      editWarning(this,'修改已保留，自动保存未能启动。请手动保存。');
+    }
     try { this.reportEdit(receipt); }
     catch (error) {
       console.error('Edit notification failed', error);
@@ -555,7 +564,6 @@
   };
 
   App.prototype.reportEdit = function (receipt) {
-    this.scheduleAutoSave();
     this.updateTitle();
     if (this._countsReady) this.updateStatus(false);
     else this.scheduleCounts();
@@ -583,7 +591,7 @@
 
 
   App.prototype._replayHistory = function (undo) {
-    if (this.editor?.composing || this.sourcePane?.composing) return false;
+    if (isComposing(this)) return false;
     if (this.sourcePane?.active && this.sourcePane.pending) {
       const revision = this.doc.revision;
       if (!undo || !this.sourcePane.commit()) return false;
@@ -609,7 +617,7 @@
   }
 
   App.prototype.insertBlock = function (raw,{before,select,afterCurrent} = {}) {
-    if (this.editor?.composing || this.sourcePane?.composing) return false;
+    if (isComposing(this)) return false;
     if (this.sourcePane?.active) {
       const cm = this.sourcePane.cm;
       cm.replaceSelection(raw,'end','insert');
@@ -643,7 +651,7 @@
   };
 
   App.prototype.insertFootnoteDef = function () {
-    if (this.editor?.composing || this.sourcePane?.composing) return false;
+    if (isComposing(this)) return false;
     var self = this;
     if (this.settings.footnotes === false) {
       this.toast('请先在 Markdown 设置中启用脚注语法。');
@@ -732,7 +740,7 @@
 
   App.prototype.fmt = function (kind) {
     var self = this;
-    if (this.editor?.composing || this.sourcePane?.composing) return false;
+    if (isComposing(this)) return false;
     const reason = this.editor.formatReason(kind,{},this.renderOpts());
     if (reason) { this.toast(reason); return false; }
     if (!this.blocks.length) {

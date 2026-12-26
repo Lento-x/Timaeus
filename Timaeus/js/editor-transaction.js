@@ -104,11 +104,10 @@
 
   // Only the host writes to the model. Restore a selection cleared by a
   // rejecting host, including a failed commit from an active draft.
-  Editor.prototype.writeEditPlan = function (plan,history,version) {
+  Editor.prototype.writeEditPlan = function (plan,history,version,selection = this.guardDocSelection(plan.bounds,version)) {
     if (version && !this.isCurrentEdit(version)) return null;
-    if (plan.bounds && this._docSel && !this.sameDocSelection(plan.bounds)) return null;
+    if (selection && !selection.current()) return null;
     const {first,last = first,raw,joinTypes,focusEmpty,write} = plan;
-    const selection = this._docSel, anchor = this._selAnchor;
     let receipt;
     try {
       if (write) receipt = write(history);
@@ -118,11 +117,7 @@
       console.error('Edit rejected',error);
     }
     if (receipt?.ok) return receipt;
-    if (selection && !this._docSel) {
-      this._docSel = selection;
-      this._selAnchor = anchor;
-      this.syncDocSelectionVisual();
-    }
+    selection?.restore();
     return null;
   };
 
@@ -213,12 +208,13 @@
       }
     } else if (!active || (draft && !this.isCurrentEdit(draft))) return false;
     const version = draft || this.editVersion();
+    const selection = this.guardDocSelection(bounds,version);
     const carets = {};
     let receipt;
     try {
       carets.before = bounds ? this.selectionBookmark(bounds) : this.structuralCaret();
       const history = {...this.historyBeforeWrite(true,draft),carets};
-      receipt = this.writeEditPlan(plan,history,version);
+      receipt = this.writeEditPlan(plan,history,version,selection);
     } catch (error) {
       console.error('History preparation failed',error);
     }

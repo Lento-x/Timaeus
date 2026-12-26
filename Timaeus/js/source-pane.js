@@ -228,7 +228,6 @@
       this.clearHits();
       this.record(changes,depth,before,bookmark(this.cm));
       this.app.reportDraft();
-      this.app.scheduleAutoSave();
       this.schedule();
     }
     endTypingGroup() {

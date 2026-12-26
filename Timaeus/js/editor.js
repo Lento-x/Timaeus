@@ -188,6 +188,18 @@
     ta.style.overflowY = bounded && height > 260 ? 'auto' : '';
   };
 
+  // History knows which entry is current, a reference field knows its
+  // original spelling. The session owns the transition and one save signal.
+  Editor.prototype.reportDraftChange = function (changed) {
+    if (changed !== this.changed) {
+      this.changed = changed;
+      this.window.onDirtyChange();
+    } else {
+      this.window.scheduleAutoSave();
+      this.ui.updateChrome();
+    }
+  };
+
   Editor.prototype.markChanged = function (historyOpts,field) {
     if (this.editing < 0) return;
     if (this._applyingHistory) return;
@@ -195,15 +207,8 @@
     var view = this.rich && this.activeView();
     var hist = this._draftHistory;
     if (hist && !this.composing) this.recordDraftHistory(historyOpts,field);
-    var changed = hist && !this.composing ? hist.pos !== 0 : true;
-    if (changed !== this.changed) {
-      this.changed = changed;
-      this.window.onDirtyChange();
-    } else {
-      this.ui.updateChrome();
-    }
+    this.reportDraftChange(hist && !this.composing ? hist.pos !== 0 : true);
     if (view) this.syncEmptyBlockState(this.editing, view);
-    this.window.scheduleAutoSave();
     this.viewport.invalidate(this.editing);
     this.scheduleContext();
   };
@@ -223,6 +228,7 @@
     this._draftHistory = null;
     this._pendingInputType = null;
     this._pendingInputData = null;
+    this._deferFocusOutCommit = false;
     clearTimeout(this._mermaidTimer);
     try { release?.(); }
     catch (error) {

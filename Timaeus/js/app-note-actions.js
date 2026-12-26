@@ -27,7 +27,7 @@
     filesList.addEventListener('dragstart',e=>{
       const path = e.target.closest('.file-row')?.dataset.path;
       if (!path || !inLibrary(path) || !e.dataTransfer) return;
-      if (!app.filePath || app.editor.composing || app.sourcePane?.composing) {
+      if (!app.filePath || MF.DocumentSession.isComposing(app)) {
         e.preventDefault();
         if (!app.filePath) app.toast('请先保存当前文稿，再拖入笔记链接。');
         return;
@@ -74,7 +74,7 @@
       const item = drag;
       clear();
       if (!where || item.doc!==app._docId || item.file!==app.filePath || item.epoch!==notes.state.epoch ||
-          app.editor.composing || app.sourcePane?.composing || !inLibrary(item.path)) return;
+          MF.DocumentSession.isComposing(app) || !inLibrary(item.path)) return;
       if (where.pos) {
         app.sourcePane.cm.focus();
         app.sourcePane.cm.setCursor(where.pos);
@@ -104,7 +104,7 @@
 
     async function sectionMenu(e) {
       const item = e.target.closest('.ol-item');
-      if (!item || app._modalResolve || app._panel || e.isComposing || app.editor.composing || app.sourcePane?.composing) return;
+      if (!item || app._modalResolve || app._panel || e.isComposing || MF.DocumentSession.isComposing(app)) return;
       e.preventDefault(); e.stopPropagation();
       const id = Number(item.dataset.id);
       if (!app.commitActiveEdit({keepEditing:true})) return;

@@ -300,7 +300,7 @@
       return state;
     }
     async function update() {
-      if (app.notes!==notes || app._modalResolve || app._panel || app.editor.composing || app.sourcePane?.composing) return;
+      if (app.notes!==notes || app._modalResolve || app._panel || MF.DocumentSession.isComposing(app)) return;
       const slot = safeCapture(true);
       if (!slot || !notes.active && !slot.query.startsWith('#')) { cancel(); return; }
       const state = inline ||= popup();
@@ -333,7 +333,7 @@
         if (inline && !inline.node.contains(e.target)) cancel();
       },{capture:true,signal});
       global.addEventListener('keydown',e=>{
-        if (!inline || e.isComposing || e.keyCode===229 || app.editor.composing || app.sourcePane?.composing) return;
+        if (!inline || e.isComposing || e.keyCode===229 || MF.DocumentSession.isComposing(app)) return;
         if (e.key==='Escape') { e.preventDefault(); e.stopPropagation(); cancel(); return; }
         if (['ArrowLeft','Home','End','Tab'].includes(e.key) || e.key==='ArrowRight' && !e.shiftKey) return cancel();
         if (e.key==='#' && !inline.slot.query) return;

@@ -48,7 +48,7 @@
     global.addEventListener('keydown', function (e) {
       // A pointer can open a menu without taking focus from a live draft or CodeMirror.
       if (!e.defaultPrevented && self.openMenu && e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 &&
-          !self.editor?.composing && !self.sourcePane?.composing) {
+          !MF.DocumentSession.isComposing(self)) {
         e.preventDefault(); e.stopPropagation(); self.closeMenus(true);
       }
     }, true);

@@ -7,8 +7,12 @@
     return !!app.sourcePane?.pending || !!(e?.hasUncommittedChanges ? e.hasUncommittedChanges() : e?.changed);
   }
 
+  function isComposing(app) {
+    return !!app.editor?.composing || !!app.sourcePane?.composing;
+  }
+
   function hasDraft(app) {
-    return !!app.sourcePane?.composing || !!app.editor?.composing || hasPendingEdit(app);
+    return isComposing(app) || hasPendingEdit(app);
   }
 
   // An IME candidate is not saved text, but must block a change of owner.
@@ -59,5 +63,5 @@
       (saved ? !app.dirty : sameTarget(app, version) && app.dirty === version.dirty);
   }
 
-  global.MF.DocumentSession = Object.freeze({ hasPendingEdit, hasDraft, needsDecision, readDraft, sameTarget, sourceVersion, isSourceCurrent, closeVersion, canClose });
+  global.MF.DocumentSession = Object.freeze({ hasPendingEdit, isComposing, hasDraft, needsDecision, readDraft, sameTarget, sourceVersion, isSourceCurrent, closeVersion, canClose });
 })(typeof window !== 'undefined' ? window : globalThis);

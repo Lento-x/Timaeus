@@ -567,9 +567,7 @@
         this._applyingHistory = false;
       }
     } else this.restoreRichEntry(view,entry);
-    this.changed = next !== 0;
-    this.window.onDirtyChange();
-    this.window.scheduleAutoSave();
+    this.reportDraftChange(next !== 0);
     return true;
   };
 

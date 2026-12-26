@@ -3,7 +3,7 @@
 (function (global) {
   'use strict';
   const {MF,PF} = global;
-  const {App,DocumentSession:{sameTarget,hasPendingEdit,hasDraft}} = MF;
+  const {App,DocumentSession:{sameTarget,hasPendingEdit,hasDraft,isComposing}} = MF;
 
   Object.defineProperty(App.prototype,'_savePromise',{get() {
     return this._activeSave?.promise || null;
@@ -26,7 +26,6 @@
   App.prototype.syncDirty = function () {
     this.dirty = this.doc.revision !== this._savedRevision || hasPendingEdit(this);
     if (this.dirty || !this._lastWrite) dismissReceipt(this);
-    scheduleBackup(this);
   };
 
   // A saved notice only describes the document and revision just written.
@@ -41,6 +40,7 @@
 
   App.prototype.reportDraft = function () {
     this.syncDirty();
+    this.scheduleAutoSave();
     try { this.updateTitle(); }
     catch (error) {
       console.error('Draft display failed',error);
@@ -339,6 +339,7 @@
     app._pendingImages = result.pendingImages ? new Map(result.pendingImages) : null;
     app._savedRevision = snapshot.revision;
     app.syncDirty();
+    scheduleBackup(app);
     app._lastWrite = {time:Date.now(),behind:app.dirty};
 
     const message = app.dirty ? '已保存，后续修改仍未保存' : '已保存 '+app.fileName;
@@ -387,8 +388,9 @@
   };
 
   App.prototype.scheduleAutoSave = function () {
-    this.notes?.changed();
     scheduleBackup(this);
+    try { this.notes?.changed(); }
+    catch (error) { console.error('Note refresh failed',error); }
     clearTimeout(this._autoSaveT);
     this._autoSaveT = null;
     if (this._savePause || !this.settings.autoSave || !this.filePath || !this.dirty) {
@@ -416,8 +418,7 @@
         self._autoSavePending = false;
         return;
       }
-      if (self._modalResolve || self._transitioning || self.sourcePane?.composing ||
-          self.editor?.composing || self.editor?.isEditing()) return;
+      if (self._modalResolve || self._transitioning || isComposing(self) || self.editor?.isEditing()) return;
       self._autoSavePending = false;
       self.save({ silent: true });
     });

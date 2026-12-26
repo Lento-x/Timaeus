@@ -117,6 +117,60 @@
     else this.onWidgetInput(target);
   };
 
+  // EditContext keeps preedit in a buffer, unlike a contenteditable
+  // field. Show it beside the caret, outside #write and its undo history.
+  Editor.prototype.paintSelectionInput = function () {
+    const host = this.viewport.getScroller(), context = host.editContext;
+    const state = this._preedit;
+    if (!context || state?.target !== context) return;
+    const selection = global.getSelection(), area = host.getBoundingClientRect();
+    const caret = selection.rangeCount && selection.getRangeAt(0).cloneRange();
+    if (caret) caret.collapse(state.bounds.reversed);
+    const rect = caret && caret.getBoundingClientRect();
+    const x = rect?.height ? rect.left - area.left : 8;
+    const y = rect?.height ? rect.top - area.top : 8;
+    let hint = state.hint;
+    if (!context.text) {
+      hint?.remove();
+      state.hint = null;
+      if (rect) context.updateSelectionBounds(rect);
+      return;
+    }
+    if (!hint) {
+      hint = state.hint = document.createElement('span');
+      hint.className = 'mf-selection-preedit';
+      hint.setAttribute('aria-hidden','true');
+      host.parentElement.append(hint);
+    }
+    if (hint.textContent !== context.text) hint.textContent = context.text;
+    const {width,height} = hint.getBoundingClientRect();
+    // Never cover the selected phrase or its next character. A clipped
+    // endpoint can be several screens away from the visible selection.
+    const onScreen = rect && rect.height && y>=0 && y+rect.height<=host.clientHeight;
+    let left = Math.max(6,Math.min(x-5,host.clientWidth-width-6));
+    if (!onScreen) {
+      const block = host.querySelector('.mf-block:not(.mf-block-blank)');
+      const margin = block && block.getBoundingClientRect().left-area.left+parseFloat(getComputedStyle(block).paddingLeft);
+      if (margin>=width+16) left=margin-width-10;
+    }
+    const above = y-height-7;
+    const below = y+(rect?.height || 0)+7;
+    const top = Math.max(4,Math.min(above>=4 ? above : below,host.clientHeight-height-4));
+    hint.style.left = left+'px';
+    hint.style.top = top+'px';
+    context.updateSelectionBounds(onScreen ? rect :
+      new DOMRect(area.left+left+width,area.top+top,1,height));
+  };
+
+  function endSelectionInput(editor,context) {
+    const state = editor._preedit;
+    if (state?.target !== context) return;
+    editor._preedit = null;
+    state.hint?.remove();
+    setComposing(editor,false);
+    return state.bounds;
+  }
+
   // A virtual selection has no editable DOM host. Give the IME an empty
   // buffer, never the clipped browser selection or the whole selected book.
   Editor.prototype.syncSelectionInput = function (bounds) {
@@ -124,38 +178,40 @@
     const host = this.viewport.getScroller();
     if (!bounds || this.editing >= 0 || this.ui.getMode() !== 'live') {
       if (host.editContext) {
-        setComposing(this,false);
+        endSelectionInput(this,host.editContext);
         host.editContext = null;
       }
       return;
     }
     if (host.editContext || this.mouseSelecting) return;
     const context = new global.EditContext();
-    let pending;
-    const commit = () => {
+    const commit = target => {
       if (host.editContext !== context || !context.text) return;
-      const text = context.text, target = pending || this.activeDocSelectionBounds();
+      const text = context.text;
       context.updateText(0,text.length,'');
       context.updateSelection(0,0);
       if (target && this.sameDocSelection(target)) this.editDocumentRange(target,{text});
     };
     context.addEventListener('compositionstart',() => {
-      if (host.editContext !== context) return;
-      pending = this.activeDocSelectionBounds();
+      if (host.editContext !== context || this.composing) return;
+      const bounds = this.activeDocSelectionBounds();
+      if (!bounds) return;
+      this._preedit = {target:context,bounds};
+      this._draftRevision++;
       setComposing(this,true);
-      const selection = global.getSelection();
-      if (selection.rangeCount) {
-        const caret = selection.getRangeAt(0).cloneRange();
-        caret.collapse(!!pending?.reversed);
-        context.updateSelectionBounds(caret.getBoundingClientRect());
-      }
+      this.paintSelectionInput();
     });
-    context.addEventListener('textupdate',() => { if (!this.composing) commit(); });
+    context.addEventListener('textupdate',() => {
+      if (host.editContext !== context) return;
+      if (this.composing) this.paintSelectionInput();
+      else commit(this.activeDocSelectionBounds());
+    });
     context.addEventListener('compositionend',() => {
       if (host.editContext !== context) return;
-      setComposing(this,false);
-      commit();
-      pending = null;
+      // Detaching the context can synchronously emit another, empty end.
+      // Release the candidate before entering the replacement path.
+      const target = endSelectionInput(this,context);
+      if (target) commit(target);
     });
     host.editContext = context;
     if (document.activeElement === document.body) host.focus({preventScroll:true});
@@ -212,17 +268,7 @@
 
       const manual = holdField || (!fromEditing && !!target.closest('.mf-view a, .mf-fnref, .mf-fn-label'));
       if (manual) e.preventDefault();
-      self._selAnchor = anchor;
-      self._dragOrigin = {
-        anchorDocPoint: anchor,
-        idx: self.resolveBlockIdx(anchor),
-        blockId: anchor.blockId,
-        x: e.clientX,
-        y: e.clientY,
-        fromEditing: fromEditing,
-        manual,
-        crossed: false
-      };
+      self.startDragSelection(anchor,e.clientX,e.clientY,fromEditing,manual);
     });
     c.addEventListener('dragstart', function (e) {
       var el = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement);
@@ -345,12 +391,13 @@
     }
 
     c.addEventListener('focusout', function (e) {
+      const session = self._editSession;
       var closedIdx = self.editing;
       var closedTarget = e.target;
       var blockEl = closedIdx >= 0 ? self.viewport.getMountedElement(closedIdx) : null;
       if (!blockEl || !closedTarget || !blockEl.contains(closedTarget)) return;
       setTimeout(function () {
-        if (self.editing < 0 || self.editing !== closedIdx) return;
+        if (self._editSession !== session || self.editing !== closedIdx) return;
         if (!closedTarget.isConnected) return;
         var currentBlockEl = self.viewport.getMountedElement(self.editing);
         var active = document.activeElement;
@@ -365,10 +412,7 @@
       self.scheduleContext();
       if (self._syncingDocSel || self.viewport.isRendering()) return;
       var sel = global.getSelection();
-      if (!self._docSel && sel && sel.anchorNode && c.contains(sel.anchorNode)) {
-        var anchor = self.docPointFromDom(sel.anchorNode, sel.anchorOffset);
-        if (anchor) self._selAnchor = anchor;
-      }
+      if (sel?.anchorNode && c.contains(sel.anchorNode)) self.rememberNativeAnchor(sel);
       self.updateFloatingTableTools();
     });
     document.addEventListener('mouseup', function (e) {
@@ -673,11 +717,7 @@
       range ||= this.caretRangeAtPoint(e.clientX,e.clientY) || this.currentRange();
       this.enter(idx, { range: range });
     }
-    var sel = global.getSelection();
-    if (sel && sel.anchorNode) {
-      var anchor = this.docPointFromDom(sel.anchorNode, sel.anchorOffset);
-      if (anchor && anchor.blockIdx === idx) this._selAnchor = anchor;
-    }
+    this.rememberNativeAnchor(global.getSelection(),idx);
   };
 
   Editor.prototype.toggleTask = function (idx, checkbox, keyboard) {

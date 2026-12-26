@@ -472,7 +472,8 @@ async function runSmoke() {
   const diag = await run('({rs:document.readyState,mf:!!window.MF,pf:!!window.PF,katex:!!window.katex,app:!!window.__app})');
   console.log('  [diag] ' + JSON.stringify(diag));
   rec('app booted', await run('!!(window.__app && window.__app.virt)'));
-  await checkThemePersistence();
+  const firstInput = process.env.TIMAEUS_SMOKE_FIRST_INPUT;
+  if (!firstInput) await checkThemePersistence();
   if (process.env.TIMAEUS_SMOKE_BACKGROUND === '1') {
     // sendInputEvent can reach an inactive textarea while CodeMirror
     // correctly ignores it. Keep DOM focus for this test window only.
@@ -481,8 +482,20 @@ async function runSmoke() {
     await debug.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
     console.log('Background smoke with Chromium focus emulation');
   }
+  if (firstInput) {
+    await require('./first-input')({run,rec,win,wait,sendKey,shot,scenario:firstInput});
+    return finishSmoke();
+  }
   await run('(function(){var a=window.__app,original=a.showDialog.bind(a);a.action("settingsReset");a.showDialog=function(opts){if(opts.title==="切换前保存更改？")return Promise.resolve("discard");return original(opts);};})()');
   const pointCases = () => require('./pointed-edit')({run,rec,wait,sendMouseClick,sendMouseDrag,sendChars,sendKey});
+  if (process.env.TIMAEUS_SMOKE_MILESTONES === '1') {
+    const flow = {run,rec,sendKey,sendChars,wait};
+    await require('./insertion-target')(flow);
+    await require('./search-objects')({...flow,...require('./search-fixture')(flow)});
+    await require('./quote-boundaries')(flow);
+    await require('./save-transfer')(flow);
+    return finishSmoke();
+  }
   if (process.env.TIMAEUS_SMOKE_POINT === '1') {
     await pointCases();
     return finishSmoke();
@@ -598,7 +611,10 @@ async function runSmoke() {
     await readingCases();
     return finishSmoke();
   }
-  const draftCases = () => require('./draft-reading')({run,rec,sendKey,sendChars,wait,win});
+  const draftCases = async () => {
+    await require('./draft-reading')({run,rec,sendKey,sendChars,wait,win});
+    await require('./session-ownership')({run,rec,sendKey,sendChars,wait});
+  };
   if (process.env.TIMAEUS_SMOKE_DRAFT === '1') {
     await draftCases();
     return finishSmoke();

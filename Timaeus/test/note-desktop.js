@@ -403,8 +403,11 @@ async function test() {
   assert.equal(await run('return a.dirty'),false);
   const exported = await run('const html=a.buildExportHtml(); return [...new DOMParser().parseFromString(html,"text/html").links].map(n=>n.getAttribute("href"))');
   assert.deepEqual(exported,[link,'../../10_概念/原典%20摘录.md']);
-  const oldDir = process.env.TIMAEUS_NOTE_LEGACY || path.join(__dirname,'../release/Timaeus-win32-x64/resources/app');
-  if (fs.existsSync(path.join(oldDir,'index.html'))) {
+  // The active portable directory may already contain the new release.
+  // Only the explicit reference folder promises the unmodified reader.
+  const oldDir = process.env.TIMAEUS_NOTE_LEGACY && path.resolve(process.env.TIMAEUS_NOTE_LEGACY);
+  if (oldDir) {
+    assert.ok(fs.existsSync(path.join(oldDir,'index.html')),'missing v4.0.1 reference reader');
     assert.equal(require(path.join(oldDir,'package.json')).version,'4.0.1');
     assert.equal(fs.existsSync(path.join(oldDir,'js/note-links.js')),false);
     const legacy = await create(oldDir);
@@ -412,10 +415,10 @@ async function test() {
     assert.deepEqual(await legacy.run('return [...a.content.querySelectorAll("a.mf-link")].map(n=>[n.textContent,MF.inline.sourceUrl(n,a.renderOpts())])'),
       [['don',link],['核对另一篇','../../10_概念/原典 摘录.md']]);
     assert.equal(await legacy.run('await a.setMode("source");return a.sourcePane.snapshot()'),written);
-    assert.equal(await legacy.run('await a.setMode("live");return a.readDraft()'),written);
+    assert.equal(await legacy.run('await a.setMode("live");return a.doc.serialize()'),written);
     legacy.win.destroy();
     console.log('PASS unmodified v4.0.1 renderer opens saved Markdown, both links, source/live and CRLF');
-  } else console.log('SKIP unmodified v4.0.1 renderer unavailable');
+  } else console.log('SKIP set TIMAEUS_NOTE_LEGACY to an unmodified v4.0.1 resources/app directory');
   for (const syntax of ['commonmark','gfm']) {
     const pandoc = require('node:child_process').spawnSync('pandoc',['-f',syntax,'-t','json',manuscript],{windowsHide:true,encoding:'utf8'});
     if (pandoc.error?.code==='ENOENT') { console.log('SKIP Pandoc unavailable'); break; }

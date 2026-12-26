@@ -176,8 +176,7 @@
       if (this.visible) this.changed(phase==='ready'?25:180);
     }
     draft() {
-      const {editor,sourcePane} = this.app;
-      if (editor.composing || sourcePane?.composing) return null;
+      if (MF.DocumentSession.isComposing(this.app)) return null;
       return this.app.readDraft();
     }
     opened() {

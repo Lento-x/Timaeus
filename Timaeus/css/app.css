@@ -319,6 +319,13 @@ button.ol-turn[aria-expanded=true]::before{transform:translateY(-1px) rotate(135
 #write{--page-gutter:48px;position:relative;margin:var(--page-gutter) auto 0;max-width:calc(var(--line-width) + 2 * var(--page-gutter));padding:0 0 62vh;box-sizing:content-box}
 .mf-block{position:absolute;top:0;left:0;right:0;padding:0 var(--page-gutter);will-change:transform}
 .mf-block-blank{height:0;padding:0;overflow:hidden}
+.mf-selection-preedit{
+  position:absolute;z-index:3;pointer-events:none;user-select:none;
+  max-width:min(30em,calc(100% - 16px));overflow:hidden;white-space:pre;text-overflow:ellipsis;
+  padding:1px 5px 3px;font:var(--font-size)/1.28 var(--prose-font);letter-spacing:var(--letter-spacing);
+  color:var(--fg);background:var(--bg);border-radius:5px;box-shadow:0 0 0 1px var(--border);
+  text-decoration:underline var(--ui-accent);text-underline-offset:.16em
+}
 
 /* Focus Mode (F8): dim non-active blocks */
 body.focus-mode #write .mf-block{opacity:.28;transition:opacity .15s ease}

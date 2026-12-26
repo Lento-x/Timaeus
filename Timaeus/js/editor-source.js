@@ -202,14 +202,8 @@
       }
     }
 
-    var changed = ta.value !== st.initialSource;
-    if (changed !== this.changed) {
-      this.changed = changed;
-      this.window.onDirtyChange();
-    } else {
-      this.ui.updateChrome();
-    }
-    this.window.scheduleAutoSave();
+    this._draftRevision++;
+    this.reportDraftChange(ta.value !== st.initialSource);
     this.viewport.invalidate(this.editing);
   };
 
@@ -499,33 +493,24 @@
   };
 
   Editor.prototype.onRawSrcInput = function (ta,opts) {
+    const active = this.editTarget();
+    if (active?.ta !== ta) return;
     this.enforceRawSrcBoundary(ta);
     this.autoGrow(ta);
-    var el = ta.closest('.mf-block');
-    if (el) {
-      var codeBox = el.querySelector('.mf-code-editor');
-      if (codeBox) {
-        var parsed = parseCodeRaw(ta.value);
-        codeBox._parsed = parsed;
-        codeBox.querySelector('.mf-lang-input').value = parsed.info;
-        codeBox.querySelector('.mf-code-area').value = parsed.body;
-        this.refreshCodeMirror(codeBox);
-      }
-      var mathBox = el.querySelector('.mf-math-editor');
-      if (mathBox) {
-        const mBody = MF.blockSyntax.parseMathRaw(ta.value).body;
-        mathBox.querySelector('.mf-math-area').value = mBody;
-        this.refreshMathPreview(el, mBody);
-      }
+    const {el} = active, codeBox = el.querySelector('.mf-code-editor');
+    if (codeBox) {
+      const parsed = codeBox._parsed = parseCodeRaw(ta.value);
+      codeBox.querySelector('.mf-lang-input').value = parsed.info;
+      codeBox.querySelector('.mf-code-area').value = parsed.body;
+      this.refreshCodeMirror(codeBox);
     }
-    var i = this.blockIndexFrom(ta);
-    if (i >= 0) {
-      if (i !== this.editing) this.viewport.invalidate(i);
-      this.markChanged(opts,ta);
-      if (codeBox) {
-        const active = this.editTarget();
-        if (active?.ta === ta) this.scheduleDiagram(active,parsed.body,parsed.info);
-      }
+    const mathBox = el.querySelector('.mf-math-editor');
+    if (mathBox) {
+      const mBody = MF.blockSyntax.parseMathRaw(ta.value).body;
+      mathBox.querySelector('.mf-math-area').value = mBody;
+      this.refreshMathPreview(el, mBody);
     }
+    this.markChanged(opts,ta);
+    if (codeBox) this.scheduleDiagram(active,codeBox._parsed.body,codeBox._parsed.info);
   };
 })(typeof window !== 'undefined' ? window : globalThis);
