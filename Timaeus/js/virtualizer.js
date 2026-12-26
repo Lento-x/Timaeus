@@ -514,7 +514,8 @@
       const rect = textRect(node,offset,edge);
       if (!rect.height || rect.top < box.top || rect.top >= box.bottom) return null;
       const block = node.parentElement.closest('.mf-block') || content;
-      return {block,node,offset,edge,y:rect.top-box.top,st};
+      return {block,node,offset,edge,y:rect.top-box.top,st,
+        width:box.width,height:box.height,scale:global.devicePixelRatio};
     };
     const focus = edge && sample(sel.focusNode,sel.focusOffset,edge);
     if (focus) return focus;
@@ -524,7 +525,15 @@
       if (saved?.end) return saved;
       if (atEnd(scroller,st)) return {end:true,st};
     }
-    if (saved?.node && !saved.edge) return saved;
+    if (saved?.node && !saved.edge) {
+      // Native page scrolling can finish with a move of only one or two
+      // pixels. It is still the reader's position. Keep the zoom tolerance
+      // for an actual reflow, without undoing the last step on the next resize.
+      const reflow = saved.width !== box.width || saved.height !== box.height ||
+        saved.scale !== global.devicePixelRatio;
+      if (reflow) return {...saved,width:box.width,height:box.height,scale:global.devicePixelRatio,st};
+      if (saved.st === st) return saved;
+    }
     const hit = doc.caretRangeFromPoint?.(box.left + box.width/2, box.top + box.height/6);
     return hit ? sample(hit.startContainer,hit.startOffset) : null;
   }

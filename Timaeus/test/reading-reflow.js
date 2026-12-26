@@ -53,6 +53,18 @@ module.exports = async function ({run,rec,wait,win}) {
   const close = (x,y,limit) => x.clean && y.clean && x.y > 0 && y.y > 0 &&
     x.y < x.height && y.y < y.height && Math.abs(x.y-y.y) <= limit;
   const start = await open(body);
+  // The last native PageDown step can be smaller than the zoom tolerance.
+  // A subsequent measurement must not undo that real piece of scrolling.
+  const beforeTail=await call(()=>__app.virt.getScrollTop());
+  await call(()=>__app.virt.scrollBy(1.75));
+  await frame();
+  const tail=await call(()=>{
+    const v=__app.virt, at=v.getScrollTop(), point=v.currentLine();
+    v.invalidateAll();
+    return {at,after:v.getScrollTop(),line:!!point&&!point.edge};
+  });
+  rec('the last small step of page scrolling survives the next measurement',
+    tail.line&&tail.at>beforeTail+1&&Math.abs(tail.after-tail.at)<=0.5,{beforeTail,tail});
   win.setContentSize(695,760);
   const narrow = await frame();
   await call(() => __app.zoomText(4));
@@ -219,8 +231,50 @@ module.exports = async function ({run,rec,wait,win}) {
   const nextY=await call(()=>window.readTest.locate().parentElement.getBoundingClientRect().top);
   rec('End immediately followed by an image resize keeps the final sentence',
     settled.clean && Math.abs(nextY-immediate.y)<=2,{immediate,nextY});
-  const old = await open(body,true);
   const zoom=win.webContents.getZoomFactor();
+  try {
+    win.setContentSize(560,470);
+    win.webContents.setZoomFactor(2);
+    await wait(180);
+    const end=await call(async raw=>{
+      const a=__app, s=a.dom.scroller;
+      await a.openText(raw,'末句.md',null);
+      const settle=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      a.virt.scrollToIndex(a.blocks.length-1,'end');
+      await settle();
+      s.scrollTop=s.scrollHeight;
+      await settle();
+      const p=a.virt.getMountedElement(a.blocks.findIndex(b=>b.type==='heading')).querySelector('.mf-view');
+      const text=document.createTreeWalker(p,NodeFilter.SHOW_TEXT).nextNode();
+      const range=document.createRange();
+      range.setStart(text,text.length-1);
+      range.setEnd(text,text.length);
+      const r=range.getBoundingClientRect(),box=s.getBoundingClientRect();
+      return {visible:r.height>0&&r.top>=box.top&&r.bottom<=box.bottom+1,y:r.top-box.top,height:box.height,
+        clean:a.readDraft()===raw&&!a.dirty};
+    },lead+'## 渡口的末班船');
+    rec('a short window at double zoom leaves the final glyph fully visible at the physical bottom',
+      end.visible&&end.clean,end);
+    win.setContentSize(760,560);
+    await wait(160);
+    const top=await call(async raw=>{
+      const a=__app;
+      await a.openText(raw,'連讀.md',null);
+      a.dom.scroller.focus({preventScroll:true});
+      const line=getComputedStyle(a.dom.content.querySelector('.mf-view')).lineHeight;
+      return {scroll:a.virt.getScrollTop(),height:a.dom.scroller.clientHeight,line:parseFloat(line)};
+    },around.repeat(500));
+    for (const type of ['keyDown','keyUp']) win.webContents.sendInputEvent({type,keyCode:'PageDown'});
+    await wait(380);
+    const moved=await call(()=>__app.virt.getScrollTop())-top.scroll;
+    rec('native PageDown in a short scrollport keeps at least one line of context',
+      moved>top.height/2 && moved<=top.height-top.line,{top,moved});
+  } finally {
+    win.webContents.setZoomFactor(zoom);
+    win.setContentSize(...size);
+    await wait(180);
+  }
+  const old = await open(body,true);
   try {
     win.webContents.setZoomFactor(1.45);
     const enlarged=await frame();

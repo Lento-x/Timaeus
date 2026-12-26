@@ -315,8 +315,14 @@ button.ol-turn[aria-expanded=true]::before{transform:translateY(-1px) rotate(135
 /* ---------- Manuscript ---------- */
 #editor-wrap{position:relative;flex:1;min-width:0;background-color:var(--bg);background-image:var(--bg-image)}
 #scroller{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overflow-anchor:none;scroll-behavior:auto;cursor:text}
+/* Chromium leaves about one eighth of the scrollport between pages.
+   In shallow windows keep a line of context, without replacing PageDown. */
+#scroller{scroll-padding-bottom:clamp(0px,4 * var(--font-size) - 12.5%,25%)}
 #scroller:focus-visible{outline:2px solid transparent;outline-offset:-2px;box-shadow:inset 0 2px color-mix(in srgb,var(--ui-accent) 42%,transparent)}
-#write{--page-gutter:48px;position:relative;margin:var(--page-gutter) auto 0;max-width:calc(var(--line-width) + 2 * var(--page-gutter));padding:0 0 62vh;box-sizing:content-box}
+#write{--page-gutter:48px;position:relative;margin:var(--page-gutter) auto 0;max-width:calc(var(--line-width) + 2 * var(--page-gutter));box-sizing:content-box}
+/* Keep the last line readable when zoom leaves little room below the
+   toolbar. Percent height here is relative to the actual reading area. */
+#scroller::after{content:"";display:block;height:min(62vh,max(0px,100% - 4 * var(--font-size)));pointer-events:none}
 .mf-block{position:absolute;top:0;left:0;right:0;padding:0 var(--page-gutter);will-change:transform}
 .mf-block-blank{height:0;padding:0;overflow:hidden}
 .mf-selection-preedit{
