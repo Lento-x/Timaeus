@@ -5,7 +5,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const {APP_DIR} = require('../tools/pack');
-const sample = require('./note-sample');
 const root = path.resolve(__dirname,'..');
 const name = process.argv[2] || '';
 if (!/^notes-[a-zA-Z0-9-]+$/.test(name)) throw new Error('Provide a new release folder named notes-<suffix>.');
@@ -34,12 +33,7 @@ fs.writeFileSync(manifest,JSON.stringify(pkg,null,2)+'\n');
 const exe = path.join(bundle,'Timaeus-Notes-Preview.exe');
 fs.renameSync(path.join(bundle,'Timaeus.exe'),exe);
 const library = path.join(folder,'示例笔记库');
-fs.mkdirSync(library);
-for (const [file,text] of Object.entries({...sample(),...require('./note-reading-sample')()})) {
-  const target = path.join(library,file);
-  fs.mkdirSync(path.dirname(target),{recursive:true});
-  fs.writeFileSync(target,text,{flag:'wx'});
-}
+fs.cpSync(path.join(bundle,'示例笔记库'),library,{recursive:true,force:false,errorOnExist:true});
 fs.copyFileSync(path.join(root,'笔记关联.md'),path.join(folder,'试读指南.md'),fs.constants.COPYFILE_EXCL);
 console.log('Preview',exe);
 console.log('Fixture',library);

@@ -14,6 +14,7 @@ const APP_DIR = 'Timaeus-win32-x64';
 const WORK_PREFIX = '.timaeus-pack-';
 const REQUIRED_FILES = [
   'Timaeus.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak',
+  '笔记关联.md', '示例笔记库/40_旁注/等一场雨.md', '示例笔记库/10_概念/赠予.md',
   'resources.pak', 'icudtl.dat', 'snapshot_blob.bin', 'v8_context_snapshot.bin',
   'd3dcompiler_47.dll', 'ffmpeg.dll', 'libEGL.dll', 'libGLESv2.dll',
   'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll', 'version',
@@ -227,6 +228,21 @@ async function validateEntryDependencies(candidate) {
   }
 }
 
+// Only the fixed, public examples belong in a fresh bundle. Do not copy a
+// local library, user preferences or a previous preview's editable documents.
+async function includeExamples(candidate) {
+  const sample = {...require('../test/note-sample')(),...require('../test/note-reading-sample')()};
+  const folder = path.join(candidate,'示例笔记库');
+  await fs.mkdir(folder);
+  for (const [name,text] of Object.entries(sample)) {
+    const dest = path.join(folder,name);
+    if (!contains(folder,dest) || !name.endsWith('.md')) throw new Error('Invalid example: '+name);
+    await fs.mkdir(path.dirname(dest),{recursive:true});
+    await fs.writeFile(dest,text,{flag:'wx'});
+  }
+  await fs.copyFile(path.join(ROOT,'笔记关联.md'),path.join(candidate,'笔记关联.md'));
+}
+
 async function validateCandidate(candidate) {
   if (!await existingDirectory(candidate)) throw new Error(`Missing package candidate at "${candidate}"`);
   const realCandidate = await fs.realpath(candidate);
@@ -398,6 +414,7 @@ async function pack(requestedOut) {
         continue;
       }
       if (result.length !== 1 || result[0] !== expected) throw new Error('Unexpected electron-packager output');
+      await includeExamples(expected);
       await publishCandidate(expected, target);
       return target;
     } finally {
