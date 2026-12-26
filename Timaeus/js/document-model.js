@@ -395,6 +395,10 @@
       }
       if (touchesRefs) this.refs = MF.collectRefDefs(this.li, this.blocks);
       var receipt = makeReceipt(idx, count, nb, this.revision, oldLines, this.totalSourceLines(), touchesRefs, anyHeading);
+      if (live && count > 1 && nb.length > 1) {
+        const li = this.li;
+        receipt.matchBlock = at => matchBlock(li,removed,nb,at);
+      }
       for (var b of nb) rememberEmpty(this._emptyStates, b);
       return finish ? finish(receipt) : receipt;
     } catch (err) {
@@ -424,6 +428,27 @@
     return a.type === b.type && !!a.empty === !!b.empty && !!a.ephemeral === !!b.ephemeral &&
       !!a.hadNl === !!b.hadNl && !!a.isComment === !!b.isComment && a.end - a.start === b.end - b.start &&
       MF.blockText(li, a) === MF.blockText(li, b);
+  }
+
+  // Relexing a moved passage assigns fresh IDs. Only follow a source
+  // fragment that occurs exactly once on both sides of this splice. The
+  // adjacent blocks distinguish recurring headings and blank separators.
+  function matchBlock(li,before,after,at) {
+    if (at < 0 || at >= before.length) return -1;
+    const start = Math.max(0,at-2), end = Math.min(before.length,at+3);
+    function unique(blocks) {
+      let found = -1;
+      outer: for (let i = at-start; i <= blocks.length-(end-at); i++) {
+        if (!sameBlock(li,before[at],blocks[i])) continue;
+        for (let j = start; j < end; j++) {
+          if (j !== at && !sameBlock(li,before[j],blocks[i+j-at])) continue outer;
+        }
+        if (found !== -1) return -1;
+        found = i;
+      }
+      return found;
+    }
+    return unique(before) === at ? unique(after) : -1;
   }
 
   function unmatchedFrontmatter(li, first) {

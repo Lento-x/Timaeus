@@ -525,7 +525,10 @@
     const {idx,removedCount:count} = receipt;
     if (receipt.sameBlockOrder && this.virt.refreshText) this.virt.refreshText(this.doc.blocks);
     else if (receipt.fullRefresh || receipt.touchesRefs || !this.virt.replaceRange) this.virt.setDocument(this.li, this.doc.blocks);
-    else this.virt.replaceRange(this.doc.blocks, idx, count, receipt.inserted);
+    else {
+      const reading = receipt.matchBlock && !receipt.caret && this.mode === 'live' && !this.editor?.isEditing();
+      this.virt.replaceRange(this.doc.blocks,idx,count,receipt.inserted,reading && receipt.matchBlock);
+    }
     if (receipt.fullRefresh && scrollTop != null && scrollTop !== this.virt.getScrollTop()) {
       this.virt.setScrollTop(scrollTop);
       this.virt.render(true);

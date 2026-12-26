@@ -182,4 +182,40 @@ module.exports = async function ({run,rec}) {
     reading.page && [reading.start,reading.rebuilt,reading.returned,reading.back].every(s => s === '第 37 回') &&
     reading.previous === '第 36 回' && reading.distant === '第 81 回' && reading.before === reading.after &&
     reading.unchanged,reading);
+
+  const move = await call(async () => {
+    const a=__app,v=a.virt;
+    const section=i=>'#'.repeat(1+i%6)+' 同名章\n\n潮水第'+i+'尺，江上薄雾。\n\n';
+    const rows=Array.from({length:240},(_,i)=>section(i));
+    const raw=rows.join('')+'# 尾声\n';
+    await a.openText(raw,'移章.md',null);
+    a.showSidebarTab('outline');
+    const settle=async()=>{
+      const until=performance.now()+1500;
+      do {await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}
+      while(a._olT&&performance.now()<until);
+    };
+    v.scrollToIndex(a.outline[205].idx,'start');
+    await settle();
+    const current=()=>{
+      const i=v.readingBlock(),el=v.getMountedElement(i);
+      return {i,y:el.getBoundingClientRect().top,
+        same:MF.blockText(a.doc.li,a.doc.getBlock(i+2)).includes('潮水第205尺'),
+        chapter:a._outlineView.active?.idx===i};
+    };
+    const record=[current()];
+    const end=a.outline.at(-1).idx;
+    for(const count of [1,120]){
+      const cycle=rows.slice(-count).concat(rows.slice(0,-count)).join('');
+      a.mergeBlocks(0,end-1,cycle);
+      await settle();
+      record.push(current());
+      a.undo();
+      await settle();
+      record.push(current());
+    }
+    return {record,intact:a.doc.serialize()===raw};
+  });
+  rec('moving a chapter by one row or many screens keeps the same passage at the same reading height through undo',
+    move.intact && move.record.every(x=>x.same&&x.chapter&&Math.abs(x.y-move.record[0].y)<2),move);
 };

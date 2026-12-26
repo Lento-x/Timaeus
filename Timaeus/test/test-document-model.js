@@ -1555,3 +1555,29 @@ test('a no-op range keeps the redo branch and respects structural guards', () =>
   doc.redo();
   assert.equal(doc.serialize(),'中\r\n\r\n乙  \n续行');
 });
+
+
+test('a reader can follow an unchanged passage through a move but never ambiguous text', () => {
+  const section = i => '## 同名\r\n\r\n第'+i+'章正文。\n\n';
+  const rows = [0,1,2,3,4,5,6,7,8];
+  const text = rows.map(section).join('')+'# 终点\n';
+  const doc = load(text);
+  const find = value => doc.blocks.findIndex(b => MF.blockText(doc.li,b) === value);
+  const heading = find('第3章正文。\n')-2;
+  const end = doc.blocks.findIndex(b => b.text === '终点');
+  const rotated = [8,0,1,2,3,4,5,6,7].map(section).join('');
+  const r = doc.mergeBlocks(0,end-1,rotated);
+  assert.equal(r.matchBlock(-1),-1);
+  assert.equal(r.matchBlock(end),-1);
+  const moved = r.matchBlock(heading);
+  assert.equal(moved,find('第3章正文。\n')-2);
+  assert.equal(doc.undo().matchBlock(moved),heading);
+  assert.equal(doc.serialize(),text);
+  assert.equal(doc.redo().matchBlock(heading),moved);
+  const repeat = section(1).repeat(9);
+  const repeated = load(repeat+'# 终点\n');
+  const change = repeated.mergeBlocks(0,end-1,section(2)+section(1).repeat(8));
+  assert.equal(change.matchBlock(heading),-1);
+  const duplicate = doc.mergeBlocks(0,end-1,section(2)+section(3)+section(4)+rotated);
+  assert.equal(duplicate.matchBlock(moved),-1);
+});

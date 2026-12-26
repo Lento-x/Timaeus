@@ -117,7 +117,7 @@
     if (this.pool.length < 100) this.pool.push(el);
   };
 
-  Virtualizer.prototype.replaceRange = function (blocks, idx, removedCount, inserted) {
+  Virtualizer.prototype.replaceRange = function (blocks, idx, removedCount, inserted, matchBlock) {
     var delta = inserted.length - removedCount;
     if (blocks.length !== this.heights.size + delta) {
       this.setDocument(this.li, blocks);
@@ -133,6 +133,12 @@
     var prevAnchorTop = this.heights.prefix(prevAnchorIdx);
     var prevAnchorOff = (savedSt - off) - prevAnchorTop;
     var editStrictlyAbove = prevAnchorIdx >= idx + removedCount;
+    let moved;
+    if (matchBlock && !view.anchor && savedSt > 0 && savedSt < this.maxScrollTop(off,view.vh)) {
+      const reading = this.heights.indexAt(relSt+START_INSET+SCROLL_TOLERANCE);
+      const at = matchBlock(reading-idx);
+      if (at >= 0) moved = {idx:idx+at,delta:savedSt-this.heights.prefix(reading)};
+    }
 
     this.blocks = this.blockView(blocks);
     for (var i = idx; i < idx + removedCount; i++) {
@@ -167,7 +173,9 @@
     this.render(true,true,{...view,boundary:idx+inserted.length});
     var before = this._pageOffset;
     var want = savedSt;
-    if (editStrictlyAbove) {
+    if (moved) {
+      want = this.heights.prefix(moved.idx)+moved.delta;
+    } else if (editStrictlyAbove) {
       var nextAnchorIdx = Math.max(0, Math.min(this.blocks.length - 1, prevAnchorIdx + delta));
       want = Math.max(0, off + this.heights.prefix(nextAnchorIdx) + prevAnchorOff);
     } else if (prevAnchorIdx < idx) {
@@ -177,6 +185,10 @@
       }
     }
     if (wasPaged !== this._paged || Math.abs(want - this.getScrollTop()) > 0.5) this.setScrollTop(want);
+    if (moved && !this.nodes.has(moved.idx)) {
+      this.render(true,true);
+      this.setScrollTop(this.heights.prefix(moved.idx)+moved.delta);
+    }
     if (this._pageOffset !== before) this._positionNodes();
   };
 
