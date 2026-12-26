@@ -15,10 +15,20 @@ const prepareHtml = mathSheet(file => fsp.readFile(
 
 // Only the renderer's per-export base is substituted. Relative URL tails
 // already contain the original escaping, query and fragment.
-function rebaseHtml(html,file,base) {
+function rebaseHtml(html,file,base,warnings) {
   if (!base || !/^timaeus-[a-f0-9-]{36}\/$/.test(base.marker)) return html;
   const folder = fileURLToPath(base.url);
   const rel = path.relative(path.dirname(file),folder);
+  if (path.isAbsolute(rel)) {
+    // A link cannot cross volumes as a relative URL. Only attributes
+    // produced with this export's random marker are eligible for removal.
+    const labels = html.replace(new RegExp(' href="'+base.marker+'[^"]*"','g'),'');
+    if (labels.length !== html.length) {
+      warnings.push('网页与原稿不在同一磁盘。跨盘的相对链接将只保留文字。要保留链接，请在原稿所在磁盘导出。');
+      html = labels;
+    }
+    if (html.includes(base.marker)) warnings.push('跨盘引用图片等资源会在网页中写入本机绝对路径。要使用相对路径，请在原稿所在磁盘导出。');
+  }
   const prefix = path.isAbsolute(rel)
     ? pathToFileURL(folder).href.replace(/\/?$/, '/').replace(/&/g,'&amp;')
     : rel ? rel.split(path.sep).map(encodeURIComponent).join('/')+'/' : './';
@@ -141,8 +151,9 @@ function registerExportIPC({handle,senderWin,windowManager,store}) {
     const write = await exportWriter(file,owner,store,windowManager);
     if (!html) return printHtml(await prepareHtml(a.html),owner,file,write,warnings);
     const missing = await checkImages(a.report?.images || [],file,a.base);
+    const page = rebaseHtml(a.text,file,a.base,missing);
     if (!await confirmIssues(owner,format,file,warnings.concat(missing))) return null;
-    const saved = await write(await prepareHtml(rebaseHtml(a.text,file,a.base)));
+    const saved = await write(await prepareHtml(page));
     return {...saved,warning:missing.join(' ')};
   }
   handle('doc:export',(a,e)=>publish(a,e,'HTML'));
@@ -150,4 +161,4 @@ function registerExportIPC({handle,senderWin,windowManager,store}) {
   handle('doc:print',(a,e)=>publish(a,e,'打印'));
 }
 
-module.exports = {registerExportIPC};
+module.exports = {registerExportIPC,rebaseHtml};

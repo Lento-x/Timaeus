@@ -140,6 +140,64 @@ del{color:var(--ui-muted)}
     return links.length ? '<nav class="mf-returns" aria-label="返回引用处">'+links.join('')+'</nav>' : '';
   }
 
+  // Only probe the frozen export's embedded images and local files. Never
+  // assign a network URL, network share or unresolved address to an Image.
+  function localImage(src,base) {
+    if (/^data:/i.test(src)) return src;
+    let url;
+    try {
+      if (base && src.startsWith(base.marker)) url = new URL(src.slice(base.marker.length),base.url);
+      else if (/^file:/i.test(src)) url = new URL(src);
+    } catch (_) { return; }
+    if (url?.protocol !== 'file:' || url.host || /^\/(?:[/\\]|%2f|%5c)/i.test(url.pathname)) return;
+    return url;
+  }
+
+  async function decodeImage(src,ms) {
+    if (ms <= 0) return null;
+    const image = new Image();
+    let timer;
+    try {
+      image.src = src;
+      return await Promise.race([
+        image.decode().then(() => !!image.naturalWidth),
+        new Promise(resolve => { timer = setTimeout(() => resolve(null),ms); })
+      ]);
+    } catch (_) { return false; }
+    finally {
+      clearTimeout(timer);
+      image.removeAttribute('src');
+    }
+  }
+
+  async function checkHtmlImages(images,base,report,key) {
+    const deadline = performance.now()+5000, names = new Set();
+    let failed = 0, uncertain = 0;
+    // Decode one distinct address at a time. Keep the desktop preflight for
+    // external references and for files that can change in the save dialog.
+    for (const [src,count] of images) {
+      const local = localImage(src,base);
+      if (local) {
+        // A previously displayed image may still be cached after a file was
+        // damaged. Only the private file probe gets this query parameter.
+        if (local instanceof URL) local.searchParams.set('timaeus-check',key);
+        const ok = await decodeImage(String(local),deadline-performance.now());
+        if (ok === false) {
+          failed += count;
+          if (local instanceof URL && names.size < 3) {
+            const name = local.pathname.split('/').pop();
+            try { names.add(decodeURIComponent(name)); } catch (_) { names.add(name); }
+          }
+          continue;
+        }
+        if (ok === null) uncertain += count;
+      }
+      if (!/^data:/i.test(src)) for (let i=0; i<count; i++) report.images.push(src);
+    }
+    if (failed) report.warnings.push(failed+' 张图片无法读取或解码。'+[...names].join('、'));
+    if (uncertain) report.warnings.push(uncertain+' 张图片未能在限时内核对，请检查导出结果。');
+  }
+
   async function publish(app,format) {
     const printing = format === 'print', action = printing ? '打印' : '导出';
     if (!app.blocks.length) { app.toast('没有可'+action+'的内容'); return false; }
@@ -152,10 +210,16 @@ del{color:var(--ui-muted)}
     const pending = [], refs = new Map();
     const later = fill => '<!--'+key+':'+(pending.push(fill)-1)+'-->';
     const report = {images:[],warnings:[]};
+    const images = new Map();
+    const collectImage = src => {
+      images.set(src,(images.get(src) || 0)+1);
+      return src;
+    };
     const template = document.createElement('template');
     let failed = 0, formulas = 0, incomplete = 0;
     let html = app.buildExportHtml({
       baseUrl:base?.marker || app.baseUrl,
+      relativeExport:!!base,
       isolateHtml(prefix) {
         incomplete++;
         // Close earlier open elements (e.g. details) inside their own block.
@@ -165,13 +229,14 @@ del{color:var(--ui-muted)}
       // Read actual output attributes, including raw HTML and reference
       // images. Inert fragments do not make another network request.
       inspect(block) {
-        const images = format === 'html' && /<img[\s/>]/i.test(block);
-        if (!images && !block.includes('mf-math-error')) return;
+        const inspectImages = format === 'html' && PF.isElectron && /<img[\s/>]/i.test(block);
+        if (!inspectImages && !block.includes('mf-math-error')) return;
         template.innerHTML = block;
         formulas += template.content.querySelectorAll('.mf-math-error').length;
-        if (images) for (const img of template.content.querySelectorAll('img')) {
-          const src = img.getAttribute('src') || '';
-          if (!/^data:/i.test(src)) report.images.push(src);
+        if (inspectImages) for (const img of template.content.querySelectorAll('img,picture source[srcset]')) {
+          const src = img.getAttribute('src'), set = img.getAttribute('srcset');
+          if (img.tagName === 'IMG' && (src || !set)) collectImage(src || '');
+          if (set) MF.inline.mapSrcset(set,collectImage);
         }
       },
       footnoteRefs:refs,
@@ -190,6 +255,7 @@ del{color:var(--ui-muted)}
     if (failed) report.warnings.push(failed+' 个图表无法绘制，保留源码。');
     if (formulas) report.warnings.push(formulas+' 处公式无法排版，保留源码。');
     if (incomplete) report.warnings.push(incomplete+' 个 HTML 区块有未闭合标记，将省略从该标记到区块末尾的内容。原稿不变。');
+    if (images.size) await checkHtmlImages(images,base,report,key);
     const result = printing ? await PF.print(html,title,report) : format === 'pdf'
       ? await PF.pdf(html,title,name,report)
       : await PF.export(name,html,[{name:'HTML',extensions:['html']}],base,report);

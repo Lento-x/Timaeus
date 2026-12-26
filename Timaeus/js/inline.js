@@ -36,9 +36,14 @@
         if (offset < 2) return full;
         const sanitize = opts?.sanitize !== false;
         if (sanitize && /^on[a-z]/i.test(name)) return '';
-        if (!/^(?:href|src|xlink:href|formaction|action|background|poster)$/i.test(name)) return full;
+        const candidates = opts?.forExport && /^srcset$/i.test(name) && /^<(?:img|source)(?=[\s/>])/i.test(s);
+        if (!candidates && !/^(?:href|src|xlink:href|formaction|action|background|poster)$/i.test(name)) return full;
         var val = dq !== undefined ? dq : sq !== undefined ? sq : bare;
         if (val === undefined) return full;
+        if (candidates) {
+          const set = mapSrcset(decodeBasicEntities(val),url => resolveUrl(url,opts,true));
+          return ' srcset="'+escapeHtml(set)+'"';
+        }
         var decoded = val.replace(/&#x([0-9a-f]+);?/gi, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })
                          .replace(/&#([0-9]+);?/g, function (_, d) { return String.fromCharCode(parseInt(d, 10)); })
                          .replace(/&colon;/g, ':').replace(/&(?:Tab|NewLine);/g, '')
@@ -46,7 +51,7 @@
         if (isBlockedUrl(decoded)) return sanitize ? ' ' + name + '="#"' : full;
         if (opts && /^(?:src|href)$/i.test(name) && /^<(?:img|a)(?=[\s/>])/i.test(s)) {
           const url = decodeBasicEntities(val).trim().replace(/ /g,'%20');
-          if (isRelative(url)) return ' ' + urlAttribute(name,url,opts);
+          if (isRelative(url)) return ' ' + urlAttribute(name.toLowerCase(),url,opts);
         }
         return full;
       });
@@ -59,6 +64,34 @@
         if (DANGEROUS.test(name)) return opts?.sanitize === false ? tag : escapeHtml(tag);
         return sanitizeAttrs(tag,opts);
       });
+  }
+
+  // A comma inside an image URL (notably data:) is not a separator.
+  // Only map the URL token, preserving whitespace and density/width hints.
+  function mapSrcset(value,map) {
+    const parts = [];
+    let i = 0, last = 0;
+    while (i < value.length) {
+      while (i < value.length && /[,\t\n\f\r ]/.test(value[i])) i++;
+      const start = i;
+      while (i < value.length && !/[\t\n\f\r ]/.test(value[i])) i++;
+      let end = i;
+      while (end > start && value[end-1] === ',') end--;
+      if (end > start) {
+        parts.push(value.slice(last,start),map(value.slice(start,end)));
+        last = end;
+      }
+      if (end !== i) continue;
+      let paren = false;
+      while (i < value.length) {
+        const ch = value[i++];
+        if (ch === '(') paren = true;
+        if (ch === ')') paren = false;
+        if (ch === ',' && !paren) break;
+      }
+    }
+    parts.push(value.slice(last));
+    return parts.join('');
   }
 
   function isRelative(url) {
@@ -86,10 +119,10 @@
   // the spelling the author used, even if another folder is now current.
   function urlAttribute(name,url,opts) {
     const origin = isLiveRich(opts) && isRelative(url) ? ' data-mf-relative="'+escapeHtml(url)+'"' : '';
-    if (name==='href' && opts?.noteLinks && opts.forExport && isRelative(url) &&
+    if (name==='href' && opts?.forExport && !opts.relativeExport && isRelative(url) &&
         MF.noteLinks?.isNoteUrl(url)) {
-      // A stand-alone HTML page can keep the author's relative link. Do
-      // not publish the private absolute path used by the live reader.
+      // Direct render has no destination. Only a real export with a
+      // per-document marker can rebase this link without exposing its folder.
       return 'href="'+escapeHtml(resolveUrl(url))+'"';
     }
     return name+'="'+escapeHtml(resolveUrl(url,opts,name==='src'))+'"'+origin;
@@ -907,7 +940,7 @@
     referenceId, referenceAlt, linkParts, parseLinkTarget,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
-    sanitizeAttrs: sanitizeAttrs, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
+    sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,
     PHRASING_HTML: PHRASING_HTML, DANGEROUS: DANGEROUS, VOID_HTML: VOID_HTML,
     ENTITY_EXACT_RE: ENTITY_EXACT_RE, ENTITY_SPACE_RE: ENTITY_SPACE_RE, ENTITY_ZW_RE: ENTITY_ZW_RE, decodeEntity: decodeEntity,

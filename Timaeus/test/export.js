@@ -173,6 +173,77 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
         result.ok&&result.clean&&result.issue?.includes('第 2 行')&&review?.detail.includes('HTML 区块')&&
         visible.title==='下一节'&&!visible.hidden&&visible.tail&&!visible.leaked,{result,visible,review});
     }
+
+    // A good preview can outlive the file on disk. Damage just this temporary
+    // copy after it has loaded. Also check an embedded image and an alternate
+    // candidate, without handing the full data URL to the warning dialog.
+    const image=path.join(work,'船 影.png'),source=path.join(work,'核图.md'),pageFile=path.join(work,'核图.html');
+    fs.copyFileSync(path.join(__dirname,'..','assets','icon.png'),image);
+    const good='data:image/png;base64,'+fs.readFileSync(image).toString('base64');
+    const text=['甲乙。','![直接](./船%20影.png) ![间接][照]','[照]: ./船%20影.png',
+      '![内嵌](data:image/png;base64,iVBORw0KGgo=)',
+      '<div><img src="'+good+'" srcset="./船%20影.png 2x" alt="候选图"></div>'].join('\r\n\r\n');
+    fs.writeFileSync(source,'\ufeff'+text);
+    const loaded=await call(async file=>{
+      const a=__app;
+      await a.openDoc(await PF.read(file));
+      const img=a.dom.content.querySelector('img[alt="直接"]');
+      await img.decode();
+      return img.naturalWidth>0;
+    },source);
+    fs.writeFileSync(image,Buffer.from('89504e470d0a1a0a','hex'));
+    dialog.showSaveDialog=async()=>({filePath:pageFile,canceled:false});
+    choice=0;review=null;
+    const cancelled=await call(()=>__app.exportHtml());
+    const detail=review?.detail || '';
+    rec('HTML reviews damaged files, embedded images and candidate URLs before creating a file',
+      loaded&&!cancelled&&!fs.existsSync(pageFile)&&review?.defaultId===0&&review.cancelId===0&&
+      detail.includes('4 张图片')&&detail.includes('船 影.png')&&!detail.includes('base64'),
+      {loaded,cancelled,reviewed:!!review,count:detail.match(/\d+ 张图片/)?.[0]});
+
+    choice=1;review=null;
+    const after=await call(async original=>{
+      const a=__app,e=a.editor,decode=HTMLImageElement.prototype.decode;
+      let edited=false,probes=0;
+      HTMLImageElement.prototype.decode=function(){
+        if (this.src.includes('timaeus-check=')) {
+          probes++;
+          if (!edited) {
+            e.enter(0,{placeCaret(view){getSelection().collapse(view.querySelector('p').firstChild,1);}});
+            e.pastePlainText('中');
+            edited=true;
+          }
+        }
+        return decode.call(this);
+      };
+      try{
+        const ok=await a.exportHtml(),late=edited&&a.dirty&&a.readDraft()===original.replace('甲乙','甲中乙');
+        return {ok,late,probes,restored:late&&!!a.undo()&&!a.dirty&&a.readDraft()===original};
+      }finally{HTMLImageElement.prototype.decode=decode;}
+    },text);
+    const exported=fs.existsSync(pageFile)?fs.readFileSync(pageFile,'utf8'):'';
+    rec('one check per distinct file preserves the export snapshot and later writing after confirmation',
+      after.ok&&after.late&&after.restored&&after.probes===1&&review?.detail.includes('4 张图片')&&
+      exported.includes('甲乙')&&!exported.includes('甲中乙')&&!exported.includes('timaeus-check=')&&
+      fs.readFileSync(source,'utf8')==='\ufeff'+text,after);
+
+    const network=await call(async()=>{
+      // Feed an inert fragment directly to the inspector. No address goes to
+      // the live page, a real Image, or the desktop filesystem bridge.
+      const a=__app,build=a.buildExportHtml,save=PF.export,Image=window.Image;
+      let requests=0,reported=0;
+      window.Image=class {set src(value){requests++;} async decode(){} removeAttribute(){}};
+      a.buildExportHtml=opts=>{
+        opts.inspect('<picture><source srcset="https://example.invalid/a 1x, file://example.invalid/share/b.png 2x">'+
+          '<img src="//example.invalid/c.png"></picture>');
+        return '<!doctype html>';
+      };
+      PF.export=async(name,text,filters,base,report)=>{reported=report.images.length;return null;};
+      try{await a.exportHtml();return {requests,reported};}
+      finally{a.buildExportHtml=build;PF.export=save;window.Image=Image;}
+    });
+    rec('HTML preflight leaves remote URLs and file shares to the existing offline warning',
+      network.requests===0&&network.reported===3,network);
   } finally {
     dialog.showSaveDialog=previous;
     dialog.showMessageBox=message;

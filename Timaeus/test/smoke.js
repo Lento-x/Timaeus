@@ -808,6 +808,7 @@ async function runSmoke() {
   await require('./resource-paths.js')(ioTests);
   await clipboardCases();
   await require('./export.js')(ioTests);
+  await require('./export-links.js')(ioTests);
   if (process.env.TIMAEUS_SMOKE_INTEROP === '1') return finishSmoke();
 
   const demo = await run('(async()=>{await window.__app.openDemo();const a=window.__app;const h=a.dom.content.innerHTML;return {blocks:a.blocks.length,nodes:a.virt.nodes.size,roundTrip:a.readDraft()===a.originalText,h1:h.indexOf("<h1")>=0,code:h.indexOf("mf-code-wrap")>=0,table:h.indexOf("mf-table")>=0,task:h.indexOf("mf-task")>=0,mark:h.indexOf("<mark")>=0};})()');
