@@ -68,8 +68,11 @@
   Editor.prototype.footnoteHeadKey = function (e,ctx,sel) {
     const {key} = e, field = this.footnoteHeadRange(sel);
     if (!field) {
+      // A heading, quote, list or inline style has its own left edge.
+      // Backspace must edit that inner syntax before it can reach the label.
       if (!ctx.note || !sel?.isCollapsed || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey ||
           (key !== 'ArrowLeft' && key !== 'Backspace') || ctx.delimiter || ctx.cell ||
+          !ctx.anchor?.matches('.mf-fn-body > p') ||
           MF.editContent.hasSide(ctx.note,sel.anchorNode,sel.anchorOffset,true)) return false;
       const label = ctx.note.previousElementSibling;
       if (!label?.matches(headSelector)) return false;
