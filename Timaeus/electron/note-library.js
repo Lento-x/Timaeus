@@ -338,7 +338,7 @@ class Library {
     const id = key(file), original = this.files.get(id);
     if (!original) return {outside:!inside(this.root,file),pending:!this.files.has(id)};
     const doc = typeof draft==='string' ? {...original,...analyze(draft,this.syntax)} : original;
-    const incoming = [], outgoing = [], issues = [], chapters = new Map(), checked = new Map();
+    const incoming = [], outgoing = [], issues = [], chapters = new Set(), checked = new Map();
     const accept = use => {
       if (use.source===id) return;
       // Reverse edges in this bucket already have the same destination.
@@ -348,7 +348,7 @@ class Library {
       const target = checked.get(cacheKey);
       if (!target.path || key(target.path)!==id) return;
       const other = this.files.get(use.source);
-      if (target.slug) chapters.set(target.slug,target.fragment);
+      if (target.slug) chapters.add(target.slug);
       incoming.push({other,use,target});
     };
     this.incoming.get(id)?.forEach(accept);
@@ -373,8 +373,18 @@ class Library {
         ...this.row(other,use,target),groupCount:groups.get(kind==='incoming'?other.path:target.path)
       }));
     };
+    // A reader distinguishes "原文 › 核心论点" from "辨析 › 核心论点"
+    // by its parent, not by an otherwise invisible slug suffix.
+    const sections = [], names = new Map();
+    for (const h of doc.headings) {
+      if (!chapters.has(h.slug)) continue;
+      const label = [h.parent.split(' › ').at(-1),h.text].filter(Boolean).join(' › ');
+      names.set(label,(names.get(label)||0)+1);
+      sections.push([h.slug,label,h.line]);
+    }
     return {incoming:page('incoming',selected),outgoing:page('outgoing',outgoing),issues:page('issues',issues),
-      counts,sections:[...chapters].sort(),digest:original.digest,rel:doc.rel};
+      counts,sections:sections.map(([slug,label,line])=>[slug,names.get(label)>1?label+' · 第 '+(line+1)+' 行':label]),
+      digest:original.digest,rel:doc.rel};
   }
 
   row(doc,use,target) {

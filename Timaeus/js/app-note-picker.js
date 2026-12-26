@@ -140,6 +140,7 @@
       }
       async function drill(item) {
         const seq = ++serial;
+        list.set([],'正在读取小节…');
         const file = await getOutline(item);
         if (closing() || serial!==seq || !file) return;
         if (file.problem) { list.set([],problems[file.problem]); return; }
@@ -275,8 +276,10 @@
       }
       async function drill(item) {
         const serial = ++state.serial;
+        state.list.set([],'正在读取小节…');
         const file = await getOutline(item);
         if (state!==inline || serial!==state.serial || !file || !insert.valid(app,state.slot)) return;
+        if (file.problem) { state.list.set([],problems[file.problem]); return; }
         state.locked = file;
         state.prefix = state.slot.query;
         state.hint.textContent = links.basename(file.path || app.fileName)+' · 输入标题筛选，Esc 取消';
@@ -299,7 +302,13 @@
       place(state.node);
     }
     function typed(text) {
-      if (!inline && !text.endsWith('[')) return;
+      if (!inline && !text.endsWith('[') && !text.endsWith('#')) return;
+      // A fast typist can press Enter while the worker is still answering
+      // the previous query. Retire its rows before capturing a new range.
+      if (inline) {
+        inline.serial++;
+        inline.list.set([],'正在查找…');
+      }
       clearTimeout(timer);
       timer = setTimeout(update,0);
     }

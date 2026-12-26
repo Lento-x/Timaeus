@@ -56,6 +56,7 @@ test('existing folder is indexed read-only, including the 626th file eight level
   assert.equal(lib.search('核心论点',[],true).length,2);
   assert.equal(lib.search('',[file(article)])[0].rel,article);
   assert.equal(relations().incoming.length,4);
+  assert.deepEqual(relations().sections,[['核心论点-1','辨析 › 核心论点']]);
   assert.equal(relations().outgoing[0].target.rel,excerpt);
   assert.equal(relations(other).incoming.length,1);
   assert.deepEqual(lib.report(),[]);
