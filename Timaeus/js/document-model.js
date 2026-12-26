@@ -72,7 +72,7 @@
     return eol || '\n';
   };
 
-  function copyBlock(b) { return Object.assign({}, b); }
+  function copyBlock(b) { return {...b}; }
 
   // The rich editor can clear the live placeholder flags just before committing.
   function rememberEmpty(states, b) {
