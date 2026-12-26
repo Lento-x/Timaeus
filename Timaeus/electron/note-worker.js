@@ -3,10 +3,11 @@
 'use strict';
 const {parentPort,workerData} = require('node:worker_threads');
 const {Library,outline,preview,snapshot,inside} = require('./note-library');
+const {key} = require('../js/note-links');
 const {root,syntax} = workerData;
 const library = new Library(root,syntax,status=>parentPort.postMessage({status}));
 
-async function request({op,file,draft,query,fragment,use,recent,headingsOnly,offset,pages,section,limit}) {
+async function request({op,file,draft,query,fragment,use,recent,headingsOnly,offset,pages,section,limit,digest}) {
   switch (op) {
     case 'refresh': library.queue(); return true;
     case 'saved': library.queue(file); return true;
@@ -17,15 +18,20 @@ async function request({op,file,draft,query,fragment,use,recent,headingsOnly,off
       return {total:matches.length,rows:matches.slice(from,from+60)};
     }
     case 'relations': return library.relations(file,draft,{pages,section,limit:Math.max(1,Math.min(120,limit||60))});
-    case 'resolve': return library.check(library.destination(file,use));
+    case 'verify': return library.verify(file,digest);
+    case 'resolve': {
+      const result = library.check(library.destination(file,use));
+      if (!result.problem) result.digest = library.files.get(key(result.path))?.digest;
+      return result;
+    }
     case 'outline':
     case 'preview': {
       if (!inside(root,file)) return {problem:'outside'};
       const checked = library.check({path:file});
       if (checked.problem) return checked;
-      const {text,digest} = await snapshot(checked.path);
+      const {text,digest:version} = await snapshot(checked.path);
       if (op==='preview') return preview(text,syntax,fragment);
-      return {path:checked.path,digest,headings:outline(text,syntax)};
+      return {path:checked.path,digest:version,headings:outline(text,syntax)};
     }
     default: throw new Error('未识别的笔记操作。');
   }

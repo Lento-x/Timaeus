@@ -71,6 +71,21 @@ test('existing folder is indexed read-only, including the 626th file eight level
   assert.equal(lib.watchers.size,0);
 });
 
+test('a target changed between choosing and confirming is rejected even before watch delivery',async t=>{
+  const {lib,write,file} = await fixture(t);
+  await lib.start();
+  const pick = lib.search('10_概念/赠予')[0];
+  assert.ok(await lib.verify(pick.path,pick.digest));
+  await write(concept,'# 新标题');
+  assert.equal(await lib.verify(pick.path,pick.digest),false);
+  await eventually(()=>lib.search('10_概念/赠予')[0].digest!==pick.digest);
+  assert.equal(await lib.verify(pick.path,pick.digest),false);
+  const next = lib.search('10_概念/赠予')[0];
+  assert.ok(await lib.verify(next.path,next.digest));
+  await disk.unlink(file(concept));
+  assert.equal(await lib.verify(next.path,next.digest),false);
+});
+
 test('watch updates uses, shared definitions, target changes and atomic replacements',async t=>{
   const {file,lib,write,relations} = await fixture(t);
   await lib.start();

@@ -300,8 +300,10 @@ async function test() {
     'const dataTransfer=new DataTransfer(), event=type=>new DragEvent(type,{dataTransfer,clientX:rect.left+1,clientY:(rect.top+rect.bottom)/2,bubbles:true,cancelable:true});'+
     'const item=[...document.querySelectorAll(".file-row")].find(r=>r.dataset.path==='+encode(file(other))+');'+
     'item.querySelector(".file-item").dispatchEvent(event("dragstart"));target.dispatchEvent(event("dragover"));'+
-    'const guide=!!document.querySelector(".note-drop-guide");target.dispatchEvent(event("drop"));return [guide,a.notes.draft()]');
-  assert.deepEqual(drag,[true,written.replace('这里','这里[赠予](../../30_译名/赠予.md)')]);
+    'const guide=!!document.querySelector(".note-drop-guide");target.dispatchEvent(event("drop"));return guide');
+  assert.equal(drag,true);
+  await until('a.notes.draft().includes("30_译名")');
+  assert.equal(await run('return a.notes.draft()'),written.replace('这里','这里[赠予](../../30_译名/赠予.md)'));
   await run('await a.undo()');
   assert.equal(await run('return a.notes.draft()'),written);
   await run('const cm=a.sourcePane.cm,r=cm.cursorCoords({line:0,ch:7},"window");'+
@@ -330,6 +332,7 @@ async function test() {
   await until('$("modal-title").textContent.includes("转为标准链接")');
   await run('document.querySelector("[data-choice=convert]").click()');
   const canonical = wikiText.replace('[[10_概念/赠予#辨析|don]]','[don](../../10_概念/赠予.md#辨析)');
+  await until('a.notes.draft()==='+encode(canonical));
   assert.equal(await run('return a.notes.draft()'),canonical);
   await run('await a.undo()');
   assert.equal(await run('return a.notes.draft()'),wikiText);
@@ -339,6 +342,17 @@ async function test() {
   await run(pickLocal);
   await until('$("note-options")?.innerText.includes("选择本地文件")');
   chosen = file(excerpt);
+  await run('$("note-options").querySelector(".note-option").click()');
+  await until('$("note-options")?.innerText.includes("整篇笔记")');
+  fs.writeFileSync(chosen,'# 目标换稿');
+  await run('$("note-options").querySelector(".note-option").click()');
+  await until('$("toast").textContent.includes("目标笔记已变化")');
+  assert.equal(await run('return a.notes.draft()'),wikiText);
+  fs.writeFileSync(chosen,docs[excerpt]);
+  console.log('PASS when the chosen file changes before confirmation no edit is made');
+  await run('a.editor.enter(0);a.editor.selectText(a.editor.activeView(),"核对");a.fmt("link")');
+  await run(pickLocal);
+  await until('$("note-options")?.innerText.includes("选择本地文件")');
   await run('$("note-options").querySelector(".note-option").click()');
   await until('$("note-options")?.innerText.includes("整篇笔记")');
   await run('$("note-options").querySelector(".note-option").click()');

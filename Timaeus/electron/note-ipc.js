@@ -13,6 +13,7 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
   const pending = new Map();
   const routes = new Map();
   const versions = new WeakMap();
+  const picked = new WeakMap();
   const state = () => ({...status,enabled,root,epoch});
   const send = () => notify('notes:updated',state());
   const resume = () => worker?.postMessage({op:'refresh'});
@@ -175,8 +176,17 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
       await local.checkedPath(chosen,directory);
       if (!valid()) return expired;
       if (directory) return select(chosen);
-      const {text,digest} = await local.snapshot(chosen);
-      return valid() ? {path:chosen,digest,headings:local.outline(text,syntax)} : expired;
+      const {text,digest,stamp} = await local.snapshot(chosen);
+      if (!valid()) return expired;
+      picked.set(owner,{epoch,file:chosen,stamp,digest});
+      return {path:chosen,picked:true,digest,headings:local.outline(text,syntax)};
+    }
+    if (op==='verify') {
+      if (!data.picked) return query(data);
+      const choice = picked.get(owner);
+      if (choice?.epoch!==epoch || choice.file!==file || choice.digest!==data.digest) return false;
+      const fresh = await require('./note-library').unchanged(file,choice.stamp);
+      return valid() && picked.get(owner)===choice ? fresh : expired;
     }
     if (op==='leave') return select('');
     if (op==='pause' && root) return select(root,true);

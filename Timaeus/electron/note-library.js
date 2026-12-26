@@ -43,8 +43,13 @@ async function snapshot(file,initial) {
       throw new Error('读取时文件有变化。');
     const {text,format} = decodeText(bytes);
     if (format.nul || format.lossy) throw new Error('无法可靠解码。');
-    return {text,digest:createHash('sha256').update(bytes).digest('hex')};
+    return {text,digest:createHash('sha256').update(bytes).digest('hex'),stamp:signature(before)};
   } finally { await input.close(); }
+}
+
+async function unchanged(file,stamp) {
+  try { return stamp===signature(await checkedPath(file)); }
+  catch { return false; }
 }
 
 function changeSet(map,id,value,add) {
@@ -285,6 +290,14 @@ class Library {
     }
   }
 
+  async verify(file,digest) {
+    const doc = this.files.get(key(file));
+    if (!doc || !digest || digest!==doc.digest) return false;
+    const current = await unchanged(doc.path,doc.stamp);
+    if (!current) this.queue(doc.path);
+    return current && this.files.get(doc.id)===doc && doc.digest===digest;
+  }
+
   destination(file,use) {
     if (use.kind!=='wiki') return resolve(file,use.url);
     const hash = use.url.indexOf('#');
@@ -391,7 +404,7 @@ class Library {
     const {source,target:_,...fact} = use;
     // Candidate paths are fetched only on explicit disambiguation.
     const {candidates,...result} = target;
-    return {...fact,...summary(doc),digest:doc.digest,section:doc.headings[use.section]?.text || '',target:result};
+    return {...fact,...summary(doc),section:doc.headings[use.section]?.text || '',target:result};
   }
 
   report() {
@@ -429,7 +442,7 @@ class Library {
 }
 
 function keyName(name) { return process.platform==='win32' ? name.toLowerCase() : name; }
-function summary({name,path,rel}) { return {name,path,rel}; }
+function summary({name,path,rel,digest}) { return {name,path,rel,digest}; }
 
 function outline(text,syntax) {
   const {headings} = analyze(text,syntax,true);
@@ -455,4 +468,4 @@ function preview(text,syntax,fragment) {
   return {text:text.slice(start,Math.min(start+maxPreview,end)).trim(),section};
 }
 
-module.exports = {Library,inside,checkedPath,snapshot,outline,preview};
+module.exports = {Library,inside,checkedPath,snapshot,unchanged,outline,preview};
