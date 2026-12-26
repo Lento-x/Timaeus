@@ -1,0 +1,166 @@
+/* Portable Markdown addresses and read-only facts about one snapshot.
+ * Offsets are UTF-16 offsets in the original text, never in rendered HTML. */
+(function (global) {
+  'use strict';
+  if (typeof module !== 'undefined' && module.exports) {
+    require('./lexer'); require('./inline'); require('./containers'); require('./format-inline');
+  }
+  const {MF} = global;
+  const markdown = /\.(?:md|markdown|mdown|mkd|mkdn)$/i;
+  const slash = p => p.replace(/\\/g,'/');
+  const key = p => /^[a-z]:[\\/]/i.test(p) ? slash(p).toLowerCase() : p;
+  const native = p => /^[a-z]:\//i.test(p) ? p.replace(/\//g,'\\') : p;
+  const basename = p => slash(p).split('/').pop().replace(markdown,'');
+  const segment = s => s.replace(/[\s\x00-\x1f\x7f%#&+?()[\]<>"'`\\|{}^!]/gu,
+    c => encodeURIComponent(c).replace(/[()'!]/g,v => '%'+v.charCodeAt(0).toString(16)));
+  const literal = s => s.replace(/([\\*_`~$<>])/g,'\\$1').replace(/\[/g,'&#91;').replace(/\]/g,'&#93;');
+
+  function address(from,to,fragment) {
+    const anchor = fragment ? '#'+segment(fragment) : '';
+    if (anchor && ((!from && !to) || (from && to && key(from)===key(to)))) return anchor;
+    if (!from || !to || !markdown.test(to)) return null;
+    const a = slash(from).split('/'), b = slash(to).split('/');
+    if (a[0].toLowerCase() !== b[0].toLowerCase() || slash(to).startsWith('//')) return null;
+    a.pop();
+    let common = 0;
+    while (common<a.length && common<b.length-1 && (a[common] === b[common] ||
+        (common===0 && a[0].toLowerCase()===b[0].toLowerCase()))) common++;
+    const prefix = common<a.length ? '../'.repeat(a.length-common) : './';
+    return prefix + b.slice(common).map(segment).join('/') + anchor;
+  }
+
+  // Split *before* decoding, once, so e.g. "%2520", "%23" and "#" stay distinct.
+  function resolve(source,raw) {
+    if (!raw) return null;
+    let url = raw.replace(/\\([()#% ])/g,'$1');
+    if (/^file:\/\/(?:localhost)?\/[a-z]:\//i.test(url)) url = url.replace(/^file:\/\/(?:localhost)?\//i,'');
+    if (/^(?:file:|[\\/]{2})/i.test(url)) return {problem:'outside'};
+    if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^[a-z]:[\\/]/i.test(url)) return null;
+    const hash = url.indexOf('#'), path = hash<0 ? url : url.slice(0,hash);
+    if (path.includes('?')) return {problem:'query'};
+    if (/%(?:2f|5c)/i.test(path)) return {problem:'encoding'};
+    let file,fragment;
+    try {
+      file = slash(decodeURIComponent(path));
+      fragment = hash<0 ? '' : decodeURIComponent(url.slice(hash+1));
+    } catch (_) { return {problem:'encoding'}; }
+    if (/[\x00-\x1f]/.test(file+fragment)) return {problem:'encoding'};
+    if (!file) return fragment ? {path:source,fragment} : null;
+    if (!markdown.test(file)) return null;
+    const drive = /^[a-z]:\//i.test(file);
+    if ((!source && !drive) || file[0]==='/' && source?.[0]!=='/') return {problem:'base'};
+    const parts = drive || file.startsWith('/') ? [] : slash(source).split('/').slice(0,-1);
+    for (const part of file.split('/')) {
+      if (part==='..') {
+        if (parts.length<=1) return {problem:'outside'};
+        parts.pop();
+      } else if (part!=='.' && (part || !parts.length)) {
+        if (parts.length && /[:*?"<>|]/.test(part)) return {problem:'encoding'};
+        parts.push(part);
+      }
+    }
+    return {path:native(parts.join('/')),fragment};
+  }
+
+  function headingTable(items) {
+    const used = new Set(), next = new Map(), ancestors = [];
+    return Array.from(items, item => {
+      const name = (item.text || '').trim();
+      const base = name.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{S}_\s-]/gu,'')
+        .replace(/[+<=>~^|`$\u200b]/g,'').replace(/\s/g,'-');
+      let slug = base;
+      if (base) {
+        let n = next.get(base) || 1;
+        while (used.has(slug)) slug = base+'-'+n++;
+        next.set(base,n);
+        used.add(slug);
+      }
+      while (ancestors.length && ancestors.at(-1).level>=item.level) ancestors.pop();
+      const parent = ancestors.map(h=>h.text).join(' › ');
+      ancestors.push(item);
+      return {text:name,level:item.level,line:item.line,idx:item.idx,slug,parent};
+    });
+  }
+
+  function heading(headings,fragment) {
+    if (!fragment) return null;
+    const exact = headings.find(h=>h.slug===fragment);
+    if (exact) return exact;
+    const legacy = fragment.toLowerCase().replace(/\s+/g,'-');
+    const matches = headings.filter(h=>h.text.toLowerCase().replace(/\s+/g,'-')===legacy || h.slug===legacy);
+    return matches.length===1 ? matches[0] : null;
+  }
+
+  function definitions(li,blocks,refs) {
+    const positions = new Map();
+    for (const block of blocks) {
+      if (block.type!=='refdef' || positions.has(block.labelKey)) continue;
+      const raw = MF.blockText(li,block), url = refs[block.labelKey]?.url;
+      if (!url) continue;
+      const local = raw.indexOf(url,raw.indexOf(']:')+2);
+      if (local>=0) positions.set(block.labelKey,li.lineStart(block.start)+local);
+    }
+    return positions;
+  }
+
+  // The editor has already separated escapes, images, math, code, raw HTML
+  // and ordinary Markdown. Only the remaining literal text may contain Wiki links.
+  function inlineUses(src,opts,defs,add) {
+    function walk(nodes,start) {
+      for (const n of nodes) {
+        const end = start+n.raw.length;
+        if (n.type==='link') {
+          const url = n.destination?.url ?? opts.refs[n.ref]?.url;
+          const at = n.destination ? end-n.close.length+1+n.destination.prefix.length : defs.get(n.ref);
+          if (url && at!=null && (url.startsWith('#') || markdown.test(url.split(/[?#]/,1)[0]) || /%[a-f0-9]{2}/i.test(url)) &&
+              !/^(?!file:|[a-z]:[\\/])[a-z][a-z0-9+.-]*:/i.test(url)) {
+            add(start,end,url,n.raw.slice(1,n.raw.length-n.close.length),n.ref?'reference':'inline',at);
+          }
+        } else if (n.type==='text' && n.raw.includes('[[')) {
+          for (const m of n.raw.matchAll(/(?<![!\[])\[\[([^\[\]\r\n|]+)(?:\|([^\[\]\r\n]*))?\]\](?!\])/g)) {
+            if (m[1].includes('#^') || !m[1].trim()) continue;
+            const from = start+m.index;
+            add(from,from+m[0].length,m[1],m[2] || m[1],'wiki',from+2);
+          }
+        } else if (n.children && n.type!=='rawHtml') walk(n.children,start+n.open.length);
+        start = end;
+      }
+    }
+    walk(MF.inlineTree(src,opts),0);
+  }
+
+  function analyze(text,syntax={},onlyHeadings=false) {
+    const {li,blocks} = MF.lex(text,syntax);
+    const items = [], uses = [];
+    const refs = onlyHeadings ? null : MF.collectRefDefs(li,blocks);
+    const opts = {...syntax,live:false,katex:false,noteLinks:true,noteTokens:true,refs};
+    const defs = !onlyHeadings && definitions(li,blocks,refs);
+    for (const b of blocks) {
+      if (b.type==='heading') items.push({text:b.text,level:b.level,line:b.start});
+      if (onlyHeadings || !/^(paragraph|heading|list|quote|table|footnote)$/.test(b.type)) continue;
+      const raw = MF.blockText(li,b);
+      if (!raw.includes('[')) continue;
+      const blockText = raw.replace(/\r?\n$/,'');
+      const base = li.lineStart(b.start);
+      for (const run of MF.containers.textMap(b,blockText,opts).runs) {
+        if (!run?.src.includes('[')) continue;
+        inlineUses(run.src,opts,defs,(start,end,url,label,kind,at) => {
+          const left = run.toRaw(start), right = run.toRaw(end);
+          if (left==null || right==null) return;
+          const from = base+left, to = base+right;
+          const addressStart = kind==='reference' ? at : base+run.toRaw(at);
+          const addressEnd = kind==='reference' ? at+url.length : base+run.toRaw(at+url.length);
+          const {line,ch} = li.position(from);
+          const before = text.slice(Math.max(li.lineStart(line),from-52),from);
+          const after = text.slice(to,Math.min(li.lineEnd(li.position(to).line),to+72));
+          uses.push({kind,url,label,from,to,line,ch,addressStart,addressEnd,
+            section:items.length-1,before,after});
+        });
+      }
+    }
+    return {headings:headingTable(items),uses};
+  }
+
+  MF.noteLinks = {address,resolve,basename,key,markdown,slash,native,literal,headingTable,heading,analyze};
+  if (typeof module !== 'undefined' && module.exports) module.exports = MF.noteLinks;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -25,7 +25,7 @@
       const body = raw.slice(open.length, -close.length);
       const nested = type === 'link' ? { ...opts, inLink: true } : opts;
       const children = parse(body, nested, pos, depth + 1);
-      add(type, raw, '', open, close, children);
+      return add(type, raw, '', open, close, children);
     }
     MF.inline.render(src, opts, (name, i, end, html, match) => {
       if (i < at) return;
@@ -43,7 +43,11 @@
       } else if (name === 'link' || (name === 'refLink' && html.startsWith('<a '))) {
         // The renderer already knows where the label ends, even with an
         // escaped bracket. Unresolved reference pairs stay literal.
-        wrap('link', raw, '[', raw.slice(1+match[1].length));
+        const node = wrap('link', raw, '[', raw.slice(1+match[1].length));
+        if (opts?.noteTokens) {
+          if (name === 'link') node.destination = MF.inline.linkParts(match.groups);
+          else node.ref = MF.normalizeRefLabel(match[2] || match[1]);
+        }
       } else if (name === 'html' && opts.html !== false) {
         const openTag = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>$/.exec(raw);
         if (openTag && !/\/\s*>$/.test(raw) && MF.inline.PHRASING_HTML && MF.inline.PHRASING_HTML.test(openTag[1]) && MF.inline.findMatchingCloseTag) {
@@ -107,6 +111,8 @@
     plain(src.length);
     return nodes;
   }
+
+  MF.inlineTree = parse;
 
   // A source hit can also belong to syntax with no caret stop. Expose
   // disjoint pieces in source order, keeping link labels transparent.
