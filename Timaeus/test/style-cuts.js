@@ -30,7 +30,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait}){
   };
   const state=()=>call(()=>{
     const a=__app,e=a.editor,s=getSelection(),b=e.selectionBounds();
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),focus:e.activeView()===document.activeElement,
+    return {raw:a.readDraft(),focus:e.activeView()===document.activeElement,
       collapsed:s.isCollapsed,reverse:b?.reversed,bounds:b&&[b.start.charOffset,b.end.charOffset],
       selected:s.toString(),message:a.dom.toast.textContent,depth:a.doc.undoStack.length,local:e._draftHistory?.pos};
   });

@@ -4,7 +4,7 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
   const call=(fn,...args)=>run('('+fn.toString()+')(...'+JSON.stringify(args)+')');
   const read=()=>call(()=>{
     const a=window.__app,e=a.editor,cm=a.sourcePane.active && a.sourcePane.cm;
-    return {md:cm?a.sourcePane.snapshot():a.doc.serializeDraft(e.snapshotEdit()),
+    return {md:a.readDraft(),
       selection:cm?cm.getSelection():getSelection().toString(),
       reverse:!!cm && CodeMirror.cmpPos(cm.getCursor('anchor'),cm.getCursor())>0,
       pos:cm && cm.getCursor(),dirty:a.dirty,toast:a.dom.toast.textContent};

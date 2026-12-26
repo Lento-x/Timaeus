@@ -123,7 +123,8 @@ async function checkGfmEditing() {
     getSelection().collapseToEnd();
     editView.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     document.execCommand('insertText', false, '新增脚注段。');
-    const withEnter = a.serialize();
+    if (!a.commitActiveEdit()) throw Error('footnote commit failed');
+    const withEnter = a.doc.serialize();
     const enter = withEnter.includes('    第二段已改。\r\n\r\n    新增脚注段。\r\n\r\n    - 无序列表') &&
       a.blocks.some(b => b.footnoteId === '长注' && MF.blockText(a.li, b).includes('新增脚注段'));
     a.undo();
@@ -158,7 +159,8 @@ async function checkGfmEditing() {
     const tableBytes = a.doc.serialize() === tableSource;
     a.editor.enter(0);
     input(a.editor.activeView(), '甲|乙', '修改|管道');
-    const tableRaw = a.serialize();
+    if (!a.commitActiveEdit()) throw Error('edit commit failed');
+    const tableRaw = a.doc.serialize();
     const tableEdit = tableRaw.includes('修改\\|管道') && tableRaw.includes(tick + '丙\\|丁' + tick) &&
       write.querySelector('td code')?.textContent === '丙|丁';
     opt('tables', false);
@@ -174,7 +176,7 @@ async function checkGfmEditing() {
     a.editor.enter(0);
     input(a.editor.activeView(), '父任务', '已编辑父任务');
     write.querySelectorAll('.mf-task')[1]?.click();
-    const draftRaw = a.serialize();
+    const draftRaw = a.readDraft();
     const taskDraft = draftRaw.includes('已编辑父任务') && draftRaw.includes('1. [ ] 子任务') &&
       draftRaw.includes('[^任]: [x] 伪标记') && draftRaw.includes('文内 [x] 标记');
     opt('tasks', false);
@@ -184,7 +186,8 @@ async function checkGfmEditing() {
     await open('- [x] 清空我\n');
     a.editor.enter(0);
     input(a.editor.activeView(), '清空我', '');
-    const emptyRaw = a.serialize();
+    if (!a.commitActiveEdit()) throw Error('edit commit failed');
+    const emptyRaw = a.doc.serialize();
     write.querySelector('.mf-task')?.click();
     const emptyTask = emptyRaw === '- [x] \n' && a.doc.serialize() === '- [ ] \n';
 
@@ -196,7 +199,8 @@ async function checkGfmEditing() {
       write.querySelector('.mf-bare')?.getAttribute('href') === 'https://example.com/a(b)';
     a.editor.enter(0);
     input(a.editor.activeView(), '开头', '新开头');
-    const inlineRaw = a.serialize();
+    if (!a.commitActiveEdit()) throw Error('edit commit failed');
+    const inlineRaw = a.doc.serialize();
     opt('autolink', false);
     opt('strike', false);
     const inlineOff = !write.querySelector('del,.mf-bare') && write.querySelectorAll('a').length === 2 &&
@@ -215,7 +219,8 @@ async function checkGfmEditing() {
     const literalIdx = a.blocks.findIndex(b => b.type === 'paragraph');
     a.editor.enter(literalIdx);
     input(a.editor.activeView(), '行内', '新行内');
-    const htmlRaw = a.serialize();
+    if (!a.commitActiveEdit()) throw Error('edit commit failed');
+    const htmlRaw = a.doc.serialize();
     const htmlRoundTrip = htmlRaw.includes('新行内 ' + tags + '<span onclick="">安全行</span>');
     opt('html', true);
     await open('行内 <span onclick="">惰性占位</span>\n');
@@ -226,10 +231,10 @@ async function checkGfmEditing() {
     a.editor.enter(0, { atStart: false });
     document.execCommand('insertText', false, ' ~实时 ' + tick + '内~码' + tick + '~');
     const literalTilde = !a.editor.activeView()?.querySelector('del,code') &&
-      a.serialize().includes('\\~实时 \\' + tick + '内\\~码\\' + tick + '\\~');
+      a.readDraft().includes('\\~实时 \\' + tick + '内\\~码\\' + tick + '\\~');
     await open('~实时 ' + tick + '内~码' + tick + '~\n');
     const strikeTrigger = literalTilde && !!write.querySelector('del code') &&
-      a.serialize().includes('~实时 ' + tick + '内~码' + tick + '~');
+      a.readDraft().includes('~实时 ' + tick + '内~码' + tick + '~');
     await open('正文[^嵌套]\n\n> [^嵌套]: 引用内脚注\n');
     const nestedJump = a.scrollToAnchor('fn-嵌套') && a.scrollToAnchor('fnref-嵌套') &&
       !!write.querySelector('blockquote #fn-嵌套');
@@ -593,6 +598,11 @@ async function runSmoke() {
     await readingCases();
     return finishSmoke();
   }
+  const draftCases = () => require('./draft-reading')({run,rec,sendKey,sendChars,wait,win});
+  if (process.env.TIMAEUS_SMOKE_DRAFT === '1') {
+    await draftCases();
+    return finishSmoke();
+  }
   async function saveCases() {
     await require('./save-continuation.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./save-transfer')({run,rec,sendChars});
@@ -612,6 +622,7 @@ async function runSmoke() {
     await prepareSourceCases();
     await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./transaction-faults.js')({run,rec,sendKey,sendChars,wait});
+    await draftCases();
     await saveCases();
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
   }
@@ -747,7 +758,7 @@ async function runSmoke() {
   await require('./export.js')(ioTests);
   if (process.env.TIMAEUS_SMOKE_INTEROP === '1') return finishSmoke();
 
-  const demo = await run('(async()=>{await window.__app.openDemo();const a=window.__app;const h=a.dom.content.innerHTML;return {blocks:a.blocks.length,nodes:a.virt.nodes.size,roundTrip:a.serialize()===a.originalText,h1:h.indexOf("<h1")>=0,code:h.indexOf("mf-code-wrap")>=0,table:h.indexOf("mf-table")>=0,task:h.indexOf("mf-task")>=0,mark:h.indexOf("<mark")>=0};})()');
+  const demo = await run('(async()=>{await window.__app.openDemo();const a=window.__app;const h=a.dom.content.innerHTML;return {blocks:a.blocks.length,nodes:a.virt.nodes.size,roundTrip:a.readDraft()===a.originalText,h1:h.indexOf("<h1")>=0,code:h.indexOf("mf-code-wrap")>=0,table:h.indexOf("mf-table")>=0,task:h.indexOf("mf-task")>=0,mark:h.indexOf("<mark")>=0};})()');
   rec('demo round-trip lossless', demo.roundTrip, demo);
   rec('demo WYSIWYG renders heading/code/table/task', demo.h1 && demo.code && demo.table && demo.task && demo.mark, demo);
   rec('demo DOM stays small', demo.nodes < 80, { nodes: demo.nodes });
@@ -775,7 +786,7 @@ async function runSmoke() {
       () => img.complete && img.naturalWidth > 0, () => false
     )));
     const card = q('.mf-refdef-data');
-    const result = { imageCount: images.length, decoded, payloadSize: largePng.length, roundTrip: a.serialize() === md };
+    const result = { imageCount: images.length, decoded, payloadSize: largePng.length, roundTrip: a.readDraft() === md };
     if (!card) return result;
 
     a.computeCounts();
@@ -830,10 +841,10 @@ async function runSmoke() {
     const updatedDelims = Array.from(syntax.querySelectorAll('.mf-refdef-delim')).map(d => d.textContent);
     toggle.click();
     await new Promise(resolve => setTimeout(resolve, 30));
-    const serializedNoAngles = a.serialize();
+    const serializedNoAngles = a.readDraft();
     const expectedNoAngles = md.replace('[image1]: <' + largePng + '>', '[image1]: ' + largePng);
     a.undo();
-    const restoredAfterInlineUndo = a.serialize() === md;
+    const restoredAfterInlineUndo = a.readDraft() === md;
     result.inlineDelimiterEdit = inlineEditingActive &&
       updatedDelims.join('|') === '[|]: ' &&
       serializedNoAngles === expectedNoAngles &&
@@ -856,13 +867,13 @@ async function runSmoke() {
       editor.getBoundingClientRect().height <= 261 && editor.scrollHeight > editor.clientHeight &&
       editor.selectionStart === 0;
     a.editor.commit(false);
-    result.rawEditorRoundTrip = a.serialize() === md;
+    result.rawEditorRoundTrip = a.doc.serialize() === md;
 
     const bodyIdx = a.blocks.findIndex(block => block.type === 'paragraph');
     a.editor.enter(bodyIdx, { atStart: true });
     document.execCommand('insertText', false, '编辑 ');
     a.editor.commit(false);
-    const after = a.serialize();
+    const after = a.doc.serialize();
     result.edit = after.startsWith('编辑 ' + body) && after.endsWith(definitions) &&
       !window.MF.blockText(a.li, a.blocks[bodyIdx]).includes(largePng);
 
@@ -876,7 +887,7 @@ async function runSmoke() {
     a.applyEdit(defIdx, '[image1]: <' + tinyPng + '>\r\n');
     const updated = currentSrc() === tinyPng;
     a.undo();
-    const undone = currentSrc() === largePng && a.serialize() === after;
+    const undone = currentSrc() === largePng && a.readDraft() === after;
     a.redo();
     const redone = currentSrc() === tinyPng;
     a.undo();
@@ -906,7 +917,7 @@ async function runSmoke() {
   for (const mb of [1, 5, 10]) {
     const text = makeDoc(mb * 1048576);
     await run('window.__text = ' + JSON.stringify(text) + '; true');
-    const m = await run('(async()=>{const a=window.__app;await a.openText(window.__text,"stress-' + mb + 'MB.md",null);return {bytes:window.__text.length,blocks:a.blocks.length,nodes:a.virt.nodes.size,roundTrip:a.serialize()===window.__text,openMs:Math.round(a._lastOpenMs)};})()');
+    const m = await run('(async()=>{const a=window.__app;await a.openText(window.__text,"stress-' + mb + 'MB.md",null);return {bytes:window.__text.length,blocks:a.blocks.length,nodes:a.virt.nodes.size,roundTrip:a.readDraft()===window.__text,openMs:Math.round(a._lastOpenMs)};})()');
     rec(mb + 'MB opens (no ceiling)', m.blocks > 1000 && m.roundTrip, m);
     rec(mb + 'MB DOM stays small (<80 nodes)', m.nodes < 80, { nodes: m.nodes, blocks: m.blocks });
     rec(mb + 'MB open < 6000ms', m.openMs < 6000, { openMs: m.openMs });
@@ -917,7 +928,7 @@ async function runSmoke() {
     if (mb === 5) { await wait(200); await shot('04-5MB-bottom'); }
   }
 
-  const edit = await run('(async()=>{const a=window.__app;await a.openDemo();let idx=a.blocks.findIndex(b=>b.type==="paragraph");const before=a.serialize();const oldRaw=a.blocks[idx].raw||a.li.sliceLines(a.blocks[idx].start,a.blocks[idx].end);a.applyEdit(idx,"EDITED_MARKER "+oldRaw);const after=a.serialize();const dirty=a.dirty;const has=after.indexOf("EDITED_MARKER")>=0;a.undo();const restored=a.serialize()===before;return {dirty,has,restored,blocks:a.blocks.length};})()');
+  const edit = await run('(async()=>{const a=window.__app;await a.openDemo();let idx=a.blocks.findIndex(b=>b.type==="paragraph");const before=a.readDraft();const oldRaw=a.blocks[idx].raw||a.li.sliceLines(a.blocks[idx].start,a.blocks[idx].end);a.applyEdit(idx,"EDITED_MARKER "+oldRaw);const after=a.readDraft();const dirty=a.dirty;const has=after.indexOf("EDITED_MARKER")>=0;a.undo();const restored=a.readDraft()===before;return {dirty,has,restored,blocks:a.blocks.length};})()');
   rec('edit marks dirty + splices', edit.dirty && edit.has, edit);
   rec('undo restores exactly', edit.restored, edit);
   const historyUI = await run('(function(){var a=window.__app;var u=document.getElementById("btn-undo"),r=document.getElementById("btn-redo");var afterUndo={u:u.disabled,r:r.disabled};a.redo();var afterRedo={u:u.disabled,r:r.disabled};a.undo();return {afterUndo:afterUndo,afterRedo:afterRedo};})()');
@@ -933,16 +944,16 @@ async function runSmoke() {
   const multiFormat = await run('(' + (async () => {
     const a = window.__app, e = a.editor;
     const click = kind => document.querySelector('#toolbar [data-act="' + kind + '"]').click();
-    const results = { bold: a.serialize(), strong: a.dom.content.querySelectorAll('strong').length };
+    const results = { bold: a.readDraft(), strong: a.dom.content.querySelectorAll('strong').length };
     click('bold');
-    results.toggled = a.serialize();
+    results.toggled = a.readDraft();
     click('quote');
-    results.quoted = a.serialize();
+    results.quoted = a.readDraft();
     results.bars = a.dom.content.querySelectorAll('blockquote').length;
     a.undo();
-    results.undo = a.serialize();
+    results.undo = a.readDraft();
     a.redo();
-    results.redo = a.serialize();
+    results.redo = a.readDraft();
     const select = async raw => {
       await a.openText(raw, 'multi-format.md', null);
       e.selectDocument();
@@ -950,38 +961,38 @@ async function runSmoke() {
     for (const [kind, open, close = open] of [['italic', '*'], ['mark', '=='], ['strike', '~~'], ['underline', '<u>', '</u>'], ['code', '\x60']]) {
       await select('甲\n\n乙\n\n丙');
       click(kind);
-      const actual = a.serialize();
+      const actual = a.readDraft();
       click(kind);
-      results[kind] = actual === ['甲','乙','丙'].map(t => open + t + close).join('\n\n') && a.serialize() === '甲\n\n乙\n\n丙' || [actual, a.serialize()];
+      results[kind] = actual === ['甲','乙','丙'].map(t => open + t + close).join('\n\n') && a.readDraft() === '甲\n\n乙\n\n丙' || [actual, a.readDraft()];
     }
     await a.openText('前甲\n\n乙\n\n丙后', 'partial.md', null);
     const ps = a.dom.content.querySelectorAll('.mf-p');
     getSelection().setBaseAndExtent(ps[2].firstChild, 1, ps[0].firstChild, 1);
     click('bold');
-    results.partial = a.serialize();
+    results.partial = a.readDraft();
     click('bold');
-    results.partialOff = a.serialize();
+    results.partialOff = a.readDraft();
     await select('**甲**\n\n乙\n\n\x60\x60\x60js\nx\n\x60\x60\x60\n\n丙');
     click('bold');
-    results.mixed = a.serialize();
+    results.mixed = a.readDraft();
     await select('甲\r\n续行\r\n\r\n> 乙\r\n\r\n丙\r\n');
     click('quote');
-    results.crlf = a.serialize();
+    results.crlf = a.readDraft();
     await select('## 标题 ##\n\n> 甲\n>\n> ~~~js\n> x\n> ~~~\n\n- [x] 乙\n  - 丙\n\n正文');
     click('bold');
-    results.containers = a.serialize();
+    results.containers = a.readDraft();
     await select('甲\n\n乙');
     click('bold');
     click('italic');
     click('mark');
     click('italic');
-    results.stack = a.serialize();
+    results.stack = a.readDraft();
     const long = Array.from({ length: 300 }, (_, i) => '段' + i);
     await select(long.join('\n\n'));
     click('strike');
-    results.virtual = a.serialize() === long.map(t => '~~' + t + '~~').join('\n\n');
+    results.virtual = a.readDraft() === long.map(t => '~~' + t + '~~').join('\n\n');
     a.undo();
-    results.longUndo = a.serialize() === long.join('\n\n');
+    results.longUndo = a.readDraft() === long.join('\n\n');
     return results;
   }).toString() + ')()');
   const mf = multiFormat;
@@ -999,9 +1010,9 @@ async function runSmoke() {
   rec('multi-block format respects CRLF, virtual selection and undo',
     mf.crlf === '> 甲\r\n> 续行\r\n>\r\n> 乙\r\n>\r\n> 丙\r\n' && mf.virtual && mf.longUndo, mf);
 
-  const splitHistory = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("第一段"+nl,"split-history.md",null);var before=a.serialize(),beforeCount=a.blocks.length;a.applyEdit(0,"第一段"+nl+nl+"第二段"+nl);var split=a.serialize()==="第一段"+nl+nl+"第二段"+nl&&a.blocks.length===beforeCount+2;a.undo();var undone=a.serialize()===before&&!a.dirty;a.redo();var redone=a.serialize()==="第一段"+nl+nl+"第二段"+nl&&a.dirty;return {split:split,undone:undone,redone:redone,count:a.blocks.length,raw:a.serialize()};})()');
+  const splitHistory = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("第一段"+nl,"split-history.md",null);var before=a.readDraft(),beforeCount=a.blocks.length;a.applyEdit(0,"第一段"+nl+nl+"第二段"+nl);var split=a.readDraft()==="第一段"+nl+nl+"第二段"+nl&&a.blocks.length===beforeCount+2;a.undo();var undone=a.readDraft()===before&&!a.dirty;a.redo();var redone=a.readDraft()==="第一段"+nl+nl+"第二段"+nl&&a.dirty;return {split:split,undone:undone,redone:redone,count:a.blocks.length,raw:a.readDraft()};})()');
   rec('split-block undo/redo restores the whole range and saved state', splitHistory.split && splitHistory.undone && splitHistory.redone, splitHistory);
-  const saveRace = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),oldSave=PF.save,release;await a.openText("旧"+nl,"save-race.md",null);a.filePath="save-race.md";a.fileMtime=1;a.applyEdit(0,"第一次"+nl);PF.save=function(){return new Promise(function(resolve){release=resolve;});};var pending=a.save();a.applyEdit(0,"第二次"+nl);release({ok:true,path:"save-race.md",mtime:2});var saved=await pending;PF.save=oldSave;var ok=saved&&a.dirty&&a.serialize()==="第二次"+nl;return {ok:ok,dirty:a.dirty,raw:a.serialize()};})()');
+  const saveRace = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),oldSave=PF.save,release;await a.openText("旧"+nl,"save-race.md",null);a.filePath="save-race.md";a.fileMtime=1;a.applyEdit(0,"第一次"+nl);PF.save=function(){return new Promise(function(resolve){release=resolve;});};var pending=a.save();a.applyEdit(0,"第二次"+nl);release({ok:true,path:"save-race.md",mtime:2});var saved=await pending;PF.save=oldSave;var ok=saved&&a.dirty&&a.readDraft()==="第二次"+nl;return {ok:ok,dirty:a.dirty,raw:a.readDraft()};})()');
   rec('saving does not clear edits made while the write is pending', saveRace.ok, saveRace);
   const ioDir = fs.mkdtempSync(path.join(os.tmpdir(), 'markflow-save-test-')), ioFile = path.join(ioDir, '磁盘 文档.md');
   const imageDocs = [path.join(ioDir, 'original.md'), path.join(ioDir, 'copy', 'copy.md')];
@@ -1017,13 +1028,13 @@ async function runSmoke() {
       a.editor.enter(0, { atStart: false });
       await a.editor.pasteImageFile(new File([bytes], 'test.png', { type: 'image/png' }));
       if (!a.editor.commit(false) || !await a.save()) return false;
-      const saved = a.serialize();
+      const saved = a.doc.serialize();
       if (!saved.includes('.assets/timaeus-') || saved.includes('file:')) return false;
       for (const file of ${JSON.stringify(imageDocs)}) {
         if (file !== a.filePath && !await a.saveAs()) return false;
         await a.openDoc(await PF.read(file));
         const image = a.dom.content.querySelector('img.mf-img');
-        if (!image || a.serialize() !== saved) return false;
+        if (!image || a.doc.serialize() !== saved) return false;
         await image.decode();
         if (!image.naturalWidth) return false;
       }
@@ -1062,7 +1073,7 @@ async function runSmoke() {
     a.editor.markChanged();
     if (!a.editor.commit(false) || !await a.save()) return {};
     await a.openDoc(await PF.read(file));
-    return { raw: a.serialize(), clean, links: a.dom.content.querySelectorAll('a[data-mf-ref]').length };
+    return { raw: a.readDraft(), clean, links: a.dom.content.querySelectorAll('a[data-mf-ref]').length };
   })()`);
   rec('table clipboard excludes private source snapshots and hidden cells', editedRoundTrip.clean, editedRoundTrip);
   rec('edited reference labels and hidden table columns survive disk save and reopen',
@@ -1077,7 +1088,7 @@ async function runSmoke() {
   const conflictOverwrite = await run('(async()=>{var a=window.__app,original=a.showDialog;a.showDialog=function(opts){if(opts.title==="文件已在其他程序中修改")return Promise.resolve("overwrite");return original(opts);};var result=await a.save();a.showDialog=original;return {saved:result===true,clean:!a.dirty};})()');
   rec('external version is overwritten only after explicit confirmation', conflictOverwrite.saved && conflictOverwrite.clean && fs.readFileSync(ioFile, 'utf8') === '本地新版本\n', conflictOverwrite);
   try { fs.rmSync(ioDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (_) {}
-  const guard = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),original=a.showDialog;await a.openText("保留原文"+nl,"guard.md",null);a.applyEdit(0,"未保存修改"+nl);a.showDialog=function(){return Promise.resolve("cancel");};await a.newFile();var cancelled=a.serialize()==="未保存修改"+nl&&a.dirty;a.showDialog=function(){return Promise.resolve("discard");};await a.newFile();var discarded=a.fileName==="未命名.md"&&!a.dirty&&a.editor.isEditing();a.showDialog=original;document.execCommand("insertText",false,"新文档内容");var typed=a.serialize()==="新文档内容";return {cancelled:cancelled,discarded:discarded,typed:typed,raw:a.serialize()};})()');
+  const guard = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),original=a.showDialog;await a.openText("保留原文"+nl,"guard.md",null);a.applyEdit(0,"未保存修改"+nl);a.showDialog=function(){return Promise.resolve("cancel");};await a.newFile();var cancelled=a.readDraft()==="未保存修改"+nl&&a.dirty;a.showDialog=function(){return Promise.resolve("discard");};await a.newFile();var discarded=a.fileName==="未命名.md"&&!a.dirty&&a.editor.isEditing();a.showDialog=original;document.execCommand("insertText",false,"新文档内容");var typed=a.readDraft()==="新文档内容";return {cancelled:cancelled,discarded:discarded,typed:typed,raw:a.readDraft()};})()');
   rec('document guard cancels safely and discards only after confirmation', guard.cancelled && guard.discarded, guard);
   rec('a new empty document accepts typing immediately', guard.typed, guard);
   const recoveryResult = await run(`(async () => {
@@ -1115,7 +1126,7 @@ async function runSmoke() {
     }
   })()`);
   rec('recovery snapshots live input without commit and opens a dirty untitled copy', recoveryResult);
-  const rawCancel = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),bt=String.fromCharCode(96),md=bt+bt+bt+"js"+nl+"let a=1;"+nl+bt+bt+bt+nl;await a.openText(md,"raw-cancel.md",null);a.editor.enter(0);var ta=a.dom.content.querySelector(".mf-src");ta.value=bt+bt+bt+"js"+nl+"let a=2;"+nl+bt+bt+bt;ta.dispatchEvent(new Event("input",{bubbles:true}));var marked=a.dirty;a.editor.commit(true);return {marked:marked,cancelled:!a.dirty&&a.serialize()===md};})()');
+  const rawCancel = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),bt=String.fromCharCode(96),md=bt+bt+bt+"js"+nl+"let a=1;"+nl+bt+bt+bt+nl;await a.openText(md,"raw-cancel.md",null);a.editor.enter(0);var ta=a.dom.content.querySelector(".mf-src");ta.value=bt+bt+bt+"js"+nl+"let a=2;"+nl+bt+bt+bt;ta.dispatchEvent(new Event("input",{bubbles:true}));var marked=a.dirty;a.editor.commit(true);return {marked:marked,cancelled:!a.dirty&&a.doc.serialize()===md};})()');
   rec('raw edits mark dirty immediately and Escape restores the saved state', rawCancel.marked && rawCancel.cancelled, rawCancel);
   const rawBoundaries = await run('(' + (async () => {
     const a = window.__app, editor = a.editor, originalMode = a.mode;
@@ -1142,11 +1153,12 @@ async function runSmoke() {
       if (selector === '.mf-src') {
         const cm = a.sourcePane.cm;
         const normalized = !cm.getValue().includes('\r');
-        const roundTrip = a.serialize() === original && !a.dirty && !a.undoStack.length;
-        const untouched = a.serialize() === original && !a.dirty;
+        const roundTrip = a.readDraft() === original && !a.dirty && !a.undoStack.length;
+        const untouched = a.readDraft() === original && !a.dirty;
         const offset = cm.getValue().indexOf(from);
         cm.replaceRange(to,cm.posFromIndex(offset),cm.posFromIndex(offset+from.length));
-        const actual = a.serialize();
+        if (!a.commitActiveEdit()) throw Error('edit commit failed');
+        const actual = a.doc.serialize();
         results.push({name,normalized,roundTrip,untouched,actual,expected});
         continue;
       }
@@ -1154,18 +1166,18 @@ async function runSmoke() {
       let input = a.virt.nodes.get(0).querySelector(selector);
       const normalized = !input.value.includes('\r');
       editor.commit(false);
-      const roundTrip = a.serialize() === original && !a.dirty && a.undoStack.length === 0;
+      const roundTrip = a.doc.serialize() === original && !a.dirty && a.undoStack.length === 0;
       editor.enter(0);
       input = a.virt.nodes.get(0).querySelector(selector);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       editor.commit(false);
-      const untouched = a.serialize() === original && !a.dirty && a.undoStack.length === 0;
+      const untouched = a.doc.serialize() === original && !a.dirty && a.undoStack.length === 0;
       editor.enter(0);
       input = a.virt.nodes.get(0).querySelector(selector);
       input.value = input.value.replace(from, to);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       editor.commit(false);
-      const actual = a.serialize();
+      const actual = a.doc.serialize();
       results.push({ name, normalized, roundTrip, untouched, actual, expected });
     }
     a.setMode(originalMode);
@@ -1223,7 +1235,7 @@ async function runSmoke() {
       const retained = editor.editing === 0 && editor.activeView() === view &&
         view.textContent === 'draft' && document.activeElement === view && a._revision === revision &&
         resumed.length === 0;
-      const blocked = a.serialize() === null && !await a.save() && !await a.saveAs() &&
+      const blocked = a.readDraft() === null && !a.commitActiveEdit() && !await a.save() && !await a.saveAs() &&
         !await a.exportHtml() && !await a.exportPdf() && !await a.print() &&
         !await a.openFileDialog() && !await a.openText('other', 'other.md', null) &&
         !a.setTheme('paper') && !a.resetSettings() && platformCalls.length === 0;
@@ -1231,7 +1243,7 @@ async function runSmoke() {
       const unchanged = a.mode === 'live' && a.fileName === 'failed-switch.md' &&
         editor.activeView() === view && editor.hasUncommittedChanges();
       MF.viewToMarkdown = convert;
-      const committed = a.commitActiveEdit() && a.serialize() === 'draft\n\nnext\n';
+      const committed = a.commitActiveEdit() && a.doc.serialize() === 'draft\n\nnext\n';
       editor.enter(0);
       editor.commit(true);
       return { retained, blocked, unchanged, committed, resumed: resumed.length === 2 &&
@@ -1306,7 +1318,7 @@ async function runSmoke() {
     const select=text=>editor.selectText(editor.activeView(),text)&&getSelection().toString()===text;
     select('标题');
     app.action('h2');
-    const heading=app.serialize().startsWith('## 标题');
+    const heading=app.readDraft().startsWith('## 标题');
     const count=app.blocks.length;
     function boldIn(type,text) {
       editor.enter(index(type));
@@ -1314,15 +1326,15 @@ async function runSmoke() {
       app.action('bold');
     }
     boldIn('paragraph','加粗这里');
-    const noAppend=app.blocks.length===count, text=app.serialize();
+    const noAppend=app.blocks.length===count, text=app.readDraft();
     const bold=text.includes('**加粗这里**');
     boldIn('quote','引用文本');
-    const quote=app.serialize().includes('> **引用文本**');
+    const quote=app.readDraft().includes('> **引用文本**');
     boldIn('table','单元格');
     // Formatting can remount the block. Address the second cell through
     // the active view and verify where the actual selection landed.
     const changed=select('内容')&&document.execCommand('insertText',false,'已修改');
-    const tableText=app.serialize();
+    const tableText=app.readDraft();
     const table=changed&&tableText.endsWith('| A | B |\n|---|---|\n| **单元格** | 已修改 |\n');
     return {rich,before,after,heading,bold,noAppend,quote,table,text,tableText};
   }).toString() + ')()');
@@ -1330,13 +1342,13 @@ async function runSmoke() {
   rec('heading toolbar transforms selected block without template append', wys.heading && wys.noAppend, wys);
   rec('selection formatting writes back paragraph and quote Markdown', wys.bold && wys.quote, wys);
   rec('table cells edit and format directly with valid table round-trip', wys.table, wys);
-  const direct = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("拖选 文本 内容"+nl,"direct.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"文本");var notEditing=!a.editor.isEditing();a.action("italic");var raw=a.serialize();return {notEditing:notEditing,raw:raw,ok:raw.indexOf("*文本*")>=0&&raw.indexOf("**文本**")<0};})()');
+  const direct = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("拖选 文本 内容"+nl,"direct.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"文本");var notEditing=!a.editor.isEditing();a.action("italic");var raw=a.readDraft();return {notEditing:notEditing,raw:raw,ok:raw.indexOf("*文本*")>=0&&raw.indexOf("**文本**")<0};})()');
   rec('toolbar acts on a dragged selection before entering edit mode', direct.notEditing && direct.ok, direct);
-  const formats = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);var cases=["underline","strike","code","mark","link","image","list","olist","quote","codeblock","table","mathblock","hr"],out={};var oldPrompt=window.prompt;for(var i=0;i<cases.length;i++){var kind=cases[i];window.prompt=function(){return kind==="image"?"https://example.com/a.png":"https://example.com";};await a.openText("普通 选区 文本"+nl,kind+".md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,kind==="table"||kind==="mathblock"?"普通 选区 文本":"选区");a.action(kind);var raw=a.serialize();var ok=true;if(kind==="underline")ok=raw.indexOf("<u>选区</u>")>=0;if(kind==="strike")ok=raw.indexOf("~~选区~~")>=0;if(kind==="code")ok=raw.indexOf("`选区`")>=0;if(kind==="mark")ok=raw.indexOf("==选区==")>=0;if(kind==="link")ok=raw.indexOf("[选区](https://example.com)")>=0;if(kind==="image")ok=raw.indexOf("![选区](https://example.com/a.png)")>=0;if(kind==="list")ok=raw.indexOf("- 普通 选区 文本")>=0;if(kind==="olist")ok=raw.indexOf("1. 普通 选区 文本")>=0;if(kind==="quote")ok=raw.indexOf("> 普通 选区 文本")>=0;if(kind==="codeblock")ok=raw.indexOf("```"+nl+"普通 选区 文本"+nl+"```")>=0;if(kind==="table")ok=raw.indexOf("| 普通 选区 文本 | 列 2 |")>=0;if(kind==="mathblock")ok=raw.indexOf("$$"+nl+"普通 选区 文本"+nl+"$$")>=0;if(kind==="hr")ok=raw.indexOf("普通 选区")>=0&&raw.indexOf("文本")>=0&&raw.indexOf("---")>=0;out[kind]={ok:ok,raw:raw};}window.prompt=oldPrompt;return out;})()');
+  const formats = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);var cases=["underline","strike","code","mark","link","image","list","olist","quote","codeblock","table","mathblock","hr"],out={};var oldPrompt=window.prompt;for(var i=0;i<cases.length;i++){var kind=cases[i];window.prompt=function(){return kind==="image"?"https://example.com/a.png":"https://example.com";};await a.openText("普通 选区 文本"+nl,kind+".md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,kind==="table"||kind==="mathblock"?"普通 选区 文本":"选区");a.action(kind);var raw=a.readDraft();var ok=true;if(kind==="underline")ok=raw.indexOf("<u>选区</u>")>=0;if(kind==="strike")ok=raw.indexOf("~~选区~~")>=0;if(kind==="code")ok=raw.indexOf("`选区`")>=0;if(kind==="mark")ok=raw.indexOf("==选区==")>=0;if(kind==="link")ok=raw.indexOf("[选区](https://example.com)")>=0;if(kind==="image")ok=raw.indexOf("![选区](https://example.com/a.png)")>=0;if(kind==="list")ok=raw.indexOf("- 普通 选区 文本")>=0;if(kind==="olist")ok=raw.indexOf("1. 普通 选区 文本")>=0;if(kind==="quote")ok=raw.indexOf("> 普通 选区 文本")>=0;if(kind==="codeblock")ok=raw.indexOf("```"+nl+"普通 选区 文本"+nl+"```")>=0;if(kind==="table")ok=raw.indexOf("| 普通 选区 文本 | 列 2 |")>=0;if(kind==="mathblock")ok=raw.indexOf("$$"+nl+"普通 选区 文本"+nl+"$$")>=0;if(kind==="hr")ok=raw.indexOf("普通 选区")>=0&&raw.indexOf("文本")>=0&&raw.indexOf("---")>=0;out[kind]={ok:ok,raw:raw};}window.prompt=oldPrompt;return out;})()');
   rec('every remaining toolbar action uses the current selection', Object.keys(formats).every(k => formats[k].ok), formats);
-  const listRoundTrip = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText(["- 父项","  - 子项","- [ ] 待办",""].join(nl),"list.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.enter(0);a.editor.selectText(view,"父项");document.execCommand("insertText",false,"修改项");var raw=a.serialize();return {raw:raw,ok:raw.indexOf("- 修改项")>=0&&raw.indexOf("- 子项")>=0&&raw.indexOf("- [ ] 待办")>=0};})()');
+  const listRoundTrip = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText(["- 父项","  - 子项","- [ ] 待办",""].join(nl),"list.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.enter(0);a.editor.selectText(view,"父项");document.execCommand("insertText",false,"修改项");var raw=a.readDraft();return {raw:raw,ok:raw.indexOf("- 修改项")>=0&&raw.indexOf("- 子项")>=0&&raw.indexOf("- [ ] 待办")>=0};})()');
   rec('rich list editing preserves nesting and task markers', listRoundTrip.ok, listRoundTrip);
-  const emptyTask = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);async function scenario(editing){await a.openText("- [ ] "+nl,"empty-task.md",null);if(editing)a.editor.enter(0);var box=a.dom.content.querySelector(".mf-task"),calls=[],original=a.applyEdit;a.applyEdit=function(idx,raw){calls.push(raw);return original.call(this,idx,raw);};box.click();await new Promise(r=>setTimeout(r,0));a.applyEdit=original;return {calls:calls,checked:box.checked,raw:a.serialize(),currentChecked:!!(a.dom.content.querySelector(".mf-task")||{}).checked,currentHasTask:!!a.dom.content.querySelector(".mf-task"),blocks:a.blocks.map(function(b){return {type:b.type,raw:MF.blockText(a.li,b)};}),html:a.dom.content.innerHTML};}return {plain:await scenario(false),editing:await scenario(true)};})()');
+  const emptyTask = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);async function scenario(editing){await a.openText("- [ ] "+nl,"empty-task.md",null);if(editing)a.editor.enter(0);var box=a.dom.content.querySelector(".mf-task"),calls=[],original=a.applyEdit;a.applyEdit=function(idx,raw){calls.push(raw);return original.call(this,idx,raw);};box.click();await new Promise(r=>setTimeout(r,0));a.applyEdit=original;return {calls:calls,checked:box.checked,raw:a.readDraft(),currentChecked:!!(a.dom.content.querySelector(".mf-task")||{}).checked,currentHasTask:!!a.dom.content.querySelector(".mf-task"),blocks:a.blocks.map(function(b){return {type:b.type,raw:MF.blockText(a.li,b)};}),html:a.dom.content.innerHTML};}return {plain:await scenario(false),editing:await scenario(true)};})()');
   rec('clicking an empty task preserves and checks its Markdown source', emptyTask.plain.raw === '- [x] \n' && emptyTask.editing.raw === '- [x] \n' && emptyTask.plain.currentChecked && emptyTask.editing.currentChecked && emptyTask.plain.currentHasTask && emptyTask.editing.currentHasTask, emptyTask);
   const taskList = [];
   for (const editing of [false, true]) {
@@ -1346,7 +1358,7 @@ async function runSmoke() {
     win.webContents.sendInputEvent({ type: 'mouseDown', x: point.x, y: point.y, button: 'left', clickCount: 1 });
     win.webContents.sendInputEvent({ type: 'mouseUp', x: point.x, y: point.y, button: 'left', clickCount: 1 });
     await wait(150);
-    const state = await run('(function(){var a=window.__app,view=a.dom.content.querySelector(".mf-view");return {raw:a.serialize(),text:view?view.textContent:"",items:a.dom.content.querySelectorAll(".mf-li").length,checked:a.dom.content.querySelectorAll(".mf-task")[1].checked};})()');
+    const state = await run('(function(){var a=window.__app,view=a.dom.content.querySelector(".mf-view");return {raw:a.readDraft(),text:view?view.textContent:"",items:a.dom.content.querySelectorAll(".mf-li").length,checked:a.dom.content.querySelectorAll(".mf-task")[1].checked};})()');
     taskList.push({ editing, state });
   }
   const expectedTasks = '- [ ] 第一项\n  - 子项一\n  - 子项二\n- [x] 第二项\n- [x] 已完成\n';
@@ -1357,14 +1369,14 @@ async function runSmoke() {
   win.webContents.sendInputEvent({ type: 'mouseDown', x: demoTaskPoint.x, y: demoTaskPoint.y, button: 'left', clickCount: 1 });
   win.webContents.sendInputEvent({ type: 'mouseUp', x: demoTaskPoint.x, y: demoTaskPoint.y, button: 'left', clickCount: 1 });
   await wait(150);
-  const demoTask = await run('(function(){var a=window.__app,task=a.dom.content.querySelector(".mf-task"),view=task&&task.closest(".mf-block").querySelector(".mf-view");return {raw:a.serialize(),expected:a.originalText.replace("- [ ] 待办事项","- [x] 待办事项"),text:view?view.textContent:"",html:view?view.innerHTML:"",hasTask:!!a.dom.content.querySelector(".mf-task"),checked:!!(a.dom.content.querySelector(".mf-task")&&a.dom.content.querySelector(".mf-task").checked)};})()');
+  const demoTask = await run('(function(){var a=window.__app,task=a.dom.content.querySelector(".mf-task"),view=task&&task.closest(".mf-block").querySelector(".mf-view");return {raw:a.readDraft(),expected:a.originalText.replace("- [ ] 待办事项","- [x] 待办事项"),text:view?view.textContent:"",html:view?view.innerHTML:"",hasTask:!!a.dom.content.querySelector(".mf-task"),checked:!!(a.dom.content.querySelector(".mf-task")&&a.dom.content.querySelector(".mf-task").checked)};})()');
   rec('native click on the nested demo list preserves all Markdown and rendered content', demoTask.raw === demoTask.expected && demoTask.checked && ['第一项', '第二项', '嵌套项', '待办事项', '已完成事项'].every(t => demoTask.text.indexOf(t) >= 0), demoTask);
-  const preservation = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10),bs=String.fromCharCode(92);await a.openText("[链接](https://example.com) "+bs+"*字面"+bs+"* $x^2$ [^1]"+nl,"preserve.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.enter(0);a.editor.placeCaret(view,false);document.execCommand("insertText",false," 修改");var raw=a.serialize();var before=raw,dirtyBefore=a.dirty;a.editor.enter(0);a.editor.selectText(a.dom.content.querySelector(".mf-view"),"修改");document.execCommand("insertText",false,"取消");a.editor.commit(true);var cancelled=a.serialize()===before&&a.dirty===dirtyBefore;return {raw:raw,cancelled:cancelled,ok:raw.indexOf("[链接](https://example.com)")>=0&&raw.indexOf(bs+"*字面"+bs+"*")>=0&&raw.indexOf("$x^2$")>=0&&raw.indexOf("[^1]")>=0};})()');
+  const preservation = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10),bs=String.fromCharCode(92);await a.openText("[链接](https://example.com) "+bs+"*字面"+bs+"* $x^2$ [^1]"+nl,"preserve.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.enter(0);a.editor.placeCaret(view,false);document.execCommand("insertText",false," 修改");if(!a.commitActiveEdit())throw Error("commit failed");var raw=a.doc.serialize();var before=raw,dirtyBefore=a.dirty;a.editor.enter(0);a.editor.selectText(a.dom.content.querySelector(".mf-view"),"修改");document.execCommand("insertText",false,"取消");a.editor.commit(true);var cancelled=a.doc.serialize()===before&&a.dirty===dirtyBefore;return {raw:raw,cancelled:cancelled,ok:raw.indexOf("[链接](https://example.com)")>=0&&raw.indexOf(bs+"*字面"+bs+"*")>=0&&raw.indexOf("$x^2$")>=0&&raw.indexOf("[^1]")>=0};})()');
   rec('editing preserves links math footnotes and literal markup', preservation.ok, preservation);
   rec('escape cancels rich edits and restores dirty state', preservation.cancelled, preservation);
-  const scrollEdit = await run('(async()=>{const a=window.__app;await a.openDemo();var idx=a.blocks.findIndex(b=>b.type==="paragraph");a.editor.enter(idx);var view=a.virt.nodes.get(idx).querySelector(".mf-view");a.editor.placeCaret(view,false);document.execCommand("insertText",false," 保留");a.virt.scrollToIndex(a.blocks.length-1);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));var kept=a.virt.nodes.has(idx);var raw=a.serialize();return {kept:kept,ok:raw.indexOf("保留")>=0};})()');
+  const scrollEdit = await run('(async()=>{const a=window.__app;await a.openDemo();var idx=a.blocks.findIndex(b=>b.type==="paragraph");a.editor.enter(idx);var view=a.virt.nodes.get(idx).querySelector(".mf-view");a.editor.placeCaret(view,false);document.execCommand("insertText",false," 保留");a.virt.scrollToIndex(a.blocks.length-1);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));var kept=a.virt.nodes.has(idx);var raw=a.readDraft();return {kept:kept,ok:raw.indexOf("保留")>=0};})()');
   rec('scrolling retains the active edited block and its changes', scrollEdit.kept && scrollEdit.ok, scrollEdit);
-  const nativeHistory = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("撤销 文本"+nl,"history.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"文本");a.action("bold");var bold=!!view.querySelector("strong,b");a.undo();var undone=!view.querySelector("strong,b");a.redo();var redone=!!view.querySelector("strong,b");var raw=a.serialize();return {bold:bold,undone:undone,redone:redone,raw:raw};})()');
+  const nativeHistory = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("撤销 文本"+nl,"history.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"文本");a.action("bold");var bold=!!view.querySelector("strong,b");a.undo();var undone=!view.querySelector("strong,b");a.redo();var redone=!!view.querySelector("strong,b");var raw=a.readDraft();return {bold:bold,undone:undone,redone:redone,raw:raw};})()');
   rec('undo/redo works during an uncommitted rich edit', nativeHistory.bold && nativeHistory.undone && nativeHistory.redone && nativeHistory.raw.indexOf("**文本**") >= 0, nativeHistory);
   const clickEdit = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("鼠标 点击 文本"+nl,"click.md",null);var view=a.dom.content.querySelector(".mf-view");var r=view.getBoundingClientRect();var init={bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.top+10};view.dispatchEvent(new MouseEvent("mousedown",init));view.dispatchEvent(new MouseEvent("mouseup",init));view.querySelector("p").dispatchEvent(new MouseEvent("click",init));var rich=a.editor.isEditing()&&view.contentEditable==="true"&&!a.dom.content.querySelector(".mf-src");a.editor.commit(true);return {rich:rich};})()');
   rec('real click event enters in-place editing without a source box', clickEdit.rich, clickEdit);
@@ -1407,21 +1419,21 @@ async function runSmoke() {
     dragMarkers.stable&&dragMarkers.created===0&&dragMarkers.active,dragMarkers);
   const firstCharacter = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("前缀 **粗体** 后缀"+nl,"first-character.md",null);a.editor.enter(0);var view=a.dom.content.querySelector(".mf-view"),strong=view.querySelector("strong"),p=strong.parentNode,prefix=p.firstChild,s=getSelection(),counts={};function at(name,node,offset){var r=document.createRange();r.setStart(node,offset);r.collapse(true);s.removeAllRanges();s.addRange(r);a.editor.updateContext();counts[name]=a.dom.content.querySelectorAll(".mf-delimiter").length;}at("textStart",strong.firstChild,0);at("parentBeforeStrong",p,Array.prototype.indexOf.call(p.childNodes,strong));at("precedingTextEnd",prefix,prefix.nodeValue.length);return {counts:counts};})()');
   rec('caret immediately before the first formatted character reveals delimiters', Object.keys(firstCharacter.counts).every(k => firstCharacter.counts[k] === 2), firstCharacter);
-  const menus = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("菜单 选区"+nl,"menus.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");document.getElementById("btn-block-format").click();var blockOpen=!document.getElementById("block-menu").classList.contains("hidden");document.querySelector("#block-menu [data-act=h2]").click();var blockApplied=a.serialize().indexOf("## 菜单 选区")===0&&document.getElementById("block-menu").classList.contains("hidden");a.setTheme("light");document.getElementById("btn-theme").click();var themeOpen=!document.getElementById("theme-menu").classList.contains("hidden")&&document.querySelectorAll("#theme-grid [data-theme-value]").length===14;document.querySelector("#theme-grid [data-theme-value=dark]").click();var direct=a.settings.theme==="dark"&&document.documentElement.getAttribute("data-theme")==="dark"&&document.getElementById("theme-current").textContent==="深色"&&document.getElementById("theme-menu").classList.contains("hidden");a.setTheme("light");return {blockOpen:blockOpen,blockApplied:blockApplied,themeOpen:themeOpen,direct:direct};})()');
+  const menus = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("菜单 选区"+nl,"menus.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");document.getElementById("btn-block-format").click();var blockOpen=!document.getElementById("block-menu").classList.contains("hidden");document.querySelector("#block-menu [data-act=h2]").click();var blockApplied=a.readDraft().indexOf("## 菜单 选区")===0&&document.getElementById("block-menu").classList.contains("hidden");a.setTheme("light");document.getElementById("btn-theme").click();var themeOpen=!document.getElementById("theme-menu").classList.contains("hidden")&&document.querySelectorAll("#theme-grid [data-theme-value]").length===14;document.querySelector("#theme-grid [data-theme-value=dark]").click();var direct=a.settings.theme==="dark"&&document.documentElement.getAttribute("data-theme")==="dark"&&document.getElementById("theme-current").textContent==="深色"&&document.getElementById("theme-menu").classList.contains("hidden");a.setTheme("light");return {blockOpen:blockOpen,blockApplied:blockApplied,themeOpen:themeOpen,direct:direct};})()');
   rec('format menu preserves selection and applies the chosen block format', menus.blockOpen && menus.blockApplied, menus);
   rec('theme picker opens all themes and selects directly without cycling', menus.themeOpen && menus.direct, menus);
   await run('document.getElementById("btn-theme").click()'); await wait(150); await shot('18-theme-menu'); await run('window.__app.closeMenus()');
   const menuEscape = await run('(async()=>{const a=window.__app;await a.openText("菜单 Escape 保留"+String.fromCharCode(10),"menu-escape.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.enter(0);a.editor.placeCaret(view,false);document.execCommand("insertText",false," 内容");document.getElementById("btn-theme").click();view.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));var ok=!a.openMenu&&a.editor.isEditing()&&view.textContent.indexOf("内容")>=0;a.editor.commit(true);return {ok:ok};})()');
   rec('escape closes only the open menu without cancelling the edit', menuEscape.ok, menuEscape);
-  const editableInline = await run('(async()=>{const a=window.__app;await a.openText("普通 **粗体** [链接](https://old.example.com)"+String.fromCharCode(10),"editable-inline.md",null);var view=a.dom.content.querySelector(".mf-view");var strong=view.querySelector("strong");a.editor.enter(0);var r=document.createRange();r.setStart(strong.firstChild,1);r.collapse(true);var s=getSelection();s.removeAllRanges();s.addRange(r);a.editor.updateContext();var id=strong.getAttribute("data-mf-inline-id"),open=Array.from(view.querySelectorAll(".mf-delimiter-open")).find(function(x){return x.getAttribute("data-mf-for")===id;}),close=Array.from(view.querySelectorAll(".mf-delimiter-close")).find(function(x){return x.getAttribute("data-mf-for")===id;});if(!open||!close)return {stage:"strong-markers",id:id,html:view.innerHTML,ok:false};open.textContent="__";close.textContent="__";open.dispatchEvent(new InputEvent("input",{bubbles:true}));var link=view.querySelector("a.mf-link");a.editor.selectText(view,"链接");a.editor.updateContext();var linkId=link.getAttribute("data-mf-inline-id"),url=Array.from(view.querySelectorAll(".mf-delimiter-url")).find(function(x){return x.getAttribute("data-mf-for")===linkId;});var editable=!!url&&url.contentEditable==="true";if(!url)return {stage:"link-url-marker",id:linkId,html:view.innerHTML,ok:false};url.textContent="https://new.example.com/path";url.dispatchEvent(new InputEvent("input",{bubbles:true}));var ur=document.createRange();ur.selectNodeContents(url);s.removeAllRanges();s.addRange(ur);a.editor.updateContext();var copyable=getSelection().toString()==="https://new.example.com/path";var raw=a.serialize();return {editable:editable,copyable:copyable,raw:raw,ok:raw.indexOf("__粗体__")>=0&&raw.indexOf("[链接](https://new.example.com/path)")>=0};})()');
+  const editableInline = await run('(async()=>{const a=window.__app;await a.openText("普通 **粗体** [链接](https://old.example.com)"+String.fromCharCode(10),"editable-inline.md",null);var view=a.dom.content.querySelector(".mf-view");var strong=view.querySelector("strong");a.editor.enter(0);var r=document.createRange();r.setStart(strong.firstChild,1);r.collapse(true);var s=getSelection();s.removeAllRanges();s.addRange(r);a.editor.updateContext();var id=strong.getAttribute("data-mf-inline-id"),open=Array.from(view.querySelectorAll(".mf-delimiter-open")).find(function(x){return x.getAttribute("data-mf-for")===id;}),close=Array.from(view.querySelectorAll(".mf-delimiter-close")).find(function(x){return x.getAttribute("data-mf-for")===id;});if(!open||!close)return {stage:"strong-markers",id:id,html:view.innerHTML,ok:false};open.textContent="__";close.textContent="__";open.dispatchEvent(new InputEvent("input",{bubbles:true}));var link=view.querySelector("a.mf-link");a.editor.selectText(view,"链接");a.editor.updateContext();var linkId=link.getAttribute("data-mf-inline-id"),url=Array.from(view.querySelectorAll(".mf-delimiter-url")).find(function(x){return x.getAttribute("data-mf-for")===linkId;});var editable=!!url&&url.contentEditable==="true";if(!url)return {stage:"link-url-marker",id:linkId,html:view.innerHTML,ok:false};url.textContent="https://new.example.com/path";url.dispatchEvent(new InputEvent("input",{bubbles:true}));var ur=document.createRange();ur.selectNodeContents(url);s.removeAllRanges();s.addRange(ur);a.editor.updateContext();var copyable=getSelection().toString()==="https://new.example.com/path";var raw=a.readDraft();return {editable:editable,copyable:copyable,raw:raw,ok:raw.indexOf("__粗体__")>=0&&raw.indexOf("[链接](https://new.example.com/path)")>=0};})()');
   rec('inline delimiters and link URL are editable and copyable', editableInline.editable && editableInline.copyable && editableInline.ok, editableInline);
   const ctrlOpen = await run('(function(){var a=window.__app;var old=PF.openExternal,opened="";PF.openExternal=function(u){opened=u;return Promise.resolve(true);};var link=a.dom.content.querySelector("a.mf-link");link.dispatchEvent(new MouseEvent("click",{ctrlKey:true,bubbles:true,cancelable:true}));PF.openExternal=old;return {opened:opened};})()');
   rec('ctrl+click opens the newly edited URL externally', ctrlOpen.opened === 'https://new.example.com/path', ctrlOpen);
-  const toolbarLink = await run('(async()=>{const a=window.__app;await a.openText("[链接](https://old.example.com)"+String.fromCharCode(10),"toolbar-link.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"链接");a.editor.updateContext();var oldPrompt=window.prompt,initial="";window.prompt=function(message,value){initial=value;return "https://toolbar.example.com";};a.action("link");window.prompt=oldPrompt;var raw=a.serialize();return {initial:initial,raw:raw};})()');
+  const toolbarLink = await run('(async()=>{const a=window.__app;await a.openText("[链接](https://old.example.com)"+String.fromCharCode(10),"toolbar-link.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"链接");a.editor.updateContext();var oldPrompt=window.prompt,initial="";window.prompt=function(message,value){initial=value;return "https://toolbar.example.com";};a.action("link");window.prompt=oldPrompt;var raw=a.readDraft();return {initial:initial,raw:raw};})()');
   rec('link toolbar edits the current URL instead of nesting a new link', toolbarLink.initial === 'https://old.example.com' && toolbarLink.raw.indexOf('[链接](https://toolbar.example.com)') >= 0, toolbarLink);
-  const editableQuote = await run('(async()=>{const a=window.__app;await a.openText("> 引用文本"+String.fromCharCode(10),"editable-quote.md",null);a.editor.enter(0);var view=a.dom.content.querySelector(".mf-view"),marker=view.querySelector(".mf-quote-marker");var editable=!!marker&&marker.contentEditable==="true";marker.textContent="> > ";marker.dispatchEvent(new InputEvent("input",{bubbles:true}));var nested=a.serialize().indexOf("> > 引用文本")===0;await a.openText("> 引用文本"+String.fromCharCode(10),"editable-quote-2.md",null);a.editor.enter(0);view=a.dom.content.querySelector(".mf-view");marker=view.querySelector(".mf-quote-marker");marker.textContent="";marker.dispatchEvent(new InputEvent("input",{bubbles:true}));var unquoted=a.serialize()==="引用文本"+String.fromCharCode(10);return {editable:editable,nested:nested,unquoted:unquoted};})()');
+  const editableQuote = await run('(async()=>{const a=window.__app;await a.openText("> 引用文本"+String.fromCharCode(10),"editable-quote.md",null);a.editor.enter(0);var view=a.dom.content.querySelector(".mf-view"),marker=view.querySelector(".mf-quote-marker");var editable=!!marker&&marker.contentEditable==="true";marker.textContent="> > ";marker.dispatchEvent(new InputEvent("input",{bubbles:true}));var nested=a.readDraft().indexOf("> > 引用文本")===0;await a.openText("> 引用文本"+String.fromCharCode(10),"editable-quote-2.md",null);a.editor.enter(0);view=a.dom.content.querySelector(".mf-view");marker=view.querySelector(".mf-quote-marker");marker.textContent="";marker.dispatchEvent(new InputEvent("input",{bubbles:true}));var unquoted=a.readDraft()==="引用文本"+String.fromCharCode(10);return {editable:editable,nested:nested,unquoted:unquoted};})()');
   rec('quote delimiters can change nesting or remove quoting', editableQuote.editable && editableQuote.nested && editableQuote.unquoted, editableQuote);
-  const commitBoundaries = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("初始"+nl,"before.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.enter(0);a.editor.placeCaret(view,false);document.execCommand("insertText",false," 当前");var html=a.buildExportHtml();var exported=html.indexOf("初始 当前")>=0;view=a.dom.content.querySelector(".mf-view");a.editor.enter(0);a.editor.placeCaret(view,false);document.execCommand("insertText",false," 不混入新文档");await a.openText("新文档"+nl,"after.md",null);var clean=a.serialize()==="新文档"+nl;return {exported:exported,clean:clean};})()');
+  const commitBoundaries = await run('(async()=>{const a=window.__app;var nl=String.fromCharCode(10);await a.openText("初始"+nl,"before.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.enter(0);a.editor.placeCaret(view,false);document.execCommand("insertText",false," 当前");var html=a.buildExportHtml();var exported=html.indexOf("初始 当前")>=0;view=a.dom.content.querySelector(".mf-view");a.editor.enter(0);a.editor.placeCaret(view,false);document.execCommand("insertText",false," 不混入新文档");await a.openText("新文档"+nl,"after.md",null);var clean=a.readDraft()==="新文档"+nl;return {exported:exported,clean:clean};})()');
   rec('export commits current edits and opening a document cannot contaminate it', commitBoundaries.exported && commitBoundaries.clean, commitBoundaries);
   const multiLinePasteEnter = await run('(' + (async () => {
     const a = window.__app, nl = '\n';
@@ -1450,7 +1462,7 @@ async function runSmoke() {
       document.execCommand('insertText', false, '新行');
       a.editor.commit(false);
       await sleep(30);
-      return { siblings: ps.length, md: a.serialize() };
+      return { siblings: ps.length, md: a.readDraft() };
     }
     const end = await trial('end'), end1 = await trial('end1'), mid = await trial('mid');
     const has = (md, s) => md.indexOf(s) >= 0;
@@ -1786,17 +1798,17 @@ async function runSmoke() {
     const a = window.__app;
     const strong = a.dom.content.querySelector('strong,b')?.cloneNode(true);
     strong?.querySelectorAll('.mf-delimiter').forEach(el => el.remove());
-    const raw = a.serialize();
+    const raw = a.readDraft();
     a.undo();
-    return {bold: strong?.textContent, raw, undone: a.serialize()};
+    return {bold: strong?.textContent, raw, undone: a.readDraft()};
   }).toString() + ')()');
   rec('ctrl+B formats the rendered selection', selectedWord === '轻舟' && kb.bold === selectedWord &&
     kb.raw === prose.replace('轻舟', '**轻舟**') && kb.undone === prose, {selectedWord, ...kb});
-  const imageShortcut = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),oldPrompt=window.prompt;await a.openText("图片 选区"+nl,"shortcut.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");window.prompt=function(){return "https://example.com/a.png";};document.dispatchEvent(new KeyboardEvent("keydown",{key:"I",code:"KeyI",ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}));window.prompt=oldPrompt;var html=view.innerHTML,toast=a.dom.toast.textContent,raw=a.serialize();return {raw:raw,html:html,toast:toast,ok:raw.indexOf("![选区](https://example.com/a.png)")>=0&&raw.indexOf("*选区*")<0};})()');
+  const imageShortcut = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10),oldPrompt=window.prompt;await a.openText("图片 选区"+nl,"shortcut.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");window.prompt=function(){return "https://example.com/a.png";};document.dispatchEvent(new KeyboardEvent("keydown",{key:"I",code:"KeyI",ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}));window.prompt=oldPrompt;var html=view.innerHTML,toast=a.dom.toast.textContent,raw=a.readDraft();return {raw:raw,html:html,toast:toast,ok:raw.indexOf("![选区](https://example.com/a.png)")>=0&&raw.indexOf("*选区*")<0};})()');
   rec('ctrl+shift+I inserts an image instead of applying italic', imageShortcut.ok, imageShortcut);
-  const tb = await run('(async()=>{var a=window.__app;await a.action("new");document.dispatchEvent(new KeyboardEvent("keydown",{key:"t",code:"KeyT",ctrlKey:true,bubbles:true,cancelable:true}));a.serialize();return {table:a.blocks.some(b=>b.type==="table")};})()');
+  const tb = await run('(async()=>{var a=window.__app;await a.action("new");document.dispatchEvent(new KeyboardEvent("keydown",{key:"t",code:"KeyT",ctrlKey:true,bubbles:true,cancelable:true}));if(!a.commitActiveEdit())throw Error("commit rejected");return {table:a.blocks.some(b=>b.type==="table")};})()');
   rec('ctrl+T inserts table', tb.table, tb);
-  await run('(async()=>{var a=window.__app;a.serialize();a.undo();await a.openDemo();})()');
+  await run('(async()=>{var a=window.__app;if(!a.commitActiveEdit())throw Error("commit rejected");a.undo();await a.openDemo();})()');
   win.setSize(720, 640); await wait(350);
   const compact = await run('(' + (() => {
     const app = window.__app;
@@ -1897,10 +1909,10 @@ async function runSmoke() {
   const domOrder = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);var lines=[];for(var i=0;i<120;i++)lines.push("段落 "+i);await a.openText(lines.join(nl+nl)+nl,"order.md",null);a.virt.scrollToIndex(90,"start");await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));a.virt.scrollToIndex(10,"start");await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));var idxs=Array.from(a.dom.content.children).map(el=>+el.getAttribute("data-idx"));var sorted=idxs.every((v,i)=>i===0||v>idxs[i-1]);return {count:idxs.length,sorted,sample:idxs.slice(0,8)};})()');
   rec('virtualizer keeps DOM children strictly ordered after scrolling up and down', domOrder.sorted && domOrder.count > 5, domOrder);
 
-  const strictLiteral = await run('(async()=>{var a=window.__app;await a.newFile();var v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"## 非标题");var hLit=!v.querySelector("h2")&&a.serialize().trim()==="\\\\## 非标题";await a.newFile();v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"- [ ] 非待办");var tLit=!v.querySelector(".mf-task")&&a.serialize().trim()==="\\\\- [ ] 非待办";await a.newFile();v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"前缀 **字面** 与 `代码` 及 [链接](https://example.com) 结尾");var inlineMd=a.serialize().trim();var iLit=!v.querySelector("strong,code,a")&&inlineMd==="前缀 \\\\*\\\\*字面\\\\*\\\\* 与 \\\\`代码\\\\` 及 \\\\[链接](https://example.com) 结尾";return {hLit,tLit,iLit,inlineMd};})()');
+  const strictLiteral = await run('(async()=>{var a=window.__app;await a.newFile();var v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"## 非标题");var hLit=!v.querySelector("h2")&&a.readDraft().trim()==="\\\\## 非标题";await a.newFile();v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"- [ ] 非待办");var tLit=!v.querySelector(".mf-task")&&a.readDraft().trim()==="\\\\- [ ] 非待办";await a.newFile();v=a.dom.content.querySelector(".mf-view");document.execCommand("insertText",false,"前缀 **字面** 与 `代码` 及 [链接](https://example.com) 结尾");var inlineMd=a.readDraft().trim();var iLit=!v.querySelector("strong,code,a")&&inlineMd==="前缀 \\\\*\\\\*字面\\\\*\\\\* 与 \\\\`代码\\\\` 及 \\\\[链接](https://example.com) 结尾";return {hLit,tLit,iLit,inlineMd};})()');
   rec('strict two-level typing keeps headings, tasks, bold, code and links literal with automatic escapes', strictLiteral.hLit && strictLiteral.tLit && strictLiteral.iLit, strictLiteral);
 
-  const splitMerge = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("第一段内容"+nl,"split.md",null);a.editor.enter(0,{atStart:false});var v=a.dom.content.querySelector(".mf-view");v.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));document.execCommand("insertText",false,"第二段内容");var twoPara=a.serialize()==="第一段内容"+nl+nl+"第二段内容"+nl;var curIdx=a.blocks.length-1;while(curIdx>0&&a.blocks[curIdx].type==="blank")curIdx--;a.editor.enter(curIdx,{atStart:true});a.editor.activeView().dispatchEvent(new KeyboardEvent("keydown",{key:"Backspace",bubbles:true,cancelable:true}));var merged=a.serialize()==="第一段内容第二段内容"+nl;a.undo();var undone=a.serialize()==="第一段内容"+nl+nl+"第二段内容"+nl;return {twoPara,merged,undone,now:a.serialize()};})()');
+  const splitMerge = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("第一段内容"+nl,"split.md",null);a.editor.enter(0,{atStart:false});var v=a.dom.content.querySelector(".mf-view");v.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));document.execCommand("insertText",false,"第二段内容");if(!a.commitActiveEdit())throw Error("split commit failed");var twoPara=a.doc.serialize()==="第一段内容"+nl+nl+"第二段内容"+nl;var curIdx=a.blocks.length-1;while(curIdx>0&&a.blocks[curIdx].type==="blank")curIdx--;a.editor.enter(curIdx,{atStart:true});a.editor.activeView().dispatchEvent(new KeyboardEvent("keydown",{key:"Backspace",bubbles:true,cancelable:true}));var merged=a.readDraft()==="第一段内容第二段内容"+nl;a.undo();var undone=a.readDraft()==="第一段内容"+nl+nl+"第二段内容"+nl;return {twoPara,merged,undone,now:a.readDraft()};})()');
   rec('Enter splits paragraphs cleanly and Backspace merges across blocks with Undo', splitMerge.twoPara && splitMerge.merged && splitMerge.undone, splitMerge);
 
   const widgets = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.newFile();a.editor.enter(0,{atStart:true});a.action("codeblock");var codeEd=a.dom.content.querySelector(".mf-code-editor");var langInp=codeEd&&codeEd.querySelector(".mf-lang-input");if(langInp){langInp.value="python";langInp.dispatchEvent(new Event("input",{bubbles:true}));}var langOk=langInp&&langInp.value==="python";var area=codeEd&&codeEd.querySelector(".mf-code-area");if(area){area.value="def hello():"+nl+"  return 42";area.dispatchEvent(new Event("input",{bubbles:true}));}return {hasCodeWidget:!!codeEd,langOk};})()');
@@ -1915,7 +1927,7 @@ async function runSmoke() {
 
   const tableCtxMenu = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("普通段落"+nl+nl+"| 列A | 列B |"+nl+"| --- | --- |"+nl+"| 一 | 10 |"+nl+"| 二 | 20 |"+nl,"ctx-tbl.md",null);var ti=a.blocks.findIndex(b=>b.type==="table");var cell=a.virt.nodes.get(ti).querySelector("tbody tr:nth-child(2) td:nth-child(2)");var r=cell.getBoundingClientRect();cell.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:Math.round(r.left+12),clientY:Math.round(r.top+12)}));var menu=document.getElementById("ctx-menu");var tblSec=document.getElementById("ctx-table-section");var blkSec=document.getElementById("ctx-block-section");var acts=["alignLeft","alignCenter","alignRight","rowAbove","rowBelow","colLeft","colRight","rowDel","colDel"];var presentActs=acts.filter(function(k){var b=tblSec.querySelector("[data-act=\\"tbl:"+k+"\\"]");return !!b&&b.offsetParent!==null;});var menuShown=!menu.classList.contains("hidden")&&!tblSec.classList.contains("hidden")&&blkSec.classList.contains("hidden");return {menuShown,presentCount:presentActs.length,totalActs:acts.length};})()');
   await wait(120); await shot('27-table-context-menu');
-  const tableCtxOps = await run('(async()=>{var a=window.__app;function rclick(sel){var el=a.dom.content.querySelector(sel);var r=el.getBoundingClientRect();el.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:Math.round(r.left+10),clientY:Math.round(r.top+10)}));}document.querySelector("#ctx-table-section [data-act=\\"tbl:alignRight\\"]").click();rclick("tbody tr:nth-child(2) td:nth-child(2)");document.querySelector("#ctx-table-section [data-act=\\"tbl:rowAbove\\"]").click();rclick("tbody tr:nth-child(1) td:nth-child(1)");document.querySelector("#ctx-table-section [data-act=\\"tbl:colRight\\"]").click();var md1=a.serialize();rclick("tbody tr:nth-child(2) td:nth-child(1)");document.querySelector("#ctx-table-section [data-act=\\"tbl:rowDel\\"]").click();rclick("thead th:nth-child(2)");document.querySelector("#ctx-table-section [data-act=\\"tbl:colDel\\"]").click();var md2=a.serialize();a.editor.commit(false);var pEl=a.dom.content.querySelector("p");var pr=pEl.getBoundingClientRect();pEl.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:Math.round(pr.left+10),clientY:Math.round(pr.top+10)}));var hiddenOutside=document.getElementById("ctx-table-section").classList.contains("hidden")&&!document.getElementById("ctx-block-section").classList.contains("hidden");document.getElementById("ctx-menu").classList.add("hidden");return {md1,md2,hiddenOutside};})()');
+  const tableCtxOps = await run('(async()=>{var a=window.__app;function rclick(sel){var el=a.dom.content.querySelector(sel);var r=el.getBoundingClientRect();el.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:Math.round(r.left+10),clientY:Math.round(r.top+10)}));}document.querySelector("#ctx-table-section [data-act=\\"tbl:alignRight\\"]").click();rclick("tbody tr:nth-child(2) td:nth-child(2)");document.querySelector("#ctx-table-section [data-act=\\"tbl:rowAbove\\"]").click();rclick("tbody tr:nth-child(1) td:nth-child(1)");document.querySelector("#ctx-table-section [data-act=\\"tbl:colRight\\"]").click();if(!a.commitActiveEdit())throw Error("table commit failed");var md1=a.doc.serialize();rclick("tbody tr:nth-child(2) td:nth-child(1)");document.querySelector("#ctx-table-section [data-act=\\"tbl:rowDel\\"]").click();rclick("thead th:nth-child(2)");document.querySelector("#ctx-table-section [data-act=\\"tbl:colDel\\"]").click();if(!a.commitActiveEdit())throw Error("table commit failed");var md2=a.doc.serialize();a.editor.commit(false);var pEl=a.dom.content.querySelector("p");var pr=pEl.getBoundingClientRect();pEl.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:Math.round(pr.left+10),clientY:Math.round(pr.top+10)}));var hiddenOutside=document.getElementById("ctx-table-section").classList.contains("hidden")&&!document.getElementById("ctx-block-section").classList.contains("hidden");document.getElementById("ctx-menu").classList.add("hidden");return {md1,md2,hiddenOutside};})()');
   rec('table right-click menu exposes all 9 toolbar actions and runs them on the clicked cell',
     tableCtxMenu.menuShown && tableCtxMenu.presentCount === 9 &&
     tableCtxOps.md1.indexOf('---:') >= 0 && tableCtxOps.md1.indexOf('新列') >= 0 &&
@@ -2053,17 +2065,17 @@ async function runSmoke() {
     tableHeightAndZebra.zebraLight && tableHeightAndZebra.zebraDark,
     tableHeightAndZebra);
 
-  const replaceCheck = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("苹果 香蕉"+nl+nl+"再来一个苹果"+nl,"rep.md",null);document.getElementById("btn-replace").click();var rowOpen=!a.dom.replaceRow.classList.contains("hidden");a.dom.findInput.value="苹果";a.dom.replaceInput.value="橙子";a.runFind("苹果");var n=a.replaceAll();var afterRep=a.serialize();a.closeFind();a.undo();var afterUndo=a.serialize();return {rowOpen,n,afterRep,afterUndo};})()');
+  const replaceCheck = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("苹果 香蕉"+nl+nl+"再来一个苹果"+nl,"rep.md",null);document.getElementById("btn-replace").click();var rowOpen=!a.dom.replaceRow.classList.contains("hidden");a.dom.findInput.value="苹果";a.dom.replaceInput.value="橙子";a.runFind("苹果");var n=a.replaceAll();var afterRep=a.readDraft();a.closeFind();a.undo();var afterUndo=a.readDraft();return {rowOpen,n,afterRep,afterUndo};})()');
   rec('find & replace opens from toolbar, replaces all matches and undoes atomically', replaceCheck.rowOpen && replaceCheck.n === 2 && replaceCheck.afterRep.indexOf('橙子') >= 0 && replaceCheck.afterRep.indexOf('苹果') < 0 && replaceCheck.afterUndo.indexOf('苹果') >= 0, replaceCheck);
 
-  const replaceOneFlow = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("res and result and res"+nl,"rep-one.md",null);a.openFind(true);a.toggleFindWord();a.dom.findInput.value="res";a.dom.replaceInput.value="result";a.runFind("res");var wordMatches=a.finder.matches.length;a.replaceOne();await new Promise(r=>setTimeout(r,260));var afterFirst=a.serialize().trim();var remainingAfterFirst=a.finder.matches.length;a.replaceOne();var afterSecond=a.serialize().trim();var remainingAfterSecond=a.finder.matches.length;a.toggleFindWord();a.closeFind();return {wordMatches,afterFirst,remainingAfterFirst,afterSecond,remainingAfterSecond};})()');
+  const replaceOneFlow = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("res and result and res"+nl,"rep-one.md",null);a.openFind(true);a.toggleFindWord();a.dom.findInput.value="res";a.dom.replaceInput.value="result";a.runFind("res");var wordMatches=a.finder.matches.length;a.replaceOne();await new Promise(r=>setTimeout(r,260));var afterFirst=a.readDraft().trim();var remainingAfterFirst=a.finder.matches.length;a.replaceOne();var afterSecond=a.readDraft().trim();var remainingAfterSecond=a.finder.matches.length;a.toggleFindWord();a.closeFind();return {wordMatches,afterFirst,remainingAfterFirst,afterSecond,remainingAfterSecond};})()');
   rec('whole-word single replace advances past replacement without looping', replaceOneFlow.wordMatches === 2 && replaceOneFlow.afterFirst === 'result and result and res' && replaceOneFlow.remainingAfterFirst === 1 && replaceOneFlow.afterSecond === 'result and result and result' && replaceOneFlow.remainingAfterSecond === 0, replaceOneFlow);
 
   await run('(async()=>{var a=window.__app;await a.openDemo();a.openFind(true);a.dom.findInput.value="支持";a.dom.replaceInput.value="全面支持";a.runFind("支持");})()');
   await wait(200); await shot('25-find-replace');
   await run('window.__app.closeFind()');
 
-  const regexReplace = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("v1.0 和 v2.0"+nl,"regex.md",null);a.openFind(true);if(!a.finder.useRegex)a.toggleFindRegex();a.dom.findInput.value="v(\\\\d+)\\\\.0";a.dom.replaceInput.value="版本$1";a.runFind(a.dom.findInput.value);var cnt=a.finder.matches.length;var n=a.replaceAll();var out=a.serialize();a.toggleFindRegex();a.closeFind();return {cnt,n,out};})()');
+  const regexReplace = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("v1.0 和 v2.0"+nl,"regex.md",null);a.openFind(true);if(!a.finder.useRegex)a.toggleFindRegex();a.dom.findInput.value="v(\\\\d+)\\\\.0";a.dom.replaceInput.value="版本$1";a.runFind(a.dom.findInput.value);var cnt=a.finder.matches.length;var n=a.replaceAll();var out=a.readDraft();a.toggleFindRegex();a.closeFind();return {cnt,n,out};})()');
   rec('regex find & replace supports capture groups', regexReplace.cnt === 2 && regexReplace.n === 2 && regexReplace.out.trim() === '版本1 和 版本2', regexReplace);
 
   const freshReplace = await run('(' + (async () => {
@@ -2079,20 +2091,20 @@ async function runSmoke() {
     await prepare('xxxx needle tail\r\n', 'needle', 'replaced');
     a.applyEdit(0, 'needle tail\r\n');
     const cachedOffset = finder.matches[0].offset;
-    const shifted = cachedOffset === 5 && a.replaceOne() && a.serialize() === 'replaced tail\r\n';
+    const shifted = cachedOffset === 5 && a.replaceOne() && a.readDraft() === 'replaced tail\r\n';
 
     await prepare('needle needle\n\nother\n', 'needle', 'second');
     a.findNext();
     const other = a.blocks.findIndex(b => MF.blockText(a.li, b) === 'other\n');
     const edited = a.applyEdit(other, 'edited\n');
     const replaced = a.replaceOne();
-    const activeRaw = a.serialize();
+    const activeRaw = a.readDraft();
     const active = edited && replaced && activeRaw === 'needle second\n\nedited\n';
 
     await prepare('top needle\r\n', 'needle', 'done');
     a.setMode('source');
     a.sourcePane.cm.replaceRange('before ',{line:0,ch:0});
-    const committed = a.replaceOne() && !editor.isEditing() && a.serialize() === 'before top done\r\n';
+    const committed = a.replaceOne() && !editor.isEditing() && a.doc.serialize() === 'before top done\r\n';
     a.setMode('live');
 
     await prepare('needle\n\nlater needle\n', 'needle', 'changed');
@@ -2122,7 +2134,7 @@ async function runSmoke() {
       await prepare('needle\n\nlater needle\n', 'needle', 'changed');
       corrupt(selected());
       cases.push(!a.replaceOne() && selected().offset === 0 && selected().text === 'needle' &&
-        selected().blockId === a.blocks[0].id && a.serialize() === 'needle\n\nlater needle\n');
+        selected().blockId === a.blocks[0].id && a.readDraft() === 'needle\n\nlater needle\n');
     }
     a.closeFind();
     return { shifted, active, activeRaw, committed, failed, cases };
@@ -2144,12 +2156,12 @@ async function runSmoke() {
 
     await prepare('abc needle | second needle\n');
     a.applyEdit(0, 'xyz needle | abc needle | second needle\n');
-    const shifted = a.replaceOne() && a.serialize() === 'xyz needle | abc changed | second needle\n';
+    const shifted = a.replaceOne() && a.readDraft() === 'xyz needle | abc changed | second needle\n';
 
     await prepare('needle needle tail\n');
     const repeated = 'needle tail\n';
     a.applyEdit(0, repeated);
-    const ambiguous = !a.replaceOne() && a.serialize() === repeated && selected().offset === 0;
+    const ambiguous = !a.replaceOne() && a.readDraft() === repeated && selected().offset === 0;
 
     await prepare('lead needle tail\n\nlater needle\n');
     const originalId = selected().blockId;
@@ -2157,8 +2169,8 @@ async function runSmoke() {
     const edited = 'lead tail\n\nlater needle\n';
     a.applyEdit(0, 'lead tail\n');
     const deleted = a.blocks[0].id === originalId && !a.replaceOne() &&
-      a.serialize() === edited && !!laterBlock && selected().blockId === laterBlock.id;
-    const reselected = a.replaceOne() && a.serialize() === 'lead tail\n\nlater changed\n';
+      a.readDraft() === edited && !!laterBlock && selected().blockId === laterBlock.id;
+    const reselected = a.replaceOne() && a.readDraft() === 'lead tail\n\nlater changed\n';
     a.closeFind();
     return { shifted, ambiguous, deleted, reselected };
   }).toString() + ')()');
@@ -2176,19 +2188,19 @@ async function runSmoke() {
       a.runFind(query);
     }
     await prepare('ITEM item items\n', 'item', '$&');
-    const ordinary = a.replaceOne() && a.serialize() === '$& item items\n';
+    const ordinary = a.replaceOne() && a.readDraft() === '$& item items\n';
     await prepare('ITEM items item\n', 'item', 'done');
     a.toggleFindCase();
     a.toggleFindWord();
-    const wholeWord = a.replaceOne() && a.serialize() === 'ITEM items done\n';
+    const wholeWord = a.replaceOne() && a.readDraft() === 'ITEM items done\n';
     a.toggleFindCase();
     a.toggleFindWord();
 
     await prepare('v2.0 v3.0\n', 'v(?<major>\\d+)\\.(\\d+)', '$<major>/$2');
     a.toggleFindRegex();
-    const captures = a.replaceOne() && a.serialize() === '2/0 v3.0\n';
+    const captures = a.replaceOne() && a.readDraft() === '2/0 v3.0\n';
     await prepare('lead\ntarget then target\n', '(?:(\\n)(?=target))?target', '$1$1target inserted$1$1');
-    const split = a.replaceOne() && a.serialize() === 'lead\n\ntarget inserted\n\n then target\n' &&
+    const split = a.replaceOne() && a.readDraft() === 'lead\n\ntarget inserted\n\n then target\n' &&
       MF.blockText(a.li, a.blocks[finder.matches[finder.matchPos].idx]) === ' then target\n';
     a.toggleFindRegex();
 
@@ -2199,7 +2211,7 @@ async function runSmoke() {
     findInput.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '数据' }));
     const wasPending = !finder.done;
     replaceInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    const ime = composing && wasPending && a.serialize() === 'prefix\n\n'.repeat(1300) + '完成\n';
+    const ime = composing && wasPending && a.readDraft() === 'prefix\n\n'.repeat(1300) + '完成\n';
     a.closeFind();
     return { ordinary, wholeWord, captures, split, ime };
   }).toString() + ')()');
@@ -2255,8 +2267,8 @@ async function runSmoke() {
     a.setMode('source');
     const source = !!a.sourcePane.root.querySelector('.source-current');
     const count = a.replaceAll();
-    const replaced = count === 2 && a.serialize() === original.replaceAll('stage-needle', 'changed');
-    const undone = a.undoStack.length === 1 && a.undo() && a.serialize() === original && !a.undoStack.length;
+    const replaced = count === 2 && a.doc.serialize() === original.replaceAll('stage-needle', 'changed');
+    const undone = a.undoStack.length === 1 && a.undo() && a.doc.serialize() === original && !a.undoStack.length;
     a.closeFind();
     a.setMode('live');
     return { live, source, replaced, undone };
@@ -2264,13 +2276,13 @@ async function runSmoke() {
   rec('active find highlight survives switching to source and replace all undoes in one step',
     Object.values(findHighlightsAndUndo).every(Boolean), findHighlightsAndUndo);
 
-  const modalPromptCheck = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("点击这里"+nl,"modal-link.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"点击这里");var p=a.action("link");await new Promise(r=>setTimeout(r,20));var modalOpen=!document.getElementById("modal").classList.contains("hidden")&&!document.getElementById("modal-input").classList.contains("hidden");var inp=document.getElementById("modal-input");inp.value="https://markflow.dev";document.querySelector("#modal-actions [data-choice=ok]").click();await p;await new Promise(r=>setTimeout(r,20));var raw=a.serialize();return {modalOpen,raw,ok:modalOpen&&raw.indexOf("[点击这里](https://markflow.dev)")>=0};})()');
+  const modalPromptCheck = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);await a.openText("点击这里"+nl,"modal-link.md",null);var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"点击这里");var p=a.action("link");await new Promise(r=>setTimeout(r,20));var modalOpen=!document.getElementById("modal").classList.contains("hidden")&&!document.getElementById("modal-input").classList.contains("hidden");var inp=document.getElementById("modal-input");inp.value="https://markflow.dev";document.querySelector("#modal-actions [data-choice=ok]").click();await p;await new Promise(r=>setTimeout(r,20));var raw=a.readDraft();return {modalOpen,raw,ok:modalOpen&&raw.indexOf("[点击这里](https://markflow.dev)")>=0};})()');
   rec('custom inline modal prompt works in Electron without window.prompt', modalPromptCheck.ok, modalPromptCheck);
 
-  const cjkUxCheck = await run('(async()=>{var a=window.__app;await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"重点词汇");var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"重点词汇");view.dispatchEvent(new KeyboardEvent("keydown",{key:"【",bubbles:true,cancelable:true}));var wrapped=a.serialize().trim()==="【重点词汇】";await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"——");a.editor.activeView().dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));var dashLiteral=!a.blocks.some(b=>b.type==="hr")&&a.serialize().trim()==="——";a.action("hr");var hasHr=a.serialize().includes("---");return {wrapped,dashLiteral,hasHr};})()');
+  const cjkUxCheck = await run('(async()=>{var a=window.__app;await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"重点词汇");var view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"重点词汇");view.dispatchEvent(new KeyboardEvent("keydown",{key:"【",bubbles:true,cancelable:true}));var wrapped=a.readDraft().trim()==="【重点词汇】";await a.newFile();a.editor.enter(0,{atStart:true});document.execCommand("insertText",false,"——");a.editor.activeView().dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));var dashLiteral=!a.blocks.some(b=>b.type==="hr")&&a.readDraft().trim()==="——";a.action("hr");var hasHr=a.readDraft().includes("---");return {wrapped,dashLiteral,hasHr};})()');
   rec('CJK bracket selection wrap stays literal and HR inserts only via explicit action', cjkUxCheck.wrapped && cjkUxCheck.dashLiteral && cjkUxCheck.hasHr, cjkUxCheck);
 
-  const pasteSpacing = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);function firePaste(view,plain,html){var dt=new DataTransfer();if(plain!=null)dt.setData("text/plain",plain);if(html!=null)dt.setData("text/html",html);view.dispatchEvent(new ClipboardEvent("paste",{clipboardData:dt,bubbles:true,cancelable:true}));}async function runCase(init,offset,plain,html){await a.openText(init+nl,"paste.md",null);a.editor.enter(0,{caretOffset:offset});var view=a.editor.activeView();firePaste(view,plain,html);return a.serialize().trim();}var zhHtml=await runCase("这是测试",2,"汉语表达","<html>"+nl+"<body>"+nl+"<!--StartFragment--><span>汉语表达</span><!--EndFragment-->"+nl+"</body>"+nl+"</html>");var zhBold=await runCase("这是测试",2,"汉语","<html>"+nl+"<body>"+nl+"<!--StartFragment--><strong>汉语</strong><!--EndFragment-->"+nl+"</body>"+nl+"</html>");var zhPlain=await runCase("这是测试",2,"纯文本",null);var zhInEn=await runCase("helloworld",5,"中文",null);var enInEn=await runCase("hellotest",5,"world","<html>"+nl+"<body>"+nl+"<!--StartFragment--><span>world</span><!--EndFragment-->"+nl+"</body>"+nl+"</html>");var enBold=await runCase("hellotest",5,"world","<html>"+nl+"<body>"+nl+"<!--StartFragment--><strong>world</strong><!--EndFragment-->"+nl+"</body>"+nl+"</html>");return {zhHtml,zhBold,zhPlain,zhInEn,enInEn,enBold};})()');
+  const pasteSpacing = await run('(async()=>{var a=window.__app,nl=String.fromCharCode(10);function firePaste(view,plain,html){var dt=new DataTransfer();if(plain!=null)dt.setData("text/plain",plain);if(html!=null)dt.setData("text/html",html);view.dispatchEvent(new ClipboardEvent("paste",{clipboardData:dt,bubbles:true,cancelable:true}));}async function runCase(init,offset,plain,html){await a.openText(init+nl,"paste.md",null);a.editor.enter(0,{caretOffset:offset});var view=a.editor.activeView();firePaste(view,plain,html);return a.readDraft().trim();}var zhHtml=await runCase("这是测试",2,"汉语表达","<html>"+nl+"<body>"+nl+"<!--StartFragment--><span>汉语表达</span><!--EndFragment-->"+nl+"</body>"+nl+"</html>");var zhBold=await runCase("这是测试",2,"汉语","<html>"+nl+"<body>"+nl+"<!--StartFragment--><strong>汉语</strong><!--EndFragment-->"+nl+"</body>"+nl+"</html>");var zhPlain=await runCase("这是测试",2,"纯文本",null);var zhInEn=await runCase("helloworld",5,"中文",null);var enInEn=await runCase("hellotest",5,"world","<html>"+nl+"<body>"+nl+"<!--StartFragment--><span>world</span><!--EndFragment-->"+nl+"</body>"+nl+"</html>");var enBold=await runCase("hellotest",5,"world","<html>"+nl+"<body>"+nl+"<!--StartFragment--><strong>world</strong><!--EndFragment-->"+nl+"</body>"+nl+"</html>");return {zhHtml,zhBold,zhPlain,zhInEn,enInEn,enBold};})()');
   rec('paste adds no stray spaces for Chinese while preserving Western word spacing',
     pasteSpacing.zhHtml === '这是汉语表达测试' &&
     pasteSpacing.zhBold === '这是**汉语**测试' &&
@@ -2332,7 +2344,7 @@ async function runSmoke() {
     for (let i = 0; i < 80; i++) {
       if (w.isDestroyed()) return null;
       try {
-        const st = await w.webContents.executeJavaScript('window.__app ? {name:window.__app.fileName,path:window.__app.filePath,raw:window.__app.serialize()} : null', true);
+        const st = await w.webContents.executeJavaScript('window.__app ? {name:window.__app.fileName,path:window.__app.filePath,raw:window.__app.readDraft()} : null', true);
         if (st && st.name === expectedName) return st;
       } catch (_) {}
       await wait(60);
@@ -2364,7 +2376,7 @@ async function runSmoke() {
   const allThree = wm.getWindows();
   const wC = allThree.find(w => w !== wA && w !== wB);
   const stC = wC ? await waitWinFile(wC, 'gamma.md') : null;
-  const stAStill = await wA.webContents.executeJavaScript('({name:window.__app.fileName,raw:window.__app.serialize()})', true);
+  const stAStill = await wA.webContents.executeJavaScript('({name:window.__app.fileName,raw:window.__app.readDraft()})', true);
   rec('Ctrl+O multi-select from an occupied window spawns new windows without replacing the current doc',
     allThree.length === 3 &&
     stAStill.name === 'alpha.md' && stAStill.raw.indexOf('窗口一内容') >= 0 &&
@@ -2375,7 +2387,7 @@ async function runSmoke() {
   const stressRes = wm.openActionInWindow('largeDemo', { preferredWindow: wA });
   const wStress = stressRes && stressRes.window;
   const stStress = wStress ? await waitWinFile(wStress, 'stress-5MB.md') : null;
-  const stAAfterStress = await wA.webContents.executeJavaScript('({name:window.__app.fileName,raw:window.__app.serialize()})', true);
+  const stAAfterStress = await wA.webContents.executeJavaScript('({name:window.__app.fileName,raw:window.__app.readDraft()})', true);
   const demoWinRes = wm.openActionInWindow('demo', { preferredWindow: wA });
   const wDemo = demoWinRes && demoWinRes.window;
   const stDemoWin = wDemo ? await waitWinFile(wDemo, 'demo.md') : null;
@@ -2569,7 +2581,7 @@ async function runSmoke() {
         ctrlYSecond.redoDisabled, { ctrlYFirst, ctrlYSecond });
     }
     for (const _ of delimiter) await sendKey('Z', ['control']);
-    const serialized = await run('window.__app.serialize()');
+    const serialized = await run('window.__app.readDraft()');
     function expected(removed) {
       const shortened = delimiter.slice(0, delimiter.length - removed);
       return prefix + (role === 'open' ? shortened : delimiter) + label +
@@ -2728,16 +2740,22 @@ async function runSmoke() {
   await sendKey('Z', ['control']);
   const localUndo = await richHistoryState('p');
   await sendKey('Z', ['control']);
-  const splitUndo = await run('({ raw: window.__app.serialize(), dirty: window.__app.dirty, editing: window.__app.editor.editing })');
+  const splitState = () => run(`(() => {
+    const a=window.__app, e=a.editor;
+    const state={raw:a.readDraft(),dirty:a.dirty,editing:e.editing,focused:e.activeView()===document.activeElement};
+    state.closed=a.commitActiveEdit()&&!e.isEditing()&&a.doc.serialize()===state.raw;
+    return state;
+  })()`);
+  const splitUndo = await splitState();
   await run('window.__app.editor.enter(0, { atStart: true })');
   const splitCanRedo = await richHistoryState('p');
   await sendKey('Y', ['control']);
-  const splitRedo = await run('({ raw: window.__app.serialize(), dirty: window.__app.dirty, editing: window.__app.editor.editing })');
+  const splitRedo = await splitState();
   rec('rich history falls through to document undo and redo for an Enter split',
     splitRich.editing === 2 && splitRich.text === '第二段' && typedRich.text === '新增第二段' &&
     localUndo.editing === 2 && localUndo.text === '第二段' && localUndo.dirty && !localUndo.changed &&
-    splitUndo.raw === splitSource && !splitUndo.dirty && splitUndo.editing === -1 &&
-    !splitCanRedo.redoDisabled && splitRedo.raw === '第一段\n\n第二段\n' && splitRedo.dirty && splitRedo.editing === -1,
+    splitUndo.raw === splitSource && !splitUndo.dirty && splitUndo.editing === 0 && splitUndo.focused && splitUndo.closed &&
+    !splitCanRedo.redoDisabled && splitRedo.raw === '第一段\n\n第二段\n' && splitRedo.dirty && splitRedo.editing === 2 && splitRedo.focused && splitRedo.closed,
     { splitRich, typedRich, localUndo, splitUndo, splitCanRedo, splitRedo });
 
   const quoteSource = '> 第一层\n> > 内层\n> >\n> >\n> > 尾段\n';
@@ -2766,7 +2784,7 @@ async function runSmoke() {
   rec('rich history preserves nested quote depth, editable markers and empty lines',
     quoteBefore.nested > 0 && quoteBefore.empty > 0 && quoteEdited.raw !== quoteBefore.raw &&
     JSON.stringify(quoteUndo) === JSON.stringify(quoteBefore) && JSON.stringify(quoteRedo) === JSON.stringify(quoteEdited) &&
-    await run('window.__app.serialize()') === quoteSource, { quoteBefore, quoteEdited, quoteUndo, quoteRedo });
+    await run('window.__app.readDraft()') === quoteSource, { quoteBefore, quoteEdited, quoteUndo, quoteRedo });
 
   await run(`(async () => {
     const a = window.__app;
@@ -2787,7 +2805,7 @@ async function runSmoke() {
   await sendKey('Z', ['control']);
   const rawDocumentUndo = await run(`(() => {
     const a = window.__app;
-    const state = { editing: a.editor.editing, dirty: a.dirty, raw: a.serialize() };
+    const state = { editing: a.editor.editing, dirty: a.dirty, raw: a.readDraft() };
     a.setMode('live');
     return state;
   })()`);
@@ -2822,7 +2840,7 @@ async function runSmoke() {
   await run('document.execCommand("insertText", false, "新字"); window.__app.editor.markChanged();');
   await wait(20);
   const crossDirty = await sendMouseDrag(selCoords[0].x, selCoords[0].y, selCoords[1].x + 120, selCoords[1].y, false);
-  const crossDirtyRaw = await run('window.__app.serialize()');
+  const crossDirtyRaw = await run('window.__app.readDraft()');
   await run('window.__app.editor.commit(false); window.getSelection().removeAllRanges();');
   await wait(25);
   const linkPt = await run('(function(){ var a=document.querySelector("#write a.mf-link"); var r=a.getBoundingClientRect(); return {x:Math.round(r.left+10),y:Math.round(r.top+r.height/2)}; })()');
@@ -2898,9 +2916,9 @@ async function runSmoke() {
       { originalAnchor, withinBlock, forward, expanded, shrunk, reversed, forwardCopy, reverseCopy });
 
     await sendKey('Q', ['control', 'shift']);
-    const shiftQuoted = await run('window.__app.serialize()');
+    const shiftQuoted = await run('window.__app.readDraft()');
     await sendKey('Z', ['control']);
-    const shiftUndone = await run('window.__app.serialize()');
+    const shiftUndone = await run('window.__app.readDraft()');
     rec('multi-block format real reversed Shift+click and Ctrl+Shift+Q quote only touched paragraphs',
       shiftQuoted === '> Alpha start\n>\n> Bravo anchor\n\nCharlie middle\n\nDelta final\n' && shiftUndone === shiftMd,
       { shiftQuoted, shiftUndone });
@@ -2988,7 +3006,7 @@ async function runSmoke() {
     const copiedOffscreen = readClipboardText();
     await sendKey('X', ['control']);
     await wait(100);
-    const cutOffscreen = await run('window.__app.serialize()');
+    const cutOffscreen = await run('window.__app.readDraft()');
     rec('offscreen Ctrl+X deletes across recycled blocks and keeps the unselected prefix and suffix',
       cutOffscreen === 'P0001: \n' + bookMd.slice(expectedBookMd.length + 7) && readClipboardText() === expectedBookText,
       { remainingLength: cutOffscreen.length, prefix: cutOffscreen.slice(0, 80) });
@@ -2996,7 +3014,7 @@ async function runSmoke() {
     await wait(75);
     win.webContents.paste();
     await wait(160);
-    const pastedBook = await run('window.__app.serialize()');
+    const pastedBook = await run('window.__app.readDraft()');
     rec('offscreen Ctrl+C preserves the entire clipboard payload and native Paste restores Markdown in a new file',
       bookOffscreen.collapsed && bookOffscreen.bounds?.start.blockIdx === 0 &&
       copiedOffscreen === expectedBookText && pastedBook === expectedBookMd,
@@ -3059,9 +3077,9 @@ async function runSmoke() {
     win.webContents.cut();
     await wait(100);
     const sourceCut = readClipboardText();
-    const sourceAfterCut = await run('window.__app.serialize()');
+    const sourceAfterCut = await run('window.__app.readDraft()');
     await run('window.__app.editor.commit(false); window.__app.undo()');
-    const sourceAfterUndo = await run('window.__app.serialize()');
+    const sourceAfterUndo = await run('window.__app.readDraft()');
     rec('source-mode Ctrl+A cuts the full virtual document and document undo restores the exact source',
       sourceSelection.length === bookMd.length && sourceSelection.nodes < 80 &&
       sourceCut === bookMd && sourceAfterCut === '' && sourceAfterUndo === bookMd,
@@ -3093,7 +3111,7 @@ async function runSmoke() {
       win.webContents.paste();
       const issued = Date.now();
       while (!await run('window.__app.dirty') && Date.now()-issued < 1500) await wait(20);
-      return run(`({source:__app.serialize(), edits:__app.doc.undoStack.length,
+      return run(`({source:__app.readDraft(), edits:__app.doc.undoStack.length,
         types:__app.blocks.filter(b=>b.type!=='blank').map(b=>b.type),
         unreadable:__app.dom.toast.textContent.includes("未读到剪贴板")})`);
     }
@@ -3133,7 +3151,7 @@ async function runSmoke() {
   await sendKey('Backspace');
   await sendKey('Backspace');
   await sendKey('Backspace');
-  const fnAfterBs4 = await run('({live:' + liveMdExpr + ',refs:document.querySelectorAll("#write .mf-fnref").length,raw:window.__app.serialize().trim()})');
+  const fnAfterBs4 = await run('({live:' + liveMdExpr + ',refs:document.querySelectorAll("#write .mf-fnref").length,raw:window.__app.readDraft().trim()})');
 
   await run('window.__app.openText("测试正文"+String.fromCharCode(10),"fn-toolbar.md",null)');
   await wait(40);
@@ -3145,7 +3163,7 @@ async function runSmoke() {
   await shot('28-footnote-inline-edit');
   await sendKey('Enter');
   await sendChars('后续');
-  const fnToolbarAfter = await run('({delims:document.querySelectorAll("#write .mf-delimiter").length,raw:window.__app.serialize().trim()})');
+  const fnToolbarAfter = await run('({delims:document.querySelectorAll("#write .mf-delimiter").length,raw:window.__app.readDraft().trim()})');
 
   const fnParts = ['这是一段包含脚注引用的正文[^6]。'];
   for (let fi = 0; fi < 45; fi++) fnParts.push('脚注测试填充段落 ' + fi + ' 用于验证单击编辑不跳转与 Ctrl+单击精准跳转。');
@@ -3157,7 +3175,7 @@ async function runSmoke() {
   const fnPlainClick = await run('(function(){ var s=window.getSelection(),anc=s&&s.anchorNode&&(s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement),open=document.querySelector("#write .mf-delimiter-open"),close=document.querySelector("#write .mf-delimiter-close"); return {scrollTop:Math.round(window.__app.dom.scroller.scrollTop),inFn:!!(anc&&anc.closest(".mf-fnref")),open:open&&open.textContent,close:close&&close.textContent}; })()');
   await sendKey('Backspace');
   await sendChars('9');
-  const fnInlineEdited = await run('window.__app.serialize().split("\\n")[0]');
+  const fnInlineEdited = await run('window.__app.readDraft().split("\\n")[0]');
   await run('window.__app.dom.scroller.scrollTop=0; window.__app.virt.render(true,true);');
   await wait(40);
   const fn9Pt = await run('(function(){ var el=document.querySelector("#write .mf-fnref"); var r=el.getBoundingClientRect(); return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}; })()');
@@ -3180,7 +3198,7 @@ async function runSmoke() {
   await sendKey('Backspace');
   const fnCaretEditedOpen = await run(liveMdExpr);
   await run('window.__app.editor.placeCaret(window.__app.editor.activeView(), true); window.__app.editor.updateContext();');
-  const fnUnwrappedOpen = await run('({refs:document.querySelectorAll("#write .mf-fnref").length,text:document.querySelector("#write .mf-p").textContent.replace(/\\u200b/g,""),raw:window.__app.serialize().trim()})');
+  const fnUnwrappedOpen = await run('({refs:document.querySelectorAll("#write .mf-fnref").length,text:document.querySelector("#write .mf-p").textContent.replace(/\\u200b/g,""),raw:window.__app.readDraft().trim()})');
 
   await run('window.__app.openText("右界定符[^6]结束"+String.fromCharCode(10),"fn-delim-close.md",null)');
   await wait(40);
@@ -3189,13 +3207,13 @@ async function runSmoke() {
   await sendKey('Delete');
   const fnDeletedClose = await run(liveMdExpr);
   await run('window.__app.editor.commit(false)');
-  const fnUnwrappedClose = await run('({refs:document.querySelectorAll("#write .mf-fnref").length,raw:window.__app.serialize().trim()})');
+  const fnUnwrappedClose = await run('({refs:document.querySelectorAll("#write .mf-fnref").length,raw:window.__app.readDraft().trim()})');
 
   await run('window.__app.openText("正文12结束"+String.fromCharCode(10),"fn-sel.md",null)');
   await wait(30);
   await run('var v=window.__app.dom.content.querySelector(".mf-view"); window.__app.editor.selectText(v,"12"); document.querySelector("#float-bar [data-act=footnote]").click();');
   await wait(25);
-  const fnFromSel = await run('window.__app.serialize().trim()');
+  const fnFromSel = await run('window.__app.readDraft().trim()');
 
   await run('window.__app.openText("源码段落"+String.fromCharCode(10),"fn-src.md",null); window.__app.setMode("source"); window.__app.sourcePane.cm.setCursor(0,4); document.querySelector("#toolbar [data-act=footnote]").click();');
   await wait(25);
@@ -3285,14 +3303,14 @@ async function runSmoke() {
   win.webContents.selectAll();
   await wait(30);
   await sendKey('Backspace');
-  const delBlurred = await run('(function(){ var a=window.__app; var ed=a.editor.editing; a.editor.commit(false); return { ed:ed, type:a.blocks[0].type, empty:!!a.blocks[0].empty, raw:a.serialize() }; })()');
+  const delBlurred = await run('(function(){ var a=window.__app; var ed=a.editor.editing; a.editor.commit(false); return { ed:ed, type:a.blocks[0].type, empty:!!a.blocks[0].empty, raw:a.doc.serialize() }; })()');
 
   await run('window.__app.openText("第一段前半 后半\\n\\n第二段中间\\n\\n第三段前半 保留尾巴\\n","multi-del.md",null)');
   await afterPaint();
   const mCoords = await run('(function(){ var out=[]; document.querySelectorAll("#write .mf-block .mf-p").forEach(function(p){ var r=p.getBoundingClientRect(); out.push({ left:Math.round(r.left), midY:Math.round(r.top+r.height/2) }); }); return out; })()');
   await sendMouseDrag(mCoords[0].left + 64, mCoords[0].midY, mCoords[2].left + 80, mCoords[2].midY, true);
   await sendKey('Backspace');
-  const delMulti = await run('(function(){ var a=window.__app,raw=a.serialize(); a.undo(); var undone=a.serialize(); return { raw:raw, undone:undone }; })()');
+  const delMulti = await run('(function(){ var a=window.__app,raw=a.readDraft(); a.undo(); var undone=a.readDraft(); return { raw:raw, undone:undone }; })()');
 
   rec('top-line select-all (Ctrl+A, drag above/below/margin, blurred) and multi-block drag delete cleanly with Backspace',
     delCtrlA.text === '' && delCtrlA.hasEmpty && delCtrlA.editing === 0 &&
@@ -3321,7 +3339,7 @@ async function runSmoke() {
   await sendKey('Up');
   const navUp4 = await run(caretProbeExpr);
   await sendChars('顶行输入');
-  const navTyped = await run('({ raw: window.__app.serialize(), b0H: Math.round(window.__app.virt.heights.get(0)) })');
+  const navTyped = await run('({ raw: window.__app.readDraft(), b0H: Math.round(window.__app.virt.heights.get(0)) })');
 
   await run('window.__app.newFile()');
   await wait(80);
@@ -3338,7 +3356,7 @@ async function runSmoke() {
   await sendKey('Backspace');
   const bsStep4 = await run(caretProbeExpr);
   await sendChars('退格回顶行');
-  const bsTyped = await run('window.__app.serialize()');
+  const bsTyped = await run('window.__app.readDraft()');
 
   rec('empty lines created via Enter navigate all the way back to line 1 via ArrowUp and Backspace without trapping on line 2',
     navDown.editing === 6 && navUp1.editing === 4 && navUp2.editing === 2 &&
@@ -3365,7 +3383,7 @@ async function runSmoke() {
   await sendChars('abc');
   await sendEnterKey();
   await sendChars('d');
-  const qNewDoc = await run('({ raw: window.__app.serialize(), bqCount: document.querySelectorAll("#write blockquote").length, pCount: document.querySelectorAll("#write blockquote p").length })');
+  const qNewDoc = await run('({ raw: window.__app.readDraft(), bqCount: document.querySelectorAll("#write blockquote").length, pCount: document.querySelectorAll("#write blockquote p").length })');
 
   await run('window.__app.openText("> abc\\n","q-multi.md",null)');
   await wait(50);
@@ -3374,14 +3392,14 @@ async function runSmoke() {
   await sendChars('d');
   await sendEnterKey();
   await sendChars('e');
-  const qThreeP = await run('window.__app.serialize()');
+  const qThreeP = await run('window.__app.readDraft()');
 
   await run('window.__app.openText("> > abc\\n","q-nested.md",null)');
   await wait(50);
   await run('window.__app.editor.enter(0,{atStart:false})');
   await sendEnterKey();
   await sendChars('d');
-  const qNested = await run('window.__app.serialize()');
+  const qNested = await run('window.__app.readDraft()');
 
   await run('window.__app.openText("> > abc\\n","q-stepout.md",null)');
   await wait(50);
@@ -3389,7 +3407,7 @@ async function runSmoke() {
   await sendEnterKey();
   await sendKey('Backspace');
   await sendChars('outer');
-  const qStepOut = await run('window.__app.serialize()');
+  const qStepOut = await run('window.__app.readDraft()');
 
   await run('window.__app.openText("> abc\\n","q-exit.md",null)');
   await wait(50);
@@ -3397,7 +3415,7 @@ async function runSmoke() {
   await sendEnterKey();
   await sendKey('Backspace');
   await sendChars('outside');
-  const qExit = await run('window.__app.serialize()');
+  const qExit = await run('window.__app.readDraft()');
 
   await run('window.__app.openText("> abc\\n>\\n> d\\n","q-merge.md",null)');
   await wait(50);
@@ -3405,7 +3423,7 @@ async function runSmoke() {
   await sendKey('Backspace');
   const qLift = await run('window.__app.editor.snapshotEdit()?.text');
   await sendKey('Backspace');
-  const qMerge = await run('window.__app.serialize()');
+  const qMerge = await run('window.__app.readDraft()');
 
   rec('Enter continues a quote, Backspace steps out one level before merging',
     qNewDoc.raw === '> abc\n>\n> d' && qNewDoc.bqCount === 1 && qNewDoc.pCount === 2 &&
@@ -3509,7 +3527,7 @@ async function runSmoke() {
   await run(placeOnRawStars + '(true)');
   await sendKey('Backspace');
   await sendKey('Backspace');
-  const ub1Done = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.serialize() })');
+  const ub1Done = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.readDraft() })');
 
   // 2) Backspace right at start of <strong> (**|XXX**) immediately un-bolds, then delete trailing **
   await run('window.__app.openText("前缀 **XXX** 后缀\\n", "unbold-2.md", null)');
@@ -3521,7 +3539,7 @@ async function runSmoke() {
   await run(placeOnRawStars + '(true)');
   await sendKey('Backspace');
   await sendKey('Backspace');
-  const ub2Done = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.serialize() })');
+  const ub2Done = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.readDraft() })');
 
   // 3) Delete right at end of <strong> (**XXX|**) immediately un-bolds, then Delete opening **
   await run('window.__app.openText("前缀 **XXX** 后缀\\n", "unbold-3.md", null)');
@@ -3533,7 +3551,7 @@ async function runSmoke() {
   await run(placeOnRawStars + '(false)');
   await sendKey('Delete');
   await sendKey('Delete');
-  const ub3Done = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.serialize() })');
+  const ub3Done = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.readDraft() })');
 
   // 4) Standalone **独立加粗** paragraph + Backspace & Level-2 re-close on muted delimiter
   await run('window.__app.openText("**独立加粗**\\n", "unbold-4.md", null)');
@@ -3546,7 +3564,7 @@ async function runSmoke() {
   await run(placeOnRawStars + '(true)');
   await sendKey('Backspace');
   await sendKey('Backspace');
-  const ub4Standalone = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.serialize() })');
+  const ub4Standalone = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong,b").length, raw:window.__app.readDraft() })');
 
   await run('window.__app.openText("**实时**\\n", "unbold-5.md", null)');
   await wait(40);
@@ -3555,14 +3573,14 @@ async function runSmoke() {
   await sendKey('Backspace');
   const ub5AfterBs = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong").length, text:window.__app.editor.activeView().textContent.replace(/\\u200b/g,"") })');
   await sendChars('*');
-  const ub5Reclosed = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong").length, raw:window.__app.serialize().trim() })');
+  const ub5Reclosed = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong").length, raw:window.__app.readDraft().trim() })');
 
   // 5) Typing prose right at boundary of close delimiter spills outside without breaking bold; nested **a *b* c** preserves <em>
   await run('window.__app.openText("前面 **加粗** 后面\\n", "unbold-spill.md", null)');
   await wait(40);
   await run('(function(){ var a=window.__app; a.editor.enter(0,{atStart:true}); var v=a.editor.activeView(), st=v.querySelector("strong"); var r=document.createRange(); r.setStart(st.firstChild,1); r.collapse(true); var s=getSelection(); s.removeAllRanges(); s.addRange(r); a.editor.updateContext(); var cl=v.querySelector(".mf-delimiter-close"); a.editor.placeCaretInSpan(cl, cl.textContent.length); })()');
   await sendChars('继续');
-  const ub6Spill = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong").length, raw:window.__app.serialize() })');
+  const ub6Spill = await run('({ strongs:window.__app.editor.activeView().querySelectorAll("strong").length, raw:window.__app.readDraft() })');
 
   await run('window.__app.openText("**a *b* c**\\n", "unbold-nested.md", null)');
   await wait(40);
@@ -3597,11 +3615,13 @@ async function runSmoke() {
     var v = a.editor.activeView();
     var hasBqP = !!(v && v.querySelector('blockquote > p'));
     var hasMarker = !!(v && v.querySelector('blockquote > p > .mf-quote-marker'));
-    var afterSave = a.serialize();
+    if (!a.commitActiveEdit()) throw Error('Quote rejected');
+    var afterSave = a.doc.serialize();
     // Toggle quote back off
     a.editor.enter(pi, { atStart: false });
     a.action('quote');
-    var afterUnquote = a.serialize();
+    if (!a.commitActiveEdit()) throw Error('Unquote rejected');
+    var afterUnquote = a.doc.serialize();
     return { hasBqP: hasBqP, hasMarker: hasMarker, afterSave: afterSave, afterUnquote: afterUnquote };
   })()`);
   rec('quoting a paragraph with leading bold text wraps in <p>, adds quote marker, and saves as one single quoted paragraph',
@@ -3644,7 +3664,7 @@ async function runSmoke() {
     await wait(60);
     win.webContents.paste();
     await wait(100);
-    const pastedDoc = await run('window.__app.serialize()');
+    const pastedDoc = await run('window.__app.readDraft()');
 
     // Cut with visible bold delimiters and paste elsewhere
     await run('window.__app.openText(' + JSON.stringify(boldDoc) + ', "cut-bold-delim.md", null)');
@@ -3663,7 +3683,7 @@ async function runSmoke() {
     clipboard.clear();
     win.webContents.cut();
     await wait(80);
-    const afterCutDoc = await run('window.__app.serialize()');
+    const afterCutDoc = await run('window.__app.readDraft()');
     await run(`(function(){
       var a = window.__app;
       var li = a.blocks.findIndex(function(b){ return b.type === 'paragraph' && MF.blockText(a.li, b).indexOf('结尾') >= 0; });
@@ -3673,7 +3693,7 @@ async function runSmoke() {
     await wait(60);
     win.webContents.paste();
     await wait(100);
-    const afterCutPasteDoc = await run('window.__app.serialize()');
+    const afterCutPasteDoc = await run('window.__app.readDraft()');
 
     // Defense in depth: cleanPastedHtml directly drops .mf-delimiter & .mf-quote-marker & nested <b><strong>
     const cleanedDirect = await run(`(function(){
@@ -3741,7 +3761,7 @@ async function runSmoke() {
       const md = '> 测试\n' + gap + '\n> 测试';
       await a.openText(md, 'quotes.md', null);
       const bars = [...a.dom.content.querySelectorAll('blockquote')];
-      return { bars: bars.length, roundTrip: md === a.serialize(),
+      return { bars: bars.length, roundTrip: md === a.readDraft(),
         gap: bars.length === 2 && bars[1].getBoundingClientRect().top > bars[0].getBoundingClientRect().bottom };
     };
     return [await check(''), await check('>')];
@@ -3766,10 +3786,10 @@ async function runSmoke() {
       const ps = [...view.querySelectorAll('blockquote p')];
       const ok = ps[n].contains(getSelection().anchorNode) && ps.every(p =>
         p.querySelectorAll(':scope > .mf-quote-marker').length === 1 && p.getBoundingClientRect().height > 10);
-      const undo = a.undo() && a.serialize();
-      const redo = a.redo() && a.serialize();
+      const undo = a.undo() && a.readDraft();
+      const redo = a.redo() && a.readDraft();
       e.commit(false);
-      return { ok, undo, redo, raw: a.serialize() };
+      return { ok, undo, redo, raw: a.doc.serialize() };
     }).toString() + ')(' + at + ')');
     rec('quote Delete preserves caret, markers, undo and Markdown', state.ok &&
       state.undo === source && state.redo === expected && state.raw === expected, state);
@@ -3793,7 +3813,7 @@ async function runSmoke() {
   await wait(50);
   const qBlankAfterBlur = await run(`(function(){
     var a = window.__app;
-    var raw = a.serialize();
+    var raw = a.readDraft();
     var ps = document.querySelectorAll('#write blockquote > p');
     var heights = Array.prototype.map.call(ps, function(p){ return Math.round(p.getBoundingClientRect().height); });
     return { raw: raw, count: ps.length, heights: heights };
@@ -3804,15 +3824,15 @@ async function runSmoke() {
   await run('(function(){ var a = window.__app; a.editor.enter(0, { atStart: true }); var p1 = document.querySelectorAll("#write blockquote p")[0]; a.editor.placeCaretInQuoteParagraph(p1, false); })()');
   await sendEnterKey();
   await sendEnterKey();
-  const qBlankCreated = await run('({ raw: window.__app.serialize(), count: document.querySelectorAll("#write blockquote > p").length })');
+  const qBlankCreated = await run('({ raw: window.__app.readDraft(), count: document.querySelectorAll("#write blockquote > p").length })');
   // Delete one blank line via Delete on the second empty paragraph
   await run('(function(){ var a = window.__app; a.editor.enter(0, { atStart: true }); var ps = document.querySelectorAll("#write blockquote p"); a.editor.placeCaretInQuoteParagraph(ps[2], true); })()');
   await sendKey('Delete');
-  const qBlankAfterDelete = await run('({ raw: window.__app.serialize(), count: document.querySelectorAll("#write blockquote > p").length })');
+  const qBlankAfterDelete = await run('({ raw: window.__app.readDraft(), count: document.querySelectorAll("#write blockquote > p").length })');
   // Type into remaining blank line
   await run('(function(){ var a = window.__app; a.editor.enter(0, { atStart: true }); var ps = document.querySelectorAll("#write blockquote p"); a.editor.placeCaretInQuoteParagraph(ps[1], true); })()');
   await sendChars('mid');
-  const qBlankTyped = await run('window.__app.serialize()');
+  const qBlankTyped = await run('window.__app.readDraft()');
   rec('blockquote preserves blank lines visually and in Markdown across open, Enter, blur/save, Delete and typing',
     qBlankOpen.count === 4 && qBlankOpen.heights.every(h => h > 10) &&
     qBlankAfterBlur.raw === qBlankDoc && qBlankAfterBlur.count === 4 && qBlankAfterBlur.heights.every(h => h > 10) &&
@@ -3913,7 +3933,8 @@ async function runSmoke() {
   await run('window.__app.editor.enter(0, { atStart: false })');
   await sendEnterKey();
   await sendEnterKey();
-  const hSavedMd = await run('window.__app.serialize()');
+  const hSavedMd = await run('window.__app.commitActiveEdit() ? window.__app.doc.serialize() : null');
+  if (hSavedMd === null) throw Error('Heading commit rejected');
   // Reopen the saved Markdown and verify both blank lines survive visually, editably, and in source mode
   await run('window.__app.openText(' + JSON.stringify(hSavedMd) + ', "heading-blanks-reopen.md", null)');
   await wait(60);
@@ -3937,7 +3958,7 @@ async function runSmoke() {
       emptyHeights: emptyHeights,
       gap: gap,
       srcVisibleLines: srcVisibleLines,
-      roundTrip: a.serialize() === ${JSON.stringify(hSavedMd)}
+      roundTrip: a.readDraft() === ${JSON.stringify(hSavedMd)}
     };
   })()`);
   // Backspace deletes one blank line, Ctrl+Z restores it, Delete removes a blank line before heading
@@ -3967,14 +3988,14 @@ async function runSmoke() {
     const a = window.__app, editor = a.editor;
     editor.selectDocument();
     const payload = editor.extractDocSelectionPayload();
-    const exact = payload.markdown === a.serialize();
+    const exact = payload.markdown === a.readDraft();
     const beforeNodes = a.virt.nodes.size;
     await a.openText('', 'large-clipboard-target.md', null);
     a.editor.enter(0, { atStart: true });
     a.editor.pasteMarkdownBlocks(payload.markdown);
     return { exact, textLength: payload.text.length, mdLength: payload.markdown.length,
       htmlLength: payload.html.length, beforeNodes, pastedNodes: a.virt.nodes.size,
-      pastedExact: a.serialize() === payload.markdown };
+      pastedExact: a.readDraft() === payload.markdown };
   })()`);
   rec('5MB selection omits HTML but retains complete Markdown and can be inserted as virtual blocks',
     largeClipboard.exact && largeClipboard.textLength > 3 * 1048576 &&
@@ -4134,7 +4155,7 @@ async function runSmoke() {
       await finishRead();
       images[2].resolve({ src: 'doc.assets/current.png' });
       results.currentPaste = await current && images[2].args.join('|') === 'C:/new/doc.md|AAAA|png' &&
-        a.serialize().includes('![图片](doc.assets/current.png)');
+        a.readDraft().includes('![图片](doc.assets/current.png)');
       await install('selection');
       a.dom.content.focus();
       editor.selectDocument();
@@ -4148,7 +4169,7 @@ async function runSmoke() {
       const accepted = pasteSelection();
       await finishRead();
       images[4].resolve({ src: '.assets/selection.png' });
-      results.imageUndo = await accepted && a.serialize().trim() === '![图片](.assets/selection.png)' &&
+      results.imageUndo = await accepted && a.readDraft().trim() === '![图片](.assets/selection.png)' &&
         a.undo() && a.doc.serialize() === before && !a.dirty;
       return results;
     } finally {

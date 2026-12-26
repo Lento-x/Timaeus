@@ -54,7 +54,7 @@ module.exports = async function({run,rec,win,wait,sendKey,sendChars,shot}) {
     await sendChars('中');
     const state=()=>call(()=>{
       const a=__app,s=getSelection(),r=s.rangeCount&&s.getRangeAt(0);
-      return {raw:a.doc.serializeDraft(a.editor.snapshotEdit()),selected:s.toString(),
+      return {raw:a.readDraft(),selected:s.toString(),
         reverse:!s.isCollapsed&&r&&r.startContainer===s.focusNode&&r.startOffset===s.focusOffset};
     });
     const changed=await state();

@@ -17,7 +17,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait,
     const scale=web.getZoomFactor();
     await sendMouseClick(Math.round(x*scale),Math.round(y*scale));
   };
-  const snapshot=()=>call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+  const snapshot=()=>call(()=>__app.readDraft());
   async function checkContextIndent() {
     // Capture the instant the menu opens, before a deferred selection
     // update could mask the previous paragraph's disabled descriptions.

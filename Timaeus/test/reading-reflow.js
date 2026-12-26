@@ -165,7 +165,7 @@ module.exports = async function ({run,rec,wait,win}) {
   await win.webContents.insertText('中');
   const caretTyped = await call((page,mark) => {
     const a = __app;
-    const ok = a.serialize() === page.replace(mark,mark+'中');
+    const ok = a.readDraft() === page.replace(mark,mark+'中');
     a.undo();
     return ok && a.doc.serialize() === page;
   },page,mark);
@@ -239,7 +239,7 @@ module.exports = async function ({run,rec,wait,win}) {
   await win.webContents.insertText('中');
   const replay = await call((body,mark,initial) => {
     const a = __app;
-    const typed = a.serialize() === body.replace(mark.slice(0,4),'中');
+    const typed = a.readDraft() === body.replace(mark.slice(0,4),'中');
     a.undo();
     const restored = a.doc.serialize() === body && getSelection().toString() === mark.slice(0,4);
     a.setTheme('light');

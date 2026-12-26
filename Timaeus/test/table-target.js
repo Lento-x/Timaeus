@@ -19,7 +19,7 @@ module.exports=async function({run,rec,sendChars,sendKey,sendMouseClick,win,shot
   const state=()=>call(()=>{
     const a=__app,e=a.editor,v=e.activeView(),s=getSelection();
     const p=s.focusNode,cell=(p?.parentElement?.closest('td,th')||p?.closest?.('td,th'));
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),active:!!v&&document.activeElement===v,
+    return {raw:a.readDraft(),active:!!v&&document.activeElement===v,
       pos:cell?[cell.parentElement.rowIndex,cell.cellIndex]:null,
       reversed:!!(s.rangeCount&&!s.isCollapsed&&s.anchorNode===s.getRangeAt(0).endContainer),
       hist:[a.doc.undoStack.length,e._draftHistory?.pos]};

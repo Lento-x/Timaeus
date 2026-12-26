@@ -20,7 +20,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,win,wai
   const state = () => call(() => {
     const a=window.__app,e=a.editor,s=getSelection(),r=s.rangeCount && s.getRangeAt(0);
     const n=s.focusNode;
-    return {md:a.doc.serializeDraft(e.snapshotEdit()),editing:e.editing,focus:document.activeElement===e.activeView(),
+    return {md:a.readDraft(),editing:e.editing,focus:document.activeElement===e.activeView(),
       reverse:!!r && !s.isCollapsed &&
       s.focusNode===r.startContainer && s.focusOffset===r.startOffset,selection:r && !s.isCollapsed ?
       MF.editContent.fragmentVisibleText(r.cloneContents()) : '',at:n?.nodeType===3 ? n.data : n?.nodeName,i:s.focusOffset};
@@ -276,7 +276,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,win,wai
   const opened = await call(async file => {
     const a = window.__app;
     await a.openDoc(await PF.read(file));
-    return {md:a.serialize(),items:a.dom.content.querySelectorAll('blockquote li').length,dirty:a.dirty};
+    return {md:a.readDraft(),items:a.dom.content.querySelectorAll('blockquote li').length,dirty:a.dirty};
   },file);
   rec('range Enter, IME, source undo/redo, live continuation and BOM save/reopen',
     written.md === expected && source.anchor.line === 3 && source.anchor.ch === 6 &&
@@ -306,7 +306,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,win,wai
     const local = await inspect();
     await undo(); await undo();
     const undoAt = await inspect();
-    const original = await call(() => window.__app.serialize());
+    const original = await call(() => window.__app.readDraft());
     await redo(); await redo();
     const save = await run('window.__app.save()');
     rec('range in mid-book restores reverse selection, visible caret and untouched bytes',

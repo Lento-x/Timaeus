@@ -40,7 +40,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,dir,photo,win,eo
     const snapshot = await call(()=>{
       const a=window.__app,e=a.editor,t=document.activeElement,sel=getSelection(),cm=a.sourcePane?.active&&a.sourcePane.cm;
       const range=e.getDocSelectionBounds();
-      return {md:cm?a.sourcePane.snapshot():a.doc.serializeDraft(e.snapshotEdit()),focus:t.className||t.tagName,
+      return {md:a.readDraft(),focus:t.className||t.tagName,
         idx:e.editing,selection:cm?cm.getSelection():sel.toString(),reverse:!!range?.reversed,
         field:t.value!=null?[t.selectionStart,t.selectionEnd,t.selectionDirection]:null,
         point:[sel.focusNode?.nodeName,sel.focusOffset],dirty:a.dirty,toast:a.dom.toast.textContent};
@@ -168,7 +168,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,dir,photo,win,eo
     const a=window.__app;
     const data=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
     await a.editor.pasteImageFile(new File([data],'水位.png',{type:'image/png'}));
-    return a.doc.serializeDraft(a.editor.snapshotEdit()).match(/!\[[^\]]*\]\(([^)]+)\)/)?.[1];
+    return a.readDraft().match(/!\[[^\]]*\]\(([^)]+)\)/)?.[1];
   },fs.readFileSync(image).toString('base64'));
   await state('粘贴屏幕片段');
   const asset = placed && path.resolve(work,decodeURIComponent(placed));

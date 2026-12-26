@@ -59,7 +59,7 @@ async function checkInk({run,rec,wait,moveAside,sendKey,sendChars,sendMouseClick
       return diffs;
     } finally {page.remove();}
   });
-  const current = () => call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+  const current = () => call(()=>__app.readDraft());
   await load();
   const papers=await call(()=>[...document.querySelectorAll('#theme-grid button')].map(b=>b.dataset.themeValue));
   const sample=['.mf-h6','a.mf-link','.mf-fnref a','.mf-fn-label','.mf-fn-back','.mf-comment','del','mark',

@@ -17,9 +17,11 @@ module.exports = async function ({run,sendKey,rec}) {
       e.markChanged();
       const parent = view.querySelector('li:has(> ul)');
       const editable = !parent || !!parent.querySelector(':scope > p');
-      const draft = e.snapshotEdit()?.text, saved = a.serialize();
+      const draft = e.snapshotEdit()?.text;
+      if (!a.commitActiveEdit()) throw Error('Object edit rejected');
+      const saved = a.doc.serialize();
       await a.openText(saved,'objects.md',null);
-      return {empty,editable,rendered,draft,saved,reopen:a.serialize()};
+      return {empty,editable,rendered,draft,saved,reopen:a.readDraft()};
     },raw);
     rec('object survives a rich rewrite '+JSON.stringify(raw),
       !state.empty && state.editable && [state.rendered,state.draft,state.saved,state.reopen].every(s => s === raw),state);
@@ -71,10 +73,12 @@ module.exports = async function ({run,sendKey,rec}) {
     const state = await call(async () => {
       const a = window.__app, e = a.editor;
       const draft = e.snapshotEdit()?.text, focus = e.activeView()?.contains(getSelection().anchorNode);
-      a.undo(); const undo = e.snapshotEdit()?.text ?? a.serialize();
-      a.redo(); const redo = a.serialize();
+      a.undo(); const undo = a.readDraft();
+      a.redo();
+      if (!a.commitActiveEdit()) throw Error('Object redo rejected');
+      const redo = a.doc.serialize();
       await a.openText(redo,'range.md',null);
-      return {draft,focus,undo,redo,reopen:a.serialize()};
+      return {draft,focus,undo,redo,reopen:a.readDraft()};
     });
     rec('Backspace removes only selected text in '+JSON.stringify(raw),
       selected.text === '甲' && !selected.full && state.focus && state.draft === expected &&

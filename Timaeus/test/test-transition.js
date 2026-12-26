@@ -138,7 +138,8 @@ test('a draft typed during a read is left in the editor', async t => {
   assert.equal(app.editor.draft, 'Uncommitted input\n');
   assert.equal(app.doc.serialize(), original.text);
   assert.equal(app.dirty, true);
-  assert.equal(app.serialize(), 'Uncommitted input\n');
+  assert.equal(app.commitActiveEdit(), true);
+  assert.equal(app.doc.serialize(), 'Uncommitted input\n');
 });
 
 test('a composition during a direct chunked open remains active', async t => {

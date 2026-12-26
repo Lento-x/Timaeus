@@ -97,7 +97,7 @@ async function verifyPage(page, shot, document) {
 async function runChecks(send, shot, document) {
   await send('Runtime.enable');
   await send('Page.enable');
-  const metricsExpression = 'JSON.stringify({app:!!window.__app,blocks:window.__app?window.__app.blocks.length:0,nodes:window.__app?window.__app.virt.nodes.size:0,name:window.__app?window.__app.fileName:"",roundTrip:window.__app?(window.__app.serialize()===window.__app.originalText):false})';
+  const metricsExpression = 'JSON.stringify({app:!!window.__app,blocks:window.__app?window.__app.blocks.length:0,nodes:window.__app?window.__app.virt.nodes.size:0,name:window.__app?window.__app.fileName:"",roundTrip:window.__app?(window.__app.doc.serialize()===window.__app.originalText):false})';
   let metrics;
   for (let attempt = 0; attempt < 30; attempt++) {
     const evaluation = await send('Runtime.evaluate', { expression: metricsExpression, returnByValue: true });
@@ -124,13 +124,13 @@ async function runChecks(send, shot, document) {
       const at = cm.indexFromPos({line:mid,ch:0}), before = cm.getValue();
       if (before !== a.originalText.replace(/\r\n?/g,'\n')) throw Error('Source is incomplete before editing');
       cm.replaceSelection('检查\n\n');
-      const raw = a.serialize().replace(/\r\n/g,'\n');
+      const raw = a.readDraft().replace(/\r\n/g,'\n');
       const changed = raw === before.slice(0,at) + '检查\n\n' + before.slice(at);
       const nodes = cm.getWrapperElement().querySelectorAll('.CodeMirror-line').length;
       a.undo();
       const restored = cm.getValue() === before;
       await a.setMode('live');
-      return {openMs,lines,nodes,changed,restored,roundTrip:a.mode === 'live' && a.serialize() === a.originalText};
+      return {openMs,lines,nodes,changed,restored,roundTrip:a.mode === 'live' && a.doc.serialize() === a.originalText};
     }).toString() + ')()', awaitPromise:true, returnByValue:true
   });
   if (sourceCheck.exceptionDetails) throw Error(sourceCheck.exceptionDetails.exception?.description || 'Source check failed');
@@ -163,7 +163,7 @@ async function runChecks(send, shot, document) {
       a.action('quote');
       const joined = a.dom.content.querySelectorAll('blockquote').length;
       a.action('bold');
-      const raw = a.serialize();
+      const raw = a.readDraft();
       await a.openText('> 甲\n>\n> 乙', 'connected.md', null);
       return { joined, raw, connected: a.dom.content.querySelectorAll('blockquote').length };
     }).toString() + ')()', awaitPromise: true, returnByValue: true
@@ -178,32 +178,32 @@ async function runChecks(send, shot, document) {
       await a.openText(raw, 'packaged-formats.md', null);
       e.selectDocument();
       a.action('strike');
-      const mixed = a.serialize();
+      const mixed = a.readDraft();
       a.undo();
       e.selectDocument();
       a.action('list');
       a.action('bold');
-      const list = a.serialize();
+      const list = a.readDraft();
       await a.openText(raw, 'packaged-code.md', null);
       e.selectDocument();
       a.action('codeblock');
       const code = a.dom.content.querySelector('pre code')?.textContent;
       a.undo();
-      return { mixed, list, code, undo:a.serialize() === raw };
+      return { mixed, list, code, undo:a.readDraft() === raw };
     }).toString() + ')()', awaitPromise: true, returnByValue: true
   });
   const m = multi.result.value;
   console.log('PACKAGED_FORMATS ' + JSON.stringify(m));
   if (!m || m.mixed !== '~~甲和乙~~\n\n~~丙~~' || m.list !== '- **~~甲~~和乙**\n\n- **丙**' ||
       m.code !== '~~甲~~和乙\n\n丙' || !m.undo) return 11;
-  const rich = await send('Runtime.evaluate', { expression: '(async()=>{const a=window.__app;await a.openText("打包 选区"+String.fromCharCode(10),"packaged-edit.md",null);const view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");a.action("bold");const editing=view.contentEditable==="true";const raw=a.serialize();return {editing:editing,raw:raw,ok:raw.indexOf("**选区**")>=0};})()', awaitPromise: true, returnByValue: true });
+  const rich = await send('Runtime.evaluate', { expression: '(async()=>{const a=window.__app;await a.openText("打包 选区"+String.fromCharCode(10),"packaged-edit.md",null);const view=a.dom.content.querySelector(".mf-view");a.editor.selectText(view,"选区");a.action("bold");const editing=view.contentEditable==="true";const raw=a.readDraft();return {editing:editing,raw:raw,ok:raw.indexOf("**选区**")>=0};})()', awaitPromise: true, returnByValue: true });
   console.log('PACKAGED_EDIT ' + JSON.stringify(rich.result.value));
   if (!rich.result.value || !rich.result.value.editing || !rich.result.value.ok) return 6;
   const delimiters = await send('Runtime.evaluate', { expression: '(async()=>{const a=window.__app;await a.openText("普通 **粗体**"+String.fromCharCode(10),"packaged-delimiters.md",null);a.editor.enter(0);const strong=a.dom.content.querySelector("strong"),r=document.createRange();r.setStart(strong.firstChild,1);r.collapse(true);const s=getSelection();s.removeAllRanges();s.addRange(r);a.editor.updateContext();const markers=Array.from(a.dom.content.querySelectorAll(".mf-delimiter"));return {count:markers.length,editable:markers.every(m=>m.contentEditable==="true"&&m.getBoundingClientRect().width>0),before:getComputedStyle(strong,"::before").content,after:getComputedStyle(strong,"::after").content};})()', awaitPromise: true, returnByValue: true });
   console.log('PACKAGED_DELIMITERS ' + JSON.stringify(delimiters.result.value));
   const d = delimiters.result.value;
   if (!d || d.count !== 2 || !d.editable || d.before !== 'none' || d.after !== 'none') return 7;
-  const emptyTask = await send('Runtime.evaluate', { expression: '(async()=>{const a=window.__app;await a.openText("- [ ] "+String.fromCharCode(10),"packaged-empty-task.md",null);a.dom.content.querySelector(".mf-task").click();await new Promise(r=>setTimeout(r,0));const box=a.dom.content.querySelector(".mf-task");return {raw:a.serialize(),hasTask:!!box,checked:!!(box&&box.checked)};})()', awaitPromise: true, returnByValue: true });
+  const emptyTask = await send('Runtime.evaluate', { expression: '(async()=>{const a=window.__app;await a.openText("- [ ] "+String.fromCharCode(10),"packaged-empty-task.md",null);a.dom.content.querySelector(".mf-task").click();await new Promise(r=>setTimeout(r,0));const box=a.dom.content.querySelector(".mf-task");return {raw:a.readDraft(),hasTask:!!box,checked:!!(box&&box.checked)};})()', awaitPromise: true, returnByValue: true });
   console.log('PACKAGED_EMPTY_TASK ' + JSON.stringify(emptyTask.result.value));
   const task = emptyTask.result.value;
   if (!task || task.raw !== '- [x] \n' || !task.hasTask || !task.checked) return 8;
@@ -248,9 +248,9 @@ async function runChecks(send, shot, document) {
     const guided = a.dom.toast.textContent.includes('表格内请使用行内代码') &&
       !a.dom.content.querySelector('td pre');
     a.action('mark');
-    const after = a.serialize(), marks = a.dom.content.querySelectorAll('td mark').length;
+    const after = a.readDraft(), marks = a.dom.content.querySelectorAll('td mark').length;
     a.undo();
-    return {muted,guided,marks,changed:after===raw.replace('甲 | 乙','==甲== | ==乙=='),restored:a.serialize()===raw};
+    return {muted,guided,marks,changed:after===raw.replace('甲 | 乙','==甲== | ==乙=='),restored:a.readDraft()===raw};
   }).toString() + ')()');
   flow.rec('table code block muted and click shows guidance',cells.muted && cells.guided,cells);
   flow.rec('cross-cell highlight and undo',cells.marks===2 && cells.changed && cells.restored,cells);
@@ -277,7 +277,7 @@ async function runChecks(send, shot, document) {
     cm.setSelection({line:0,ch:3},{line:4,ch:0});
     cm.replaceSelection('\n\n');
     await a.setMode('live');
-    return {folded,liveCaret,sourceCaret,styled,raw:a.serialize()};
+    return {folded,liveCaret,sourceCaret,styled,raw:a.readDraft()};
   }).toString() + ')()');
   flow.rec('continuous source editor and outline', pane.folded === 1 && pane.liveCaret && pane.sourceCaret && pane.styled && pane.raw === '# 甲\n\n正文',pane);
   await require('./writing-flow')(flow);
@@ -351,7 +351,7 @@ async function verifyOfflineReading(send,flow) {
       diagram:diagram.includes('<svg'),preview,
       full:visible('#note-reader .note-page') && !page.isContentEditable &&
         page.querySelector('strong')?.textContent==='铅笔线' && page.innerText.includes('第二段记潮水。'),
-      intact:!a.dirty && a.serialize()===raw
+      intact:!a.dirty && a.readDraft()===raw
     };
   }).toString() + ')()');
   flow.rec('offline formula font, diagram and read-only multi-paragraph note',Object.values(sample).every(Boolean),sample);

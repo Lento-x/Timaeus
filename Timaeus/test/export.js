@@ -93,8 +93,8 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
     await sendChars('中');
     const frozen = await call(async src => {
       const a = window.__app;
-      return await window.finishExport() && a.serialize() === src.replace('甲乙','甲中乙') &&
-        a.dirty && !!a.undo() && a.serialize() === src && !a.dirty;
+      return await window.finishExport() && a.readDraft() === src.replace('甲乙','甲中乙') &&
+        a.dirty && !!a.undo() && a.readDraft() === src && !a.dirty;
     },raw);
     rec('typing during diagram export keeps the new draft and undo independent',frozen);
     const last=await call(async()=>{

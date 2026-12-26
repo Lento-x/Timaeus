@@ -7,7 +7,7 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
   const state = () => call(() => {
     const a = window.__app, e = a.editor, s = getSelection(), node = s.focusNode;
     const focus = node?.nodeType === 1 ? node : node?.parentElement;
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),selected:s.toString(),
+    return {raw:a.readDraft(),selected:s.toString(),
       reverse:s.anchorNode === s.focusNode && s.anchorOffset > s.focusOffset,
       owner:focus?.closest('li')?.parentElement?.tagName,active:document.activeElement === e.activeView(),
       toast:a.dom.toast.textContent};
@@ -56,9 +56,9 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
       await redo();
       const final = await state();
       const reopened = await call(async () => {
-        const a = window.__app, raw = a.serialize();
+        const a = window.__app, raw = a.readDraft();
         await a.openText(raw,'石阶.md',null);
-        return {raw:a.serialize(),item:!!a.dom.content.querySelector('li'),
+        return {raw:a.readDraft(),item:!!a.dom.content.querySelector('li'),
           table:!!a.dom.content.querySelector('table'),note:!!a.dom.content.querySelector('.mf-footnote-def')};
       });
       rec(label+' '+kind+' wraps only the touched paragraph, keeps selection and replays 中',

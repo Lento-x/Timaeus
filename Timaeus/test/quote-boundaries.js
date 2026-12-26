@@ -23,13 +23,16 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
 
   const draft = () => call(() => {
     const a = window.__app, e = a.editor, view = e.activeView();
-    const edit = e.isEditing() && e.snapshotEdit();
-    const raw = a.blocks.map((b, i) => edit && i === edit.idx ? edit.text : e.doc.getBlockText(i)).join('');
+    const raw = a.readDraft();
     const clean = !view || [...view.querySelectorAll('.mf-quote-marker')].every(marker =>
       !marker.firstElementChild && /^[>\s\u200b]*$/.test(marker.textContent));
     return { raw, clean, dirty: a.dirty };
   });
-  const save = () => run('window.__app.serialize()');
+  const accept = () => call(() => {
+    const a = window.__app;
+    if (!a.commitActiveEdit()) throw Error('Quote edit rejected');
+    return a.doc.serialize();
+  });
 
   // A line which belongs to a container need not repeat its prefix.
   // Inspect the draft too, as it can be saved before the author leaves it.
@@ -41,7 +44,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     await sendKey('Z',['control']);
     const undo = await draft();
     await sendKey('Z',['control','shift']);
-    const redo = await draft(), saved = await save();
+    const redo = await draft(), saved = await accept();
     rec('Preserve continuation after '+at+' in '+JSON.stringify(source),
       typed.raw===expected && undo.raw===source && redo.raw===expected && saved===expected,
       {typed:typed.raw,undo:undo.raw,redo:redo.raw,saved,expected});
@@ -121,7 +124,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
       rec('Enter '+i+' adds two source lines at depth '+marker.length/2,
         state.raw === source + separator.repeat(i),state);
     }
-    const raw = await save();
+    const raw = await accept();
     const count = await call(async md => {
       const a = window.__app;
       await a.openText(md,'reopen.md',null);
@@ -129,7 +132,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
       return a.editor.activeView().querySelectorAll('blockquote p').length;
     },raw);
     await run('document.execCommand("insertText",false,"乙")');
-    const typed = await save();
+    const typed = await accept();
     rec('Empty paragraphs survive reopening and typing at depth '+marker.length/2,
       count === 4 && typed === raw+'乙',{raw,count,typed});
   }
@@ -150,7 +153,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
   await sendKey('Backspace');
   const atMarker = await draft();
   await run('document.execCommand("insertText",false,"丁")');
-  const continued = await save();
+  const continued = await accept();
   rec('Marker end is the paragraph start and typing continues outside the quote',
     atMarker.raw === '> 甲\n\n乙丙' && continued === '> 甲\n\n丁乙丙',{atMarker,continued});
 
@@ -158,7 +161,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
   await sendKey('Enter');
   await sendKey('Z',['control']);
   await run('document.execCommand("insertText",false,"中")');
-  const restored = await save();
+  const restored = await accept();
   rec('Undo restores the original mid-paragraph caret',restored === '> 甲中乙',restored);
 
   for (const sibling of ['~~~~js\n> > x\n> > ~~~~','|A|B|\n> > |---|---|\n> > |x|y|hidden|']) {
@@ -166,7 +169,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     await openAt(raw,'甲乙');
     await run('document.execCommand("insertText",false,"中")');
     await sendKey('Enter');
-    const result = await save();
+    const result = await accept();
     rec('Draft and Enter retain the original nested object '+sibling.split('\n')[0],
       result === raw.replace('甲乙','甲中\n>\n> 乙'),result);
   }
@@ -219,7 +222,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     await sendKey('Z', ['control']);
     const undo = await draft();
     await sendKey('Z', ['control', 'shift']);
-    const redo = await save();
+    const redo = await accept();
     rec('Home+Backspace unquotes only the first paragraph before ' + sibling.split('\n')[0],
       after.clean && after.raw === expected && undo.raw === source && redo === expected, { after, undo, redo });
   }
@@ -231,7 +234,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
       await sendKey(key === 'Delete' ? 'End' : 'Home');
       await sendKey(key);
       const state = await draft();
-      const raw = await save();
+      const raw = await accept();
       const expected = key === 'Backspace' && !sibling.startsWith('~~~')
         ? source.replace(sibling,sibling.replace(/^(?:- \[x\] |- |> )/,sibling.includes('[x]') ? '- ' : ''))
         : key === 'Delete' && sibling === '> 乙丙' ? '> 甲乙丙' : source;
@@ -341,7 +344,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     for (const key of keys) await sendKey(key,key === 'Z' ? ['control'] : []);
     const before = await draft();
     await typeHere();
-    const raw = await save();
+    const raw = await accept();
     rec('Empty continuation '+keys.join(' ')+' '+JSON.stringify(source),
       before.raw === expected.replace('\n\n|\n\n','\n\n\n').replace('|','') &&
       raw === expected.replace('|','中'), {before,raw,expected});
@@ -371,7 +374,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
         Math.abs(rect.top-glyph.top) < 1 && Math.abs(rect.left-glyph.left) < 1)};
   });
   await typeHere();
-  const inserted = await save();
+  const inserted = await accept();
   rec('Delete places the caret visibly on line two before the repeated word',
     position.atStart && position.delta >= position.line && position.delta < 2*position.line &&
     inserted === '> 测试\n> 中测试',{position,inserted});
@@ -381,7 +384,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     await sendKey('Home');
     await sendKey('Backspace');
     await typeHere();
-    const raw = await save();
+    const raw = await accept();
     rec('Backspace from prose into an empty quote line '+JSON.stringify(source),
       raw === '> 甲\n'+sep+'> 中乙',raw);
   }
@@ -406,7 +409,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     const undo = await draft();
     await sendKey('Z',['control','shift']);
     await typeHere();
-    const typed = await save();
+    const typed = await accept();
     rec('Delete on an empty quote line keeps the insertion point '+JSON.stringify(source),
       joined.raw === expected.replace('|','') && undo.raw === source &&
       typed === expected.replace('|','中'), {joined,undo,typed,expected});
@@ -418,7 +421,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     const typed = await draft();
     await sendKey('Enter');
     await typeHere();
-    const more = await save();
+    const more = await accept();
     rec('Typing and splitting retains the original quote spacing '+JSON.stringify(source),
       typed.raw === '> 甲\n'+sep+'> 中\n\n> 乙' &&
       more === '> 甲\n'+sep+'> 中\n>\n> 中\n\n> 乙',{typed,more});
@@ -440,7 +443,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
       const original = await draft();
       await sendKey('Z',['control','shift']);
       await sendKey('Z',['control','shift']);
-      const again = await save();
+      const again = await accept();
       rec('lift, ' + key + ', undo twice, redo twice ' + JSON.stringify(nl), lifted.raw === outside &&
         atEmpty && removed.raw === separate && back.raw === outside && original.raw === source &&
         again === separate, {lifted,atEmpty,removed,back,original,again});
@@ -448,7 +451,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     await openEmpty(source,1);
     await sendKey('Backspace');
     await run('document.execCommand("insertText",false,"评论")');
-    const comment = await save();
+    const comment = await accept();
     rec('type in lifted empty paragraph ' + JSON.stringify(nl),
       comment === ['> 前','> 甲','','评论','','> 乙','> 后'].join(nl),comment);
   }
@@ -475,7 +478,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     await sendKey('Z',['control']);
     const back = await draft();
     await sendKey('Z',['control','shift']);
-    const redo = await save();
+    const redo = await accept();
     rec('empty quote ' + key + ' #' + n + ' ' + JSON.stringify(md),
       after.raw === expected && after.clean && back.raw === md && redo === expected,{after,back,redo});
   }
@@ -495,7 +498,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     image.setAttribute('data-mf-ref', '原图');
     marker.append(strong, image);
     marker.dispatchEvent(new InputEvent('input', { bubbles: true }));
-    return a.serialize();
+    return a.readDraft();
   });
   rec('quote marker preserves absorbed text, formatting and images without changing depth',
     recovered === '> 甲乙1>2**丙**![图][原图]', recovered);
@@ -506,6 +509,6 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     getSelection().collapse(marker.firstChild, 0);
   });
   await sendKey('Delete');
-  const unquoted = await save();
+  const unquoted = await accept();
   rec('Delete inside the marker still edits the quote prefix', unquoted === '正文', unquoted);
 };

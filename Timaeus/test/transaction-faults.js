@@ -8,7 +8,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait}){
   const changed=raw.replace('慢慢**靠岸[^潮]，桥上的人停住了','**');
   const state=()=>call(()=>{
     const a=__app,e=a.editor,s=getSelection(),f=window.fault;
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),model:a.doc.serialize(),undo:a.doc.undoStack.length,
+    return {raw:a.readDraft(),model:a.doc.serialize(),undo:a.doc.undoStack.length,
       active:!!e.activeView()&&e.activeView()===document.activeElement,
       selected:s.toString(),reversed:!s.isCollapsed&&s.anchorNode===s.getRangeAt(0).endContainer&&
         s.anchorOffset===s.getRangeAt(0).endOffset,

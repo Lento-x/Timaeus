@@ -20,7 +20,7 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
   const read = () => call(()=>{
     const a=window.__app,e=a.editor,s=getSelection();
     const f=s.focusNode?.nodeType===1?s.focusNode:s.focusNode?.parentElement;
-    return {md:a.doc.serializeDraft(e.snapshotEdit()),selection:s.toString().replace(/\u200b/g,''),
+    return {md:a.readDraft(),selection:s.toString().replace(/\u200b/g,''),
       backward:!s.isCollapsed && s.focusNode===s.getRangeAt(0).startContainer && s.focusOffset===s.getRangeAt(0).startOffset,dirty:a.dirty,
       focus:f?.closest('td')?'td':document.activeElement.className,toast:a.dom.toast.textContent};
   });

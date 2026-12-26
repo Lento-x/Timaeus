@@ -37,7 +37,7 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
     const links=[...root.querySelectorAll('a[href]')].map(link=>link.getAttribute('href'));
     const sel=getSelection();
     return {widths:images.map(img=>img.naturalWidth),links,base:a.baseUrl,dirty:a.dirty,
-      active:e.editing,offset:sel.anchorOffset,raw:a.doc.serializeDraft(e.snapshotEdit())};
+      active:e.editing,offset:sel.anchorOffset,raw:a.readDraft()};
   });
   const check = (s,width) => s.widths.length >= 3 && s.widths.every(w=>w===width) &&
     s.links.length >= 3 && s.links.every(link=>link.startsWith(s.base)) &&
@@ -104,7 +104,7 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
       const file=new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'岸.png',{type:'image/png'});
       const a=__app;
       if(!await a.editor.pasteImageFile(file))throw Error('image not inserted');
-      return a.doc.serializeDraft(a.editor.snapshotEdit());
+      return a.readDraft();
     },icon.resize({width:36}).toPNG().toString('base64'));
     const image=inserted.match(/\.assets\/timaeus-[\da-f]+\.png/)?.[0];
     if(!image)throw Error('no pasted image in draft');

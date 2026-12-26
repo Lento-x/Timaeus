@@ -29,7 +29,7 @@ async function openFixture(file) {
   const a = window.__app;
   const disk = await window.PF.read(file);
   if (disk?.error || !await a.openDoc(disk)) throw new Error(disk?.error || 'Could not open fixture');
-  if (a.serialize() !== disk.text) throw new Error('Fixture did not round-trip after opening');
+  if (a.readDraft() !== disk.text) throw new Error('Fixture did not round-trip after opening');
 }
 
 async function preparePageChange(programmatic) {
@@ -116,7 +116,7 @@ async function checkRenderer({ file, tail, sentinel, editSuffix, zoomFactor }) {
 
     const scroller = a.dom.scroller;
     const lastIdx = a.blocks.length - 1;
-    const original = a.serialize();
+    const original = a.readDraft();
     const lastRaw = window.MF.blockText(a.li, a.blocks[lastIdx]);
     Object.assign(report, {
       bytes: original.length, blockCount: a.blocks.length, lastIdx,
@@ -202,7 +202,7 @@ async function checkRenderer({ file, tail, sentinel, editSuffix, zoomFactor }) {
     a.editor.placeCaret(view, false);
     const inserted = document.execCommand('insertText', false, editSuffix);
     const committed = inserted && a.commitActiveEdit();
-    const actual = a.serialize();
+    const actual = a.doc.serialize();
     const edited = committed && actual === expected;
     report.checks.push({ name: 'edit-serialize', pass: edited, ...editTarget,
       ...(edited ? {} : { inserted, committed, actualTail: actual?.slice(-editedRaw.length - 4) }) });
@@ -301,7 +301,7 @@ function run(createWindow) {
         Math.abs(restored.logicalScrollTop - Math.min(savedScroll, restored.maxLogicalScrollTop)) <= 2,
         savedScroll, ...restored });
       const pass = await web.executeJavaScript(
-        '(() => { const a = window.__app; a.undo(); return a.serialize() === (' +
+        '(() => { const a = window.__app; a.undo(); return a.readDraft() === (' +
         fixturePrefix + ')(' + JSON.stringify(unit) + ') + ' + JSON.stringify(tail) + '; })()'
       );
       checks.push({ name: 'undo', pass });

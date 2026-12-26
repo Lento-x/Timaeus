@@ -44,7 +44,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     await key('Escape');
     const selected=await call(()=>{const s=getSelection();return [s.toString(),s.anchorOffset>s.focusOffset]});
     await sendChars('中');
-    const current=()=>call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    const current=()=>call(()=>__app.readDraft());
     const typed=await current();await key('Z','control');
     rec('Escape after a help search restores reverse selection before 中 and undo',
       selected[0]==='轻舟'&&selected[1]&&typed===raw.replace('轻舟','中')&&await current()===raw,{selected,typed});

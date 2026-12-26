@@ -1988,7 +1988,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   {
     const assert = require('node:assert/strict');
     const a = engine('- first\n- second\n\n[ref]: https://example.org\n');
-    const list = a.blocks[0], text = a.serialize(), id = list.id;
+    const list = a.blocks[0], text = a.doc.serialize(), id = list.id;
     const descriptor = Object.getOwnPropertyDescriptor(a.blocks, '0');
     for (const mutate of [
       () => a.blocks.push(list), () => a.blocks.splice(0, 1),
@@ -1998,7 +1998,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       () => Object.setPrototypeOf(list, {}), () => Object.freeze(a.blocks)
     ]) assert.throws(mutate, /read-only/);
     ok('document views reject array, nested list, reference and descriptor mutations',
-      a.serialize() === text && a.doc.getBlock(0).id === id && a.doc.refs.ref.url === 'https://example.org' &&
+      a.doc.serialize() === text && a.doc.getBlock(0).id === id && a.doc.refs.ref.url === 'https://example.org' &&
       a.blocks[0] === list && !Object.isFrozen(a.doc.blocks) && !Object.isFrozen(a.doc.getBlock(0)));
     ok('indexes expose queries without their writable arrays and mutators',
       !a.li.starts && !a.idIndex.set && !a._sourceLines.h && !a._sourceLines.set &&
@@ -2007,7 +2007,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     a.applyEdit(0, 'changed\n');
     ok('history exposes only its current depth, including after undo',
       history.length === 1 && !history[0] && !history.pop && a.undo() &&
-      a.undoStack.length === 0 && a.redoStack.length === 1 && a.serialize() === text);
+      a.undoStack.length === 0 && a.redoStack.length === 1 && a.doc.serialize() === text);
     const old = a.blocks;
     a.doc.load('replacement');
     ok('model replacement invalidates the current view without retargeting old blocks',
@@ -2037,7 +2037,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       old !== a.blocks && old[2] === list && list.items[0] === item);
     assert.throws(() => { queries.getBlock(0).raw = 'poison'; }, /read-only/);
     assert.throws(() => { item.start = -1; }, /read-only/);
-    assert.equal(a.serialize(), '下一本书');
+    assert.equal(a.doc.serialize(), '下一本书');
   }
 
   async function checkSaveRequests() {
@@ -2294,13 +2294,13 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     const app = engine('text');
     const original = state(app);
     const idx = app.appendEmptyParagraphAfter(0, true);
-    const appended = state(app), saved = app.serialize();
+    const appended = state(app), saved = app.doc.serialize();
     eq('line total excludes a dormant ephemeral separator', app._sourceLines.total + 1, saved.split('\n').length);
     app.doc.blocks[idx].empty = app.doc.blocks[idx].ephemeral = false; // inject a legacy placeholder mutation at the model boundary
     app.applyEdit(idx, 'written');
     const written = state(app);
     ok('undo typing restores the exact ephemeral placeholder and serialized separator',
-      app.undo() && state(app) === appended && app.serialize() === saved);
+      app.undo() && state(app) === appended && app.doc.serialize() === saved);
     ok('undo and redo structural placeholder operations preserve IDs and flags',
       app.undo() && state(app) === original && app.redo() && state(app) === appended && app.redo() && state(app) === written);
     for (const [label, change] of [['split', a => a.splitBlockIntoTwo(0, '', '')],
@@ -2330,7 +2330,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     const bytes = a.doc.serialize(0,idx) + raw + a.doc.serialize(idx+1);
     a.applyEdit(idx, raw);
     eq(label + ' matches full lex', partition(a), partition(engine(bytes)));
-    eq(label + ' preserves exact bytes', a.serialize(), bytes);
+    eq(label + ' preserves exact bytes', a.doc.serialize(), bytes);
     const after = state(a);
     ok(label + ' replays exact ranges', a.undo() && state(a) === before &&
       a.redo() && state(a) === after && indexesMatch(a));
@@ -2341,7 +2341,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     const finder = new MF.FindReplace(makeFindHost(a, 'find', F));
     eq('replace all still visits later matches when an opener consumes their blocks', finder.replaceAll(), 3);
     const after = state(a), revision = a._revision;
-    eq('structural batch matches full lex', partition(a), partition(engine(a.serialize())));
+    eq('structural batch matches full lex', partition(a), partition(engine(a.doc.serialize())));
     const op = a.doc.undoStack[0], sub = op.batch[0], anchor = sub.id;
     sub.id = -1;
     ok('bad final undo anchor leaves the entire batch and revision intact',
@@ -2360,7 +2360,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       'continuation\n\n'.repeat(12) + '$$\nend');
     const finder = new MF.FindReplace(makeFindHost(a, '<x>', 'plain'));
     eq('batch changes both HTML blocks before reparsing', finder.replaceAll(), 2);
-    eq('batch exposes math opener inside old HTML and finds its distant close', partition(a), partition(engine(a.serialize())));
+    eq('batch exposes math opener inside old HTML and finds its distant close', partition(a), partition(engine(a.doc.serialize())));
     ok('batch restores original HTML and replays normalized math', a.undo() && a.redo() && indexesMatch(a));
   }
   {
@@ -2372,9 +2372,9 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     finder.toggleWord();
     finder.toggleRegex();
     eq('narrow find host replaces every match across blocks', finder.replaceAll(), 3);
-    eq('narrow find host commits the expected text', a.serialize(), original.replaceAll('needle', 'changed'));
+    eq('narrow find host commits the expected text', a.doc.serialize(), original.replaceAll('needle', 'changed'));
     ok('replace all undoes in exactly one document transaction',
-      a.undoStack.length === 1 && a.undo() && a.serialize() === original && !a.undoStack.length);
+      a.undoStack.length === 1 && a.undo() && a.doc.serialize() === original && !a.undoStack.length);
     const fields = ['matches', 'matchPos', 'findCase', 'findWord', 'findRegex', '_findDone', '_findToken'];
     ok('find state stays on the finder and leaves the App and host untouched',
       finder.caseSensitive && finder.wholeWord && finder.useRegex && finder.done &&
@@ -2483,13 +2483,13 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       insAfter && insAfter.focusIndex === 2 && adj1.blocks[3].type === 'blank');
     adj1.applyEdit(2, '新段落\n');
     eq('typing in paragraph inserted after tight comment never merges into following text',
-      adj1.serialize(), '<!-- 注释 -->\n\n新段落\n\n下面的文本\n');
+      adj1.doc.serialize(), '<!-- 注释 -->\n\n新段落\n\n下面的文本\n');
 
     const adjSplit = engine('<!-- 注释 -->\n下面的文本\n');
     adjSplit.doc.splitBlockIntoTwo(0, '<!-- 注释 -->', '');
     adjSplit.applyEdit(2, '切分新段\n');
     eq('splitBlockIntoTwo on tight comment preserves separator from following text',
-      adjSplit.serialize(), '<!-- 注释 -->\n\n切分新段\n\n下面的文本\n');
+      adjSplit.doc.serialize(), '<!-- 注释 -->\n\n切分新段\n\n下面的文本\n');
 
     const adj2 = engine('上面的文本\n<!-- 注释 -->\n');
     const insBefore = adj2.doc.insertEmptyParagraphBefore(1);
@@ -2497,7 +2497,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       insBefore && insBefore.focusIndex === 2 && adj2.blocks[1].type === 'blank');
     adj2.applyEdit(2, '新段落\n');
     eq('typing in paragraph inserted before tight comment never merges into preceding text',
-      adj2.serialize(), '上面的文本\n\n新段落\n\n<!-- 注释 -->\n');
+      adj2.doc.serialize(), '上面的文本\n\n新段落\n\n<!-- 注释 -->\n');
 
     /* Raw-box single-block containment helpers (frontmatter / refdef / non-comment HTML) */
     require('../js/editor.js');

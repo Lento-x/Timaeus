@@ -21,7 +21,7 @@ module.exports=async function({run,rec,sendKey,sendChars}){
   },word,after);
   const state=()=>call(()=>{
     const a=__app,e=a.editor;
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),dirty:a.dirty,body:e.activeView()?.querySelector('code.mf-code')?.textContent};
+    return {raw:a.readDraft(),dirty:a.dirty,body:e.activeView()?.querySelector('code.mf-code')?.textContent};
   });
   const undo=()=>sendKey('Z',['control']);
   const bytes=raw=>Buffer.from('\ufeff'+raw);

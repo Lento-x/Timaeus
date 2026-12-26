@@ -33,7 +33,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag}) {
   },where,source,reverse);
   const state=()=>call(()=>{
     const a=window.__app,e=a.editor,b=e.getDocSelectionBounds(),s=getSelection();
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),bounds:b&&[b.start.charOffset,b.end.blockIdx,b.end.charOffset,b.reversed,b.start.bias,b.start.boundary],
+    return {raw:a.readDraft(),bounds:b&&[b.start.charOffset,b.end.blockIdx,b.end.charOffset,b.reversed,b.start.bias,b.start.boundary],
       tasks:[...a.dom.content.querySelectorAll('input.mf-task')].map(t=>t.checked),tables:a.dom.content.querySelectorAll('table.mf-table').length,
       undo:a.doc.undoStack.length,focus:document.activeElement===e.activeView(),
       at:s.focusNode?.nodeName,i:s.focusOffset,toast:a.dom.toast.textContent};

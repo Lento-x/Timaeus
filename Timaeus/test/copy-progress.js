@@ -128,7 +128,7 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
     only&&plain()===expected&&plainOnly?.types.join()==='text/plain',plainOnly);
   await load();
   await sendKey('X',['control']);
-  const cut=await call(()=>({raw:__app.serialize().slice(0,30),undos:__app.doc.undoStack.length}));
+  const cut=await call(()=>({raw:__app.readDraft().slice(0,30),undos:__app.doc.undoStack.length}));
   await sendKey('Z',['control']);
   const undo=await snapshot();
   rec('large cut writes the selection before deleting and one undo restores the reverse range',
@@ -145,7 +145,7 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
       cd.setData('application/x-timaeus-'+kind,'');
       const ev=new ClipboardEvent('paste',{cancelable:true,clipboardData:cd});
       e.onPaste(ev);
-      return {same:a.serialize()===raw,cancelled:ev.defaultPrevented,reversed:e.getDocSelectionBounds()?.reversed,
+      return {same:a.readDraft()===raw,cancelled:ev.defaultPrevented,reversed:e.getDocSelectionBounds()?.reversed,
         clean:!a.dirty&&!a.doc.undoStack.length,toast:a.dom.toast.textContent};
     },kind);
     rec('a temporarily unreadable '+kind+' clipboard entry cannot silently downgrade the paste',

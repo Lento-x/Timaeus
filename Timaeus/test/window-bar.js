@@ -82,7 +82,7 @@ module.exports = async function ({win,run,rec,wait,sendKey,sendChars,sendMouseCl
     const a=__app,s=getSelection(),el=document.activeElement;
     return {menu:a.openMenu,group:document.getElementById('window-menu').ariaLabel,focus:el===a.editor.activeView(),
       active:el.closest('#window-menu button')?.querySelector('span')?.textContent,reverse:s.anchorOffset>s.focusOffset,
-      text:s.toString(),raw:a.doc.serializeDraft(a.editor.snapshotEdit()),dirty:document.getElementById('window-name').classList.contains('dirty')};
+      text:s.toString(),raw:a.readDraft(),dirty:document.getElementById('window-name').classList.contains('dirty')};
   });
   const original=s=>s.focus&&s.reverse&&s.text==='轻舟'&&s.raw===text&&!s.menu;
   await key('F10');

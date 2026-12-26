@@ -12,7 +12,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait}) {
       return {source:true,raw:a.sourcePane.snapshot(),selection:cm.getSelection(),
         reverse:CodeMirror.cmpPos(cm.getCursor('anchor'),cm.getCursor())>0,y:cm.cursorCoords().top};
     }
-    return {source:false,raw:a.doc.serializeDraft(e.snapshotEdit()),selection:t.value?.slice(t.selectionStart,t.selectionEnd),
+    return {source:false,raw:a.readDraft(),selection:t.value?.slice(t.selectionStart,t.selectionEnd),
       reverse:t.selectionDirection==='backward',field:t.className,idx:e.editing};
   });
 

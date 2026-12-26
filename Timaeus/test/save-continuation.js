@@ -11,7 +11,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,dir}) {
     const s = getSelection(), field = target.matches('textarea,.mf-lang-input');
     return {
       active:target.className, editing:e.editing, dirty:a.dirty, mode:a.mode,
-      raw:pane ? pane.snapshot() : a.doc.serializeDraft(e.snapshotEdit()),
+      raw:a.readDraft(),
       selected:field ? target.value.slice(target.selectionStart,target.selectionEnd) : s.toString(),
       reversed:field ? target.selectionDirection === 'backward' : s.rangeCount > 0 &&
         !s.isCollapsed && s.getRangeAt(0).startContainer === s.focusNode && s.getRangeAt(0).startOffset === s.focusOffset,

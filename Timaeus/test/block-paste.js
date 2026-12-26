@@ -5,7 +5,7 @@ module.exports = async function ({run,rec,sendKey,sendChars}) {
   const undo=()=>sendKey('Z',['control']),redo=()=>sendKey('Y',['control']);
   const state=()=>call(()=>{
     const a=__app,e=a.editor,s=getSelection(),range=s.rangeCount&&s.getRangeAt(0);
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),undo:a.doc.undoStack.length,
+    return {raw:a.readDraft(),undo:a.doc.undoStack.length,
       reverse:e.getDocSelectionBounds()?.reversed??(!!range&&!s.isCollapsed&&s.focusNode===range.startContainer),
       clean:!a.dirty,focus:document.activeElement===e.activeView(),text:s.toString().slice(0,18),
       toast:a.dom.toast.classList.contains('show')?a.dom.toast.textContent:''};
@@ -47,7 +47,7 @@ module.exports = async function ({run,rec,sendKey,sendChars}) {
       const data=new DataTransfer();
       document.activeElement.dispatchEvent(new ClipboardEvent('cut',{clipboardData:data,bubbles:true,cancelable:true}));
       const source=data.getData(MF.clipboardTypes.TIMAEUS_MARKDOWN);
-      const rest=a.serialize();
+      const rest=a.readDraft();
       const idx=a.blocks.findIndex(b=>MF.blockText(a.li,b).startsWith('下卷起首。'));
       e.enter(idx,{atStart:true});
       return {far,source,rest};

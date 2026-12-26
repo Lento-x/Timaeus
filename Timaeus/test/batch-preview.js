@@ -16,7 +16,7 @@ module.exports=async function({run,rec,wait,sendKey,sendChars,shot}){
   };
   const state=()=>call(()=>{
     const a=__app,f=a.finder,d=a.dom;
-    const val=a.sourcePane?.active?a.sourcePane.snapshot():a.doc.serializeDraft(a.editor.snapshotEdit());
+    const val=a.readDraft();
     const inside=selector=>Array.from(document.querySelectorAll('#modal-detail '+selector),n=>n.textContent);
     return {review:!!a._modalResolve,title:document.getElementById('modal-title').textContent,
       reason:document.getElementById('modal-message').textContent,labels:inside('.source-sample strong'),old:inside('mark'),

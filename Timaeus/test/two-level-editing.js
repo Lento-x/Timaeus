@@ -14,7 +14,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app, v = a.editor.activeView();
     const formattedCount = v.querySelectorAll('em,strong,del,mark,code,a,.katex,.mf-math-inline,.mf-fnref').length;
     const escapes = v.querySelectorAll('.mf-escape').length;
-    const raw = a.serialize().trim();
+    const raw = a.readDraft().trim();
     await a.openText(raw + '\n', 'reopen-literal.md', null);
     const reopenFormatted = a.dom.content.querySelectorAll('em,strong,del,mark,code,a,.katex,.mf-math-inline,.mf-fnref').length;
     const reopenText = a.dom.content.querySelector('.mf-p')?.textContent.replace(/\u200b/g, '');
@@ -52,7 +52,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const st = await call(async () => {
       const a = window.__app;
       a.editor.commit(false);
-      const raw = a.serialize();
+      const raw = a.doc.serialize();
       const types = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
       await a.openText(raw, 'line-start-reopen.md', null);
       const reopenTypes = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
@@ -73,7 +73,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
   await sendChars('`');
   const backtickSel = await call(() => ({
     codes: window.__app.editor.activeView().querySelectorAll('code').length,
-    raw: window.__app.serialize().trim()
+    raw: window.__app.readDraft().trim()
   }));
   rec('typing backtick over a selection stays literal instead of covertly applying inline code',
     backtickSel.codes === 0 && backtickSel.raw === '选中\\`', backtickSel);
@@ -115,7 +115,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
   await sendKey('Backspace');
   const afterUnescape2 = await call(() => {
     const a = window.__app, v = a.editor.activeView();
-    return { emText: v.querySelector('em')?.textContent, raw: a.serialize().trim() };
+    return { emText: v.querySelector('em')?.textContent, raw: a.readDraft().trim() };
   });
   // Undo restores escaped state; Level-1 Backspace AFTER dark '*' deletes '*' and its '\' cleanly in one press
   await call(async () => {
@@ -131,7 +131,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
   await sendKey('Backspace');
   const afterLevel1Del = await call(() => ({
     escapes: window.__app.editor.activeView().querySelectorAll('.mf-escape').length,
-    raw: window.__app.serialize().trim()
+    raw: window.__app.readDraft().trim()
   }));
   // Unescaping line-start '\# 标题' turns paragraph into <h1>!
   await call(async () => {
@@ -147,7 +147,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
   await sendKey('Backspace');
   const afterUnescapeHeading = await call(() => ({
     h1: window.__app.editor.activeView().querySelector('h1')?.textContent.replace(/\u200b/g, '').replace(/^# /, ''),
-    raw: window.__app.serialize().trim()
+    raw: window.__app.readDraft().trim()
   }));
   rec('escape delimiter \\ reveals on touch, unescapes via Level-2 delete, and deletes char cleanly via Level-1 Backspace',
     escReveal.text === '\\' && escReveal.editable === 'true' && escReveal.visible && escReveal.ems === 0 &&
@@ -210,7 +210,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
   await sendChars(' ');
   const headRestoredSpace = await call(() => ({
     tag: window.__app.editor.activeView().firstElementChild?.tagName,
-    raw: window.__app.serialize().trim()
+    raw: window.__app.readDraft().trim()
   }));
   rec('heading ### delimiter edits level live (H3->H4->H2), converts to <p> without space, restores on space, and supports undo',
     headInitial.text === '### ' && headInitial.editable === 'true' && headInitial.visible &&
@@ -271,7 +271,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const updatedHref = links[0].getAttribute('href');
     const collapsedDelims = touch(links[1]);
     const shortcutDelims = touch(links[2]);
-    const raw = a.serialize();
+    const raw = a.readDraft();
     return { fullDelims, updatedHref, collapsedDelims, shortcutDelims, raw };
   });
   rec('reference links reveal editable [, ][ref], ][] and ] delimiters and resolve edited ref labels live',
@@ -306,7 +306,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const openSp = v.querySelector('.mf-delimiter-open');
     openSp.textContent = '[';
     openSp.dispatchEvent(new InputEvent('input', { bubbles: true }));
-    const becameLink = !!v.querySelector('a.mf-link') && a.serialize().split('\n')[0] === '[新图](https://example.com/new.png)';
+    const becameLink = !!v.querySelector('a.mf-link') && a.readDraft().split('\n')[0] === '[新图](https://example.com/new.png)';
 
     // Test 3: long data:image base64 URI is abbreviated in UI and preserved losslessly when alt is edited
     a.editor.enter(2);
@@ -319,7 +319,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const dataAltSp = v.querySelector('.mf-delimiter-alt');
     dataAltSp.textContent = '内嵌改名';
     dataAltSp.dispatchEvent(new InputEvent('input', { bubbles: true }));
-    const preservedDataLine = a.serialize().split('\n')[2];
+    const preservedDataLine = a.readDraft().split('\n')[2];
 
     // Test 4: reference image reveals ![alt][pic]
     a.editor.enter(4);
@@ -359,7 +359,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const rt = document.createRange(); rt.setStart(tail, tail.nodeValue.length); rt.collapse(true);
     getSelection().removeAllRanges(); getSelection().addRange(rt);
     document.execCommand('insertText', false, '续');
-    return { uBold, uEm, dCode, raw: a.serialize().trim() };
+    return { uBold, uEm, dCode, raw: a.readDraft().trim() };
   });
   rec('touching and editing around __bold__, _em_, and multi-backtick code preserves original delimiters',
     delimPreserve.uBold === '__|__' && delimPreserve.uEm === '_|_' && delimPreserve.dCode === '``|``' &&
@@ -379,9 +379,9 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     let t1 = null, n; while ((n = w1.nextNode())) if (n.nodeValue.replace(/\u200b/g, '')) t1 = n;
     getSelection().setBaseAndExtent(t0, 1, t1, t1.nodeValue.length - 1);
     a.action('bold');
-    const bolded = a.serialize();
+    const bolded = a.readDraft();
     a.undo();
-    const undone = a.serialize();
+    const undone = a.readDraft();
     return { bolded, undone, raw };
   });
   rec('multi-cell table formatting preserves escaped * and | across cells and undoes cleanly',
@@ -440,7 +440,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     return {
       tag: v.firstElementChild?.tagName,
       leakedDelims: v.querySelectorAll('.mf-delimiter').length,
-      raw: a.serialize().trim()
+      raw: a.readDraft().trim()
     };
   });
   rec('Backspace at start of heading converts to paragraph without leaking .mf-delimiter-heading',
@@ -506,7 +506,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
   if (altClickPt) {
     await sendMouseClick(altClickPt.x, altClickPt.y);
     await sendChars('改');
-    mouseImgAlt = await call(() => window.__app.serialize().split('\n')[4]);
+    mouseImgAlt = await call(() => window.__app.readDraft().split('\n')[4]);
   }
   rec('real mouse clicks land directly inside muted ### , \\, and image alt delimiters for live editing',
     mouseHeadingRes.tag === 'H4' && mouseHeadingRes.raw === '#### 鼠标标题' &&
@@ -537,7 +537,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     // Edit prose after unclosed '<' -> unescaped '<' must stay verbatim without secretly gaining '\'
     a.editor.enter(0, { atStart: false });
     document.execCommand('insertText', false, ' 续');
-    const afterEdit0 = a.serialize().split('\n')[0];
+    const afterEdit0 = a.readDraft().split('\n')[0];
     // Move away to block 6 -> block 4's unclosed '*' MUST stay persistently muted!
     a.editor.enter(6, { atStart: false });
     const b4StillMuted = !!a.virt.nodes.get(4).querySelector('.mf-raw-delim');
@@ -546,7 +546,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     document.execCommand('insertText', false, '*');
     const b4AfterDarkStar = {
       ems: a.editor.activeView().querySelectorAll('em').length,
-      raw: a.serialize().split('\n')[4]
+      raw: a.readDraft().split('\n')[4]
     };
     return { initial, afterEdit0, b4StillMuted, b4AfterDarkStar };
   });
@@ -613,7 +613,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     // Edit block 6 paragraph and confirm inline comments & unknown/empty tags survive losslessly!
     a.editor.enter(6, { atStart: false });
     document.execCommand('insertText', false, '尾');
-    const editedP6 = a.serialize().split('\n')[6];
+    const editedP6 = a.readDraft().split('\n')[6];
     // Clean selection copy over block 6 must NOT leak inline comments into copied plain text!
     a.editor.enter(6, { atStart: true });
     const rCopy = document.createRange(); rCopy.selectNodeContents(a.editor.activeView().querySelector('p'));
@@ -661,7 +661,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app;
     a.editor.commit(false);
     return {
-      md: a.serialize(),
+      md: a.doc.serialize(),
       commentVisible: !!a.virt.nodes.get(0)?.querySelector('.mf-comment-body'),
       italicCount: a.dom.content.querySelectorAll('em').length,
       tailIntact: a.blocks.some(b => b.type === 'paragraph' && window.MF.blockText(a.li, b).trim() === '下面的文本')
@@ -704,7 +704,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const commentTxt = v.querySelector('.mf-comment')?.textContent;
     const ems = v.querySelectorAll('em').length;
     a.editor.commit(false);
-    return { commentTxt, ems, md: a.serialize() };
+    return { commentTxt, ems, md: a.doc.serialize() };
   });
 
   // Type `*raw*` INSIDE blue comment body (no backslash added!) and press Enter x2 inside standalone comment body
@@ -724,7 +724,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app;
     a.editor.commit(false);
     return {
-      md: a.serialize(),
+      md: a.doc.serialize(),
       blocks: a.blocks.filter(b => b.type !== 'blank').map(b => b.type + (b.isComment ? '(c)' : '')),
       stillComment: !!a.virt.nodes.get(0)?.querySelector('.mf-comment-body')
     };
@@ -746,7 +746,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app;
     a.editor.commit(false);
     return {
-      md: a.serialize(),
+      md: a.doc.serialize(),
       blockCount: a.blocks.filter(b => b.type !== 'blank').length,
       hasComment: !!a.virt.nodes.get(0)?.querySelector('.mf-comment-body')
     };
@@ -777,7 +777,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     a.editor.commit(false);
     return {
       promoted,
-      md: a.serialize(),
+      md: a.doc.serialize(),
       blocks: a.blocks.filter(b => b.type !== 'blank').map(b => b.type + (b.isComment ? '(c)' : ''))
     };
   });
@@ -794,7 +794,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const v = a.editor.activeView();
     const hasComment = !!v.querySelector('.mf-comment');
     a.editor.commit(false);
-    return { hasComment, md: a.serialize().trim() };
+    return { hasComment, md: a.doc.serialize().trim() };
   });
 
   rec('in-place comments handle mixed prose, 4-way edge spill, body newlines, break/reclose lifecycle, and Level-1 protection',
@@ -825,7 +825,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const fmExitedRich = a.editor.rich && a.editor.editing === 2;
     document.execCommand('insertText', false, '新增段');
     a.editor.commit(false);
-    const fmMd = a.serialize();
+    const fmMd = a.doc.serialize();
 
     // Refdef: Enter at tail exits to Level-1 paragraph below
     await a.openText('[ref]: https://example.com\n\n正文\n', 'ref-boundary.md', null);
@@ -835,7 +835,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const refExitedRich = a.editor.rich && a.editor.editing === 2;
     document.execCommand('insertText', false, '新段');
     a.editor.commit(false);
-    const refMd = a.serialize();
+    const refMd = a.doc.serialize();
 
     // Open HTML block (`<div align="center">居中</div>`): double Enter at end strips empty line and exits to Level-1 paragraph
     await a.openText('<div align="center">居中</div>\n\n正文\n', 'open-html-boundary.md', null);
@@ -847,7 +847,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const divExitedRich = a.editor.rich && a.editor.editing === 2;
     document.execCommand('insertText', false, '新段');
     a.editor.commit(false);
-    const divMd = a.serialize();
+    const divMd = a.doc.serialize();
 
     // Tight comment with NO blank line before next paragraph: Enter at --> still isolates new paragraph
     await a.openText('<!-- 注释 -->\n紧跟正文\n', 'tight-comment.md', null);
@@ -857,7 +857,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     tightView.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     document.execCommand('insertText', false, '中间新段');
     a.editor.commit(false);
-    const tightMd = a.serialize();
+    const tightMd = a.doc.serialize();
 
     return { fmAfterPaste, fmExitedRich, fmMd, refExitedRich, refMd, divExitedRich, divMd, tightBeforeBlocks, tightMd };
   });
@@ -908,7 +908,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     a.editor.enter(8, { atStart: false });
     document.execCommand('insertText', false, '丙');
     a.editor.commit(false);
-    const md = a.serialize();
+    const md = a.doc.serialize();
     return {
       types: types.join(','),
       noCodeBoxes: ![n0, n2, n4, n6, n8, n10].some(n => n.querySelector('.mf-html-source, textarea.mf-src')),
@@ -938,7 +938,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const rawTxt = v.querySelector('.mf-inline-html-raw')?.textContent;
     const ems = v.querySelectorAll('em').length;
     a.editor.commit(false);
-    return { rawTxt, ems, md: a.serialize() };
+    return { rawTxt, ems, md: a.doc.serialize() };
   });
 
   await call(async () => {
@@ -961,7 +961,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const v = a.editor.activeView();
     const promoted = v.querySelector('.mf-inline-html-raw')?.textContent;
     a.editor.commit(false);
-    return { promoted, md: a.serialize() };
+    return { promoted, md: a.doc.serialize() };
   });
 
   // Enter at tail of standalone <div></div> creates clean paragraph below without mutating text below
@@ -975,7 +975,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
   const rawAfterEnter = await call(() => {
     const a = window.__app;
     a.editor.commit(false);
-    return a.serialize();
+    return a.doc.serialize();
   });
 
   // Typing inside empty <span style="color:red"></span> live-promotes into red <span>!
@@ -995,7 +995,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const span = v.querySelector('span[data-mf-raw-open]');
     const color = span ? getComputedStyle(span).color : '';
     a.editor.commit(false);
-    return { promoted: !!span, text: span?.textContent, color, md: a.serialize().trim() };
+    return { promoted: !!span, text: span?.textContent, color, md: a.readDraft().trim() };
   });
 
   // Level-1 protection: typing <shifou> from scratch stays dark literal \<shifou>
@@ -1010,7 +1010,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const v = a.editor.activeView();
     const rawCount = v.querySelectorAll('.mf-inline-html-raw').length;
     a.editor.commit(false);
-    return { rawCount, md: a.serialize().trim() };
+    return { rawCount, md: a.doc.serialize().trim() };
   });
 
   rec('Step 1: non-comment raw HTML tags edit boxlessly with 4-way anti-trap, break/re-promote, Enter exit, <br>/sanitized round-trip, and Level-1 protection',
@@ -1065,7 +1065,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     openSp.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '>' }));
     const colorAfter = getComputedStyle(spanEl).color;
     a.editor.commit(false);
-    const mdAfterEdit = a.serialize().trim();
+    const mdAfterEdit = a.doc.serialize().trim();
 
     return { spanDelims, kbdDelims, supDelims, subDelims, boldDelims, linkDelims, colorBefore, colorAfter, mdAfterEdit };
   });
@@ -1100,7 +1100,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const sp = v.querySelector('span[data-mf-raw-open]');
     const color = sp ? getComputedStyle(sp).color : '';
     a.editor.commit(false);
-    return { promoted: !!sp, color, md: a.serialize().trim() };
+    return { promoted: !!sp, color, md: a.readDraft().trim() };
   });
 
   // 18c. Standalone & inline HTML <img>: boxless rich image + muted <img ...> delimiter bar + live width edit + base64 preservation + break/re-close
@@ -1123,7 +1123,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const liveImg = v.querySelector('img[data-mf-raw-html]');
     const liveWidth = liveImg ? liveImg.getAttribute('width') : '';
     a.editor.commit(false);
-    const mdAfterWidth = a.serialize().trim();
+    const mdAfterWidth = a.doc.serialize().trim();
     return { blockType, noCodeBox, isAbbreviated, liveWidth, preservesDataUri: mdAfterWidth === '<img src="' + dataUri + '" width="240" alt="图">' };
   }, rawImgDataUri);
 
@@ -1153,7 +1153,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const img = v.querySelector('img[data-mf-raw-html]');
     const width = img ? img.getAttribute('width') : '';
     a.editor.commit(false);
-    return { promoted: !!img, width, md: a.serialize().trim() };
+    return { promoted: !!img, width, md: a.readDraft().trim() };
   });
 
   rec('Step 2: paired inline HTML and native <img> reveal editable muted delimiters with live attribute updates, lossless round-trip, and break/re-close',
@@ -1202,7 +1202,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const urlNestedHtml = urlSp.querySelectorAll('a,b,span').length;
     const urlText = urlSp.textContent.replace(/\u200b/g, '');
     a.editor.commit(false);
-    const urlMd = a.serialize().trim();
+    const urlMd = a.doc.serialize().trim();
 
     // 2. Paired HTML open delimiter: paste text/html + newline into <span style="color:red">
     await a.openText('<span style="color:red">红字</span>\n', 'audit1-span.md', null);
@@ -1219,7 +1219,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     firePaste(openSp, ';\nfont-weight:bold', '<em>Injected</em>');
     const openNestedHtml = openSp.querySelectorAll('em,b,span').length;
     a.editor.commit(false);
-    const spanMd = a.serialize().trim();
+    const spanMd = a.doc.serialize().trim();
 
     // 3. Partial selection crossing from .mf-delimiter-open into dark <strong> body -> blocked cleanly
     await a.openText('**粗体**\n', 'audit1-cross.md', null);
@@ -1234,7 +1234,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     s.removeAllRanges(); s.addRange(r);
     firePaste(v, 'X', null);
     a.editor.commit(false);
-    const crossMd = a.serialize().trim();
+    const crossMd = a.doc.serialize().trim();
 
     return { urlNestedHtml, urlText, urlMd, openNestedHtml, spanMd, crossMd };
   });
@@ -1278,7 +1278,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       const view = a.editor.activeView();
       const selInView = !!(view && s && s.rangeCount && view.contains(s.anchorNode));
       a.editor.commit(false);
-      return { blockCount: a.blocks.filter(b => b.type !== 'blank').length, selInView, md: a.serialize().trim() };
+      return { blockCount: a.blocks.filter(b => b.type !== 'blank').length, selInView, md: a.readDraft().trim() };
     });
     delimEnterResults.push({ name: tc.name, ok: st.blockCount === 1 && st.selInView && st.md === tc.md, st });
   }
@@ -1300,7 +1300,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     firePaste(v, '第一段 *非斜体*\n\n# 非标题\n- 非列表', null);
     const liveFormatted = v.querySelectorAll('em,h1,ul,li').length;
     a.editor.commit(false);
-    const plainMd = a.serialize().trim();
+    const plainMd = a.doc.serialize().trim();
     await a.openText(plainMd + '\n', 'audit3-reopen.md', null);
     const reopenTypes = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
 
@@ -1318,7 +1318,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     firePaste(tv, '普通粘贴', '## 标题\n\n段落');
     a.editor.commit(false);
     const tableTypes = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
-    const tableMd = a.serialize().trim();
+    const tableMd = a.readDraft().trim();
 
     return { liveFormatted, plainMd, reopenTypes, tableTypes, tableMd };
   });
@@ -1348,7 +1348,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     a.editor.commit(false);
     return {
       nonBlank: a.blocks.filter(b => b.type !== 'blank').map(b => b.type + (b.isComment ? '(c)' : '')),
-      md: a.serialize()
+      md: a.readDraft()
     };
   });
   rec('Audit #4: Backspace at offset 0 of blank-containing multi-line comment never merges upward or splits comment',
@@ -1368,7 +1368,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     r.setEnd(tds[1].firstChild, tds[1].firstChild.nodeValue.length);
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
     a.action('bold');
-    return { md: a.serialize().trim() };
+    return { md: a.readDraft().trim() };
   });
   rec('Audit #5: cross-cell table formatting works with paired phrasing HTML and preserves attributes',
     tableHtmlFormat.md.includes('**<span style="color:red">红字</span>**') &&
@@ -1396,7 +1396,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app, v = a.editor.activeView();
     const anchors = v.querySelectorAll('a').length;
     a.editor.commit(false);
-    return { anchors, md: a.serialize().trim() };
+    return { anchors, md: a.doc.serialize().trim() };
   });
 
   await call(async () => {
@@ -1417,7 +1417,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app, v = a.editor.activeView();
     const linkCount = v.querySelectorAll('a.mf-link').length;
     a.editor.commit(false);
-    return { linkCount, md: a.serialize().trim() };
+    return { linkCount, md: a.doc.serialize().trim() };
   });
 
   await call(async () => {
@@ -1449,7 +1449,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app, v = a.editor.activeView();
     const hasMath = !!v.querySelector('.katex, .mf-math-inline');
     a.editor.commit(false);
-    return { hasMath, md: a.serialize().trim() };
+    return { hasMath, md: a.doc.serialize().trim() };
   });
   rec('Audit #6: normal link sep-break unwraps immediately and link/math outer edges spill to dark prose without breaking formatting',
     linkAfterSepBreak.anchors === 0 && linkAfterSepBreak.md === '[链接]https://a.test)' &&
@@ -1470,7 +1470,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
     const res1 = a.editor.applyFormat('bold');
     a.editor.commit(false);
-    const md1 = a.serialize().trim();
+    const md1 = a.doc.serialize().trim();
 
     await a.openText('**粗体**\n', 'audit7-delim.md', null);
     a.editor.enter(0, { atStart: true });
@@ -1484,7 +1484,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     s.removeAllRanges(); s.addRange(r);
     const res2 = a.editor.applyFormat('italic');
     a.editor.commit(false);
-    const md2 = a.serialize().trim();
+    const md2 = a.doc.serialize().trim();
     return { res1, md1, res2, md2 };
   });
   rec('Audit #7: applyFormat rejects selections inside muted delimiters or crossing comment boundaries',
@@ -1521,7 +1521,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const fnCount = v.querySelectorAll('.mf-fnref').length;
     const rawDelims = v.querySelectorAll('.mf-raw-delim').length;
     a.editor.commit(false);
-    return { fnCount, rawDelims, md: a.serialize().trim() };
+    return { fnCount, rawDelims, md: a.doc.serialize().trim() };
   });
   rec('Audit #8: footnote [^1] unwraps to muted .mf-raw-delim [^ and live-promotes back on re-typing ]',
     fnAfterBreak.fnCount === 0 && fnAfterBreak.rawDelim === '[^' && fnAfterBreak.text === '正文[^1' &&
@@ -1545,7 +1545,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const rawBrCount = v.querySelectorAll('br[data-mf-raw-br]').length;
     const rawHtmlText = v.querySelector('.mf-inline-html-raw')?.textContent;
     a.editor.commit(false);
-    return { rawBrCount, rawHtmlText, md: a.serialize().trim() };
+    return { rawBrCount, rawHtmlText, md: a.readDraft().trim() };
   });
   rec('Audit #9: mid-line <br> immediately surfaces as visible muted .mf-inline-html-raw when trailing text is deleted',
     brAfterDel.rawBrCount === 0 && brAfterDel.rawHtmlText === '<br>' && brAfterDel.md === '甲<br>',
@@ -1565,7 +1565,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     const commCount = v.querySelectorAll('.mf-comment').length;
     a.editor.commit(false);
-    return { commCount, md: a.serialize().trim() };
+    return { commCount, md: a.doc.serialize().trim() };
   });
   rec('Audit #10: pasting --> inside .mf-comment-body sanitizes to -- > and keeps comment intact',
     commentPasteSan.commCount === 1 && commentPasteSan.md === '<!-- 原注 前-- >后-->',
@@ -1583,13 +1583,13 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
   });
   await sendKey('Backspace');
-  const quoteLifted = await run('window.__app.serialize().trim()');
+  const quoteLifted = await run('window.__app.readDraft().trim()');
   await run('window.__app.editor.enter(2,{atStart:true})');
   await sendKey('Backspace');
   const quoteMergeRes = await call(() => {
     const a = window.__app;
     a.editor.commit(false);
-    return { md: a.serialize().trim() };
+    return { md: a.doc.serialize().trim() };
   });
   rec('Audit #11: blockquote paragraph Backspace merge never conflates <strong class="a"> with Markdown **bold**',
     quoteLifted === '> <strong class="a">甲</strong>\n\n**乙**' &&
@@ -1616,7 +1616,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const a = window.__app;
     a.editor.commit(false);
     const nonBlank = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
-    const md = a.serialize();
+    const md = a.readDraft();
     return { nonBlank, md };
   });
   rec('Audit #12: editing a tight paragraph into <shifou> isolates the adjacent non-blank # heading instead of swallowing it',
@@ -1634,7 +1634,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const nbspBlockEl = a.virt.nodes.get(2);
     const nbspNotEmpty = !nbspBlockEl.classList.contains('mf-empty-block') && !a.editor.isViewVisuallyEmpty(a.editor.activeView());
     a.editor.commit(false);
-    const nbspMd = a.serialize();
+    const nbspMd = a.doc.serialize();
 
     // 2. Editing prose on the same line as &lt;div&gt; &amp; &copy; &#8203; preserves all entities losslessly
     await a.openText('展示 &lt;div&gt; &amp; &copy; &#8203; 标签\n', 'audit13-roundtrip.md', null);
@@ -1648,7 +1648,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
     document.execCommand('insertText', false, '说明');
     a.editor.commit(false);
-    const roundTripMd = a.serialize().trim();
+    const roundTripMd = a.doc.serialize().trim();
 
     // 3. Level-2 delimiter reveal & live edit (&copy; -> &reg;) + Enter inside delimiter + breaking ';' -> literal &lt
     await a.openText('前&copy;中&lt;后\n', 'audit13-edit.md', null);
@@ -1676,7 +1676,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     ltDelim.textContent = '&lt';
     ltDelim.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
     a.editor.commit(false);
-    const editedMd = a.serialize().trim();
+    const editedMd = a.doc.serialize().trim();
 
     // 4. Clean copy strips .mf-entity wrapper and .mf-delimiter-entity chrome
     await a.openText('前&copy;&nbsp;&lt;后\n', 'audit13-copy.md', null);
@@ -1699,7 +1699,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     r.setEnd(tds[1].firstChild, tds[1].firstChild.nodeValue.length);
     s.removeAllRanges(); s.addRange(r);
     a.action('bold');
-    const tableEntMd = a.serialize().trim();
+    const tableEntMd = a.readDraft().trim();
 
     return { nbspNotEmpty, nbspMd, zwVisible, roundTripMd, copyDelimText, liveGlyphAfter, blocksAfterEnter, editedMd, cleanCopy, tableEntMd };
   });
@@ -1738,7 +1738,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     a.editor.updateContext();
     const revealedBackslash = v.querySelector('.mf-delimiter-escape')?.textContent || '';
     a.editor.commit(false);
-    const inlineMd = a.serialize().trim();
+    const inlineMd = a.doc.serialize().trim();
 
     // 2. Multi-block rich HTML paste with line-start # and -
     await a.openText('', 'audit14-block.md', null);
@@ -1748,7 +1748,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       '<!--StartFragment--><p># 非标题 与 <strong>粗</strong> *星*</p><p>- 非列表</p><!--EndFragment-->');
     const blockEscs = Array.from(v.querySelectorAll('.mf-escape')).map(el => el.textContent);
     a.editor.commit(false);
-    const blockMd = a.serialize().trim();
+    const blockMd = a.doc.serialize().trim();
     await a.openText(blockMd + '\n', 'audit14-block-reopen.md', null);
     const reopenTypes = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
 
@@ -1832,7 +1832,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
     await a.pasteAsPlainText('A-->B');
     a.editor.commit(false);
-    const commMd = a.serialize().trim();
+    const commMd = a.doc.serialize().trim();
 
     // 2. Link URL delimiter guard via pasteAsPlainText
     await a.openText('[链](https://old.test)\n', 'cp2-delim.md', null);
@@ -1846,7 +1846,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     r = document.createRange(); r.selectNodeContents(urlSp); s.removeAllRanges(); s.addRange(r);
     await a.pasteAsPlainText('https://new.test/x\ny');
     a.editor.commit(false);
-    const delimMd = a.serialize().trim();
+    const delimMd = a.doc.serialize().trim();
 
     // 3. Contained frontmatter guard via pasteAsPlainText
     await a.openText('---\ntitle: a\n---\n\n正文\n', 'cp2-fm.md', null);
@@ -1855,7 +1855,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     ta.setSelectionRange(12, 12);
     await a.pasteAsPlainText('\n---\nkey: 1');
     a.editor.commit(false);
-    const fmMd = a.serialize();
+    const fmMd = a.doc.serialize();
     const fmBlocks = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
 
     // 4. ctxPaste invokes PF.paste in Electron
@@ -1883,7 +1883,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     a.editor.enter(0, { atStart: true });
     await a.pasteAsMarkdown('## 粘贴标题\n\n- 项一\n- 项二');
     const blockTypes = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
-    const blockMd = a.serialize().trim();
+    const blockMd = a.readDraft().trim();
 
     // 2. Single-line inline Markdown paste stays inline without splitting paragraph
     await a.openText('前文后文\n', 'cp3-inline.md', null);
@@ -1895,7 +1895,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     await a.pasteAsMarkdown('**重点** 与 [链](https://a.test)');
     a.editor.commit(false);
     const inlineTypes = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
-    const inlineMd = a.serialize().trim();
+    const inlineMd = a.readDraft().trim();
 
     // 3. Table cell Markdown paste keeps table intact
     await a.openText('| 列1 | 列2 |\n| --- | --- |\n| 甲 | 乙 |\n', 'cp3-table.md', null);
@@ -1907,7 +1907,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     await a.pasteAsMarkdown(' **粗**\n\n- 列表');
     a.editor.commit(false);
     const tableTypes = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
-    const tableMd = a.serialize().trim();
+    const tableMd = a.readDraft().trim();
 
     const hasCtxBtn = !!document.querySelector('#ctx-menu [data-act="pasteMarkdown"]');
     return { blockTypes, blockMd, inlineTypes, inlineMd, tableTypes, tableMd, hasCtxBtn };
@@ -1938,7 +1938,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const nestedBlocks = td.querySelectorAll('h2,p,ul,li,table').length;
     a.editor.commit(false);
     const types = a.blocks.filter(b => b.type !== 'blank').map(b => b.type);
-    const md = a.serialize().trim();
+    const md = a.readDraft().trim();
     return { nestedTables, nestedBlocks, types, md };
   });
   rec('Copy-Paste #4: external block text/html pasted into a table cell flattens safely without nesting blocks or shattering table',
@@ -1963,17 +1963,17 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     await a.openText('hellotest\n', 'cp5-on-word.md', null);
     a.editor.enter(0, { caretOffset: 5 });
     firePaste(a.editor.activeView(), 'world', null);
-    const onWord = a.serialize().trim();
+    const onWord = a.readDraft().trim();
 
     await a.openText('202\n', 'cp5-on-digit.md', null);
     a.editor.enter(0, { caretOffset: 3 });
     firePaste(a.editor.activeView(), '6', null);
-    const onDigit = a.serialize().trim();
+    const onDigit = a.readDraft().trim();
 
     await a.openText('https://example.com/foo\n', 'cp5-on-url.md', null);
     a.editor.enter(0, { caretOffset: 23 });
     firePaste(a.editor.activeView(), 'bar', null);
-    const onUrl = a.serialize().trim();
+    const onUrl = a.readDraft().trim();
 
     // Toggle OFF via Preferences checkbox
     cb.click();
@@ -1982,12 +1982,12 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     await a.openText('hellotest\n', 'cp5-off-plain.md', null);
     a.editor.enter(0, { caretOffset: 5 });
     firePaste(a.editor.activeView(), 'world', null);
-    const offPlain = a.serialize().trim();
+    const offPlain = a.readDraft().trim();
 
     await a.openText('hellotest\n', 'cp5-off-html.md', null);
     a.editor.enter(0, { caretOffset: 5 });
     firePaste(a.editor.activeView(), 'world', '<!--StartFragment--><strong>world</strong><!--EndFragment-->');
-    const offHtml = a.serialize().trim();
+    const offHtml = a.readDraft().trim();
 
     // Restore back to default ON
     cb.click();
@@ -2024,7 +2024,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     firePlainPaste(v, 'https://example.com/docs');
     const linksBeforeCommit = v.querySelectorAll('a.mf-link').length;
     a.editor.commit(false);
-    const zhMd = a.serialize().trim();
+    const zhMd = a.doc.serialize().trim();
 
     await a.openText('see old here\n', 'cp6-url-en.md', null);
     a.editor.enter(0, { atStart: true });
@@ -2036,7 +2036,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     s.removeAllRanges(); s.addRange(r);
     firePlainPaste(v, 'https://example.com');
     a.editor.commit(false);
-    const enMd = a.serialize().trim();
+    const enMd = a.doc.serialize().trim();
 
     return { linksBeforeCommit, zhMd, enMd };
   });
@@ -2193,7 +2193,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const collapsedBeforeCommit = !a.editor.activeView().querySelector('.mf-comment').classList.contains('mf-comment-expanded');
     a.editor.commit(false);
     const collapsedAfterCommit = !a.virt.nodes.get(0).querySelector('.mf-comment').classList.contains('mf-comment-expanded');
-    return { collapsedBeforeCommit, collapsedAfterCommit, md: a.serialize() };
+    return { collapsedBeforeCommit, collapsedAfterCommit, md: a.readDraft() };
   });
   rec('Collapsible Comments #2: real click expands comment into outlined annotation panel with muted editable delimiters, recessed body size, clean peek, and toggle collapse preserving edits',
     standaloneAfterClick.expanded && standaloneAfterClick.ce === null &&
@@ -2241,7 +2241,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const mdAfterUndo = MF.viewToMarkdown(v, a.editor.ui.getRenderOpts()).trim();
     a.editor.applyDraftHistory('redo');
     a.editor.commit(false);
-    const mdFinal = a.serialize().trim();
+    const mdFinal = a.doc.serialize().trim();
     return { expanded, autoCollapsed, noNativeTitle, expandedOnUndo, mdAfterUndo, mdFinal };
   });
   rec('Collapsible Comments #3: inline comment expands on click, auto-collapses when caret moves to prose, and integrates cleanly with Undo/Redo',

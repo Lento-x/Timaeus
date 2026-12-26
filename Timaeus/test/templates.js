@@ -19,7 +19,7 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
   },raw,mode);
   const state = () => call(() => {
     const a=window.__app, e=a.editor, s=getSelection(), pane=a.sourcePane;
-    return {raw:pane?.active ? pane.snapshot() : a.doc.serializeDraft(e.snapshotEdit()),
+    return {raw:a.readDraft(),
       selected:pane?.active ? pane.cm.getSelection() : s.toString(),reverse:s.anchorOffset>s.focusOffset,
       focus:document.activeElement.className,dirty:a.dirty};
   });
@@ -66,7 +66,7 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
       await cmd(kind);
       const refused = await call(() => {
         const a=window.__app, e=a.editor, t=document.activeElement;
-        return {raw:a.doc.serializeDraft(e.snapshotEdit()),dirty:a.dirty,toast:a.dom.toast.textContent,
+        return {raw:a.readDraft(),dirty:a.dirty,toast:a.dom.toast.textContent,
           selection:t.value?.slice(t.selectionStart,t.selectionEnd),dir:t.selectionDirection};
       });
       await sendChars('中');

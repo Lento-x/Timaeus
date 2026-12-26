@@ -67,7 +67,7 @@ async function benchmarkRenderer({ warmups, samples, profile, trace, lookup }) {
     // Counts and the open notification run after openText resolves.
     while (!a._countsReady || !a.dom.toast.classList.contains('hidden')) await twoFrames();
     await twoFrames();
-    check(a.serialize() === text, name + ' did not round-trip on open');
+    check(a.doc.serialize() === text, name + ' did not round-trip on open');
   }
 
   function targetFor(text, unitIndex, label) {
@@ -166,7 +166,7 @@ async function benchmarkRenderer({ warmups, samples, profile, trace, lookup }) {
     function verify(phase, blocks, expected) {
       check(a.blocks.length === blocks, label + ': unexpected block count after ' + phase);
       const start = performance.now();
-      const actual = a.serialize();
+      const actual = a.doc.serialize();
       const elapsed = performance.now() - start;
       check(actual === expected, label + ': Markdown mismatch after ' + phase);
       return elapsed;
@@ -250,7 +250,7 @@ async function benchmarkRenderer({ warmups, samples, profile, trace, lookup }) {
       positions.push({ ...position, label, timings });
       if (profile) {
         await editHeading({...position,label},targetMiB);
-        check(a.serialize() === text,'Heading edits did not round-trip');
+        check(a.doc.serialize() === text,'Heading edits did not round-trip');
       }
     }
     documents.push({ targetMiB, bytes: new TextEncoder().encode(text).byteLength, blockCount,

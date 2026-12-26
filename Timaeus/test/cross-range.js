@@ -31,7 +31,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
   };
   const state = () => call(() => {
     const a=window.__app,e=a.editor,b=e.getDocSelectionBounds(),v=a.virt,s=getSelection();
-    const raw=a.doc.serializeDraft(e.snapshotEdit());
+    const raw=a.readDraft();
     return {raw,undo:a.doc.undoStack.length,nodes:v.nodes.size,focus:document.activeElement===e.activeView(),
       bounds:b&&[b.start.blockIdx,b.start.charOffset,b.end.blockIdx,b.end.charOffset,b.reversed],
       visible:b&&[!!v.getMountedElement(b.start.blockIdx),!!v.getMountedElement(b.end.blockIdx)],
@@ -309,7 +309,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
     const reopened=await call(async file=>{
       const a=window.__app;
       await a.openDoc(await PF.read(file));
-      return !a.dirty && a.serialize();
+      return !a.dirty && a.doc.serialize();
     },file);
     rec('cross real book, reverse selection over recycled chapters, undo, redo and BOM save/reopen',
       at.raw===initial && same(at.visible,[false,false]) && at.nodes<80 && at.bounds[4] &&
@@ -329,8 +329,8 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
       const data=new DataTransfer();
       if (selected) e.onCut(new ClipboardEvent('cut',{clipboardData:data,cancelable:true}));
       const cut=data.getData(MF.clipboardTypes.TIMAEUS_MARKDOWN) || data.getData(MF.clipboardTypes.TIMAEUS_INLINE_MARKDOWN);
-      const empty=a.serialize()==='';
-      const restored=a.undo() && a.serialize()===raw && e.extractDocSelectionPayload()?.markdown===raw;
+      const empty=a.readDraft()==='';
+      const restored=a.undo() && a.readDraft()===raw && e.extractDocSelectionPayload()?.markdown===raw;
       rows.push({raw,exact:copied===raw && cut===raw,empty,restored});
     }
     return rows;

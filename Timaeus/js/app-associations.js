@@ -176,14 +176,9 @@
       if (this.visible) this.changed(phase==='ready'?25:180);
     }
     draft() {
-      const {editor,sourcePane,doc} = this.app;
+      const {editor,sourcePane} = this.app;
       if (editor.composing || sourcePane?.composing) return null;
-      try {
-        if (sourcePane?.active) return sourcePane.snapshot();
-        const editing = editor.hasUncommittedChanges();
-        const edit = editing ? editor.snapshotEdit() : null;
-        return editing && !edit ? null : doc.serializeDraft(edit);
-      } catch { return null; }
+      return this.app.readDraft();
     }
     opened() {
       this.picker?.cancel();
@@ -235,7 +230,7 @@
       }
       const file = this.pin || app.filePath;
       if (!file) { panel.replaceChildren(this.empty('打开库内笔记后，可在这里查看引用。')); return; }
-      const editing = same(app.filePath,file) && (app.dirty || app.editor.hasUncommittedChanges());
+      const editing = same(app.filePath,file) && MF.DocumentSession.needsDecision(app);
       const draft = editing ? this.draft() : undefined;
       const data = await this.request('relations',{file,draft,pages:this.pages,section:this.section});
       if (!valid() || !data) return;

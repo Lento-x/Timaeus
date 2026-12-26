@@ -89,7 +89,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait}){
     const bounds=cm?null:e.selectionBounds();
     const r=cm?cm.listSelections()[0]:bounds&&e.sourcePosition({selection:bounds})?.source[0];
     const view=e.activeView(),s=getSelection(),v=a.virt;
-    return {raw:cm?a.sourcePane.snapshot():a.doc.serializeDraft(e.snapshotEdit()),
+    return {raw:a.readDraft(),
       range:r?[r.anchor.line,r.anchor.ch,r.head.line,r.head.ch]:null,focus:cm?cm.hasFocus():!!view&&view===document.activeElement,
       ends:bounds&&[bounds.start,bounds.end].map(p=>!!v.getMountedElement(p.blockIdx)),mounted:v.nodes.size,
       tag:s.focusNode?.parentElement?.tagName,offset:s.focusOffset,undo:a.doc.undoStack.length,history:e._draftHistory?.pos,

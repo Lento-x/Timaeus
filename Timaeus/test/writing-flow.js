@@ -49,9 +49,9 @@ module.exports = async function ({run, sendKey, rec}) {
   const stable = await call(async () => {
     const a = window.__app;
     a.editor.commit(false);
-    const text = a.serialize();
+    const text = a.doc.serialize();
     await a.openText(text, 'reopened.md',null);
-    return [a.dom.content.querySelectorAll('blockquote').length, a.serialize()];
+    return [a.dom.content.querySelectorAll('blockquote').length, a.readDraft()];
   });
   rec('dialogue reopens as two independent quotes',stable[0] === 2 && stable[1] === original,stable);
 
@@ -71,9 +71,9 @@ module.exports = async function ({run, sendKey, rec}) {
     const t = performance.now();
     e.activeView().dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true,cancelable:true}));
     const elapsed = Math.round(performance.now() - t);
-    const joined = a.serialize() === prefix + upper + lower.slice(2) + '\n\n' + suffix;
+    const joined = a.readDraft() === prefix + upper + lower.slice(2) + '\n\n' + suffix;
     a.undo();
-    return {joined,restored:a.serialize() === original,elapsed,mounted:a.virt.nodes.size,blocks:a.blocks.length};
+    return {joined,restored:a.readDraft() === original,elapsed,mounted:a.virt.nodes.size,blocks:a.blocks.length};
   });
   rec('long middle quote join preserves surroundings and bounded mounting',
     large.joined && large.restored && large.mounted < 100, large);

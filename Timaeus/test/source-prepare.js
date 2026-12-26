@@ -48,7 +48,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait,dir}) {
     cancelled.y<2&&cancelled.idle,cancelled);
   if(cancelled.first&&cancelled.reverse) {
     await sendChars('中');
-    const exact=await call(()=>__app.serialize()===longSource.raw.replace(longSource.selected,'中'));
+    const exact=await call(()=>__app.readDraft()===longSource.raw.replace(longSource.selected,'中'));
     await undo();
     const after=await live();
     rec('typing 中 immediately after cancellation and undo restore the first item and the remaining book',
@@ -89,7 +89,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait,dir}) {
   await loaded();
   const during=await call(()=>{
     const a=__app;
-    const raw=a.sourcePane?.active?a.sourcePane.snapshot():a.doc.serializeDraft(a.editor.snapshotEdit());
+    const raw=a.readDraft();
     return {exact:raw===longSource.raw.replace(longSource.selected,'中'),mode:a.mode};
   });
   await undo();
@@ -190,7 +190,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait,dir}) {
     const pending=!a.dom.loading.classList.contains('hidden');
     await a.openText('后来打开的书。','后来.md');
     await task;
-    return {pending,mode:a.mode,same:a.serialize()==='后来打开的书。',name:a.fileName,clean:!a.dirty,
+    return {pending,mode:a.mode,same:a.readDraft()==='后来打开的书。',name:a.fileName,clean:!a.dirty,
       closed:a.dom.loading.classList.contains('hidden')};
   });
   rec('a superseded source preparation can never change the new document or its mode',
@@ -244,7 +244,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait,dir}) {
     fallback.message.includes('正文'),fallback);
   if(fallback.ok){
     await sendChars('中');
-    const typed=await call(()=>__app.serialize()==='中换卷。\n\n'+longSource.raw);
+    const typed=await call(()=>__app.readDraft()==='中换卷。\n\n'+longSource.raw);
     await undo();
     rec('first input and undo after a failed installation both belong to the new book',
       typed&&await call(()=>!__app.dirty&&__app.doc.serialize()==='换卷。\n\n'+longSource.raw));

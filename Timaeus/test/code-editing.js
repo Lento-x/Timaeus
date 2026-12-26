@@ -39,10 +39,10 @@ module.exports = async function ({run, sendKey, rec}) {
     const final = await call(async () => {
       const a = window.__app;
       a.editor.commit(false);
-      const md = a.serialize();
+      const md = a.doc.serialize();
       await a.openText(md, 'reopened.md', null);
       const nodes = a.dom.content.querySelectorAll('pre code');
-      return [nodes.length, nodes[0]?.textContent, a.serialize() === md];
+      return [nodes.length, nodes[0]?.textContent, a.readDraft() === md];
     });
     rec(label + ' keeps one code block and ten newlines through undo / reopen',
       one === expected && undo === initial && redo === one && final[0] === 1 &&

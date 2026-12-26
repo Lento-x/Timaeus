@@ -79,9 +79,9 @@ module.exports = async function({run,rec,sendKey,sendChars,win,dir,wait,shot}) {
     rec('cancel preserves the reversed phrase and both byte streams',
       bytes(file,disk)&&cancelled.raw===draft.slice(1)&&cancelled.selected==='轻舟'&&cancelled.reverse&&cancelled.dirty,cancelled);
     await sendChars('中');
-    const typed=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    const typed=await call(()=>__app.readDraft());
     await sendKey('Z',['control']);
-    const undone=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    const undone=await call(()=>__app.readDraft());
     rec('中 immediately replaces 轻舟 after cancel and one undo restores the whole draft',
       typed===draft.slice(1).replace('轻舟','中')&&undone===draft.slice(1)&&bytes(file,disk),{typed,undone});
     await save();
@@ -133,7 +133,7 @@ module.exports = async function({run,rec,sendKey,sendChars,win,dir,wait,shot}) {
       repeated.default==='cancel'&&bytes(file,'后到的第四稿')&&bytes(copy,draft)&&back.path===copy&&
       !back.paused&&back.dirty&&back.selected==='轻舟'&&back.reverse,{repeated,back});
     await sendChars('中');
-    const replaced=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    const replaced=await call(()=>__app.readDraft());
     await sendKey('Z',['control']);
     await sendKey('S',['control']);
     const written=await done();

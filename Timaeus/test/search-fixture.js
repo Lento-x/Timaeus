@@ -18,8 +18,8 @@ module.exports = function ({run,sendKey,wait}) {
     await wait(80);
   }
   const snapshot = () => call(() => {
-    const a=__app, edit=a.editor.hasUncommittedChanges()?a.editor.snapshotEdit():null;
-    return {text:a.doc.serializeDraft(edit),input:a.dom.replaceInput.value,focus:document.activeElement.id,dirty:a.dirty};
+    const a=__app;
+    return {text:a.readDraft(),input:a.dom.replaceInput.value,focus:document.activeElement.id,dirty:a.dirty};
   });
   return {call,key,open,snapshot};
 };

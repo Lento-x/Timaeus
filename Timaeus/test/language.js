@@ -17,7 +17,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,photo,dir,win}) 
     const list = document.getElementById(input?.getAttribute('aria-controls'));
     const l=list?.getBoundingClientRect(), t=input?.getBoundingClientRect();
     const active=document.getElementById(input?.getAttribute('aria-activedescendant'));
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),focus:document.activeElement.className,
+    return {raw:a.readDraft(),focus:document.activeElement.className,
       value:input?.value,selected:input?.value.slice(input.selectionStart,input.selectionEnd),
       direction:input?.selectionDirection,active:active?.textContent,options:list?.childElementCount,
       open:list?.matches(':popover-open'),native:!!input?.list,expanded:input?.getAttribute('aria-expanded'),

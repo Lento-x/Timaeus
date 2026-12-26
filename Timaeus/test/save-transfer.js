@@ -47,7 +47,7 @@ module.exports = async function ({run,rec,sendChars}) {
       if (a.filePath!==file || !await a.save()) throw Error('Manuscript save failed');
       await a.openText('','空页.md',null);
       await a.openDoc(await PF.read(file));
-      const raw=a.serialize();
+      const raw=a.readDraft();
       await a.openText('','空页.md',null);
       return raw;
     });

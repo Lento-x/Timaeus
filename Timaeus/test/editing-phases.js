@@ -21,13 +21,13 @@ module.exports = async function ({run,sendKey,rec}) {
   },raw,from,to,reverse);
   const read = () => call(() => {
     const a=window.__app,e=a.editor;
-    return a.doc.serializeDraft(e.snapshotEdit());
+    return a.readDraft();
   });
   const command = action => call(action=>window.__app.dispatch(action),action);
   for (const raw of ['* 甲\n* 乙','+   甲\n\n+   乙','0. 甲\n1. 乙','3) 甲\r\n4) 乙\r\n',
     '1. 甲\n1. 乙','* [X] 甲\n* [ ] 乙','* 甲\n    + 乙\n    + 丙','- 甲\n\n  * 乙\n\n  丙']) {
     await open(raw,'乙');
-    const result = await call(() => { document.execCommand('insertText',false,'改'); return window.__app.serialize(); });
+    const result = await call(() => { document.execCommand('insertText',false,'改'); return window.__app.readDraft(); });
     rec('edit preserves list source '+JSON.stringify(raw),result===raw.replace('乙','乙改'),{result});
   }
   for (const [raw,first,last,act,expected] of [
@@ -56,7 +56,7 @@ module.exports = async function ({run,sendKey,rec}) {
   await call(()=>{const e=window.__app.editor;e.placeCaret(e.activeView().querySelectorAll('li')[1],true);});
   await sendKey('Backspace');
   const gap=await call(async()=>{
-    const a=window.__app,e=a.editor,raw=a.serialize();
+    const a=window.__app,e=a.editor,raw=a.readDraft();
     await a.openText(raw,'gap.md',null); e.enter(0);
     const p=e.activeView().querySelector(':scope > p');
     if (p) e.placeCaret(p,true);
@@ -179,7 +179,7 @@ module.exports = async function ({run,sendKey,rec}) {
   const pasted=await call(()=>{
     const e=window.__app.editor;
     e.pasteMarkdownText('甲\n\n乙');
-    return {at:e.snapshotEdit()?.text,raw:window.__app.doc.serializeDraft(e.snapshotEdit())};
+    return {at:e.snapshotEdit()?.text,raw:window.__app.readDraft()};
   });
   await sendKey('Enter');
   const split=await read();
@@ -202,7 +202,7 @@ module.exports = async function ({run,sendKey,rec}) {
   const diagram=await call(()=>{
     const a=window.__app,e=a.editor,v=e.activeView();
     const p=document.createElement('p');p.textContent='乙';p.className='mf-p';v.append(p);
-    e.markChanged();a.insertMermaid();return a.serialize();
+    e.markChanged();a.insertMermaid();return a.readDraft();
   });
   rec('diagram follows every fragment of the committed draft',diagram.startsWith('甲\n\n乙\n\n') &&
     diagram.indexOf('mermaid')>diagram.indexOf('乙') && diagram.endsWith('\n\n末'),{diagram});

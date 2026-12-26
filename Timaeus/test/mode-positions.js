@@ -92,7 +92,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
     afterTyping.line === 2 && afterTyping.h === 7 && !afterTyping.text,{back,beforeTyping,afterTyping});
   rec('reopened reverse-selection edit retains list, sibling and untouched footnote',await call(async (file,text) => {
     const a = window.__app;
-    return !a.dirty && await a.openDoc(await PF.read(file)) && a.serialize() === text &&
+    return !a.dirty && await a.openDoc(await PF.read(file)) && a.readDraft() === text &&
       a.dom.content.querySelectorAll('blockquote li').length === 2 && !!a.dom.content.querySelector('.mf-footnote-def');
   },file,expected));
 
@@ -117,7 +117,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
     a.setMode('live');
     const s = getSelection();
     return {before,after:y(),room,fits:height <= clientHeight,reverse:s.anchorOffset > s.focusOffset,
-      text:s.toString(),clean:a.serialize() === raw && !a.dirty && !a.undoStack.length};
+      text:s.toString(),clean:a.readDraft() === raw && !a.dirty && !a.undoStack.length};
   },raw);
   rec('a short source pane cannot pull a visible reverse selection into the bottom padding',
     short.room > 20 && short.fits && short.reverse && short.text === '子' && short.clean &&
@@ -153,7 +153,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
     const mapped = await source();
     await toggle();
     await sendChars('中');
-    const actual = await run('window.__app.serialize()');
+    const actual = await run('window.__app.readDraft()');
     rec('round trip and immediate 中 at '+sample.replaceAll('\n','↵').replaceAll('\r',''),
       where.editing >= 0 && mapped.h === ch && mapped.line === line && !mapped.text &&
       actual === expected,{where,mapped,actual});
@@ -224,7 +224,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
     await frame();
     const item = a.dom.content.querySelectorAll('li')[line];
     return {line,y:item?.getBoundingClientRect().top-a.dom.scroller.getBoundingClientRect().top,
-      reader:document.activeElement === a.dom.scroller && !a.editor.isEditing(),same:a.serialize() === raw};
+      reader:document.activeElement === a.dom.scroller && !a.editor.isEditing(),same:a.readDraft() === raw};
   });
   rec('scrolling past a stale cursor returns to the visible item inside one tall quoted list',
     scrolled.line >= 220 && scrolled.y >= -10 && scrolled.y < 80 && scrolled.reader && scrolled.same,scrolled);
@@ -251,7 +251,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win}) {
     Math.abs(above.y-sameLine.y)<2,{above,edge,sameLine});
   await sendChars('中');
   rec('return from the clamped first page replaces only the selected phrase',
-    await call(raw => window.__app.doc.serializeDraft(window.__app.editor.snapshotEdit()) === raw,opening.replace('轻舟','中')));
+    await call(raw => window.__app.readDraft() === raw,opening.replace('轻舟','中')));
   await undo();
   await toggle();
   const moved = await call(() => {

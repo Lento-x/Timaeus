@@ -34,7 +34,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait,win}){
     return {selected:cm?cm.getSelection():s.toString(),reverse:cm?cm.getCursor('anchor').ch>cm.getCursor('head').ch:
       !!s.rangeCount&&!s.isCollapsed&&s.getRangeAt(0).startContainer===s.focusNode&&s.getRangeAt(0).startOffset===s.focusOffset,
       dirty:a.dirty,history:a.doc.undoStack.length,
-      raw:cm?a.sourcePane.snapshot():a.doc.serializeDraft(a.editor.snapshotEdit())};
+      raw:a.readDraft()};
   });
   try{
     await call(flags=>{__app.setExtensions(flags)},flags);

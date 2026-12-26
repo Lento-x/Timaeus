@@ -4,7 +4,7 @@
 // In particular the field above must not collapse during a pointer press.
 module.exports = async function ({run,rec,wait,sendMouseClick,sendMouseDrag,sendChars,sendKey}) {
   const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
-  const raw = () => run('__app.doc.serializeDraft(__app.editor.snapshotEdit())');
+  const raw = () => run('__app.readDraft()');
   const undo = () => sendKey('Z',['control']);
   const open = async text => {
     await call(async text => {

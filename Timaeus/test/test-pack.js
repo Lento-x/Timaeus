@@ -269,7 +269,7 @@ async function testMissingDependencies(root) {
 async function testCleanChecks() {
   const expected = '# 样本\n\n正文\n';
   const app = {
-    fileName: 'stress-1MB.md', originalText: expected, serialize: () => expected,
+    fileName: 'stress-1MB.md', originalText: expected, doc: { serialize: () => expected },
     blocks: [{}], virt: { nodes: new Map([[0, {}]]) },
   };
   const window = { __app: app, katex: {}, mermaid: {} };
@@ -281,14 +281,14 @@ async function testCleanChecks() {
   await check();
 
   app.originalText = '# 同名的错误样本\n';
-  app.serialize = () => app.originalText;
+  app.doc.serialize = () => app.originalText;
   await assert.rejects(check, /Opened document content differs from the fixture/);
 
   app.originalText = expected;
-  app.serialize = () => expected.trimEnd();
+  app.doc.serialize = () => expected.trimEnd();
   await assert.rejects(check, /Serialized document differs from the fixture/);
 
-  app.serialize = () => expected;
+  app.doc.serialize = () => expected;
   app.fileName = 'demo.md';
   await assert.rejects(check, /Renderer did not become ready/);
   app.fileName = 'stress-1MB.md';

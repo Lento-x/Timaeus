@@ -67,13 +67,13 @@ module.exports = async function ({run,rec,wait,win,sendKey}) {
     await win.webContents.insertText('中');
     return call((text,kind) => {
       const a = __app;
-      const wrote = a.serialize() === text.replace('吟啸徐行',kind === 'edit' ? '吟中啸徐行' : '吟中行');
+      const wrote = a.readDraft() === text.replace('吟啸徐行',kind === 'edit' ? '吟中啸徐行' : '吟中行');
       if (!wrote) return false;
       a.undo();
       const s = getSelection();
       const restored = a.doc.serialize() === text && (kind === 'edit' || (s.toString() === '啸徐' && s.anchorOffset>s.focusOffset));
       a.redo();
-      return restored && a.serialize().includes(kind === 'edit' ? '吟中啸徐行' : '吟中行');
+      return restored && a.readDraft().includes(kind === 'edit' ? '吟中啸徐行' : '吟中行');
     },text,kind);
   }
 
@@ -124,7 +124,7 @@ module.exports = async function ({run,rec,wait,win,sendKey}) {
     const a = __app;
     const ok = a.doc.serialize() === text.replace('一蓑烟','一蓑补烟') && a.dirty;
     a.undo();
-    return ok && a.serialize() === text;
+    return ok && a.readDraft() === text;
   },text);
   rec('editing the note resumes reading without reactivating a stale selection',
     changed && edited.y > 0 && edited.editing < 0 && !edited.selected && edited.focused === 'scroller',{changed,edited});
@@ -180,7 +180,7 @@ module.exports = async function ({run,rec,wait,win,sendKey}) {
   win.webContents.sendInputEvent({type:'char',keyCode:'中'});
   await wait(100);
   const continued = await call(text => {
-    const a = __app, raw = a.serialize();
+    const a = __app, raw = a.readDraft();
     const nearby = raw.slice(raw.indexOf('不妨'),raw.indexOf('不妨')+28);
     a.undo();
     return {nearby,same:a.doc.serialize()===text,reverse:a.editor.getDocSelectionBounds()?.reversed};
@@ -215,7 +215,7 @@ module.exports = async function ({run,rec,wait,win,sendKey}) {
   const prevented = await call(async () => {
     const a = __app;
     await a.openText('另一本书。','新书.md',null);
-    return a.returnToReading?.() === false && a.serialize() === '另一本书。' && !a.editor.isEditing();
+    return a.returnToReading?.() === false && a.readDraft() === '另一本书。' && !a.editor.isEditing();
   });
   rec('a return cannot change the location or selection in a different document',prevented);
   win.setContentSize(...size);

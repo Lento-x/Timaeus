@@ -40,7 +40,7 @@ module.exports = async function ({run,sendKey,rec}) {
         delete window.delayedInsert;
         job.finish('**舟**');
         const applied=await job.pending;
-        const text=a.sourcePane?.active ? a.sourcePane.snapshot() : a.doc.serializeDraft(e.snapshotEdit());
+        const text=a.readDraft();
         const focus=document.activeElement.id;
         a.finder.close(false);
         return {applied,text,focus,dirty:a.dirty||e.changed||a.doc.canUndo()};
@@ -55,7 +55,7 @@ module.exports = async function ({run,sendKey,rec}) {
     }
     const result = await call(async (command,payload) => {
       const a=__app,e=a.editor,cm=a.sourcePane?.active && a.sourcePane.cm;
-      const value=()=>cm ? a.sourcePane.snapshot() : a.doc.serializeDraft(e.snapshotEdit());
+      const value=()=>a.readDraft();
       function points() {
         if (cm) return [cm.getCursor('anchor').ch,cm.getCursor('head').ch];
         if (e.rich) return [getSelection().anchorOffset,getSelection().focusOffset];
@@ -83,7 +83,7 @@ module.exports = async function ({run,sendKey,rec}) {
       await sendKey('Z',['control']);
       const restored=await call(()=>{
         const a=__app,e=a.editor;
-        return a.sourcePane?.active ? a.sourcePane.snapshot() : a.doc.serializeDraft(e.snapshotEdit());
+        return a.readDraft();
       });
       rec('one undo after '+command+' and 中 in '+mode+' '+move,restored===raw,restored);
     }

@@ -54,7 +54,7 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
   const clean = await call(text => {
     const a = window.__app;
     return document.activeElement === a.dom.scroller && a.dom.outline.classList.contains('hidden') &&
-      a.serialize() === text && !a.dirty && !a.editor.isEditing() && !a.undoStack.length && !a.redoStack.length;
+      a.readDraft() === text && !a.dirty && !a.editor.isEditing() && !a.undoStack.length && !a.redoStack.length;
   },text);
   rec('paging and light/dark redraw preserve a Chinese sentence, reader focus and the original CRLF manuscript',
     clean && start > 0 && (down === null || down < 0) && [back,dark,light].every(y => y != null && Math.abs(y-start) <= 2),
@@ -92,13 +92,13 @@ module.exports = async function ({run,rec,sendKey,wait,win}) {
       rect.width >= 24 && rect.height >= 24 && rect.height <= parseFloat(getComputedStyle(body).lineHeight)+1;
     const labels = note.querySelector('.mf-fn-label').textContent === '['+id+']' &&
       link.getAttribute('aria-label').includes(id) && link.hash === '#fnref-'+id;
-    const clean = !a.dirty && !a.undoStack.length && a.serialize() === raw;
+    const clean = !a.dirty && !a.undoStack.length && a.readDraft() === raw;
     a.editor.enter(a.blocks.findIndex(b => b.footnoteId === id));
     getSelection().collapse(a.editor.activeView().querySelector('.mf-fn-body p').firstChild,2);
     document.execCommand('insertText',false,'中');
-    const typed = a.serialize() === raw.replace('注释内容','注释中内容');
+    const typed = a.readDraft() === raw.replace('注释内容','注释中内容');
     a.undo();
-    const restored = a.serialize() === raw;
+    const restored = a.readDraft() === raw;
     a.zoomText(initial-a.settings.fontSize);
     return {bounded,labels,clean,typed,restored,geometry};
   });

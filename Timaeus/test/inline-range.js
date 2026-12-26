@@ -49,7 +49,7 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
   const state=()=>call(()=>{
     const a=window.__app,e=a.editor,b=e.selectionBounds();
     const s=getSelection();
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),pos:b&&e.sourcePosition({selection:b})?.source[0],
+    return {raw:a.readDraft(),pos:b&&e.sourcePosition({selection:b})?.source[0],
       focus:document.activeElement===e.activeView(),at:s.focusNode?.parentElement?.tagName,
       text:s.focusNode?.data,i:s.focusOffset,toast:a.dom.toast.textContent};
   });
@@ -175,7 +175,7 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
     const a=window.__app;
     await a.openDoc(await PF.read(file));
     const el=a.dom.content.querySelector('p a');
-    return {raw:a.serialize(),label:el?.textContent,title:el?.title};
+    return {raw:a.readDraft(),label:el?.textContent,title:el?.title};
   },file);
   rec('inline edge offscreen link, replay and exact BOM save/reopen',
     detached && typed.raw===expected && original.raw===raw && selected(original,487,first.length,5) &&
@@ -201,7 +201,7 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
     const oldUrl=marker.textContent;
     marker.textContent='./新版.md';
     marker.dispatchEvent(new InputEvent('input',{bubbles:true}));
-    return {target,oldUrl,md,html:copy.html,edited:a.serialize()};
+    return {target,oldUrl,md,html:copy.html,edited:a.readDraft()};
   });
   rec('inline edge link target for navigation, clean clipboard and explicit edits',
     info.oldUrl==='./附录%20一.md' && info.target?.endsWith('/附录 一.md') &&

@@ -110,7 +110,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
         stays&&motion.frames>1&&motion.max<.6&&!start.visible&&!end.visible&&!end.fold&&active.active&&folded.active&&again.active&&
         active.visible&&active.within&&active.clear&&active.hit&&active.above&&active.barHeight<30&&active.previous<1&&
         folded.fold&&folded.toggle.every((v,i)=>stable(v,active.toggle[i]))&&again.visible&&
-        await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()))===raw,{motion,start,active,folded,again,end});
+        await call(()=>__app.readDraft())===raw,{motion,start,active,folded,again,end});
     }
 
     // A link's address can change the intrinsic column widths and wrap
@@ -134,7 +134,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
         url:t.querySelector('.mf-delimiter-url')?.textContent,text:s.toString(),reverse:s.anchorOffset>s.focusOffset,
         clean:!/<col|mf-marker-columns|mf-delimiter/i.test(html)&&!/colgroup|mf-marker-columns/i.test(JSON.stringify(e._draftHistory?.entries)),
         markers:t.querySelectorAll('colgroup').length,focus:document.activeElement===e.activeView(),
-        raw:a.doc.serializeDraft(e.snapshotEdit())};
+        raw:a.readDraft()};
     });
     const initial=await measure();
     await click(initial.point);
@@ -243,7 +243,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
     const selected=()=>call(()=>{
       const a=__app,s=getSelection();
       return {text:s.toString(),reverse:s.anchorOffset>s.focusOffset,
-        raw:a.doc.serializeDraft(a.editor.snapshotEdit()),focus:document.activeElement===a.editor.activeView()};
+        raw:a.readDraft(),focus:document.activeElement===a.editor.activeView()};
     });
     const held=await selected();
     await sendChars('中');const typed=await selected();
@@ -361,7 +361,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,win,wait
       return {shown,count:a.dom.content.querySelectorAll('table tr').length};
     });
     await wait(150);if(shot)await shot('21-table-tools');
-    const result=await call(()=>__app.serialize());
+    const result=await call(()=>__app.readDraft());
     rec('table toolbar aligns and inserts a writable row',
       rows.shown&&rows.count===3&&result.includes(':---:')&&result.includes('李四'),{rows,result});
 

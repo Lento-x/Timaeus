@@ -438,12 +438,10 @@
     return true;
   };
 
-  // Commits the current edit. In live mode this also ends the editing
-  // session. To inspect a selection and its draft together, use
-  // doc.serializeDraft(editor.snapshotEdit()) before committing.
-  App.prototype.serialize = function () {
-    if (!this.commitActiveEdit()) return null;
-    return this.doc.serialize();
+  // Confirmed text, including uncommitted input. Empty is valid; null
+  // means no trustworthy reading is available at this instant.
+  App.prototype.readDraft = function () {
+    return MF.DocumentSession.readDraft(this);
   };
 
   /* ---------------- incremental editing & block operations ---------------- */

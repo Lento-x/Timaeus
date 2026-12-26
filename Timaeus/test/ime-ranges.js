@@ -36,7 +36,7 @@ module.exports=async function({win,run,rec,sendChars,sendKey,wait}){
   };
   const state=()=>call(()=>{
     const a=__app,e=a.editor,s=getSelection(),r=s.rangeCount&&s.getRangeAt(0);
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),composing:e.composing,dirty:a.dirty,
+    return {raw:a.readDraft(),composing:e.composing,dirty:a.dirty,
       rev:!!r&&!s.isCollapsed&&s.focusNode===r.startContainer&&s.focusOffset===r.startOffset,
       pos:[s.anchorOffset,s.focusOffset],tag:s.focusNode?.parentElement?.tagName,history:[a.doc.undoStack.length,e._draftHistory?.pos],
       toast:a.dom.toast.textContent,focus:!!e.activeView()&&document.activeElement===e.activeView()};

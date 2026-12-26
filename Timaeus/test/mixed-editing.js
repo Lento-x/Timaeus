@@ -41,9 +41,9 @@ module.exports = async function ({run, sendKey, rec}) {
       const a = window.__app;
       const nestedP = !!a.dom.content.querySelector('p p');
       a.editor.commit(false);
-      const raw = a.serialize();
+      const raw = a.doc.serialize();
       await a.openText(raw,'mixed-reopen.md',null);
-      return {raw,nestedP,reopen:a.serialize()};
+      return {raw,nestedP,reopen:a.readDraft()};
     });
     rec('mixed ' + key + ' ' + JSON.stringify(md), !state.nestedP && state.raw.trimEnd() === expected &&
       state.reopen === state.raw, {expected,state});
@@ -94,7 +94,7 @@ module.exports = async function ({run, sendKey, rec}) {
     const a = window.__app, e = a.editor;
     const editingIdx = e.editing;
     e.commit(false);
-    const raw = a.serialize();
+    const raw = a.doc.serialize();
     const h2 = a.dom.content.querySelector('h2');
     return { editingIdx, raw, h2Text: h2 ? h2.textContent : '' };
   });
@@ -135,7 +135,7 @@ module.exports = async function ({run, sendKey, rec}) {
     const landedLi = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement).closest('li') : null;
     const landedText = landedLi ? landedLi.textContent.trim() : '';
     e.commit(false);
-    return { landedBlockType, landedText, raw: a.serialize() };
+    return { landedBlockType, landedText, raw: a.doc.serialize() };
   });
   rec('issue 4: ordered list first-item Backspace persists on blur and deletes cleanly into previous list',
     issue4AfterExit.isEmptyBlock && issue4AfterExit.persisted &&
@@ -173,9 +173,9 @@ module.exports = async function ({run, sendKey, rec}) {
     const label3 = document.getElementById('block-format-label').textContent;
     document.execCommand('insertText', false, '三级项');
     e.commit(false);
-    const raw = a.serialize();
+    const raw = a.doc.serialize();
     await a.openText(raw, 'list-issue3-reopen.md', null);
-    return { h2InList, ulCount, hasCaretP, label3, raw, reopen: a.serialize() };
+    return { h2InList, ulCount, hasCaretP, label3, raw, reopen: a.readDraft() };
   }, LEVEL3_EMPTY_MD);
   rec('issue 3: 3rd-level empty bullet never becomes Setext H2 and edits cleanly',
     issue3Check.h2InList === 0 && issue3Check.ulCount === 3 && issue3Check.hasCaretP &&
@@ -252,31 +252,31 @@ module.exports = async function ({run, sendKey, rec}) {
     const res = {};
     await a.openText('任务文本\n', 'ext-task.md', null);
     e.enter(0); a.dispatch('tasklist'); e.commit(false);
-    res.tasklist = a.serialize().trim();
+    res.tasklist = a.doc.serialize().trim();
 
     await a.openText('行内 E=mc^2 结束\n', 'ext-math.md', null);
     e.enter(0); e.selectText(e.activeView(), 'E=mc^2'); a.dispatch('mathinline'); e.commit(false);
-    res.mathinline = a.serialize().trim();
+    res.mathinline = a.doc.serialize().trim();
 
     await a.openText('隐藏备注\n', 'ext-comment.md', null);
     e.enter(0); e.selectText(e.activeView(), '隐藏备注'); a.dispatch('comment'); e.commit(false);
-    res.comment = a.serialize().trim();
+    res.comment = a.doc.serialize().trim();
 
     await a.openText('# 大标题\n', 'ext-para.md', null);
     e.enter(0); a.dispatch('paragraph'); e.commit(false);
-    res.paragraph = a.serialize().trim();
+    res.paragraph = a.doc.serialize().trim();
 
     await a.openText('正文\n', 'ext-mermaid.md', null);
     e.enter(0); a.dispatch('mermaid'); e.commit(false);
-    res.mermaid = a.serialize();
+    res.mermaid = a.doc.serialize();
 
     await a.openText('正文\n', 'ext-fndef.md', null);
     e.enter(0); a.dispatch('footnotedef'); e.commit(false);
-    res.footnotedef = a.serialize();
+    res.footnotedef = a.doc.serialize();
 
     await a.openText('# 文档\n', 'ext-fm.md', null);
     e.enter(0); a.dispatch('frontmatter'); e.commit(false);
-    res.frontmatter = a.serialize();
+    res.frontmatter = a.doc.serialize();
 
     // Verify F1 help covers new shortcuts
     a.openHelp();
@@ -310,7 +310,7 @@ module.exports = async function ({run, sendKey, rec}) {
   const issue5Mid = await call(() => {
     const a = window.__app;
     a.editor.commit(false);
-    return a.serialize().trim();
+    return a.doc.serialize().trim();
   });
 
   await call(async () => {
@@ -332,7 +332,7 @@ module.exports = async function ({run, sendKey, rec}) {
     const a = window.__app;
     const isEmpty = a.editor.editing >= 0 && !!a.blocks[a.editor.editing]?.empty;
     a.editor.commit(false);
-    return { isEmpty, raw: a.serialize() };
+    return { isEmpty, raw: a.doc.serialize() };
   });
 
   const issue5TrailingNested = await call(async () => {

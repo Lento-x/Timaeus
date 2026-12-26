@@ -383,7 +383,7 @@ async function test() {
   await until('!a.notes && $("tab-btn-relations").hidden');
   await second.until('!a.notes && $("tab-btn-relations").hidden');
   assert.equal(await second.run('return a.doc && a.settings.math && !a.settings.noteLinks'),true);
-  assert.equal(await second.run('return a.doc.serializeDraft(a.editor.snapshotEdit())'),beforeCompletion);
+  assert.equal(await second.run('return a.readDraft()'),beforeCompletion);
   await run('a.closeSettings()');
   for (const [rel,text] of Object.entries(docs)) assert.equal(fs.readFileSync(file(rel),'utf8'),text);
   console.log('PASS cross-window switch without changing any file');
@@ -412,7 +412,7 @@ async function test() {
     assert.deepEqual(await legacy.run('return [...a.content.querySelectorAll("a.mf-link")].map(n=>[n.textContent,MF.inline.sourceUrl(n,a.renderOpts())])'),
       [['don',link],['核对另一篇','../../10_概念/原典 摘录.md']]);
     assert.equal(await legacy.run('await a.setMode("source");return a.sourcePane.snapshot()'),written);
-    assert.equal(await legacy.run('await a.setMode("live");return a.serialize()'),written);
+    assert.equal(await legacy.run('await a.setMode("live");return a.readDraft()'),written);
     legacy.win.destroy();
     console.log('PASS unmodified v4.0.1 renderer opens saved Markdown, both links, source/live and CRLF');
   } else console.log('SKIP unmodified v4.0.1 renderer unavailable');

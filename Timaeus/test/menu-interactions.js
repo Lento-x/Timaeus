@@ -13,7 +13,7 @@ module.exports = async function ({call,click,sendKey,sendChars,resize,rec}) {
     }
     const s=getSelection();
     return {menu,theme,focus:document.activeElement===a.editor.activeView(),
-      raw:a.doc.serializeDraft(a.editor.snapshotEdit()),text:s.toString(),reverse:s.anchorOffset>s.focusOffset};
+      raw:a.readDraft(),text:s.toString(),reverse:s.anchorOffset>s.focusOffset};
   });
   const selected=(s,expected=raw)=>!s.menu&&s.focus&&s.raw===expected&&s.reverse&&s.text==='轻舟';
   const select=(raw,mode)=>call(async(raw,mode)=>{

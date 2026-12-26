@@ -20,7 +20,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait}){
   };
   const state=()=>call(()=>{
     const a=__app,e=a.editor,s=getSelection();
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),dirty:a.dirty,editing:e.editing,pos:s.focusOffset,
+    return {raw:a.readDraft(),dirty:a.dirty,editing:e.editing,pos:s.focusOffset,
       anchor:s.anchorOffset,selection:s.toString(),undo:a.doc.undoStack.length};
   });
   await open();await sendChars('中');

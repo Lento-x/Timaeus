@@ -6,7 +6,7 @@ module.exports = async function({run,rec,wait,win,sendChars,sendKey,dir}) {
   const work=fs.mkdtempSync(path.join(dir,'formula-'));
   const call=(fn,...args)=>run('('+fn.toString()+')(...'+JSON.stringify(args)+')');
   const bytes=md=>Buffer.from('\ufeff'+md);
-  const draft=()=>call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+  const draft=()=>call(()=>__app.readDraft());
   const ctrl=k=>sendKey(k,['control']);
   const cases=[
     ['unfinished','甲乙 $\\frac{x$ 仍在写。  ',1],

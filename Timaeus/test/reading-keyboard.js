@@ -214,9 +214,9 @@ module.exports = async function ({run,rec,sendKey,wait,win,dir}) {
     const box = await focus();
     await press('Space',' ');
     const toggled = await focus();
-    const onlyBox = await call(text => __app.serialize()===text.replace('[ ]','[x]'),text);
+    const onlyBox = await call(text => __app.readDraft()===text.replace('[ ]','[x]'),text);
     await key('Z','control');
-    const undone = await call(text => __app.serialize()===text && document.activeElement.matches('.mf-task:not(:checked)'),text);
+    const undone = await call(text => __app.readDraft()===text && document.activeElement.matches('.mf-task:not(:checked)'),text);
     await key('Y','control');
     const redone = await call(() => document.activeElement.matches('.mf-task:checked'));
     rec('Space, undo and redo retain the task focus and change only the marker',
@@ -276,7 +276,7 @@ module.exports = async function ({run,rec,sendKey,wait,win,dir}) {
         return [__app.editor.editing,s.toString(),s.anchorOffset,s.focusOffset];
       });
       await web.insertText('中');
-      const after = await call(() => __app.serialize());
+      const after = await call(() => __app.readDraft());
       rec(k+' returns a reversed selection to its paragraph for immediate input',
         before.join('|')==='0|轻舟|4|2' && after==='一叶中过江南。',{before,after});
     }

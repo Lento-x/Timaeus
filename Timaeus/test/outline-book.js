@@ -48,7 +48,7 @@ module.exports = async function ({run,rec,sendKey,wait}) {
   await sendKey('Home');
   await wait(80);
   const back=await call(raw => document.activeElement.textContent.startsWith('第1回') &&
-    __app.serialize()===raw&&!__app.dirty&&!__app.doc.undoStack.length,raw);
+    __app.readDraft()===raw&&!__app.dirty&&!__app.doc.undoStack.length,raw);
   rec('End and Home reach the last and first logical chapters and keep one tab stop without editing',
     last.text.startsWith('第120回')&&last.at==='120'&&last.stops===1&&back,{last,back});
 };

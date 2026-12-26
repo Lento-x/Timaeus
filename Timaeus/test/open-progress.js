@@ -28,7 +28,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,win,w
   if (after.same) {
     await sendChars('中');
     await wait(80);
-    const typed=await call(()=>__app.serialize());
+    const typed=await call(()=>__app.readDraft());
     await sendKey('Z',['control']);
     const undo=await result();
     rec('typing immediately after cancelling replaces the original range and one undo restores it',
@@ -57,7 +57,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,win,w
     const newest=await a.openText('不受影响。','下一本.md');
     const stale=await loading;
     delete window.opening;
-    return {newest,stale,text:a.serialize().slice(0,16),name:a.fileName,clean:!a.dirty};
+    return {newest,stale,text:a.readDraft().slice(0,16),name:a.fileName,clean:!a.dirty};
   });
   rec('a superseded indexer cannot publish into the next book',
     replaced.newest&&!replaced.stale&&replaced.text==='不受影响。'&&replaced.name==='下一本.md'&&replaced.clean,replaced);
@@ -95,7 +95,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,win,w
     window.finishRead();
     const ok=await pendingRead;
     delete window.finishRead;delete window.pendingRead;
-    return {...before,ok,raw:a.serialize(),name:a.fileName,clean:!a.dirty};
+    return {...before,ok,raw:a.readDraft(),name:a.fileName,clean:!a.dirty};
   },file);
   rec('clicking Cancel releases a delayed read and keeps the original selection',
     outcome.free&&outcome.reversed&&!outcome.visible&&!outcome.ok&&outcome.raw==='不受影响。'&&
@@ -115,7 +115,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,win,w
     const done=await call(async p=>{
       const a=__app,ok=await pendingRead;
       delete window.finishRead;delete window.pendingRead;
-      return {ok,raw:a.serialize(),opened:a.filePath===p,reverse:a.editor.getDocSelectionBounds()?.reversed,
+      return {ok,raw:a.readDraft(),opened:a.filePath===p,reverse:a.editor.getDocSelectionBounds()?.reversed,
         recent:(await PF.recent()).some(f=>f.path===p),idle:!a._transitioning&&a.dom.loading.classList.contains('hidden')};
     },file);
     if(outside)rec('releasing outside Cancel lets the completed read install the exact file',
@@ -126,7 +126,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,win,w
   }
 
   const queuedClick=require('./queued-click');
-  const status=()=>call(()=>({editing:__app.editor.editing,raw:__app.serialize(),dirty:__app.dirty}));
+  const status=()=>call(()=>({editing:__app.editor.editing,raw:__app.readDraft(),dirty:__app.dirty}));
   for (const task of [false,true]) {
     const raw=task?'- [ ] 江面平静。':'石桥。';
     const point=await call(async (raw,task)=>{

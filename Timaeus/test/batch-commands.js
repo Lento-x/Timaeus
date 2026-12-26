@@ -19,8 +19,8 @@ module.exports = async function ({run,rec}) {
       const count = all ? await a.replaceAll() : Number(a.replaceOne());
       a.closeFind();
       a.finder.useRegex = false;
-      const edited = a.serialize();
-      const replay = a.undo() && a.serialize() === raw && a.redo() && a.serialize() === expected;
+      const edited = a.readDraft();
+      const replay = a.undo() && a.readDraft() === raw && a.redo() && a.readDraft() === expected;
       a.setMode('live');
       return {hits,count,edited,expected,replay};
     },mode,all);
@@ -47,7 +47,7 @@ module.exports = async function ({run,rec}) {
       const job=a.replaceAll();
       if (nextTask) await nextTask;
       const waiting=btnReplaceAll.textContent==='取消替换' && /%/.test(a.dom.findCount.textContent) &&
-        a.doc.revision===0 && a.serialize()===raw;
+        a.doc.revision===0 && a.readDraft()===raw;
       let expected=raw;
       if (action==='escape') findInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
       if (action==='button') btnReplaceAll.click();
@@ -72,14 +72,14 @@ module.exports = async function ({run,rec}) {
       const count=await job, draft=action==='draft'||action==='source';
       let exact=a.doc.serialize()===expected && a.undoStack.length===0 && !f.replacement;
       if (draft) {
-        exact=exact && a.dirty && a.commitActiveEdit() && a.serialize()==='中'+raw;
+        exact=exact && a.dirty && a.commitActiveEdit() && a.doc.serialize()==='中'+raw;
         a.undo();
       } else if (action==='apply') {
         const changed=raw.replaceAll('舟行','轻舟过');
-        exact=!!(a.serialize()===changed && a.undoStack.length===1 &&
-          a.undo() && a.serialize()===raw && a.redo() && a.serialize()===changed);
+        exact=!!(a.readDraft()===changed && a.undoStack.length===1 &&
+          a.undo() && a.readDraft()===raw && a.redo() && a.readDraft()===changed);
       } else if (action==='undo') {
-        exact=exact && a.redo() && a.serialize().startsWith('刚写的');
+        exact=exact && a.redo() && a.readDraft().startsWith('刚写的');
       } else if (action==='query') {
         exact=exact && f.done && f.matches.length===1 && f.matches[0].text==='归途';
       }

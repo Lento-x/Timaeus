@@ -8,7 +8,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait,shot}){
     return {svg:box?.querySelector('svg')?.textContent.slice(-80),error:box?.querySelector('.mf-diagram-error')?.textContent||'',
       bad:field?.getAttribute('aria-invalid'),desc:field?.getAttribute('aria-describedby'),
       focused:!!field&&document.activeElement===field,at:field?.selectionStart,clean:!a.dirty,
-      text:a.doc.serializeDraft(e.snapshotEdit())};
+      text:a.readDraft()};
   });
   const settle=async ready=>{
     for(let i=0;i<42;i++){
@@ -87,7 +87,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait,shot}){
         await a.openText(raw,'离开的图.md');
         await a.openText('后来打开的书。','新稿.md');
         await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,45)));
-        return !count&&!a.dirty&&a.serialize()==='后来打开的书。';
+        return !count&&!a.dirty&&a.readDraft()==='后来打开的书。';
       }finally{MF.renderDiagram=render}
     },raw);
     rec('leaving a diagram before first paint cancels its layout',skipped);

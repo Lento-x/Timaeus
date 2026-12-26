@@ -38,7 +38,7 @@ module.exports = async function ({run,rec,sendKey,sendMouseClick,sendMouseDrag,d
   }
   await sendKey('\x60',['control','shift']);
   const after = await call(() => {
-    const a = window.__app, raw = a.serialize();
+    const a = window.__app, raw = a.readDraft();
     a.editor.enter(1,{atStart:true});
     a.editor.updateContext();
     const b = document.querySelector('#toolbar [data-act=codeblock]');
@@ -57,20 +57,20 @@ module.exports = async function ({run,rec,sendKey,sendMouseClick,sendMouseDrag,d
       getSelection().setBaseAndExtent(cells[4].firstChild,1,cells[0].firstChild,1);
       const click = () => document.querySelector('#toolbar [data-act="'+kind+'"]').click();
       click();
-      const actual = a.serialize();
+      const actual = a.readDraft();
       const expected = raw.replace(/[甲乙丙丁戊]/g, t=>open+t+close);
       const count = a.dom.content.querySelectorAll('td').length;
       click();
-      const off = a.serialize();
+      const off = a.readDraft();
       a.undo();
-      const restored = a.serialize();
+      const restored = a.readDraft();
       a.undo();
-      const original = a.serialize();
+      const original = a.readDraft();
       a.redo();
-      const redone = a.serialize();
+      const redone = a.readDraft();
       await a.openText(actual,'roundtrip.md',null);
       results.push({kind,actual,count,off,ok:count===6 && expected===actual && off===raw &&
-        restored===expected && original===raw && redone===actual && a.serialize()===expected &&
+        restored===expected && original===raw && redone===actual && a.readDraft()===expected &&
         a.dom.content.querySelectorAll('td').length===6});
     }
     return results;
@@ -83,18 +83,18 @@ module.exports = async function ({run,rec,sendKey,sendMouseClick,sendMouseDrag,d
     const cells = a.dom.content.querySelectorAll('th,td');
     getSelection().setBaseAndExtent(cells[0].firstChild,1,cells[5].firstChild,1);
     a.action('bold');
-    const header = a.serialize();
+    const header = a.readDraft();
     a.action('mark');
-    const stacked = a.serialize();
+    const stacked = a.readDraft();
     a.undo();
-    const undone = a.serialize();
+    const undone = a.readDraft();
     const nested = '> a|b\n> ---|---\n> 前甲|乙后';
     await a.openText(nested,'nested.md',null);
     e.enter(0);
     const row = a.dom.content.querySelectorAll('td');
     getSelection().setBaseAndExtent(row[0].firstChild,1,row[1].firstChild,1);
     a.action('italic');
-    return {header,stacked,undone,nested:a.serialize()};
+    return {header,stacked,undone,nested:a.readDraft()};
   });
   rec('partial headers, empty cells, escaped pipes, short rows, stacking, quoted tables',
     mixed.header==='前**甲** | **乙** | **空**\n:---|---:|:---:\n**丙\\|丁** | | **戊**后\n己 | 庚' &&
@@ -120,9 +120,9 @@ module.exports = async function ({run,rec,sendKey,sendMouseClick,sendMouseDrag,d
   const drag = await sendMouseDrag(...points.from,...points.to,false);
   await sendMouseClick(...points.btn);
   const expected = md.replace('前甲 | 乙 | 丙后','前**甲** | **乙** | **丙**后');
-  const actual = await run('window.__app.serialize()');
+  const actual = await run('window.__app.readDraft()');
   await sendKey('B',['control']);
-  const off = await run('window.__app.serialize()');
+  const off = await run('window.__app.readDraft()');
   rec('real cross-cell drag, toolbar bold, Ctrl+B toggle',actual===expected && off===md,{drag,actual,off});
   await sendKey('Z',['control']);
   await call(() => {
@@ -133,12 +133,12 @@ module.exports = async function ({run,rec,sendKey,sendMouseClick,sendMouseDrag,d
   });
   await sendKey('Q',['control','shift']);
   const joined = expected.replace('甲段\n\n乙段','> 甲段\n>\n> 乙段');
-  const firstQuote = await run('window.__app.serialize()');
+  const firstQuote = await run('window.__app.readDraft()');
   await sendKey('Q',['control','shift']);
-  const unquoted = await run('window.__app.serialize()');
+  const unquoted = await run('window.__app.readDraft()');
   await sendKey('Z',['control']);
   rec('repeat the quote shortcut to unwrap all paragraphs and undo in one step',
-    firstQuote===joined && unquoted===expected && await run('window.__app.serialize()')===joined,
+    firstQuote===joined && unquoted===expected && await run('window.__app.readDraft()')===joined,
     {firstQuote,unquoted});
   const file = require('node:path').join(shots,'table-and-quote.md');
   const previous = dialog.showSaveDialog;
@@ -150,7 +150,7 @@ module.exports = async function ({run,rec,sendKey,sendMouseClick,sendMouseDrag,d
       const saved = await a.saveAs();
       if (!saved) return {saved};
       await a.openDoc(await PF.read(file));
-      return {raw:a.serialize(),bold:a.dom.content.querySelectorAll('td strong').length,
+      return {raw:a.readDraft(),bold:a.dom.content.querySelectorAll('td strong').length,
         quotes:a.dom.content.querySelectorAll('blockquote').length,paragraphs:a.dom.content.querySelectorAll('blockquote p').length};
     },file);
   } finally { dialog.showSaveDialog = previous; }

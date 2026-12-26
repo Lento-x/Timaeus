@@ -104,7 +104,7 @@ async function runChecks(send, expectedName, expectedText, attempts = 30) {
     if (metrics.app && metrics.blocks > 0 && metrics.nodes > 0 && metrics.name === expectedName
         && metrics.katex && metrics.mermaid) {
       const { original, serialized } = await evaluate(() => ({
-        original: window.__app.originalText, serialized: window.__app.serialize(),
+        original: window.__app.originalText, serialized: window.__app.doc.serialize(),
       }));
       const matchesFixture = original === expectedText;
       const roundTrip = serialized === original;

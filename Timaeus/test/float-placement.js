@@ -43,7 +43,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
     await sendKey('B',['control']);await sendChars('中');
     const state=()=>call(()=>{
       const a=__app,s=getSelection();
-      return {line:a.doc.serializeDraft(a.editor.snapshotEdit()).split('\n\n')[4],
+      return {line:a.readDraft().split('\n\n')[4],
         reverse:!!s.rangeCount&&!s.isCollapsed&&s.anchorOffset>s.focusOffset};
     });
     const typed=await state();
@@ -85,7 +85,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
     });
     const read=()=>call(()=>{
       const a=__app,s=getSelection();
-      return {raw:a.doc.serializeDraft(a.editor.snapshotEdit()),text:s.toString(),reverse:s.anchorOffset>s.focusOffset};
+      return {raw:a.readDraft(),text:s.toString(),reverse:s.anchorOffset>s.focusOffset};
     });
     await sendChars('中');
     const typed=await read();
@@ -115,7 +115,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
       return {width:bar.width,gap:s.top-bar.bottom,right:bar.left-s.right,rows:parts.length,
         tailGap:bar.left-tail.right,above:bar.bottom<=s.top,beside:bar.bottom>s.top&&bar.top<s.bottom,
         clear:parts.every(r=>r.bottom<=bar.top||r.top>=bar.bottom||r.right<=bar.left||r.left>=bar.right),
-        raw:a.doc.serializeDraft(a.editor.snapshotEdit())};
+        raw:a.readDraft()};
     });
   };
   const prior=prose.repeat(2)+'灯亮了。';
@@ -133,7 +133,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
     const text=document.createRange();text.selectNodeContents(a.editor.activeView().querySelector('p'));
     return {x:Math.round(btn.left+btn.width/2),y:Math.round(btn.top+btn.height/2),
       gap:bar.getBoundingClientRect().left-text.getBoundingClientRect().right,
-      raw:a.doc.serializeDraft(a.editor.snapshotEdit())};
+      raw:a.readDraft()};
   });
   const old=await target();
   await sendMouseClick(old.x,old.y);
@@ -168,7 +168,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
     return {text:s.toString(),reverse:s.anchorOffset>s.focusOffset,top:bar.top,left:bar.left,
       gap,near:bar.width>0&&gap>=4&&gap<=8,clear:bar.left>title.right||bar.top>title.bottom,
       x:Math.round(btn.left+btn.width/2),y:Math.round(btn.top+btn.height/2),
-      raw:a.doc.serializeDraft(a.editor.snapshotEdit())};
+      raw:a.readDraft()};
   });
   const before=await inspect();
   rec('a short heading leaves a close slot above 轻舟 without hiding the next paragraph',
@@ -180,7 +180,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
       after.near&&after.clear&&after.raw===note.replace('轻舟','**轻舟**')&&after.reverse&&
       after.left===before.left&&after.top===before.top,{before,after});
     await sendChars('中');
-    const typed=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    const typed=await call(()=>__app.readDraft());
     await sendKey('Z',['control']);await sendKey('Z',['control']);
     const restored=await inspect();
     await sendKey('Shift');
@@ -243,7 +243,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
       return {text:s.toString(),reverse:s.focusNode===r.startContainer&&s.focusOffset===r.startOffset,
         gap,width:b.width,wrapped:r.getBoundingClientRect().height>parseFloat(getComputedStyle(p).lineHeight),
         clear:[...before.getClientRects()].every(l=>l.bottom<=b.top||l.right<=b.left||l.left>=b.right||l.top>=b.bottom),
-        raw:a.doc.serializeDraft(a.editor.snapshotEdit())};
+        raw:a.readDraft()};
     });
     const before=await inspectEssay();
     rec('newsprint reverse drag across bold and a wrap leaves the preceding .md line visible',
@@ -251,7 +251,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
       before.text.startsWith('进了')&&before.text.endsWith('表格')&&before.raw===essay,before);
     if(shot)await shot('float-newsprint');
     await sendChars('中');
-    const typed=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    const typed=await call(()=>__app.readDraft());
     await sendKey('Z',['control']);
     const undo=await inspectEssay();
     rec('typing 中 after the drag and undo restores the wrapped range and unchanged manuscript',
@@ -275,7 +275,7 @@ module.exports=async function({run,rec,sendKey,sendChars,sendMouseClick,sendMous
       await wait(90);
       const picked=await inspectEssay(),hidden=await markers();
       await sendChars('中');
-      const changed=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+      const changed=await call(()=>__app.readDraft());
       await sendKey('Z',['control']);
       const restored=await inspectEssay();
       rec('drag after exposed ** keeps the whole phrase, close tools, 中 and undo, reverse='+reverse,

@@ -16,7 +16,7 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
   },md);
   const state=()=>call(()=>{
     const a=__app,e=a.editor,h=e._draftHistory,current=h?.entries[h.pos],v=e.activeView()||a.dom.content;
-    return {md:a.doc.serializeDraft(e.snapshotEdit()),
+    return {md:a.readDraft(),
       shared:!!current?.layout&&current.layout===h.entries[0].layout,
       full:current?.html!=null,slots:current?.edits?.length,
       nodes:current?.layout?.children.length,rendered:v.querySelectorAll('.katex annotation').length,

@@ -20,11 +20,16 @@
   // permission to fall back to older model text. SourcePane.snapshot()
   // replays only its accepted steps, independently of an IME candidate.
   function readDraft(app) {
-    if (app.sourcePane?.active) return app.sourcePane.snapshot();
-    if (!hasPendingEdit(app)) return app.doc.serialize();
-    if (app.editor?.composing) return null;
-    const edit = app.editor?.snapshotEdit();
-    return edit ? app.doc.serializeDraft(edit) : null;
+    try {
+      if (app.sourcePane?.active) return app.sourcePane.snapshot();
+      if (!hasPendingEdit(app)) return app.doc.serialize();
+      if (app.editor?.composing) return null;
+      const edit = app.editor?.snapshotEdit();
+      return edit ? app.doc.serializeDraft(edit) : null;
+    } catch {
+      // Stale targets and failed conversions never stand for an empty edit.
+      return null;
+    }
   }
 
   // Saving may legitimately change a path without changing the source.

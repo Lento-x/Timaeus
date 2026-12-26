@@ -11,21 +11,24 @@ module.exports = async function ({run, rec, sendKey}) {
   await sendKey('K', ['control','shift']);
   const code = await run('(' + (async () => {
     const a = window.__app;
-    const raw = a.serialize(), nodes = a.dom.content.querySelectorAll('pre code');
+    const raw = a.readDraft();
+    // Inspect the rendered code after explicitly leaving its source field.
+    if (!a.commitActiveEdit() || a.doc.serialize() !== raw) throw Error('Fence commit failed');
+    const nodes = a.dom.content.querySelectorAll('pre code');
     const inner = nodes.length === 1 && nodes[0].textContent;
     a.undo();
-    const undo = a.serialize();
+    const undo = a.readDraft();
     a.redo();
-    const redo = a.serialize();
+    const redo = a.readDraft();
     await a.openText(redo, 'code-reopen.md', null);
-    const reopened = a.serialize();
+    const reopened = a.readDraft();
     await a.openText('前甲\n\n乙后\n\n# 不改', 'partial-code.md', null);
     const ps = a.dom.content.querySelectorAll('.mf-p');
     getSelection().setBaseAndExtent(ps[1].firstChild, 1, ps[0].firstChild, 1);
     document.querySelector('#toolbar [data-act="codeblock"]').click();
-    const partial = a.serialize();
+    const partial = a.readDraft();
     a.undo();
-    const partialUndo = a.serialize();
+    const partialUndo = a.readDraft();
     return {raw, inner, undo, redo, reopened, partial, partialUndo};
   }).toString() + ')()');
   const fence = '\x60\x60\x60';
@@ -64,18 +67,18 @@ module.exports = async function ({run, rec, sendKey}) {
       await select(raw, left, right, true);
       const before = getSelection().toString();
       a.action(kind);
-      const after = a.serialize();
+      const after = a.readDraft();
       const reversed = e.getDocSelectionBounds()?.reversed;
       const selected = getSelection().toString();
       a.undo();
-      results.push({kind, raw, after, selected, reversed, ok:after === expected && a.serialize() === raw &&
+      results.push({kind, raw, after, selected, reversed, ok:after === expected && a.readDraft() === raw &&
         !!reversed && before.replace(/\s/g,'') === selected.replace(/\s/g,'')});
     }
     await select('甲\n\n乙\n\n丙', 0, Infinity, true);
     const steps = [];
     for (const action of ['list','bold','mark','quote']) {
       a.action(action);
-      steps.push([a.serialize(), e.getDocSelectionBounds()?.reversed, getSelection().toString()]);
+      steps.push([a.readDraft(), e.getDocSelectionBounds()?.reversed, getSelection().toString()]);
     }
     results.push({kind:'continuous', steps, ok:steps.every(s => s[1] && s[2].replace(/\s/g,'') === '甲乙丙') &&
       steps[3][0] === '> - ==**甲**==\n> \n> - ==**乙**==\n> \n> - ==**丙**=='});
@@ -87,7 +90,7 @@ module.exports = async function ({run, rec, sendKey}) {
     a.action('list');
     const kept = getSelection().toString();
     a.action('bold');
-    const joined = a.serialize();
+    const joined = a.readDraft();
     results.push({kind:'neighbours', kept, joined, ok:kept.replace(/\s/g,'') === '甲乙' &&
       joined === '- 不改前\n\n- **甲**\n\n- **乙**\n\n- 不改后'});
     return results;
@@ -111,14 +114,14 @@ module.exports = async function ({run, rec, sendKey}) {
       e._docSel.focus = {blockIdx:end, blockId:a.blocks[end].id, charOffset:Infinity};
       e.syncDocSelectionVisual();
       a.action(kind);
-      const changed = a.serialize();
+      const changed = a.readDraft();
       const check = () => a.dom.content.querySelector('.mf-h')?.textContent === '未选中' &&
         (!raw.includes('**甲\n') || !!a.dom.content.querySelector('mark strong'));
       const visible = check();
       a.undo();
-      const undo = a.serialize() === raw + tail;
+      const undo = a.readDraft() === raw + tail;
       a.redo();
-      const redo = a.serialize() === changed;
+      const redo = a.readDraft() === changed;
       await a.openText(changed, 'reopen.md', null);
       out.push({kind, raw, changed, ok: changed === expected + tail && undo && redo && visible && check()});
     }

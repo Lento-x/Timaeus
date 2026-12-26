@@ -5,7 +5,7 @@ module.exports=async function({run,rec,sendKey,sendChars,wait}){
   const ctrl=k=>sendKey(k,['control']);
   const state=()=>call(()=>{
     const a=__app,e=a.editor,s=getSelection(),r=s.rangeCount&&s.getRangeAt(0);
-    return {raw:a.doc.serializeDraft(e.snapshotEdit()),selected:s.toString(),focus:e.activeView()===document.activeElement,
+    return {raw:a.readDraft(),selected:s.toString(),focus:e.activeView()===document.activeElement,
       endpoints:[s.anchorNode?.textContent,s.anchorOffset,s.focusNode?.textContent,s.focusOffset],
       reversed:!!r&&!s.isCollapsed&&s.focusNode===r.startContainer&&s.focusOffset===r.startOffset,
       message:a.dom.toast.textContent,history:a.doc.undoStack.length,session:e._draftHistory?.pos,dirty:a.dirty};

@@ -57,7 +57,7 @@ module.exports = async function ({run,sendKey,rec}) {
     const restored = await text();
     await redo();
     if (structural) await redo();
-    const redone = await call(() => window.__app.serialize());
+    const redone = await call(() => window.__app.readDraft());
     rec('preserve prose spacing '+(key || 'type')+' '+JSON.stringify(md),
       typed === expected && firstUndo === intermediate && restored === md && redone === expected,
       {intermediate,typed,firstUndo,restored,redone,expected});
@@ -78,7 +78,7 @@ module.exports = async function ({run,sendKey,rec}) {
       const point = (blockIdx,charOffset) => ({blockIdx,blockId:a.blocks[blockIdx].id,charOffset});
       e._docSel = {anchor:point(a.blocks.length-1,end),focus:point(0,source.startsWith('[') ? 3 : 1)};
       const ok = e.deleteContentSelection();
-      return {ok,raw:a.serialize()};
+      return {ok,raw:a.readDraft()};
     },source,end);
     await undo();
     const restored = await text();
@@ -202,7 +202,7 @@ module.exports = async function ({run,sendKey,rec}) {
       if (html) cd.setData('text/html',html);
       e.onPaste(new ClipboardEvent('paste',{clipboardData:cd,cancelable:true}));
     }
-    return {selection:e.hasDocSelection(),source:a.serialize()};
+    return {selection:e.hasDocSelection(),source:a.readDraft()};
   });
   rec('empty paste leaves the entire document selected',emptyPaste.selection && emptyPaste.source === '甲\n\n乙',emptyPaste);
   const outline = await call(async () => {
@@ -233,7 +233,7 @@ module.exports = async function ({run,sendKey,rec}) {
     a.splitBlockIntoTwo(p,'甲','乙',{preserveTerminal:true});
     const moved = h.idx > before && a.blocks[h.idx]?.id === h.id;
     a.undo();
-    const recovered = h.idx === before && a.serialize() === md;
+    const recovered = h.idx === before && a.readDraft() === md;
     if (hidden && !a.dom.outline.classList.contains('hidden')) a.toggleOutline();
     else if (!hidden) a.showSidebarTab(oldTab);
     return {active,mounted,kept,folded,jumped,moved,recovered};
@@ -276,7 +276,7 @@ module.exports = async function ({run,sendKey,rec}) {
       e.enter(0);
       resolve('y');
       await pending;
-      return {dirty:e.changed,source:a.serialize()};
+      return {dirty:e.changed,source:a.readDraft()};
     } finally { e.ui.promptInput = original; }
   });
   rec('a deferred equation cannot overwrite a new document',!stale.dirty && stale.source === '另一篇文章',stale);
@@ -381,7 +381,7 @@ module.exports = async function ({run,sendKey,rec}) {
       }
       getSelection().setBaseAndExtent(...points[1],...points[0]);
       e.applyFormat('bold');
-      return a.serialize();
+      return a.readDraft();
     });
     await undo();
     const restored = await text();
@@ -398,7 +398,8 @@ module.exports = async function ({run,sendKey,rec}) {
       const n = e.activeView().querySelector('code.mf-code');
       n.textContent = body;
       e.markChanged();
-      const raw = a.serialize();
+      if (!a.commitActiveEdit()) throw Error('Inline code edit rejected');
+      const raw = a.doc.serialize();
       return {raw,value:a.dom.content.querySelector('code.mf-code')?.textContent};
     },body);
     rec('preserve code span on reopen '+body,result.raw === '前'+expected+'后' && result.value === body,result);
@@ -409,7 +410,7 @@ module.exports = async function ({run,sendKey,rec}) {
     const find = () => a.dom.content.querySelector('.mf-comment')?.dataset.mfPreview;
     const first = find();
     e.enter(0);
-    return [first,find(),a.serialize()];
+    return [first,find(),a.readDraft()];
   });
   rec('comment label keeps the last grapheme intact before and during edit',
     preview[0] === '甲乙丙丁戊👩‍💻…' && preview[1] === preview[0] && preview[2].includes('👩‍💻人'),preview);
@@ -433,7 +434,11 @@ module.exports = async function ({run,sendKey,rec}) {
     await type();
     const c = await text();
     rec(name+' split, undo, redo, type',a === split && b === joined && c === split.replace('乙','中乙'),{a,b,c});
-    const saved = await run('window.__app.serialize()');
+    const saved = await call(() => {
+      const a = window.__app;
+      if (!a.commitActiveEdit()) throw Error('Paragraph edit rejected');
+      return a.doc.serialize();
+    });
     await undo();
     const prior = await text();
     await type();

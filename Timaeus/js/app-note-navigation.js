@@ -4,7 +4,7 @@
   'use strict';
   const {MF,PF} = global;
   const links = MF.noteLinks, {same,element,problems} = MF.associations;
-  const clean = app => !app.dirty && !app.editor.hasUncommittedChanges() && !app.sourcePane?.pending;
+  const clean = app => !MF.DocumentSession.needsDecision(app);
   const composing = app => app.editor.composing || app.sourcePane?.composing;
   function lineText(app,line) {
     const i = app.doc.sourceLines.indexAt(line);

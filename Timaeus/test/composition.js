@@ -47,7 +47,7 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
     const selected = cm ? cm.getSelection() : field ? t.value.slice(t.selectionStart,t.selectionEnd) : s.toString();
     const reverse = cm ? CodeMirror.cmpPos(cm.getCursor('anchor'),cm.getCursor()) > 0 : field ?
       t.selectionDirection === 'backward' : s.anchorNode === s.focusNode && s.anchorOffset > s.focusOffset;
-    return {raw:cm ? a.sourcePane.snapshot() : a.doc.serializeDraft(e.snapshotEdit()),
+    return {raw:a.readDraft(),
       shown:cm ? cm.getValue() : null, selected,reverse,dirty:a.dirty,field:t.className,
       pos:e._draftHistory?.pos,model:a.doc.undoStack.length};
   });

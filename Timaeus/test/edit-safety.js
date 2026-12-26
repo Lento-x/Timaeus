@@ -10,11 +10,11 @@ module.exports = async function ({run, sendKey, rec}) {
     const body = view.querySelector('.mf-comment-body');
     getSelection().collapse(body.firstChild,1);
     await a.dispatch('bold');
-    const comment = a.serialize();
+    const comment = a.readDraft();
     await a.openText('~~~js\nlet a = 1;\n~~~\n\n末段','code.md',null);
     e.enter(0);
     await a.dispatch('h2');
-    const code = a.doc.serializeDraft(e.snapshotEdit());
+    const code = a.readDraft();
     const ta = a.virt.nodes.get(0).querySelector('.mf-code-area');
     ta.focus(); ta.setSelectionRange(4,5,'backward');
     e.indentOutdent(ta,false);
@@ -81,11 +81,11 @@ module.exports = async function ({run, sendKey, rec}) {
     const check = await call(async () => {
       const a = window.__app, e = a.editor;
       const focus = a.blocks[e.editing]?.type, caret = e.textOffsetInView(e.activeView());
-      const result = a.serialize();
-      a.undo(); const undo = a.serialize();
-      a.redo(); const redo = a.serialize();
+      const result = a.readDraft();
+      a.undo(); const undo = a.readDraft();
+      a.redo(); const redo = a.readDraft();
       await a.openText(result,'reopen.md',null);
-      return {result,undo,redo,focus,caret,reopened:a.serialize()};
+      return {result,undo,redo,focus,caret,reopened:a.readDraft()};
     });
     rec('boundary '+key+' '+JSON.stringify(raw)+(offset === undefined ? '' : ' at '+offset),
       check.result === expected && check.undo === raw && check.redo === expected &&

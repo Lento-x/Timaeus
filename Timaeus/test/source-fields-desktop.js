@@ -63,7 +63,7 @@ module.exports = async function ({create,file,verifyWindow}) {
   assert.ok(await key('Backspace'));
   assert.equal(await draft(),'[^a]甲乙\n');
   assert.ok(await editor('return e.commit(false)'));
-  assert.equal(await run('return a.serialize()'),'[^a]甲乙\n');
+  assert.equal(await run('return a.doc.serialize()'),'[^a]甲乙\n');
   assert.equal(await run('return !!document.querySelector(".mf-footnote-def")'),false);
 
   assert.ok(await load(short));
@@ -72,7 +72,7 @@ module.exports = async function ({create,file,verifyWindow}) {
   await key('Delete');
   assert.equal(await draft(),'[a]:甲乙\n');
   await key('Escape');
-  assert.equal(await run('return a.serialize()'),short);
+  assert.equal(await run('return a.readDraft()'),short);
   await click(label);
   await select(0,5);
   assert.deepEqual(await editor('const d=new DataTransfer();v.dispatchEvent(new ClipboardEvent("cut",{bubbles:true,cancelable:true,clipboardData:d}));return [d.getData("text/plain"),head.textContent]'),['[^a]:','']);
@@ -87,7 +87,7 @@ module.exports = async function ({create,file,verifyWindow}) {
   await editor('document.execCommand("insertText",false,"起")');
   assert.equal(await draft(),'[^雨]:起甲乙\n');
   await editor('e.commit(false)');
-  assert.equal(await run('return a.serialize()'),'[^雨]:起甲乙\n');
+  assert.equal(await run('return a.doc.serialize()'),'[^雨]:起甲乙\n');
   console.log('PASS keyboard boundary, incomplete delimiters, cancellation, literal cut and paste, body edit with no padding');
   for (const prefix of ['[^n]: ','[^n]: > ']) {
     assert.ok(await load(prefix+'## 甲'));
@@ -110,7 +110,7 @@ module.exports = async function ({create,file,verifyWindow}) {
     assert.ok(await editor('return document.execCommand("insertText",false,"山")'));
     assert.equal(await draft(),after);
     assert.ok(await editor('return e.commit(false)'));
-    assert.equal(await run('return a.serialize()'),after);
+    assert.equal(await run('return a.doc.serialize()'),after);
   }
   assert.ok(await load('[^👩‍💻]: 原文'));
   await click(label);
@@ -145,7 +145,7 @@ module.exports = async function ({create,file,verifyWindow}) {
     await run('await a.redo()');
     assert.equal(await draft(),src.replace('说明','新题'));
     assert.ok(await editor('return e.commit(false)'));
-    assert.equal(await run('return a.serialize()'),src.replace('说明','新题'));
+    assert.equal(await run('return a.doc.serialize()'),src.replace('说明','新题'));
   }
   console.log('PASS direct links and images expose exact target syntax with notes off, including titles around folded image data');
   const f2 = () => run('return !document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"F2",code:"F2",bubbles:true,cancelable:true}))');
@@ -192,7 +192,7 @@ module.exports = async function ({create,file,verifyWindow}) {
     assert.equal(await current(),changed);
     assert.ok(await f2());
     assert.equal(await current(),null);
-    assert.equal(await run('return a.serialize()'),body.replace(old,text),'preserve adjacent blocks '+i);
+    assert.equal(await run('return a.readDraft()'),body.replace(old,text),'preserve adjacent blocks '+i);
   }
   console.log('PASS in-place source via F2, context menu and Alt+click for '+sample.length+' block spellings');
   assert.ok(await load('上\n\n* * *\n\n下'));
@@ -200,7 +200,7 @@ module.exports = async function ({create,file,verifyWindow}) {
   assert.equal(await current(),'* * *');
   await replace('* * *','___');
   await run('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
-  assert.equal(await run('return a.serialize()'),'上\n\n* * *\n\n下');
+  assert.equal(await run('return a.readDraft()'),'上\n\n* * *\n\n下');
   console.log('PASS direct rule editing and local cancellation');
   const live = file('源码位置.md'), first = '前文。', last = '结尾。';
   const middle = '甲**校读**乙', all = [first,middle,last].join('\r\n\r\n');
@@ -218,7 +218,7 @@ module.exports = async function ({create,file,verifyWindow}) {
   await run('await a.setMode("source")');
   assert.deepEqual(await run('const p=a.sourcePane.cm.getCursor();return [p.line,p.ch]'),[2,5]);
   await run('await a.setMode("live")');
-  assert.equal(await run('return a.serialize()'),all.replace('校读','细读'));
+  assert.equal(await run('return a.readDraft()'),all.replace('校读','细读'));
   console.log('PASS local source selection and save continuation, CRLF file, caret in document source');
   const editHeading = (role,from,to,value) => editor('const d=v.querySelector(".mf-delimiter-'+role+'"),n=d.firstChild;'+
     's.setBaseAndExtent(n,'+from+',n,'+to+');e.updateContext();return document.execCommand("insertText",false,'+encode(value)+')');
@@ -245,7 +245,7 @@ module.exports = async function ({create,file,verifyWindow}) {
   assert.equal(await draft(),underlined.replace('====','---'));
   assert.ok(await editor('return !!v.querySelector("h2")'));
   assert.ok(await editHeading('headingTail',2,5,'--?'));
-  assert.equal(await run('return a.serialize()'),underlined.replace('====','--?'));
+  assert.equal(await run('return a.readDraft()'),underlined.replace('====','--?'));
   assert.equal(await run('return !!document.querySelector("#write h1,#write h2")'),false);
   console.log('PASS real ATX prefixes and closing hashes, Setext underline, changes of level and unfinished syntax');
 
@@ -300,7 +300,7 @@ module.exports = async function ({create,file,verifyWindow}) {
     await press('F2');
     assert.equal(await current(),alone.replace('1','雨'));
     await press('Escape');
-    assert.equal(await run('return a.serialize()'),alone.replace('1','雨'));
+    assert.equal(await run('return a.readDraft()'),alone.replace('1','雨'));
     console.log('PASS Chromium click, IME cancellation and replacement, native undo/redo, Alt+click and F2');
   } finally {debug.detach();}
   verifyWindow(win);

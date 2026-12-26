@@ -69,7 +69,7 @@ module.exports = async function ({run,rec,wait,win,sendKey,sendChars,sendMouseCl
   move(...(await current()).point);
   await wait(390);
   rec('a missing definition is explicit and does not start a draft',(await current()).text.includes('未找到') && !await run('__app.dirty'));
-  const source = () => run('__app.doc.serializeDraft(__app.editor.snapshotEdit())');
+  const source = () => run('__app.readDraft()');
   const point = (selector,start,end) => call((selector,start,end) => {
     const el = document.querySelector(selector);
     if (!el || !el.getClientRects().length) throw new Error('Missing '+selector);

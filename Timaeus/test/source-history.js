@@ -71,7 +71,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     deleted.head.join() === [line,3].join() && !deleted.selected && deleted.dirty &&
     back.anchor.join() === [line+1,3].join() && back.head.join() === [line,3].join() &&
     back.selected === '乙\n> 丙' && back.focused && back.visible &&
-    await call(raw => window.__app.serialize() === raw,raw),{deleted,back});
+    await call(raw => window.__app.readDraft() === raw,raw),{deleted,back});
   await redo();
   await redo();
   const again = await state();
@@ -95,7 +95,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     returned.active && returned.visible && returned.text === '甲中文丁' && returned.offset === 3 &&
     Math.abs(atSwitch.y-returned.y)<8 && await call(async (file,saved) => {
       const a = window.__app;
-      return await a.openDoc(await PF.read(file)) && a.serialize() === saved;
+      return await a.openDoc(await PF.read(file)) && a.doc.serialize() === saved;
     },file,saved),{sourceY:atSwitch.y,returned});
 
   const reader = await call(async line => {
@@ -127,7 +127,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
   await open('甲');
   await run('window.__app.sourcePane.cm.setCursor(0,1)');
   await sendChars('乙');
-  await run('window.__app.sourcePane.commit()');
+  if (!await run('window.__app.sourcePane.commit()')) throw Error('Source checkpoint rejected');
   await sendChars('丙');
   const sequence = [];
   for (const act of [undo,undo,redo,redo,undo]) {
@@ -139,7 +139,9 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
   rec('source redo crosses the checkpoint and new typing closes the old branch',
     sequence.join('|') === '甲乙|甲|甲乙|甲乙丙|甲乙' && await call(() => {
       const a = window.__app;
-      return a.dom.btnRedo.disabled && a.serialize() === '甲乙新' && !a.doc.canRedo();
+      // The model may still hold its old redo while the pane owns the new step.
+      return a.dom.btnRedo.disabled && a.readDraft() === '甲乙新' &&
+        a.commitActiveEdit() && a.doc.serialize() === '甲乙新' && !a.doc.canRedo();
     }),sequence);
 
   await open('> 甲乙\r\n\r\n- [x] **丙丁**');
@@ -147,9 +149,9 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
   await sendKey('Enter');
   await sendChars('中');
   await undo();
-  const split = await run('window.__app.serialize()');
+  const split = await run('window.__app.readDraft()');
   await undo();
-  const joined = await run('window.__app.serialize()');
+  const joined = await run('window.__app.readDraft()');
   rec('Enter and immediate typing undo independently in source',
     split === '> 甲\r\n乙\r\n\r\n- [x] **丙丁**' && joined === '> 甲乙\r\n\r\n- [x] **丙丁**',{split,joined});
 
@@ -160,20 +162,21 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     const doc = cm.getDoc();
     cm.replaceRange('',{line:1,ch:0},{line:2,ch:0});
     const draft = s.snapshot();
-    const exact = draft === '甲\r\n同\r\n尾' && a.serialize() === draft;
+    const exact = draft === '甲\r\n同\r\n尾' && a.commitActiveEdit() && a.doc.serialize() === draft;
     a.undo();
-    const restored = a.serialize() === original;
+    const restored = a.doc.serialize() === original;
     a.redo();
-    const local = doc === cm.getDoc() && a.serialize() === draft && cm.getValue() === '甲\n同\n尾';
+    const local = doc === cm.getDoc() && a.doc.serialize() === draft && cm.getValue() === '甲\n同\n尾';
     cm.setSelection({line:1,ch:1},{line:1,ch:0});
     a.fmt('bold');
-    const formatted = a.serialize();
+    if (!a.commitActiveEdit()) throw Error('Source format rejected');
+    const formatted = a.doc.serialize();
     a.undo();
     const anchor = () => cm.getCursor('anchor').ch;
     const reversed = anchor() === 1 && cm.getCursor().ch === 0;
     a.redo();
     return {exact,restored,local,reversed,format:formatted === '甲\r\n**同**\r\n尾' &&
-      a.serialize() === formatted && doc === cm.getDoc() &&
+      a.doc.serialize() === formatted && doc === cm.getDoc() &&
       cm.getSelection() === '同' && anchor() === 3 && cm.getCursor().ch === 2};
   });
   rec('identical lines keep their own endings and reverse formatting keeps direction without swapping the source document',
@@ -189,13 +192,13 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     ],0);
     cm.replaceSelections(['中','文'],'end','paste');
     const expected = '> - 甲中\r\n\r\n[^n]: 文丁\n';
-    const edited = s.snapshot() === expected && a.serialize() === expected;
+    const edited = s.snapshot() === expected && a.commitActiveEdit() && a.doc.serialize() === expected;
     cm.setCursor(1,0);
     a.undo();
     const ranges = selection(), primary = cm.getCursor().line;
-    const restored = a.serialize() === original;
+    const restored = a.doc.serialize() === original;
     a.redo();
-    return {edited,ranges,primary,restored,redone:a.serialize() === expected && cm.listSelections().length === 2};
+    return {edited,ranges,primary,restored,redone:a.doc.serialize() === expected && cm.listSelections().length === 2};
   });
   rec('a single source operation restores both selections and their primary cursor in a quote and footnote',
     multi.edited && multi.restored && multi.redone && multi.primary === 0 &&
@@ -206,7 +209,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     for (const raw of ['甲\r\n'+'x'.repeat(16001)+'\n','乙'.repeat(8100)+'\r'+'丙'.repeat(8100)+'\r\n\n']) {
       await a.openText(raw,'mixed.md',null);
       results.push({wrap:cm.getOption('lineWrapping'),lines:cm.lineCount(),
-        same:cm.getValue() === raw.replace(/\r\n?/g,'\n') && a.serialize() === raw});
+        same:cm.getValue() === raw.replace(/\r\n?/g,'\n') && a.readDraft() === raw});
     }
     return results;
   });
@@ -243,9 +246,9 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
     });
     await sendChars('中');
     const expected = live ? raw.replace('小舟','小中舟') : '中甲乙';
-    const typed = await run('window.__app.serialize()') === expected;
+    const typed = await run('window.__app.readDraft()') === expected;
     await undo();
-    const restored = await run('window.__app.serialize()') === (live ? raw : '甲乙');
+    const restored = await run('window.__app.readDraft()') === (live ? raw : '甲乙');
     rec('source '+action+' releases the previous document, then types and undoes at the new cursor',
       !release.retained && !release.dirty && !release.history && release.mode === (live?'live':'source') &&
       typed && restored,{release,typed,restored});

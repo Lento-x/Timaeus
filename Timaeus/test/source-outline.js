@@ -90,11 +90,13 @@ module.exports = async function ({run,rec,sendKey,sendChars,shot,sendMouseDrag,s
       await a.openText(raw,'continue.md',null);
       cm.replaceRange(insert,cm.posFromIndex(from),cm.posFromIndex(to));
       const expected = raw.slice(0,from)+insert+raw.slice(to);
-      const snapshot = s.snapshot(), saved = a.serialize();
+      const snapshot = s.snapshot();
+      if (!a.commitActiveEdit()) throw Error('Source edit rejected');
+      const saved = a.doc.serialize();
       a.undo();
-      const back = a.serialize();
+      const back = a.doc.serialize();
       a.redo();
-      const redo = a.serialize();
+      const redo = a.doc.serialize();
       if (expected!==snapshot || saved!==expected || back!==raw || redo!==expected) cases.push({raw,expected,snapshot,saved,back,redo});
     }
     await a.openText(md,'continue.md',null);
@@ -104,7 +106,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,shot,sendMouseDrag,s
     a.action('bold');
     const formatted = cm.getLine(6);
     a.setMode('live');
-    return {cases,jump,formatted,live:a.serialize()===md.replace('北冥有鱼','**北冥有鱼**')};
+    return {cases,jump,formatted,live:a.readDraft()===md.replace('北冥有鱼','**北冥有鱼**')};
   },md);
   rec('continuous source patches, terminal lines, undo/redo, outline jump and toolbar',
     !checks.cases.length && checks.jump.line===12 && checks.jump.ch===5 && checks.live,checks);
@@ -141,7 +143,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,shot,sendMouseDrag,s
     const atStart = document.activeElement === view && clean?.textContent.replace(/\u200b/g, '') === '末章' &&
       view.contains(sel.anchorNode) && sel.isCollapsed && sel.anchorOffset === 0 &&
       !(sel.anchorNode.parentElement && sel.anchorNode.parentElement.closest('.mf-delimiter'));
-    const raw = a.serialize();
+    const raw = a.readDraft();
     return {atStart,start:raw.slice(0,8),end:raw.slice(-35)};
   });
   rec('real outline clicks focus distant, repeated and Setext headings and preserve the previous draft',
@@ -156,7 +158,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,shot,sendMouseDrag,s
   await clickTitle(2);
   await sendChars('E');
   const raw = await call(() => {
-    const a = window.__app, raw = a.serialize();
+    const a = window.__app, raw = a.readDraft();
     a.setMode('live');
     return {start:raw.slice(0,8),end:raw.slice(-35)};
   });
