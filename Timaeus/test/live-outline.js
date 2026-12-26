@@ -110,11 +110,53 @@ module.exports = async function ({run,rec}) {
   rec('outline follows its focused heading, then a neighbour or the empty filter, without reclaiming focus',
     keyboard.stops===1 && Object.values(keyboard).every(Boolean),keyboard);
 
+  const folds = await call(async () => {
+    const a=__app,v=a._outlineView;
+    const text='# 在读\n\n## 水位\n\n### 早潮\n\n## 回程\n\n# 此后\n\n'+'## 支流\n\n'.repeat(14);
+    await a.openText(text,'折叠和撤销.md',null);
+    a.showSidebarTab('outline');
+    const settle=async()=>{
+      const deadline=performance.now()+1200;
+      while(a._olT && performance.now()<deadline) await new Promise(r=>requestAnimationFrame(r));
+    };
+    const [first,parent,child,,later]=a.outline;
+    const turn=o=>v.buttons.get(o.id)?.previousElementSibling;
+    turn(parent).click();
+    v.focusRow(later.row);
+    const button=document.activeElement;
+    const valid=()=>[...v.holder.children].every((row,j,list)=>{
+      const i=+row.dataset.row,item=v.rows[i],b=v.buttons.get(item.id);
+      return (j===0 || +list[j-1].dataset.row<i) && b===row.lastElementChild &&
+        b.title===item.text && +b.dataset.level===item.level &&
+        row.style.top===i*26+'px' && row.style.getPropertyValue('--indent')===item.depth*13+'px' &&
+        +row.getAttribute('aria-posinset')===i+1 && +row.getAttribute('aria-setsize')===v.rows.length;
+    });
+    a.applyEdit(first.idx,'# 新卷\n\n## 次章\n');
+    await settle();
+    const shifted=valid() && document.activeElement===button && later.row===4 &&
+      !v.buttons.has(child.id) && turn(parent)?.ariaExpanded==='false';
+    a.undo();
+    await settle();
+    const returned=valid() && document.activeElement===button && later.row===3;
+    a.applyEdit(parent.idx,'删去标题。\n');
+    await settle();
+    const removed=valid() && !v.buttons.has(parent.id) && !!v.buttons.get(child.id);
+    a.undo();
+    await settle();
+    const folded=valid() && turn(parent)?.ariaExpanded==='false' && !v.buttons.has(child.id);
+    turn(parent).click();
+    const expanded=valid()&&turn(parent)?.ariaExpanded==='true'&&!!v.buttons.get(child.id);
+    return {shifted,returned,removed,folded,expanded,same:a.doc.serialize()===text};
+  });
+  rec('unchanged outline rows keep focus and accurate order while undo restores a folded parent',
+    Object.values(folds).every(Boolean),folds);
+
   const reading = await call(async () => {
     const a = window.__app, v = a.virt;
     const text = Array.from({length:100},(_,i) => '## 第 '+i+' 回\n\n'+'南岸的水位。'.repeat(75)).join('\n\n');
     await a.openText(text,'从第三十七回起读.md',null);
     a.showSidebarTab('outline');
+    const page = document.activeElement === a.dom.scroller;
     const target = a.outline[37], active = () => a._activeOutlineBtn?.textContent;
     const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
     v.scrollToIndex(target.idx,'start');
@@ -133,11 +175,11 @@ module.exports = async function ({run,rec}) {
     const distant = active();
     a.returnToReading();
     await frames();
-    return {start,rebuilt,previous,returned,distant,back:active(),before,after,
+    return {page,start,rebuilt,previous,returned,distant,back:active(),before,after,
       unchanged:a.doc.serialize() === text && !a.dirty && !a.doc.undoStack.length};
   });
   rec('outline follows the reading position, independent of the extra mounted blocks above it',
-    [reading.start,reading.rebuilt,reading.returned,reading.back].every(s => s === '第 37 回') &&
+    reading.page && [reading.start,reading.rebuilt,reading.returned,reading.back].every(s => s === '第 37 回') &&
     reading.previous === '第 36 回' && reading.distant === '第 81 回' && reading.before === reading.after &&
     reading.unchanged,reading);
 };

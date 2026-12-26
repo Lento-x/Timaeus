@@ -202,7 +202,7 @@
       }
       this.reopenPage();
       this.dom.welcome.classList.add('hidden');
-      if (text) this.focusReader();
+      if (text) this.focusReader({opening:true});
       this.buildOutline(headings);
       this._lastOpenMs = performance.now() - t0;
       this.updateStatus(true);

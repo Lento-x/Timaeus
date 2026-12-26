@@ -59,11 +59,13 @@
     (field || this.dom.scroller).focus({preventScroll:true});
   };
 
-  // PageUp/PageDown need a scroll target. Leave any focused control alone.
-  App.prototype.focusReader = function () {
+  // PageUp/PageDown need a scroll target. Keep controls in focus, except
+  // for a chapter button that belongs to the manuscript being replaced.
+  App.prototype.focusReader = function ({opening = false} = {}) {
     const scroller = this.dom.scroller, page = scroller?.ownerDocument;
     if (this.mode !== 'live' || !page) return;
-    if (page.activeElement === page.body || page.activeElement?.closest('#source-pane')) {
+    if (page.activeElement === page.body || page.activeElement?.closest('#source-pane') ||
+        (opening && this.dom.outlineList?.contains(page.activeElement))) {
       scroller.focus({preventScroll:true});
     }
   };
@@ -475,7 +477,8 @@
   App.prototype.buildOutline = function (out = MF.outline.headings(this.doc)) {
     clearTimeout(this._olT);
     this._olT = null;
-    this._folded = new Set(out.filter(o => o.branch && this._folded?.has(o.id)).map(o => o.id));
+    // A parent can temporarily lose all children, or disappear until undo.
+    // Remember explicit choices by ID until expand-all or a new manuscript.
     this.outline = out;
     this.renderOutline();
   };
@@ -483,9 +486,8 @@
   App.prototype.renderOutline = function (keepScroll) {
     const el = this.dom.outlineList, fold = byId('outline-fold');
     this._outlineView ??= new MF.outline.OutlineList(el,H.labelEnds,byId('outline-caption'),this.dom.outlineFilter);
-    const branches = this.outline.filter(o => o.branch);
-    const collapse = branches.some(o => !this._folded.has(o.id));
-    fold.disabled = !branches.length;
+    const collapse = this.outline.some(o => o.branch && !this._folded.has(o.id));
+    fold.disabled = !collapse && !this.outline.some(o => o.branch);
     fold.title = collapse ? '全部收起' : '全部展开';
     fold.setAttribute('aria-label',fold.title);
     fold.querySelector('use').setAttribute('href',collapse ? '#i-fold' : '#i-unfold');
@@ -512,7 +514,13 @@
     // every keystroke. While one is pending the old tree is not authoritative.
     if (this._olT) return;
     if (this._outlineView?.rename(this.outline,this.doc,change)) return this.updateOutlineActive(null,true);
-    this._olT = setTimeout(() => this.buildOutline(),40);
+    const {doc,outline} = this;
+    const {changeSeq,partitionEpoch} = doc;
+    this._olT = setTimeout(() => {
+      const single = doc === this.doc && outline === this.outline && doc.changeSeq === changeSeq &&
+        doc.revision === change.revision && doc.partitionEpoch === partitionEpoch;
+      this.buildOutline(single && MF.outline.update(outline,doc,change) ? outline : undefined);
+    },40);
   };
 
 

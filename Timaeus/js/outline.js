@@ -10,6 +10,9 @@
       this.level = block.level || 1;
       this.text = text;
       this.initial = idx;
+      this.branch = false;
+      this.parent = undefined;
+      this.depth = 0;
     }
     get idx() {
       const index = this.lookup(this.id);
@@ -31,20 +34,64 @@
     return out[lo-1] || null;
   }
 
+  // A branch starts exactly when the next heading is deeper. The parent
+  // chain of the previous heading is the complete stack at this boundary.
+  function link(previous,item) {
+    if (previous) previous.branch = !!item && item.level > previous.level;
+    if (!item) return;
+    let parent = previous;
+    while (parent && parent.level >= item.level) parent = parent.parent;
+    item.parent = parent;
+    item.depth = parent ? parent.depth+1 : 0;
+  }
+
   function headings(doc) {
-    const out = [], stack = [], lookup = id => doc.indexOfId(id);
+    const out = [], lookup = id => doc.indexOfId(id);
     for (let i = 0; i < doc.blockCount(); i++) {
       const b = doc.getBlock(i);
       if (b.type !== 'heading') continue;
       const item = new Heading(lookup,b,i,headingText(doc,b));
-      while (stack.length && stack.at(-1).level >= item.level) stack.pop();
-      item.parent = stack.at(-1);
-      if (item.parent) item.parent.branch = true;
-      item.depth = stack.length;
-      stack.push(item);
+      link(out[out.length-1],item);
       out.push(item);
     }
     return out;
+  }
+
+  // Only for one accepted, contiguous change since the last complete tree.
+  // Removed IDs have no current index. Their initial positions may already
+  // be out of date after earlier paragraph edits.
+  function update(out,doc,change) {
+    const {idx,removedCount,insertedCount,inserted} = change;
+    if (change.fullRefresh || removedCount > 8192 || insertedCount > 8192 ||
+        !inserted || inserted.length !== insertedCount) return false;
+    const lookup = id => doc.indexOfId(id);
+    let lo = 0, hi = out.length;
+    while (lo < hi) {
+      const mid = (lo+hi) >>> 1, at = lookup(out[mid].id);
+      if (at >= 0 && at < idx) lo = mid+1;
+      else hi = mid;
+    }
+    let end = lo, shallowest = Infinity;
+    while (end < out.length && lookup(out[end].id) < idx+insertedCount) {
+      shallowest = Math.min(shallowest,out[end++].level);
+    }
+    const added = [];
+    for (let i = 0; i < inserted.length; i++) {
+      const b = inserted[i];
+      if (b.type !== 'heading') continue;
+      const heading = new Heading(lookup,b,idx+i,headingText(doc,b));
+      shallowest = Math.min(shallowest,heading.level);
+      added.push(heading);
+    }
+    if (lo === end && !added.length) return true;
+    out.splice(lo,end-lo,...added);
+    // A matching name, depth or immediate parent does not settle the rest
+    // of a subtree. Stop only after both old and new ancestors have closed.
+    for (let i = lo; i <= out.length; i++) {
+      link(out[i-1],out[i]);
+      if (i >= lo+added.length && out[i]?.level <= shallowest) break;
+    }
+    return true;
   }
 
   // The virtual offsets and the actual buttons share one height.
@@ -76,9 +123,7 @@
       const focusId = focus && +focus.dataset.id;
       const oldRow = focus && +focus.parentElement.dataset.row;
       let target;
-      this.active = null;
-      this.stop = null;
-      this.buttons.clear();
+      const previous = this.rows;
       this.rows = [];
       this.query = query;
       this.folded = folded;
@@ -90,16 +135,21 @@
         if (o.id === focusId) target = o;
       }
       this.start = this.end = -1;
-      const holder = this.holder = document.createElement('div');
-      if (!this.rows.length) {
-        holder.className = 'ol-empty';
-        holder.textContent = query ? '无匹配标题' : '无标题';
+      if (previous?.length && this.rows.length) {
+        this.retainRows(previous);
       } else {
-        holder.setAttribute('role','list');
-        holder.style.position = 'relative';
-        holder.style.height = this.rows.length * ROW + 'px';
+        this.buttons.clear();
+        const holder = this.holder = document.createElement('div');
+        if (!this.rows.length) {
+          holder.className = 'ol-empty';
+          holder.textContent = query ? '无匹配标题' : '无标题';
+        } else {
+          holder.setAttribute('role','list');
+          holder.style.position = 'relative';
+        }
+        this.el.replaceChildren(holder);
       }
-      this.el.replaceChildren(holder);
+      if (this.rows.length) this.holder.style.height = this.rows.length * ROW + 'px';
       // Choose the destination before laying out any labels. Opening in
       // the middle of a book should not first paint chapter one.
       this.select(heading,keepScroll || !!focus);
@@ -109,11 +159,35 @@
         this.focusRow(target?.row >= 0 ? target.row : oldRow,focus.classList.contains('ol-turn'));
       }
     }
+    // Only the mounted buttons need attention. Unchanged headings keep
+    // their order, focus, label and measured layout even if their row moved.
+    retainRows(previous) {
+      for (const [id,button] of this.buttons) {
+        const row = button.parentNode, old = +row.dataset.row;
+        const item = previous[old], i = item.row, turn = button.previousElementSibling;
+        const branch = !!item.branch && !this.query;
+        if (this.rows[i] !== item || branch !== turn.hasAttribute('aria-expanded') ||
+            (branch && turn.ariaExpanded !== String(!this.folded.has(id)))) {
+          row.remove();
+          this.buttons.delete(id);
+          continue;
+        }
+        if (old !== i) {
+          row.dataset.row = i;
+          row.setAttribute('aria-posinset',i+1);
+          row.style.top = i*ROW+'px';
+        }
+        if (previous.length !== this.rows.length) row.setAttribute('aria-setsize',this.rows.length);
+        row.style.setProperty('--indent',item.depth*13+'px');
+      }
+    }
     rename(out,doc,change) {
-      if (this.query || change.fullRefresh || change.removedCount !== 1 || change.insertedCount !== 1) return false;
+      if (change.fullRefresh || change.removedCount !== 1 || change.insertedCount !== 1) return false;
       const block = change.inserted[0], item = at(out,change.idx);
       if (block.type !== 'heading' || item?.id !== block.id || item.level !== block.level) return false;
-      item.text = headingText(doc,block);
+      const text = headingText(doc,block);
+      if (this.query && text.toLowerCase().includes(this.query) !== (item.row >= 0)) return false;
+      item.text = text;
       const button = this.buttons.get(item.id);
       if (button) this.label(button,item);
       return true;
@@ -244,5 +318,5 @@
       if (this.current) this.highlight(this.current);
     }
   }
-  MF.outline = Object.freeze({headings,at,OutlineList});
+  MF.outline = Object.freeze({headings,update,at,OutlineList});
 })(globalThis);
