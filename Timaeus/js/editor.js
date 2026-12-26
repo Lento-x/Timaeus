@@ -104,7 +104,7 @@
     this.editing = idx;
     this._editSession++;
     this.lastIndex = idx;
-    this.rich = this.isRichBlock(b);
+    this.rich = !opts.blockSource && this.isRichBlock(b);
 
     const view = this.rich && el.querySelector('.mf-view');
     if (this.rich) {
@@ -143,6 +143,8 @@
         el.appendChild(ta);
       }
       ta.value = rawBody(raw);
+      ta._mfBlockSource = !!opts.blockSource;
+      ta.setAttribute('aria-label',opts.blockSource ? '当前区块的 Markdown 源码' : '编辑源码');
       if (isContainedRawType(b.type)) {
         var initBoundary = analyzeRawBlockBoundary(b.type, ta.value, true);
         ta._mfHadTrailingSameLine = initBoundary.closed && initBoundary.trailingOnCloseLine.length > 0;
@@ -151,11 +153,11 @@
       }
       el.classList.add('mf-editing', 'mf-raw-editing');
 
-      if (this.ui.getMode() !== 'source' && b.type === 'code') {
+      if (!opts.blockSource && this.ui.getMode() !== 'source' && b.type === 'code') {
         this.mountCodeWidget(el, b, raw, opts);
-      } else if (this.ui.getMode() !== 'source' && b.type === 'math') {
+      } else if (!opts.blockSource && this.ui.getMode() !== 'source' && b.type === 'math') {
         this.mountMathWidget(el, b, raw, opts);
-      } else if (this.ui.getMode() !== 'source' && b.type === 'refdef' && b.isDataImg && opts.refdefInline && this.mountRefDefWidget) {
+      } else if (!opts.blockSource && this.ui.getMode() !== 'source' && b.type === 'refdef' && b.isDataImg && opts.refdefInline && this.mountRefDefWidget) {
         this.mountRefDefWidget(el, b, raw, opts);
       } else {
         this.autoGrow(ta);

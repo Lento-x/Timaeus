@@ -58,6 +58,7 @@
     find:command('查找','Ctrl+F'),
     replace:command('查找与替换','Ctrl+H'),
     source:command('切换源码模式','Ctrl+/'),
+    blockSource:command('编辑此区块源码','F2'),
     back:command('返回原处','Alt+ArrowLeft'),
     format:Object.freeze(format),
     isFormat:action => Object.hasOwn(format,action)

@@ -174,6 +174,11 @@
       self._deferFocusOutCommit = false;
       self.stopDragScroll();
       var target = e.target;
+      if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && target.closest('.mf-view') &&
+          !target.closest('button,input,textarea,select')) {
+        e.preventDefault();
+        return;
+      }
       if (target.closest('.mf-fn-back') ||
           ((e.ctrlKey || e.metaKey) && target.closest('.mf-fnref, a.mf-link[href^="#"]'))) {
         e.preventDefault();
@@ -438,6 +443,14 @@
    * Clicks, Footnote jumps, Task checkboxes, Table toolbar actions
    * ====================================================================== */
   Editor.prototype.onClick = function (e) {
+    const rawBlock = e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.target.closest('.mf-view');
+    const rule = !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey &&
+      e.target.matches('.mf-view > hr.mf-hr') && this.ui.getSettings().clickMode === 'single';
+    if ((rawBlock || rule) && !this.dragged && !e.target.closest('button,input,textarea,select')) {
+      e.preventDefault();
+      this.toggleBlockSource(this.blockIndexFrom(e.target),rawBlock && this.caretRangeAtPoint(e.clientX,e.clientY));
+      return;
+    }
     var refEdit = e.target.closest('[data-refdef-edit]');
     if (refEdit) {
       var refIdx = this.blockIndexFrom(refEdit);

@@ -137,5 +137,77 @@ module.exports = async function ({create,file,verifyWindow}) {
     assert.equal(await run('return a.serialize()'),src.replace('说明','新题'));
   }
   console.log('PASS direct links and images expose exact target syntax with notes off, including titles around folded image data');
+  const f2 = () => run('return !document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"F2",code:"F2",bubbles:true,cancelable:true}))');
+  const current = () => editor('const t=e.editTarget()?.ta;return t?._mfBlockSource ? t.value : null');
+  const replace = (old,text) => editor('const t=e.editTarget().ta,i=t.value.indexOf('+encode(old)+');'+
+    'if(i<0)throw new Error(t.value);t.setSelectionRange(i,i+'+old.length+');return document.execCommand("insertText",false,'+encode(text)+')');
+  const alt = selector => run('const n=document.querySelector('+encode(selector)+');n.dispatchEvent(new MouseEvent("click",{altKey:true,detail:1,bubbles:true,cancelable:true}))');
+  const context = selector => run('const n=document.querySelector('+encode(selector)+'),rect=n.getBoundingClientRect();'+
+    'n.dispatchEvent(new MouseEvent("contextmenu",{button:2,bubbles:true,cancelable:true,clientX:rect.x+15,clientY:rect.y+4}));'+
+    'const b=document.querySelector("#ctx-menu [data-act=blockSource]");if(!b.offsetWidth)throw new Error("missing command");b.click()');
+  const sample = [
+    ['  ##  小题  ###  ','###  ','####  '],
+    ['副题\r\n====  ','====','----'],
+    ['1) 第一项\r\n2) 第二项','2)','3)'],
+    ['* [x] 待办','[x]','[ ]'],
+    ['> 引语\r\n> - 说明','> -','> +'],
+    ['甲 | 乙\r\n:--- | ---:\r\na | b | 隐藏','---:',':---:'],
+    ['~~~js  title\r\nlet a=0;\r\n~~~~','~~~~','~~~~~'],
+    ['$$\nx+y\n$$','y','z'],
+    ['<div>甲</div>','甲','乙'],
+    ['[稿]: <./旧 稿.md> "说明"','旧','新'],
+    ['一般文字  \n接下一行','  \n','\\\n'],
+    ['![图]('+data+')','图','封面']
+  ];
+  for (const [i,[raw,old,text]] of sample.entries()) {
+    const body = '前文\r\n\r\n'+raw+'\r\n\r\n后文。';
+    assert.ok(await load(body));
+    const selector = '#write .mf-block[data-idx="2"] > .mf-view';
+    if (i===5) await context(selector+' td');
+    else if (i%2) await alt(selector);
+    else {
+      await editor('e.enter(2,{atStart:true})');
+      assert.ok(await f2());
+    }
+    assert.equal(await current(),raw.replace(/\r\n/g,'\n'),'exact block '+i);
+    assert.equal(await run('return a.mode==="live" && !a.dirty && !!document.querySelector("#write .mf-block[data-idx=\\"0\\"] p")'),true);
+    if (i===5) await shot('table-source');
+    assert.ok(await replace(old,text));
+    const changed = raw.replace(/\r\n/g,'\n').replace(old,text);
+    assert.equal(await current(),changed);
+    await run('await a.undo()');
+    assert.equal(await current(),raw.replace(/\r\n/g,'\n'));
+    await run('await a.redo()');
+    assert.equal(await current(),changed);
+    assert.ok(await f2());
+    assert.equal(await current(),null);
+    assert.equal(await run('return a.serialize()'),body.replace(old,text),'preserve adjacent blocks '+i);
+  }
+  console.log('PASS in-place source via F2, context menu and Alt+click for '+sample.length+' block spellings');
+  assert.ok(await load('上\n\n* * *\n\n下'));
+  await click('#write hr.mf-hr');
+  assert.equal(await current(),'* * *');
+  await replace('* * *','___');
+  await run('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
+  assert.equal(await run('return a.serialize()'),'上\n\n* * *\n\n下');
+  console.log('PASS direct rule editing and local cancellation');
+  const live = file('源码位置.md'), first = '前文。', last = '结尾。';
+  const middle = '甲**校读**乙', all = [first,middle,last].join('\r\n\r\n');
+  fs.writeFileSync(live,all,{flag:'wx'});
+  assert.ok(await run('return await a.openPath('+encode(live)+')'));
+  await editor('e.enter(2,{atStart:true});const t=e.activeView().querySelector("strong").firstChild;s.setBaseAndExtent(t,2,t,0);e.updateContext()');
+  await f2();
+  assert.equal(await current(),middle);
+  assert.deepEqual(await editor('const t=e.editTarget().ta;return [t.value.slice(t.selectionStart,t.selectionEnd),t.selectionDirection]'),['校读','backward']);
+  assert.ok(await replace('校读','细读'));
+  assert.ok(await run('return await a.save()'));
+  assert.equal(fs.readFileSync(live,'utf8'),all.replace('校读','细读'));
+  assert.equal(await current(),middle.replace('校读','细读'));
+  assert.equal(await editor('return e.editTarget().ta.selectionStart'),5);
+  await run('await a.setMode("source")');
+  assert.deepEqual(await run('const p=a.sourcePane.cm.getCursor();return [p.line,p.ch]'),[2,5]);
+  await run('await a.setMode("live")');
+  assert.equal(await run('return a.serialize()'),all.replace('校读','细读'));
+  console.log('PASS local source selection and save continuation, CRLF file, caret in document source');
   verifyWindow(win);
 };
