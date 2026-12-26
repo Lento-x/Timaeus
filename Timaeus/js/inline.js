@@ -379,10 +379,18 @@
     return {prefix:prefix+(angle == null ? '' : '<'),url:angle ?? plain,title:quoted ?? single};
   }
   function directLink(m,src,at,opts) {
-    const img = m[0][0] === '!', {url,title} = linkParts(m.groups);
+    const img = m[0][0] === '!', parts = linkParts(m.groups), url = parts.url;
+    let title = parts.title;
     let source = '';
     if (isLiveRich(opts)) {
-      const target = m[0].slice(m[1].length+(img ? 3 : 2));
+      let target = m[0].slice(m[1].length+(img ? 3 : 2));
+      // A newline inside the destination is consumed by this token, so
+      // lineBreak() never gets to put back the following line's indent.
+      if (opts.indents && target.includes('\n')) {
+        let row = (opts.row || 0) + (m[1].match(/\n/g)?.length || 0);
+        target = target.replace(/\n/g,c => c+(opts.indents[++row] || ''));
+        if (title?.includes('\n')) title = parseLinkTarget(target)?.title ?? title;
+      }
       if (target !== '('+url+')' || (!img && /^(?:\.\/|file:)/i.test(url))) {
         source = ' data-mf-link-source="'+escapeHtml(target)+'"';
       }

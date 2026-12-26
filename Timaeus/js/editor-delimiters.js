@@ -592,8 +592,8 @@
     if (group.kind === 'image') {
       var io = group.spans.open && group.spans.open.isConnected ? cleanDelimiterVal(group.spans.open.textContent) : '';
       var ia = group.spans.alt && group.spans.alt.isConnected ? cleanDelimiterVal(group.spans.alt.textContent) : '';
-      var isep = group.spans.sep && group.spans.sep.isConnected ? cleanDelimiterVal(group.spans.sep.textContent) : '';
-      var ic = group.spans.close && group.spans.close.isConnected ? cleanDelimiterVal(group.spans.close.textContent) : '';
+      var isep = group.spans.sep?.isConnected ? group.spans.sep.textContent.replace(/\u200b/g,'') : '';
+      var ic = group.spans.close?.isConnected ? group.spans.close.textContent.replace(/\u200b/g,'') : '';
       var iurl = group.isRef ? '' : (group.fullUrl || '');
       var iref = group.isRef && group.spans.ref && group.spans.ref.isConnected ? cleanDelimiterVal(group.spans.ref.textContent) : (owner.getAttribute('data-mf-ref') || '');
 
@@ -604,7 +604,7 @@
       }
 
       // Deleting '!' from '![' converts Image into Link!
-      if (io === '[' && ((!group.isRef && isep === '](' && ic === ')') ||
+      if (io === '[' && ((!group.isRef && isep === group.defaults.sep && ic === group.defaults.close) ||
           (group.isRef && ((group.style === 'full' && isep === '][' && ic === ']') ||
             (group.style === 'collapsed' && ic === '][]') || (group.style === 'shortcut' && ic === ']'))))) {
         this.removeMarkerGroup(group);
@@ -621,7 +621,10 @@
         } else {
           aEl.setAttribute('href', MF.inline.resolveUrl(iurl, this.ui.getRenderOpts()));
           aEl.setAttribute('data-mf-url', iurl);
-          aEl.textContent = ia || iurl;
+          for (const attr of ['title','data-mf-link-source']) {
+            if (owner.hasAttribute(attr)) aEl.setAttribute(attr,owner.getAttribute(attr));
+          }
+          aEl.textContent = ia;
         }
         owner.parentNode.replaceChild(aEl, owner);
         restoreViewFocus(view);
@@ -633,7 +636,7 @@
       var validImg = group.isRef
         ? (io === '![' && ((group.style === 'full' && isep === '][' && ic === ']') ||
             (group.style === 'collapsed' && ic === '][]') || (group.style === 'shortcut' && ic === ']')))
-        : (io === '![' && isep === '](' && ic === ')');
+        : (io === '![' && isep === group.defaults.sep && ic === group.defaults.close);
       if (validImg) return false;
 
       // Broken image delimiters -> unwrap to raw text!
