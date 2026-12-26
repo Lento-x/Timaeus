@@ -134,6 +134,15 @@ async function test() {
     await run(w,'$("note-choose").click()');
     await until(w,'a.notes?.state.phase==="ready" && a.notes.state.total===5');
     await run(w,'a.closeSettings()');
+    await until(w,'document.querySelectorAll(".margin-entry").length===2');
+    assert.deepEqual(await run(w,'return [...document.querySelectorAll(".margin-dir")].map(n=>n.textContent)'),['10_概念/','30_译名/']);
+    await run(w,'document.querySelector(".margin-entry").click()');
+    await until(w,'$("link-reader").querySelector(".note-text").textContent.includes("第二处，讨论赠予与交换")');
+    assert.equal(main.getWindows().length,1);
+    assert.ok(await run(w,'return $("link-reader").querySelector(".linked-scroll").scrollTop>50000 && !a._trail.length && !a.dirty'));
+    await run(w,'$("link-reader").querySelector(".linked-close").click()');
+    assert.equal(await run(w,'return a.notes.draft()'),notes[article]);
+    console.log('PASS two same-name files, in-place preview of the second section, zero navigation or draft changes');
     const destination = file(concept);
     assert.equal(await run(w,'return await a.notes.navigation.go({path:'+encode(destination)+',fragment:"核心论点-1",newWindow:true})'),true);
     const target = main.findWindowByFile(destination);
