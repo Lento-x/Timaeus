@@ -134,10 +134,13 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,win,w
       await a.openText(raw,'新稿.md');
       a.showLoading('正在打开…',.99);
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-      const loading=Date.now()/1000;
+      // Chrome compares pointer timestamps with the page's monotonic
+      // clock. A wall-clock adjustment during a long suite can otherwise
+      // put this simulated press after the release, on an already open page.
+      const loading=(performance.timeOrigin+performance.now())/1000;
       await new Promise(r=>requestAnimationFrame(r));
       a.hideLoading();
-      const unpainted=Date.now()/1000;
+      const unpainted=(performance.timeOrigin+performance.now())/1000;
       const rect=a.dom.content.querySelector(task?'.mf-task':'.mf-block-paragraph p').getBoundingClientRect();
       return {x:Math.round(rect.left+(task?rect.width/2:1)),y:Math.round(rect.top+rect.height/2),loading,unpainted};
     },raw,task);

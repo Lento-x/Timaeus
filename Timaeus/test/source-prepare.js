@@ -121,7 +121,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait,dir}) {
   const delayed=await call(async()=>{
     const a=__app,opening=a.setMode('source');
     const rect=a.dom.loadCancel.getBoundingClientRect();
-    const point={x:rect.left+rect.width/2,y:rect.top+rect.height/2,timestamp:Date.now()/1000};
+    const point={x:rect.left+rect.width/2,y:rect.top+rect.height/2,timestamp:(performance.timeOrigin+performance.now())/1000};
     await opening;
     return point;
   });

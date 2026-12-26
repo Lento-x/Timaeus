@@ -551,6 +551,13 @@ async function runSmoke() {
     await tipCases();
     return finishSmoke();
   }
+  const loadProgressCases = () => require('./open-progress')({run,rec,sendKey,sendChars,sendMouseClick,win,wait,shot,dir:SHOTS});
+  const prepareSourceCases = () => require('./source-prepare.js')({run,rec,sendKey,sendChars,win,wait,dir:SHOTS});
+  if (process.env.TIMAEUS_SMOKE_LOADING === '1') {
+    await loadProgressCases();
+    await prepareSourceCases();
+    return finishSmoke();
+  }
   async function readingCases() {
     await inkCases();
     await tipCases();
@@ -558,7 +565,7 @@ async function runSmoke() {
     await require('./reading.js')({run,rec,sendKey,wait,win});
     await require('./chapter-location')({run,rec,sendKey,wait,win,shot});
     await require('./viewport-edits')({run,rec});
-    await require('./open-progress')({run,rec,sendKey,sendChars,sendMouseClick,win,wait,shot,dir:SHOTS});
+    await loadProgressCases();
     await require('./outline-book')({run,rec,sendKey,wait});
     await require('./title-layout')({run,rec,sendKey,sendChars,wait,win,shot});
     await toolbarCases();
@@ -582,7 +589,7 @@ async function runSmoke() {
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./source-history.js')({run,rec,sendKey,sendChars,win,wait});
     await require('./source-ime.js')({run,rec,sendKey,win,wait});
-    await require('./source-prepare.js')({run,rec,sendKey,sendChars,win,wait,dir:SHOTS});
+    await prepareSourceCases();
     await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./transaction-faults.js')({run,rec,sendKey,sendChars,wait});
     await require('./save-continuation.js')({run,rec,sendKey,sendChars,dir:SHOTS});
