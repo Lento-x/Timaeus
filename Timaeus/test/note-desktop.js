@@ -147,6 +147,13 @@ async function test() {
   await until('a.notes?.state.phase==="ready" && a.notes.state.total===5');
   assert.ok(await run('return $("set-note-links").checked'));
   await shot('settings-on');
+  const beforeScope = await run('return $("note-exclusions").value');
+  await run('$("note-scope").open=true;const f=$("note-exclusions");f.value+="，00_收集";f.dispatchEvent(new Event("input"));$("note-apply").click()');
+  await until('a.notes.state.phase==="ready" && a.notes.state.total===4');
+  await shot('scope');
+  await run('const f=$("note-exclusions");f.value='+encode(beforeScope)+';f.dispatchEvent(new Event("input"));$("note-apply").click()');
+  await until('a.notes.state.phase==="ready" && a.notes.state.total===5');
+  console.log('PASS per-library exclusions can be applied and removed');
   await run('a.closeSettings(); $("tab-btn-relations").click()');
   await until('$("note-relations").innerText.includes("2 篇 · 3 处")');
   assert.equal(await run('return document.querySelectorAll("#note-relations .note-use").length'),4);

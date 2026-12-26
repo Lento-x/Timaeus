@@ -552,6 +552,15 @@
               <button id="note-pause" type="button">暂停并清除索引</button>
               <button id="note-leave" type="button">退出笔记库</button>
             </div>
+            <details id="note-scope" hidden>
+              <summary tabindex="0">扫描范围</summary>
+              <p class="settings-note">收录 .md、.markdown、.mdown、.mkd、.mkdn。始终跳过以点号或 ~$ 开头的名称、.assets 附件目录、符号链接和目录联接。</p>
+              <label for="note-exclusions">本库额外排除的文件或文件夹名，用逗号分隔</label>
+              <div>
+                <input id="note-exclusions" type="text" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="例如 备份，历史稿">
+                <button type="button" class="btn mini" id="note-apply" disabled>应用</button>
+              </div>
+            </details>
           </div>
           <p class="settings-note" id="note-intro">选定文件夹后，侧边栏的「关联」会显示已有的 Markdown 链接和双括号链接。只追踪明确写下的链接，原稿保持不变。</p>
           <p class="settings-note" id="note-privacy">索引只存于本机内存。关闭后停止扫描和追踪，保留上次选定的目录。</p>

@@ -33,7 +33,7 @@ const ENTRY_SCRIPTS = [
 const ENTRY_FILES = [...ENTRY_SCRIPTS, 'node_modules/katex/dist/katex.min.css',
   'node_modules/codemirror/lib/codemirror.css', 'css/app.css', 'css/themes.css', 'css/note-links.css', 'css/imported.css', 'css/fonts/example.woff2'];
 const RUNTIME_FILES = [...ENTRY_FILES, 'electron/preload.js', 'electron/print-preload.js', 'electron/handlers.js', 'electron/export.js',
-  'electron/note-ipc.js', 'electron/note-worker.js', 'electron/note-library.js',
+  'electron/note-ipc.js', 'electron/note-worker.js', 'electron/note-library.js', 'electron/note-scope.js',
   'electron/document-ipc.js', 'electron/managed-images.js', 'electron/recovery.js', 'electron/document-store.js', 'electron/text-codec.js', 'electron/quit-coordinator.js', 'electron/desktop-ipc.js', 'electron/window-frame.js',
   'electron/publication.js', 'assets/icon.png'];
 const ENTRY_HTML = `<!doctype html>
