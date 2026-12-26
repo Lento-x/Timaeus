@@ -37,7 +37,8 @@ app.setAppUserModelId('Timaeus.NoteAcceptance');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 const root = path.join(profile,'札记库');
 const file = rel => path.join(root,rel);
-const docs = sample(2600);
+const compareReader = process.env.TIMAEUS_NOTE_COMPARE==='1';
+const docs = sample(compareReader ? 0 : 2600);
 const [card,concept,excerpt,article,other] = Object.keys(docs);
 let chosen = root, display;
 const meta = new Map();
@@ -109,6 +110,71 @@ async function create(baseDir=base) {
   return {run,win,until,shot};
 }
 
+// Alternate the order so a cold renderer or the last round does not always
+// belong to one switch position. Measure layout, not a physical display.
+async function compare() {
+  app.on('window-all-closed',()=>{});
+  const rounds = [false,true,true,false,true,false];
+  const samples = [0,1].map(()=>({open:[],input:[]}));
+  const metrics = values=>{
+    const times = values.slice().sort((a,b)=>a-b);
+    const at = p=>+times[Math.ceil(times.length*p)-1].toFixed(2);
+    return {count:times.length,p50:at(.50),p95:at(.95),max:at(1)};
+  };
+  let shown = false;
+  for (const on of rounds) {
+    const w = await create();
+    await w.run('a.toggleSettings();$("settings-tab-association").click()');
+    if (on!==await w.run('return $("set-note-links").checked')) await w.run('$("set-note-links").click()');
+    if (on) {
+      await w.until('a.notes?.state.enabled');
+      if (!await w.run('return a.notes.state.root')) await w.run('$("note-choose").click()');
+      await w.until('a.notes.state.phase==="ready" && a.notes.state.total===5');
+    } else await w.until('!a.notes');
+    await w.run('a.closeSettings()');
+    if (on && !shown) {
+      await w.run('await a.openPath('+encode(file(concept))+');a.showSidebarTab("relations")');
+      await w.until('$("note-relations").innerText.includes("2 篇 · 3 处")');
+      await w.shot('sample');
+      await w.run('a.showSidebarTab("outline")');
+      shown = true;
+    }
+    console.log('Comparing reader with notes',on?'enabled':'disabled');
+    const times = await w.run(`
+      const pause=()=>new Promise(r=>setTimeout(r,16));
+      const body="纸上这句话留给明天再读。\\n\\n"+("## 阅读札记\\n\\n翻到[原文](./原文.md#出处)，核对 *一处* 引文与用词。\\n\\n").repeat(240);
+      const open=[],input=[];
+      for(let i=0;i<24;i++){
+        await pause();
+        const start=performance.now();
+        if(!await a.openText(body,"比较.md",null)) throw new Error('open failed');
+        void a.content.scrollHeight;
+        if(i>=4)open.push(performance.now()-start);
+      }
+      a.editor.enter(0,{atStart:true});
+      for(let i=0;i<70;i++){
+        await pause();
+        const start=performance.now();
+        if(!document.execCommand("insertText",false,"中"))throw new Error('typing failed');
+        void a.editor.activeView().offsetHeight;
+        if(i>=10)input.push(performance.now()-start);
+      }
+      if(!a.editor.activeView().textContent.includes("中".repeat(70)))throw new Error('unexpected text');
+      return {open,input};`);
+    const sample = samples[Number(on)];
+    sample.open.push(...times.open);
+    sample.input.push(...times.input);
+    verifyWindow(w.win);
+    w.win.destroy();
+  }
+  for (const [i,times] of samples.entries()) console.log('READER_LAYOUT_MS',JSON.stringify({
+    enabled:!!i,open:metrics(times.open),input:metrics(times.input)
+  }));
+  assert.deepEqual(failures,[]);
+  console.log('PASS hidden reader comparison and five-note example on the left display');
+  app.exit(0);
+}
+
 async function test() {
   display = screen.getAllDisplays().find(d=>d.id!==screen.getPrimaryDisplay().id &&
     d.bounds.x+d.bounds.width<=screen.getPrimaryDisplay().bounds.x && d.bounds.width>720);
@@ -124,6 +190,7 @@ async function test() {
     fs.writeFileSync(file(rel),body,{flag:'wx'});
   }
   require(path.join(base,'electron/handlers')).registerHandlers({windowManager:manager,trackRecent:false});
+  if (compareReader) return compare();
   const first = await create();
   const {run,shot,until} = first;
   assert.ok(await run('return await a.openPath('+encode(file(concept))+')'));
