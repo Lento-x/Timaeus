@@ -364,6 +364,7 @@
   }
 
   function headingSource(level,text,style,opts) {
+    if (style?.edited) return writeHeading(style,text);
     // An edited Setext heading may now be a list or a fence. Only reuse
     // the old spelling if the entire result is still the intended heading.
     if (style && text.trim()) {

@@ -76,29 +76,35 @@
     return true;
   };
 
-  Editor.prototype.applyHeadingMarkerEdit = function (headingEl, group, newText, caretOffset) {
+  Editor.prototype.applyHeadingMarkerEdit = function (headingEl, group, newText, caretOffset, role = 'heading') {
     if (!headingEl || !headingEl.parentNode) return false;
     var view = headingEl.closest('.mf-view');
     var normalized = cleanDelimiterVal(newText).replace(/\u00a0/g, ' ');
     var curLvl = parseInt(headingEl.tagName.slice(1), 10) || 1;
-    var span = group && group.spans.heading;
-    var match = /^(#{1,6}) $/.exec(normalized);
-
-    if (match) {
-      var nextLvl = match[1].length;
+    var span = group.spans[role];
+    const tail = role === 'headingTail';
+    const match = !tail && /^ {0,3}(#{1,6})[ \t]+$/.exec(normalized);
+    if (match || tail) {
+      let nextLvl = match ? match[1].length : curLvl;
+      if (group.setext) {
+        if (/^ {0,3}=+[ \t]*$/.test(normalized)) nextLvl = 1;
+        if (/^ {0,3}-+[ \t]*$/.test(normalized)) nextLvl = 2;
+      }
+      group.defaults[role] = normalized;
+      const prefix = group.defaults.heading ?? '';
+      const suffix = (group.setext ? '\n' : '') + (group.defaults.headingTail || '');
+      // An unfinished underline is still authored text. Do not replace
+      // it with a generated ATX heading while the writer is changing it.
+      if (prefix === '#'.repeat(nextLvl)+' ' && !suffix) delete headingEl.dataset.mfHeading;
+      else headingEl.dataset.mfHeading = JSON.stringify({prefix,suffix,edited:true});
       if (span && span.textContent !== normalized) span.textContent = normalized;
       if (nextLvl !== curLvl) {
         var nextH = document.createElement('h' + nextLvl);
-        nextH.className = 'mf-h mf-h' + nextLvl;
-        var inlineId = headingEl.getAttribute('data-mf-inline-id');
-        if (inlineId) nextH.setAttribute('data-mf-inline-id', inlineId);
-        if (headingEl.classList.contains('mf-has-markers')) nextH.classList.add('mf-has-markers');
+        for (const attr of headingEl.attributes) nextH.setAttribute(attr.name,attr.value);
+        nextH.classList.replace('mf-h'+curLvl,'mf-h'+nextLvl);
         while (headingEl.firstChild) nextH.appendChild(headingEl.firstChild);
         headingEl.parentNode.replaceChild(nextH, headingEl);
-        if (group) {
-          group.owner = nextH;
-          group.defaults.heading = normalized;
-        }
+        group.owner = nextH;
         if (this._marked) {
           var mi = this._marked.indexOf(headingEl);
           if (mi >= 0) this._marked[mi] = nextH;
@@ -116,6 +122,7 @@
     var p = document.createElement('p');
     p.className = 'mf-p';
     while (headingEl.firstChild) p.appendChild(headingEl.firstChild);
+    if (group.defaults.headingTail) p.append(makeRawDelim(group.defaults.headingTail));
     headingEl.parentNode.replaceChild(p, headingEl);
     restoreViewFocus(view);
 
@@ -321,13 +328,15 @@
     }
 
     if (group.kind === 'heading') {
-      var hSp = group.spans.heading;
-      var hVal = hSp && hSp.isConnected ? cleanDelimiterVal(hSp.textContent).replace(/\u00a0/g, ' ') : '';
-      if (hVal === group.defaults.heading) return false;
-      var sel = global.getSelection();
-      var hOff = hSp && sel && sel.rangeCount && hSp.contains(sel.anchorNode) ? caretOffsetInElement(hSp, sel) : null;
-      this.applyHeadingMarkerEdit(owner, group, hVal, hOff);
-      return true;
+      for (const role of group.order) {
+        const span = group.spans[role];
+        const value = span?.isConnected ? cleanDelimiterVal(span.textContent).replace(/\u00a0/g,' ') : '';
+        if (value === group.defaults[role]) continue;
+        const sel = global.getSelection();
+        const off = span?.contains(sel?.anchorNode) ? caretOffsetInElement(span,sel) : null;
+        return this.applyHeadingMarkerEdit(owner,group,value,off,role);
+      }
+      return false;
     }
 
     if (group.kind === 'angle') {
@@ -803,7 +812,7 @@
   }
 
   function editMarker(editor,view,group,delimiter,role,text,offset) {
-    if (group.kind === 'heading') return editor.applyHeadingMarkerEdit(group.owner,group,text,offset);
+    if (group.kind === 'heading') return editor.applyHeadingMarkerEdit(group.owner,group,text,offset,role);
     if (isPairedInlineOwner(group.owner)) {
       return editor.applyPairedDelimiterMutation(group.owner,role,text,offset);
     }
@@ -872,6 +881,15 @@
       const next = step(text,pos,back), from = Math.min(pos,next);
       handled = editMarker(this,view,group,delimiter,role,text.slice(0,from)+text.slice(Math.max(pos,next)),from);
     } else if (heading) {
+      if (role === 'headingTail') {
+        if (!back) { e.preventDefault(); return true; }
+        if (arrow) {
+          e.preventDefault();
+          setCollapsedCaret(owner,Array.prototype.indexOf.call(owner.childNodes,delimiter));
+          return true;
+        }
+        return false;
+      }
       if (back) return false;
       handled = adjacentText(this,delimiter,false,remove);
       if (arrow && !handled) { this.placeCaret(owner,true); handled = true; }
@@ -943,9 +961,10 @@
       if (escape) return next?.nodeType === 3 ? move(next,Number(next.data.startsWith('\u200b'))) : move(current.firstChild,len);
       return back && prev?.nodeType === 3 && move(prev,step(prev.data,prev.length,true));
     }
-    if (arrow && back && !anchor.closest('.mf-delimiter')) {
+    if (arrow && !anchor.closest('.mf-delimiter')) {
       const heading = anchor.closest('h1,h2,h3,h4,h5,h6');
-      if (heading && view.contains(heading) && this.richBoundary(heading,true) && enter(heading,'heading')) return true;
+      if (heading && view.contains(heading) && this.richBoundary(heading,back) &&
+          enter(heading,back ? 'heading' : 'headingTail',back ? undefined : 0)) return true;
     }
     if (this.handlePairedOwnerBoundaryKey(e,view,{backward:back,arrow,near},anchor,isRawHtmlOwner)) return true;
     if (near?.nodeType !== 1) return false;

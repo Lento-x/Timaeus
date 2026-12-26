@@ -361,6 +361,7 @@ body.focus-mode #write .mf-block:hover{opacity:1}
 
 .mf-inline-context:not(.mf-h)::before,.mf-inline-context:not(.mf-h)::after{content:none}
 .mf-delimiter{font-family:var(--mono-font);font-variant-ligatures:none;font-size:.82em;font-weight:400;font-style:normal;line-height:1.25;color:var(--syntax-ink);text-decoration:none;background:none;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text}
+.mf-delimiter.mf-setext-marker{display:block;min-height:1em;font-size:.7em}
 .mf-delimiter-url,.mf-delimiter-ref{color:var(--link-ink);text-decoration:underline dotted;text-underline-offset:2px}
 .mf-delimiter-alt{color:var(--ui-muted)}
 .mf-delimiter-heading{font-size:.76em;margin-right:.04em;letter-spacing:-.02em}
