@@ -140,6 +140,12 @@
     const bar = this.dom.floatBar;
     if (!bar) return;
     if (this.mode === 'source' || this.editor?.mouseSelecting || this.editor?.composing) return this.hideFloatingBar();
+    // A delayed selectionchange after undo must not reopen what the
+    // keyboard just dismissed. A changed selection has its own toolbar.
+    const last = this._dismissedFloat;
+    if (last && sel?.anchorNode === last.anchorNode && sel.anchorOffset === last.anchorOffset &&
+        sel.focusNode === last.focusNode && sel.focusOffset === last.focusOffset) return;
+    this._dismissedFloat = null;
     // A format can briefly collapse the selection while re-rendering it.
     // Keep the previous target through that transition only.
     if (!sel?.rangeCount || sel.isCollapsed) return bar.classList.add('hidden');
@@ -156,9 +162,17 @@
     bar.style.top = Math.round(point.top-frame.top)+'px';
   };
 
-  App.prototype.hideFloatingBar = function () {
+  App.prototype.hideFloatingBar = function (dismiss = false) {
     const bar = this.dom.floatBar;
     if (!bar) return;
+    this._dismissedFloat = null;
+    if (dismiss) {
+      const sel = global.getSelection();
+      if (sel?.rangeCount && !sel.isCollapsed && this.dom.content.contains(sel.anchorNode)) {
+        const {anchorNode,anchorOffset,focusNode,focusOffset} = sel;
+        this._dismissedFloat = {anchorNode,anchorOffset,focusNode,focusOffset};
+      }
+    }
     bar.classList.add('hidden');
     // A new document, drag or scroll has no previous click to preserve.
     bar.style.removeProperty('left');

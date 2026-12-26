@@ -583,7 +583,7 @@
           self.editor?.composing || self.sourcePane?.composing) return;
       var target = e.target, tag = target && target.tagName;
       // Clear any overlaid line before the next Shift+click.
-      if (e.key === 'Shift' || e.key === 'Escape') self.hideFloatingBar();
+      if (e.key === 'Shift' || e.key === 'Escape') self.hideFloatingBar(true);
       if (e.key === 'Tab' && target === self.dom.scroller) return self.tabFromPage(e);
       var isEditorTextarea = target && target.classList && (target.classList.contains('mf-src') || target.classList.contains('mf-code-area') || target.classList.contains('mf-math-area'));
       var formInput = /^(INPUT|SELECT|TEXTAREA)$/.test(tag) && !isEditorTextarea && !target.closest('#source-pane,.mf-task');
