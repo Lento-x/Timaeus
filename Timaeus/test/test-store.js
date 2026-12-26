@@ -401,3 +401,61 @@ test('pasted images survive first save and cross-directory copies without overwr
   assert.deepEqual(await fs.readFile(image.path), bytes);
   assert.deepEqual(await fs.readFile(path.join(root, image.src)), bytes);
 });
+
+test('only Markdown images in the saved syntax travel with a copy',async t=>{
+  const source = await fixture(t,'A'), root = path.dirname(source);
+  const images = require('../electron/managed-images').createManagedImages(path.join(root,'cache'));
+  const bytes = await fs.readFile(path.join(__dirname,'../assets/icon.png'));
+  const {src} = await images.paste(source,bytes,'png');
+  const direct = '![岸](<./'+src+"> '图题')";
+  const ref = '![水尺][ 岸 ]', def = '[岸]: <'+src+'> "图题"';
+  const missing = '.assets/timaeus-'+'a'.repeat(64)+'.png';
+  const lost = '![]('+missing+')';
+  const cases = [
+    ['full',ref+'\n\n'+def,true],
+    ['collapsed','![岸][]\n\n'+def,true],
+    ['shortcut','![岸]\n\n'+def,true],
+    ['first definition','![岸]\n\n'+def+'\n\n[岸]: '+missing,true],
+    ['duplicate',direct+' '+direct+' '+ref+'\r\n\r\n'+def,true],
+    ['nested','> - **'+ref+'**\n\n'+def,true],
+    ['heading','## '+direct,true],
+    ['table','| 甲 | 乙 |\n|---|---|\n| '+ref+' | '+direct+' | \n\n'+def,true],
+    ['note','[^1]: '+ref+'\n\n'+def,true],
+    ['long','雨。\n\n'.repeat(5000)+ref+'\n\n'+def,true],
+    ['code','\x60'+direct+'\x60',false],
+    ['fence','~~~md\n'+direct+'\n~~~',false],
+    ['nested fence','> - ~~~md\n>   '+direct+'\n>   ~~~',false],
+    ['html comment','岸 <!-- '+direct+' -->',false],
+    ['html','<div>\n'+direct+'\n</div>',false],
+    ['escape','\\'+direct,false],
+    ['unused',def,false],
+    ['ordinary link','[岸]('+src+')',false],
+    ['frontmatter','---\nexample: '+direct+'\n---\n',false],
+    ['missing sample','\x60'+lost+'\x60\n\n~~~\n'+lost+'\n~~~',false],
+    ['raw source','<img src="'+src+'">',false],
+    ['math','$'+direct+'$',false,{math:true}],
+    ['disabled math','$'+direct+'$',true,{math:false}],
+    ['disabled block math','$$\n'+direct+'\n$$',true,{math:false}],
+    ['disabled nested math','> $$\n> '+direct+'\n> $$',true,{math:false}],
+    ['commonmark',ref+'\n\n'+def,true,{tables:false,footnotes:false,math:false}]
+  ];
+  require('../js/lexer');require('../js/inline');require('../js/highlighter');require('../js/render');
+  const {MF}=globalThis;
+  for(const [name,text,want,syntax={}] of cases){
+    const dest=path.join(root,name,'副本 #%.md');
+    const {li,blocks}=MF.lex(text,syntax);
+    const opts={...syntax,live:true,refs:MF.collectRefDefs(li,blocks)};
+    const shown=blocks.some(b=>b.type!=='refdef'&&MF.renderBlock(li,b,opts).includes('class="mf-img"'));
+    assert.equal(shown,want,name+' renderer');
+    await images.prepare(source,dest,text,syntax);
+    const dir=path.join(path.dirname(dest),'.assets');
+    const names=await fs.readdir(dir).catch(e=>{if(e.code==='ENOENT')return [];throw e});
+    assert.deepEqual(names,want?[path.basename(src)]:[],name);
+    if(want)assert.deepEqual(await fs.readFile(path.join(path.dirname(dest),src)),bytes,name);
+  }
+  await assert.rejects(images.prepare(source,path.join(root,'missing','稿.md'),lost),{code:'ENOENT'});
+  await assert.rejects(images.prepare(source,null,'![岸]\n\n[岸]: '+missing),{code:'ENOENT'});
+  await images.prepare(source,source,lost);
+  await images.prepare(source,null,ref+'\n\n'+def);
+  assert.deepEqual(await fs.readFile(path.join(root,'cache',src)),bytes);
+});

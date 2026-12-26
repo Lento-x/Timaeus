@@ -883,6 +883,16 @@
   }
 
   MF.LineIndex = LineIndex;
+  // Snapshot only grammar switches. Views, file preparation and recovery
+  // share the same defaults without retaining the mutable settings object.
+  MF.markdownSyntax = function (s = {}) {
+    return {
+      tables:s.tables !== false, tasks:s.tasks !== false, strike:s.strike !== false,
+      autolink:s.autolink !== false, mark:s.mark !== false, footnotes:s.footnotes !== false,
+      math:s.math !== false, frontmatter:s.frontmatter !== false, html:s.html !== false,
+      sanitize:s.sanitize !== false, noteLinks:s.noteLinks === true
+    };
+  };
   MF.lex = lex;
   MF.normalizeRefLabel = normalizeRefLabel;
   MF.collectRefDefs = collectRefDefs;

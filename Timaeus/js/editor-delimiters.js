@@ -609,7 +609,7 @@
       owner.setAttribute('alt', ia);
       if (group.isRef && group.style === 'full') {
         var rDef = lookupRefDef(this, iref);
-        if (rDef) owner.setAttribute('src', MF.inline.resolveUrl(rDef.url, this.ui.getRenderOpts()));
+        if (rDef) owner.setAttribute('src', MF.inline.resolveUrl(rDef.url, this.ui.getRenderOpts(), true));
       }
 
       // Deleting '!' from '![' converts Image into Link!

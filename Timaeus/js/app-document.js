@@ -181,6 +181,7 @@
       this._saveRecoveryPath = null;
       this._setSavePause(this.fileFormat && this.fileFormat.lossy ? '编码无法无损保存，请另存副本' : '');
       this._imageBases = new Set(baseUrl ? [baseUrl] : []);
+      this._pendingImages = null;
       if (doc.assetBase) this._imageBases.add(doc.assetBase);
       this.baseUrl = baseUrl;
       this._savedRevision = this.doc.revision;
@@ -305,6 +306,7 @@
   App.prototype.syncWindowMeta = function () {
     if (PF.setWindowFile) {
       PF.setWindowFile({
+        documentId: this._docId,
         path: this.filePath || null,
         name: this.fileName || '未命名.md',
         dirty: !!(this.dirty || (this.editor && this.editor.hasUncommittedChanges())),

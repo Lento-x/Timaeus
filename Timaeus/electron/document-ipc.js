@@ -1,6 +1,7 @@
 /* Document IPC owns window-bound targets and transient, content-free diagnostics. */
 'use strict';
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { MAX_STRING_LENGTH } = require('node:buffer').constants;
 const MD_FILTERS = [
   { name: 'Markdown 文档', extensions: ['md', 'markdown', 'mdown', 'mkd', 'mkdn', 'mdx', 'txt'] },
@@ -20,8 +21,8 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       sender.mainFrame === frame && windowManager.rendererEpoch(owner) === epoch;
     let state = grants.get(sender);
     if (!state || state.epoch !== epoch || state.frame !== frame) {
-      state = { epoch, frame, targets: new Map() };
       if (state && recovery) recovery(state, 'release');
+      state = { epoch, frame, targets: new Map(), pasted: new Map() };
       grants.set(sender, state);
     }
     return {
@@ -34,7 +35,11 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
         // Pending reads and cancelled copy dialogs must not grow without bound.
         if (state.targets.size > 8) state.targets.delete(state.targets.keys().next().value);
       },
-      activate(file) {
+      activate(file,documentId) {
+        if (documentId !== state.documentId) {
+          state.documentId = documentId;
+          state.pasted = new Map();
+        }
         const key = file && pathKey(file);
         if (state.active === key) return;
         const purpose = state.targets.get(key);
@@ -72,21 +77,23 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
   const documentHandle = (channel, fn) => handle(channel, async (arg, event) => {
     const started = performance.now();
     const entry = { id: ++sequence, channel, stage: 'validate', retries: 0 };
-    let result;
+    let result, request;
     try {
-      const request = documentRequest(event);
+      request = documentRequest(event);
       result = request ? await fn(arg, request, entry) : expired;
-      return result;
     } catch (error) {
       result = { code: errorCodes[error.code] || 'io-error', error: String(error.message || error) };
-      return result;
-    } finally {
-      entry.code = result?.code || (result?.error ? 'io-error' : result ? 'ok' : 'cancelled');
-      entry.bytes = result?.bytes || 0;
-      entry.elapsedMs = Math.round(performance.now() - started);
-      diagnostics.push(entry);
-      if (diagnostics.length > 64) diagnostics.shift();
     }
+    entry.code = result?.code || (result?.error ? 'io-error' : result ? 'ok' : 'cancelled');
+    entry.bytes = result?.bytes || 0;
+    entry.elapsedMs = Math.round(performance.now() - started);
+    diagnostics.push(entry);
+    if (diagnostics.length > 64) diagnostics.shift();
+    if (result?.error && request?.imageTarget) {
+      result = {...result,path:request.imageTarget};
+      if (request.copiedTo) result.imageDirectory = request.copiedTo;
+    }
+    return result;
   });
   handle('doc:diagnostics', (_arg, event) => documentRequest(event) ? diagnostics.slice() : []);
   handle('doc:open', async (arg, e) => {
@@ -156,7 +163,16 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
         for (const name of events) sender.on(name, finish);
       }
     }
-    const result = await recovery(session, op, data);
+    // Restore a late paste from its actual folder, even if recovery runs
+    // before the author next saves B. Never accept origins from the renderer.
+    let payload = data;
+    if (op === 'write') {
+      const pending = outside(session,data.source);
+      const imageOrigins = pending.size ? await images.originsFor(data.text,data.syntax,pending) : undefined;
+      if (!request.valid()) return expired;
+      payload = {...data,imageOrigins};
+    }
+    const result = await recovery(session, op, payload);
     if (op === 'read') {
       result.assetBase = images.cacheBase;
       if (result.source) {
@@ -167,20 +183,39 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
               stat.mtime !== result.version.mtimeMs || (await readDoc(result.source)).version.digest !== result.version.digest;
           } catch { result.sourceChanged = true; }
         }
-        try { await images.prepare(result.source, null, result.text); }
+        try { await images.prepare(result.source, null, result.text, result.syntax,new Map(result.imageOrigins)); }
         catch { result.imageWarning = true; }
       }
+      delete result.imageOrigins;
     }
     return result;
   });
   documentHandle('doc:saveImage', async (a, request) => {
     if (!a || typeof a.dataBase64 !== 'string' || (a.docPath && (!validPath(a.docPath) || !request.mayWrite(a.docPath)))) return invalid;
-    return images.paste(a.docPath, Buffer.from(a.dataBase64, 'base64'), a.ext || 'png');
+    const pasted = request.session.pasted;
+    const result = await images.paste(a.docPath, Buffer.from(a.dataBase64, 'base64'), a.ext || 'png');
+    pasted.set(path.basename(result.src),a.docPath || null);
+    return result;
   });
+
+  // Remember only files issued by this window's image store. A paste in
+  // draft B may finish while A's picker is still waiting. Neither a URL
+  // written in the document nor a renderer-supplied path grants this access.
+  function outside(session,source) {
+    const origins = new Map();
+    const current = source ? path.dirname(source) : null;
+    for (const [name,original] of session.pasted) {
+      if ((original ? path.dirname(original) : null) !== current) origins.set(name,original);
+    }
+    return origins;
+  }
+
   async function prepareImages(a, target, request, entry) {
     if (a.sourcePath && !request.mayWrite(a.sourcePath)) return invalid;
     entry.stage = 'images';
-    await images.prepare(a.sourcePath, target, a.text);
+    request.imageTarget = target;
+    request.references = await images.prepare(a.sourcePath, target, a.text, a.syntax,
+      outside(request.session,a.sourcePath),dir=>{request.copiedTo=dir;});
     return request.valid() ? null : expired;
   }
   function saveHandle(channel,save) {
@@ -198,14 +233,24 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
         if (typeof text !== 'string' || text.length !== a.text.length) return invalid;
         a = {...a,text};
       }
-      return save(a,request,entry);
+      const result = await save(a,request,entry);
+      if (result?.path && !result.error && request.session.pasted.size) {
+        const pasted = request.session.pasted;
+        for (const name of pasted.keys()) if (request.references?.has(name)) pasted.set(name,result.path);
+        const pending = outside(request.session,result.path);
+        if (pending.size) result.pendingImages = Array.from(pending,([name,file])=>[
+          '.assets/'+name,file ? pathToFileURL(path.dirname(file)+path.sep).href : images.cacheBase
+        ]);
+      }
+      return result;
     });
   }
   saveHandle('doc:save', async (a, request, entry) => {
     if (a.force && !Object.hasOwn(a,'expectedVersion')) return invalid;
     const document = { format: a.format, convertedCopy: a.convertedCopy, sourcePath: a.sourcePath,
       metrics: entry, canPublish: () => request.mayWrite(a.path,a.force) };
-    if (a.sourcePath ? pathKey(a.sourcePath) !== pathKey(a.path) : a.force) {
+    if ((a.sourcePath ? pathKey(a.sourcePath) !== pathKey(a.path) : a.force) ||
+        outside(request.session,a.path).size) {
       document.prepare = () => prepareImages(a, a.path, request, entry);
     }
     const versioned = Object.hasOwn(a, 'expectedVersion');
@@ -234,7 +279,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       metrics: entry, canPublish: () => request.valid() && (!a.sourcePath || request.mayWrite(a.sourcePath)),
       format: a.format, convertedCopy: a.convertedCopy, sourcePath: a.sourcePath,
       confirmTarget: () => !!windowManager?.findWindowByFile?.(target, parent),
-      prepare: sameTarget ? null : () => prepareImages(a, target, request, entry)
+      prepare: sameTarget && !outside(request.session,target).size ? null : () => prepareImages(a, target, request, entry)
     };
     // A picker grants a path, never consent to replace unobserved content.
     if (!sameTarget) document.expectedVersion = null;
@@ -254,7 +299,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
   handle('win:setFile', async (info, e) => {
     const request = documentRequest(e);
     if (!request || (info?.path && !validPath(info.path))) return false;
-    request.activate(info?.path || null);
+    request.activate(info?.path || null,info?.documentId);
     const result = windowManager.setWindowFile(request.owner, info);
     if (result && info?.path) onReady?.(request.owner);
     return result;

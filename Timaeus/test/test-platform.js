@@ -73,6 +73,7 @@ function appFor(context) {
   function App() {}
   App._internal = { FENCE: '```' };
   context.MF = { App };
+  vm.runInContext(source('lexer.js'), context);
   vm.runInContext(source('document-session.js'), context);
   vm.runInContext(source('app-save.js'), context);
   vm.runInContext(documentModule, context);

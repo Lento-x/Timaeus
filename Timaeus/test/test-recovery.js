@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { createRecovery } = require('../electron/recovery');
+require('../js/lexer');
 
 // Test the renderer's clock independently of disk/IPC latency. Each test
 // owns its settings, timer and draft directory substitute.
@@ -18,7 +19,7 @@ async function writingSession(t) {
   t.mock.timers.enable({apis:['Date','setTimeout']});
   const source = await fs.readFile(path.join(__dirname,'../js/app-recovery.js'),'utf8');
   require('node:vm').runInNewContext(source,{
-    MF:{App},PF,setTimeout,clearTimeout,performance:{now:() => Date.now()},Blob
+    MF:{App,markdownSyntax:globalThis.MF.markdownSyntax},PF,setTimeout,clearTimeout,performance:{now:() => Date.now()},Blob
   });
   const a = Object.assign(new App(),{
     dirty:true,settings:{recovery:true},doc:{charCount:1,serializeDraft:edit => edit.text},

@@ -179,14 +179,14 @@
     const snapshot = request.snapshot = {
       docId:request.docId,
       path: this.filePath, name: this.fileName, mtime: this.fileMtime,
-      version: this.fileVersion, format: this.fileFormat,
+      version: this.fileVersion, format: this.fileFormat, syntax: MF.markdownSyntax(this.settings),
       revision: this.doc.revision, text: this.doc.serialize()
     };
     function isCurrent() {
       return sameTarget(self, snapshot);
     }
     var r, convertedCopy = false, retried = false;
-    var options = { sourcePath: snapshot.path, format: snapshot.format, expectedMtime: snapshot.mtime };
+    var options = { sourcePath: snapshot.path, format: snapshot.format, syntax: snapshot.syntax, expectedMtime: snapshot.mtime };
     if (snapshot.version) options.expectedVersion = snapshot.version;
     function pickCopy(conflict = false) {
       retried = false;
@@ -237,7 +237,7 @@
           message: action + (copyTarget ? '保存成功后，本窗口改用新文件。' :
             versioned ? '\n另存副本后，本窗口改用新文件。' : '') +
             (behind ? '\n这次保存不包含后来输入的文字。' : ''),
-          detail: target,
+          detail: target + imageNotice(r),
           buttons: buttons
         });
         if (!isCurrent()) return false;
@@ -267,12 +267,22 @@
       self._setSavePause('请核对磁盘副本',r.recoveryPath);
       await self.showDialog({title:'保存时文件发生变化',tone:'danger',icon:'i-alert',
         message:r.error+' 当前编辑内容仍保留在窗口中。请核对以下副本，再决定是否另存。',
-        detail:'目标文件\n'+(r.path || snapshot.path)+'\n保留的磁盘副本\n'+r.recoveryPath,
+        detail:'目标文件\n'+(r.path || snapshot.path)+'\n保留的磁盘副本\n'+r.recoveryPath+imageNotice(r),
         buttons:[{id:'ok',label:'知道了',primary:true,default:true}]});
       return false;
     }
     if (r && r.error) {
       const reason = {permission:'没有写入权限或文件只读', 'disk-full':'磁盘空间不足', busy:'文件正被占用'}[r.code];
+      if (r.imageDirectory || r.code === 'missing') {
+        if (!saveAs) self._setSavePause('请核对文件和随稿图片后再保存');
+        if (!request.silent) await self.showDialog({
+          title:'文稿未能确认保存', tone:'warning',
+          message:(reason || r.error)+'\n当前修改仍保留在窗口中。',
+          detail:(r.path || '')+imageNotice(r)
+        });
+        else self.toast('未能确认保存，请按 Ctrl+S 核对文稿和图片。','error');
+        return false;
+      }
       if (reason) {
         if (!saveAs) self._setSavePause(reason+'，请重试或另存');
         self.toast('保存失败，'+reason+'。当前修改仍在窗口中，请重试或另存到其他位置。', 'error');
@@ -288,8 +298,22 @@
     return true;
   };
 
+  function imageNotice(result) {
+    return result.imageDirectory ? '\n已有图片复制到以下目录，重试时会复用相同的图片。\n'+result.imageDirectory : '';
+  }
+
+  function onMissingImage(app,docId,path) {
+    let warned = false;
+    return () => {
+      if (warned || app._docId!==docId || app.filePath!==path) return;
+      warned = true;
+      app.toast('新目录中有图片无法显示。相对地址随文稿位置改变，请按原来的相对位置放好图片，或修改地址。','error');
+    };
+  }
+
   function acceptSave(app,snapshot,result,saveAs,silent) {
     const previousBase = app.baseUrl || '';
+    const previousImages = app._pendingImages;
     const path = result.path || snapshot.path;
     // Record the disk receipt first. Even if a status display or resource
     // refresh fails, the next write must verify against this version.
@@ -298,6 +322,7 @@
     app.fileMtime = result.mtime ?? (saveAs ? null : snapshot.mtime);
     app.fileVersion = result.version || (saveAs ? null : snapshot.version);
     app.fileFormat = result.format || (saveAs ? null : snapshot.format);
+    app._pendingImages = result.pendingImages ? new Map(result.pendingImages) : null;
     app._savedRevision = snapshot.revision;
     app.syncDirty();
     app._lastWrite = {time:Date.now(),behind:app.dirty};
@@ -307,10 +332,11 @@
       app._setSavePause('');
       app.baseUrl = app.computeBaseUrl(path);
       if (app.baseUrl) app._imageBases.add(app.baseUrl);
-      if (previousBase !== app.baseUrl && app.dom?.content) {
+      if ((previousBase !== app.baseUrl || previousImages || app._pendingImages) && app.dom?.content) {
         // A later draft may still be active. Leave the DOM and selection
         // in place and update only the resolved addresses.
-        MF.inline.refreshUrls(app.dom.content,app.renderOpts());
+        MF.inline.refreshUrls(app.dom.content,app.renderOpts(),
+          previousBase!==app.baseUrl && onMissingImage(app,snapshot.docId,path));
       }
       app.updateTitle();
       app.updateStatus();

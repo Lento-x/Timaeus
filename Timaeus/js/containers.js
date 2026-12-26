@@ -315,7 +315,11 @@
         run.heading = b.type === 'heading';
         runs.push(run);
       } else if (b.type !== 'blank' && lines.length) {
-        objects.push({kind:b.type,from:lineStart(0),to:index.lineEnd(base+lines.length-1)});
+        const object = {kind:b.type,from:lineStart(0),to:index.lineEnd(base+lines.length-1)};
+        // With math switched off the renderer reads this body as inline
+        // Markdown, while range editing must still protect the whole object.
+        if (b.type === 'math' && opts?.math === false) object.inline = lines.join('\n');
+        objects.push(object);
       }
     }
     walk(block, raw.split(/\r?\n/), 0, 0);

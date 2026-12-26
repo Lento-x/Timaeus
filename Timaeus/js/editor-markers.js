@@ -492,7 +492,7 @@
         group.fullUrl = url;
         if (url !== this.imageUrl(owner)) {
           owner.dataset.mfUrl = url;
-          owner.setAttribute('src',MF.inline.resolveUrl(url,this.ui.getRenderOpts()));
+          owner.setAttribute('src',MF.inline.resolveUrl(url,this.ui.getRenderOpts(),true));
           owner.classList.toggle('mf-img-empty',!url);
         }
       } else {

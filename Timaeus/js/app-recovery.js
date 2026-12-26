@@ -84,7 +84,7 @@
         if (text.length > MAX_BYTES || new Blob([text]).size > MAX_BYTES) throw new Error('草稿超过 8 MiB');
         session.receipt = await request('write', { id: session.id, name: this.fileName,
           source: this.filePath, version: this.fileVersion, revision: this.doc.revision,
-          documentId: this._docId, text: text });
+          documentId: this._docId, syntax: global.MF.markdownSyntax(this.settings), text: text });
         session.failure = '';
       }).catch(err => {
         session.failure = err?.message || '无法写入恢复目录';

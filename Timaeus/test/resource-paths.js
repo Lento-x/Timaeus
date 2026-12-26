@@ -73,6 +73,69 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
     rec('immediate typing and reopen keep source spelling and both file versions',
       written && check(again,48) && !again.dirty && again.raw===final &&
       fs.readFileSync(to,'utf8')==='\ufeff'+final && fs.readFileSync(from,'utf8')==='\ufeff'+text,again);
+    const separate=path.join(work,'自管图');
+    fs.mkdirSync(separate);
+    const own=path.join(separate,'小桥.md');
+    dialog.showSaveDialog=async()=>({filePath:own,canceled:false});
+    const ownSaved=await call(()=>__app.saveAs());
+    const broken=await read();
+    const hint=await call(()=>__app.dom.toast.textContent);
+    rec('a missing user-managed picture keeps its exact address and explains the change of directory',
+      ownSaved && broken.widths.every(w=>!w) && hint.includes('相对位置') && fs.readdirSync(separate).length===1 &&
+      fs.readFileSync(own,'utf8')==='\ufeff'+final && broken.raw===final,{hint,broken});
+    // B's paste must survive the path change without leaking into A.
+    const folder=path.join(work,'异地 #100%');
+    fs.mkdirSync(folder);
+    const late=path.join(folder,'桥.md'),source=path.join(work,'原稿','桥.md');
+    fs.writeFileSync(source,'江岸。');
+    await call(async file=>{
+      const a=__app;
+      await a.openDoc(await PF.read(file));
+      a.editor.enter(0,{atStart:false});
+    },source);
+    const pendingPicker=new Promise(resolve=>{picked=resolve});
+    dialog.showSaveDialog=()=>new Promise(resolve=>{
+      release=()=>resolve({filePath:late,canceled:false});
+      picked();
+    });
+    const saveA=call(()=>__app.saveAs());
+    await Promise.race([pendingPicker,saveA.then(()=>{throw Error('picker missing')})]);
+    const inserted=await call(async data=>{
+      const file=new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'岸.png',{type:'image/png'});
+      const a=__app;
+      if(!await a.editor.pasteImageFile(file))throw Error('image not inserted');
+      return a.doc.serializeDraft(a.editor.snapshotEdit());
+    },icon.resize({width:36}).toPNG().toString('base64'));
+    const image=inserted.match(/\.assets\/timaeus-[\da-f]+\.png/)?.[0];
+    if(!image)throw Error('no pasted image in draft');
+    const destImage=path.join(folder,image),srcImage=path.join(path.dirname(source),image);
+    release();
+    const savedA=await saveA, stateA=await read();
+    rec('a paste after the snapshot remains visible without leaking into the first copy',
+      savedA && stateA.dirty && stateA.raw===inserted && stateA.widths.includes(36) &&
+      fs.readFileSync(late,'utf8')==='江岸。' && !fs.existsSync(destImage),stateA);
+    const savedB=await call(()=>__app.save());
+    const stateB=await read();
+    rec('the very next save brings the later image to the new location',
+      savedB && !stateB.dirty && fs.readFileSync(late,'utf8')===inserted &&
+      fs.existsSync(destImage)&&fs.readFileSync(destImage).equals(fs.readFileSync(srcImage)),stateB);
+    if(!fs.existsSync(destImage))throw Error('missing image on second save');
+    const linked=path.join(folder,'引用.md'), other=path.join(work,'独立 #100%');
+    fs.mkdirSync(other);
+    const target=path.join(other,'引用.md');
+    const ref='> - ![水尺][岸]\r\n\r\n[^注]: ![岸][]\r\n\r\n[岸]: <./'+image+'> "图题"';
+    fs.writeFileSync(linked,'\ufeff'+ref);
+    dialog.showSaveDialog=async()=>({filePath:target,canceled:false});
+    await call(async p=>__app.openDoc(await PF.read(p)),linked);
+    const moved=await call(()=>__app.saveAs());
+    await call(()=>__app.openText('另一本','临时.md',null));
+    fs.renameSync(folder,folder+' 隔离');
+    fs.renameSync(path.dirname(source),path.dirname(source)+' 隔离');
+    await call(async p=>__app.openDoc(await PF.read(p)),target);
+    const alone=await read();
+    rec('nested and footnote references decode after both source directories become unavailable',
+      moved && alone.raw===ref && alone.widths.filter(w=>w===36).length===2 &&
+      fs.readFileSync(target,'utf8')==='\ufeff'+ref && fs.readdirSync(path.join(other,'.assets')).length===1,alone);
   } finally {
     release?.();
     dialog.showSaveDialog=previous;

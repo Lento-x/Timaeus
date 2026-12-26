@@ -6,7 +6,7 @@ const path = require('node:path');
 const {Worker} = require('node:worker_threads');
 const scope = require('./note-scope');
 const expired = {cancelled:true};
-const syntaxKeys = ['tables','tasks','strike','autolink','mark','footnotes','math','frontmatter','html','sanitize'];
+require('../js/lexer');
 
 function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRecent,powerMonitor}) {
   const config = path.join(profile,'note-library.json');
@@ -62,7 +62,7 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
   function settings(data={}) {
     const next = data?.noteLinks===true;
     if (!next && !enabled) return;
-    const rules = Object.fromEntries(syntaxKeys.map(k=>[k,data?.[k]!==false]));
+    const rules = globalThis.MF.markdownSyntax(data || {});
     if (next===enabled && JSON.stringify(syntax)===JSON.stringify(rules)) return;
     if (!enabled && next) {
       root = '';

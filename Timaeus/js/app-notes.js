@@ -139,7 +139,7 @@
   // Read another manuscript with its own syntax facts. Neither definition
   // lookup nor relative resources can inherit the document being edited.
   MF.readLinkedNote = async (app,text,chapter,page,body,current) => {
-    const opts = {...readingOptions(app),baseUrl:'',imageBases:null,refs:null};
+    const opts = {...readingOptions(app),baseUrl:'',imageBases:null,pendingImages:null,refs:null};
     const result = text.length>128*1024 ?
       await MF.lexChunked(text,null,4096,()=>!current(),opts) : MF.lex(text,opts);
     if (!current() || !result) return;

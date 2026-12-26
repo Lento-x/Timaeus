@@ -690,6 +690,78 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.equal(await fsp.readFile(src,'utf8'),'C');
   });
 
+  await t.test('partial image copy reports its folder and retries without rewriting the first image',async t=>{
+    const source=path.join(dir,'清单','岸.md'), target=path.join(dir,'副本 #%','岸.md');
+    for (const file of [source,target]) await fsp.mkdir(path.dirname(file));
+    await fsp.writeFile(source,'原稿');
+    const w=manager.createWindow();
+    w.finishLoad({dirty:false});
+    t.after(()=>w.destroy());
+    await invoke('doc:read',source,w);
+    await invoke('win:setFile',{path:source,documentId:7},w);
+    t.mock.method(dialog,'showSaveDialog',async()=>({filePath:target,canceled:false}));
+    const bytes=await fsp.readFile(path.join(__dirname,'../assets/icon.png'));
+    const paste=ext=>invoke('doc:saveImage',{docPath:source,dataBase64:bytes.toString('base64'),ext},w);
+    const first=await paste('png'), second=await paste('ico');
+    const text='![舟]('+first.src+')\r\n\r\n![岸][图]\r\n\r\n[图]: '+second.src;
+    const save=()=>invoke('doc:saveAs',{text,sourcePath:source},w);
+    await fsp.unlink(second.path);
+    const failed=await save();
+    const folder=path.join(path.dirname(target),'.assets'), copied=path.join(path.dirname(target),first.src);
+    assert.equal(failed.code,'missing');
+    assert.equal(failed.path,target);
+    assert.equal(failed.imageDirectory,folder);
+    assert.equal(fs.existsSync(target),false);
+    assert.equal(await fsp.readFile(source,'utf8'),'原稿');
+    assert.deepEqual(await fsp.readFile(copied),bytes);
+    assert.ok(!JSON.stringify(await invoke('doc:diagnostics',null,w)).includes('岸'));
+    await fsp.utimes(copied,123456789,123456789);
+    const stamp=(await fsp.stat(copied)).mtimeMs;
+    await paste('ico');
+    assert.equal((await save()).path,target);
+    assert.equal((await fsp.stat(copied)).mtimeMs,stamp);
+    assert.equal((await fsp.readdir(folder)).length,2);
+    assert.equal(await fsp.readFile(target,'utf8'),text);
+  });
+
+  await t.test('recovery uses the true origin of a pending image and ignores text examples and untrusted origins',async t=>{
+    const source=path.join(dir,'粘贴','桥.md'), target=path.join(dir,'隔岸 #%','桥.md');
+    for (const file of [source,target]) await fsp.mkdir(path.dirname(file));
+    await fsp.writeFile(source,'原稿');
+    await fsp.writeFile(settingsFile,JSON.stringify({recovery:true}));
+    const w=manager.createWindow();
+    w.finishLoad({dirty:false});
+    t.after(async()=>{ if (!w.isDestroyed()) w.destroy(); await fsp.unlink(settingsFile); });
+    await invoke('doc:read',source,w);
+    await invoke('win:setFile',{path:source,documentId:9},w);
+    const ready=Promise.withResolvers(), picked=Promise.withResolvers();
+    t.mock.method(dialog,'showSaveDialog',()=>{ready.resolve();return picked.promise;});
+    const saveA=invoke('doc:saveAs',{text:'原稿春',sourcePath:source},w);
+    await ready.promise;
+    const bytes=await fsp.readFile(path.join(__dirname,'../assets/icon.png'));
+    const paste=ext=>invoke('doc:saveImage',{docPath:source,dataBase64:bytes.toString('base64'),ext},w);
+    const image=await paste('png'), example=await paste('ico');
+    picked.resolve({filePath:target,canceled:false});
+    const receipt=await saveA;
+    await invoke('win:setFile',{path:target,documentId:9},w);
+    const text='原稿春中 ![岸][]\n\n[岸]: '+image.src+'\n\n    ![]('+example.src+')';
+    const data={source:target,name:'桥.md',text,version:receipt.version,imageOrigins:[[path.basename(image.src),target]]};
+    const draft=await invoke('draft:request',{op:'write',data},w);
+    assert.ok(draft.id,draft.error);
+    const raw=JSON.parse(await fsp.readFile(draft.path,'utf8'));
+    assert.deepEqual(raw.imageOrigins,[[path.basename(image.src),source]]);
+    w.destroy();
+    const restored=await invoke('draft:request',{op:'read',data:{id:draft.id}},blank);
+    assert.equal(restored.text,text);
+    assert.ok(!restored.imageWarning && !restored.imageOrigins);
+    const root=require('node:url').fileURLToPath(restored.assetBase);
+    assert.deepEqual(await fsp.readFile(path.join(root,image.src)),bytes);
+    assert.equal(fs.existsSync(path.join(root,example.src)),false);
+    assert.equal(fs.existsSync(path.join(path.dirname(target),image.src)),false);
+    assert.equal(await fsp.readFile(target,'utf8'),'原稿春');
+    await invoke('draft:request',{op:'remove',data:{id:draft.id}},blank);
+  });
+
   await t.test('two Save As pickers choose one empty path, only the first publishes',async t=>{
     const file=path.join(dir,'shared.md'), peer=manager.createWindow();
     t.mock.method(dialog,'showSaveDialog',async parent=>({canceled:false,filePath:parent===peer?alias(file):file}));

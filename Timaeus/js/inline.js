@@ -66,8 +66,13 @@
   }
 
   /** Resolve a relative reference against the document folder when known. */
-  function resolveUrl(u, opts) {
+  function resolveUrl(u, opts, image = false) {
     var s = safeUrl(u);
+    if (image && opts?.pendingImages && isRelative(s)) {
+      const relative = s.replace(/^\.\//,'');
+      const pending = opts.pendingImages.get(relative.split(/[?#]/,1)[0]);
+      if (pending) return pending+relative;
+    }
     if (s !== '#' && typeof u === 'string' && u.includes(' ')) s = safeUrl(u.replace(/ /g,'%20'));
     if (opts && !opts.baseUrl && opts.imageBases && opts.imageBases.size && s.startsWith('.assets/timaeus-')) {
       return opts.imageBases.values().next().value + s;
@@ -87,7 +92,7 @@
       // not publish the private absolute path used by the live reader.
       return 'href="'+escapeHtml(resolveUrl(url))+'"';
     }
-    return name+'="'+escapeHtml(resolveUrl(url,opts))+'"'+origin;
+    return name+'="'+escapeHtml(resolveUrl(url,opts,name==='src'))+'"'+origin;
   }
 
   function sourceUrl(el,opts) {
@@ -104,11 +109,24 @@
   }
 
   const resource = ':is(a,img):is([data-mf-relative],[data-mf-url])';
-  function refreshUrls(root,opts) {
+  function refreshUrls(root,opts,unavailable) {
     for (const el of root.querySelectorAll(resource)) {
       const name = el.tagName === 'IMG' ? 'src' : 'href';
-      const resolved = resolveUrl(sourceUrl(el,opts),opts);
-      if (el.getAttribute(name) !== resolved) el.setAttribute(name,resolved);
+      const written = sourceUrl(el,opts);
+      const resolved = resolveUrl(written,opts,name==='src');
+      if (el.getAttribute(name) === resolved) continue;
+      // Only explain a local picture which was visible before Save As.
+      // Do not read other files, trigger lazy loads or alter the author's alt/title.
+      if (unavailable && name==='src' && el.naturalWidth && isRelative(written) && resolved.startsWith('file:')) {
+        const finish = event => {
+          el.removeEventListener('error',finish);
+          el.removeEventListener('load',finish);
+          if (event.type==='error' && el.isConnected && el.getAttribute(name)===resolved) unavailable();
+        };
+        el.addEventListener('load',finish);
+        el.addEventListener('error',finish);
+      }
+      el.setAttribute(name,resolved);
     }
   }
 
@@ -349,8 +367,9 @@
   }
 
   function image(alt, url, title, opts, refAttrs, source) {
+    opts?.onImage?.(url);
     if (opts && opts.forPlainText) return '<img alt="' + escapeHtml(alt) + '">';
-    var resolved = resolveUrl(url, opts);
+    var resolved = resolveUrl(url, opts, true);
     var load = /^data:/i.test(resolved) ? '' : ' loading="lazy" decoding="async"';
     var emptyCls = isLiveRich(opts) && (!url || resolved === '#') ? ' mf-img-empty' : '';
     var urlAttr = isLiveRich(opts) && !refAttrs ? ' data-mf-url="' + escapeHtml(url) + '"' : '';

@@ -206,7 +206,14 @@
       window: {
         saveImage: async function (path, data, ext) {
           var id = self._docId, saved = await PF.saveImage(path, data, ext);
-          if (id === self._docId && saved && saved.assetBase) self._imageBases.add(saved.assetBase);
+          if (id === self._docId && saved?.assetBase) {
+            self._imageBases.add(saved.assetBase);
+            // The path may have switched after this paste started, even
+            // after the save receipt collected its list of pending images.
+            if (path !== self.filePath && self.baseUrl) {
+              (self._pendingImages ||= new Map()).set(saved.src,saved.assetBase);
+            }
+          }
           return saved;
         },
         getFilePath: function () { return self.filePath; },
@@ -296,7 +303,9 @@
 
   /* ---------------- rendering ---------------- */
   App.prototype.renderOpts = function () {
-    return { live: true, noteLinks: this.settings.noteLinks === true, baseUrl: this.baseUrl, imageBases: this._imageBases, refs: this.refs, katex: this.settings.math && !!global.katex, sanitize: this.settings.sanitize !== false, tables: this.settings.tables !== false, tasks: this.settings.tasks !== false, strike: this.settings.strike !== false, autolink: this.settings.autolink !== false, mark: this.settings.mark !== false, footnotes: this.settings.footnotes !== false, math: this.settings.math !== false, frontmatter: this.settings.frontmatter !== false, html: this.settings.html !== false };
+    return { ...MF.markdownSyntax(this.settings), live:true, baseUrl:this.baseUrl,
+      imageBases:this._imageBases, pendingImages:this._pendingImages,
+      refs:this.refs, katex:this.settings.math && !!global.katex };
   };
 
   App.prototype.createBlock = function (b, i, el) {
