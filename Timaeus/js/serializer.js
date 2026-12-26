@@ -733,7 +733,7 @@
       } else {
         var edited = value.split('\n');
         for (var k = 0; k < edited.length; k++) {
-          var prefix = !lines.length ? (/[ \t]$/.test(head) ? head : head + ' ') :
+          var prefix = !lines.length ? head :
             (start + k > 0 && start + k < end && source.prefixes[start + k] !== undefined ?
               source.prefixes[start + k] : base);
           // A changed block may have acquired new lines after a blank.
@@ -743,6 +743,10 @@
       }
       previous = { end: end };
     }
+    // The first unedited body block can reuse its entire source line.
+    // Substitute the exact live prefix last, even for incomplete syntax.
+    var label = node.querySelector(':scope > .mf-fn-label[data-mf-fn-head]');
+    if (label && lines[0].startsWith(head)) lines[0] = label.textContent + lines[0].slice(head.length);
     return lines.join('\n');
   }
 

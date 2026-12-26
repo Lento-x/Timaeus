@@ -3,7 +3,7 @@
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
   const pairs = {'(':')','[':']','{':'}','"':'"','（':'）','【':'】','《':'》','「':'」','『':'』','“':'”','‘':'’'};
-  const source = '.mf-comment,.mf-inline-html-raw,.mf-raw-delim,.mf-delimiter,.mf-quote-marker';
+  const source = '.mf-comment,.mf-inline-html-raw,.mf-raw-delim,.mf-delimiter,.mf-quote-marker,.mf-fn-label';
   const atoms = '.katex,.mf-math-inline,.mf-math,.mf-fnref,.mf-entity,.mf-escape';
   const element = node => node.nodeType === 1 ? node : node.parentElement;
   Editor.prototype.isPairKey = key => Object.hasOwn(pairs,key);
@@ -33,7 +33,7 @@
       }
     }
     const sourceLocked = partial || !!protectedSource?.matches(
-      '.mf-comment,.mf-inline-html-raw,.mf-raw-delim,.mf-delimiter:not(.mf-delimiter-heading)');
+      '.mf-comment,.mf-inline-html-raw,.mf-raw-delim,.mf-fn-label,.mf-delimiter:not(.mf-delimiter-heading)');
     return {partial, protectedSource, sourceLocked, inPre:!!a.closest('pre'), cell, crossCell, startLine, endLine, sameLine, literal, objects, leftAtom, rightAtom,
       crossOwner: crosses('li,blockquote,.mf-fn-body,td,th,pre')};
   };

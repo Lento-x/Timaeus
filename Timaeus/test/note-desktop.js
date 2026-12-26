@@ -219,6 +219,13 @@ async function test() {
     fs.writeFileSync(file(rel),body,{flag:'wx'});
   }
   require(path.join(base,'electron/handlers')).registerHandlers({windowManager:manager,trackRecent:false});
+  if (process.env.TIMAEUS_NOTE_FIELDS === '1') {
+    await require('./source-fields-desktop')({create,file,verifyWindow});
+    for (const w of manager.getWindows()) verifyWindow(w);
+    assert.deepEqual(failures,[]);
+    console.log('PASS in-place source tests remained hidden on left external screen',out);
+    return app.exit(0);
+  }
   const behavior = process.env.TIMAEUS_NOTE_BEHAVIOR==='1';
   if (behavior || process.env.TIMAEUS_NOTE_MARGINS==='1') {
     const check = behavior ? require('./note-margin-behavior') : require('./note-margin-desktop');

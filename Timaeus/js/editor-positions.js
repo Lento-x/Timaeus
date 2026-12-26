@@ -222,6 +222,14 @@
     }
     const box = this.viewport.getScroller().getBoundingClientRect();
     const bounds = this.selectionBounds(this.isEditing()), sel = global.getSelection();
+    const field = this.footnoteHeadRange(sel);
+    if (field && field.label.parentElement.parentElement === this.activeView()) {
+      const y = topOf(sel.focusNode,sel.focusOffset) - box.top;
+      if (y >= 0 && y < box.height) {
+        const line = this.doc.sourceLineOf(this.editing)-1;
+        return sourceRange({line,ch:field.anchor},{line,ch:field.head},false,y);
+      }
+    }
     if (bounds && sel.rangeCount) {
       const y = topOf(sel.focusNode,sel.focusOffset) - box.top;
       if (y >= 0 && y < box.height) return {selection:bounds,y};
@@ -285,6 +293,19 @@
       if (point) return this.restoreStructuralCaret({...point,y});
     }
     if (!this.viewport.getMountedElement(idx)) this.viewport.scrollToIndex(idx,'start');
+    if (!reading && source.length === 1 && anchor.line === head.line && this.doc.getBlock(idx)?.type === 'footnote' &&
+        head.line === this.doc.sourceLineOf(idx)-1) {
+      const label = this.viewport.getMountedElement(idx)?.querySelector('.mf-view > [data-mf-fn-source] > .mf-fn-label');
+      const prefix = label && MF.footnoteSource(JSON.parse(label.parentElement.dataset.mfFnSource)).prefixes[0];
+      if (prefix && Math.min(anchor.ch,head.ch) < prefix.length && Math.max(anchor.ch,head.ch) <= prefix.length) {
+        this.enter(idx,{placeCaret:view => {
+          const node = view.querySelector('.mf-fn-label').firstChild;
+          global.getSelection().setBaseAndExtent(node,anchor.ch,node,head.ch);
+        }});
+        const s = global.getSelection();
+        return this.alignPoint({node:s.focusNode,offset:s.focusOffset},y);
+      }
+    }
     const map = positions(this);
     const collapsed = anchor.line === head.line && anchor.ch === head.ch;
     const f = map.toLive(head,reading,!collapsed), a = collapsed ? f : map.toLive(anchor,false,true);

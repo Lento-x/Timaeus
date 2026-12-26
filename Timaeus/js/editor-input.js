@@ -6,7 +6,7 @@
     setCollapsedCaret,caretOffsetInElement,mergeAdjacentRawDelims,cleanTextOnly} = MF.markers;
   const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE,PHRASING_HTML:RAW_HTML_PHRASING_RE} = MF.inline;
 
-  var LEVEL2_SKIP_SELECTOR = '.mf-delimiter, .mf-quote-marker, .mf-raw-delim, .mf-inline-html-raw, .mf-fnref, a[data-mf-autolink], code:not([data-mf-raw-open]), pre, .katex, .mf-math-inline, .mf-math-block, .mf-table-tools';
+  var LEVEL2_SKIP_SELECTOR = '.mf-delimiter, .mf-quote-marker, .mf-raw-delim, .mf-inline-html-raw, .mf-fnref, .mf-fn-label, a[data-mf-autolink], code:not([data-mf-raw-open]), pre, .katex, .mf-math-inline, .mf-math-block, .mf-table-tools';
   var SENTINEL_BASE = 0xE100;
   function visibleIndexInNode(nodeValue, rawOffset) {
     return nodeValue.slice(0, rawOffset).replace(/\u200b/g, '').length;

@@ -120,6 +120,11 @@
       this.ui.toast('请在同一容器内选择完整内容后粘贴。');
       return {handled:true};
     }
+    if (info.protectedSource?.matches('.mf-fn-label')) {
+      const head = this.footnoteHeadRange(sel);
+      if (head) this.replaceFootnoteHead(head,String(plain || fallbackMd || '').replace(/\r\n?/g,'\n'));
+      return {handled:true};
+    }
     if (info.protectedSource?.matches('.mf-quote-marker') || info.inPre) {
       // Native insertText may split a PRE into DIVs. Its serializer reads
       // textContent, so keep line endings in the text node itself.
