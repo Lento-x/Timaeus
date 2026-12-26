@@ -3,6 +3,7 @@
 'use strict';
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
+const {setTimeout:wait} = require('node:timers/promises');
 const encode = JSON.stringify;
 
 module.exports = async function ({create,file,verifyWindow}) {
@@ -237,5 +238,60 @@ module.exports = async function ({create,file,verifyWindow}) {
   assert.equal(await run('return a.serialize()'),underlined.replace('====','--?'));
   assert.equal(await run('return !!document.querySelector("#write h1,#write h2")'),false);
   console.log('PASS real ATX prefixes and closing hashes, Setext underline, changes of level and unfinished syntax');
+
+  // Target only this offscreen WebContents. No operating-system mouse,
+  // keyboard, clipboard, IME settings or focused window is involved.
+  const wc = win.webContents, debug = wc.debugger;
+  const press = async (keyCode,modifiers=[])=>{
+    for (const type of ['keyDown','keyUp']) wc.sendInputEvent({type,keyCode,modifiers});
+    await wait(55);
+  };
+  const paint = () => run('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+  const point = async (selector,modifiers=[])=>{
+    await paint();
+    const p = await run('const n=document.querySelector('+encode(selector)+'),r=n.getBoundingClientRect();'+
+      'return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}');
+    for (const type of ['mouseDown','mouseUp']) {
+      wc.sendInputEvent({type,...p,button:'left',clickCount:1,modifiers});
+      await wait(35);
+    }
+  };
+  const compose = text => debug.sendCommand('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
+  const insert = text => debug.sendCommand('Input.insertText',{text});
+  const alone = '[^1]: 一段**注文**。';
+  debug.attach('1.3');
+  try {
+    await debug.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    assert.ok(await load(alone));
+    await point(label);
+    assert.deepEqual(await editor('return [head?.textContent,head?.contains(s.anchorNode),!!v?.querySelector("strong")]'),['[^1]: ',true,true]);
+    await select(3,2);
+    await compose('yu');
+    await wait(50);
+    assert.ok(await editor('return e.composing && a.doc.serialize()==='+encode(alone)));
+    await compose('');
+    await paint();
+    assert.equal(await draft(),alone);
+    await select(3,2);
+    await compose('yu');
+    await insert('雨');
+    await paint();
+    assert.equal(await draft(),alone.replace('1','雨'));
+    await press('Z',['control']);
+    assert.equal(await draft(),alone);
+    await press('Y',['control']);
+    assert.equal(await draft(),alone.replace('1','雨'));
+    await press('Enter',['control']);
+    assert.equal(await run('return document.querySelector("#write .mf-fn-label").textContent'),'[雨]');
+    await point('#write .mf-fn-body strong',['alt']);
+    assert.equal(await current(),alone.replace('1','雨'));
+    await press('F2');
+    assert.equal(await current(),null);
+    await press('F2');
+    assert.equal(await current(),alone.replace('1','雨'));
+    await press('Escape');
+    assert.equal(await run('return a.serialize()'),alone.replace('1','雨'));
+    console.log('PASS Chromium click, IME cancellation and replacement, native undo/redo, Alt+click and F2');
+  } finally {debug.detach();}
   verifyWindow(win);
 };
