@@ -7,7 +7,7 @@ const {key} = require('../js/note-links');
 const {root,syntax} = workerData;
 const library = new Library(root,syntax,status=>parentPort.postMessage({status}),workerData.exclusions);
 
-async function request({op,file,draft,query,fragment,use,recent,headingsOnly,offset,pages,section,limit,digest}) {
+async function request({op,file,draft,query,fragment,use,uses,expected,recent,headingsOnly,offset,pages,section,limit,digest}) {
   switch (op) {
     case 'refresh': library.queue(); return true;
     case 'saved': library.queue(file); return true;
@@ -19,6 +19,8 @@ async function request({op,file,draft,query,fragment,use,recent,headingsOnly,off
     }
     case 'relations': return library.relations(file,draft,{pages,section,limit:Math.max(1,Math.min(120,limit||60))});
     case 'verify': return library.verify(file,digest);
+    case 'captions': return uses.map(item=>library.caption(file,item));
+    case 'readNote': return library.readNote(file,use,expected);
     case 'resolve': {
       const result = library.check(library.destination(file,use));
       if (!result.problem) result.digest = library.files.get(key(result.path))?.digest;

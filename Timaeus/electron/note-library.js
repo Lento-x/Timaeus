@@ -319,14 +319,15 @@ class Library {
       else if (t?.path && inside(this.root,t.path)) changeSet(this.incoming,key(t.path),use,add);
     }
   }
-  check(target,override) {
+  check(target,override,caption=false) {
     if (!target) return {problem:'unsupported'};
     if (target.problem) return target;
     const {fragment,bare} = target;
     let file = target.path;
     if (bare) {
       const candidates = this.names.get(bare);
-      if (candidates?.size>1) return {problem:'ambiguous',candidates:[...candidates].map(summary)};
+      if (candidates?.size>1) return caption ? {problem:'ambiguous'} :
+        {problem:'ambiguous',candidates:[...candidates].map(summary)};
       if (this.phase!=='ready' || this.directories.size || this.errors.size) return {problem:'unknown'};
       file = candidates?.values().next().value?.path;
     }
@@ -339,12 +340,46 @@ class Library {
     const result = {path:doc.path,rel:doc.rel,fragment};
     if (this.errors.has(id)) return {...result,problem:'unreadable'};
     if (!doc.digest) return {...result,problem:'unknown'};
+    if (caption) {
+      result.name = doc.name;
+      result.digest = doc.digest;
+      if (this.names.get(keyName(doc.name))?.size>1) result.directory = slash(path.dirname(doc.rel));
+    }
     if (fragment) {
       const h = heading(doc.headings,fragment);
       if (!h) return {...result,problem:'section'};
       result.slug = h.slug;
+      if (caption) result.chapter = links.chapter(doc.headings,h,doc.name);
     }
     return result;
+  }
+
+  // The viewport supplies the addresses it actually renders (including
+  // unsaved edits). Resolve against the in-memory index only. Looking at a
+  // paragraph must never open a file or create a new relationship.
+  caption(file,use) {
+    if (!file || !this.files.get(key(file))?.digest || !use?.url || typeof use.url!=='string') return null;
+    const result = this.check(this.destination(file,use),null,true);
+    if (result.problem && result.problem!=='section' || !result.path || key(result.path)===key(file)) return null;
+    return result;
+  }
+
+  // Recheck the target on explicit activation. A reused name, ambiguous
+  // Wiki link or moved heading must not silently yield another passage.
+  async readNote(file,use,expected) {
+    const current = () => {
+      const hit = !this.closed && this.caption(file,use);
+      return hit && !hit.problem && hit.path===expected?.path && hit.digest===expected.digest && hit;
+    };
+    const target = current();
+    if (target) {
+      try {
+        const {text,digest} = await snapshot(target.path);
+        if (digest===target.digest && current()) return {text,target};
+      } catch { /* Reconcile a moved, replaced or unreadable file below. */ }
+      if (!this.closed) this.queue(target.path);
+    }
+    return {problem:'changed'};
   }
 
   relations(file,draft,{pages={},section='',limit=Infinity}={}) {
