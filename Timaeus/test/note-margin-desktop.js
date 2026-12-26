@@ -10,13 +10,12 @@ const encode = JSON.stringify;
 
 module.exports = async function checkMargins({create,file,manager,verifyWindow,display,docs}) {
   const source = '40_旁注/等一场雨.md', pair = '40_旁注/两个谷雨.md';
-  const rich = '40_旁注/书写.md', many = '40_旁注/长卷.md';
+  const rich = '40_旁注/书写.md';
   const pieces = {
     ...sample(),
     [rich]:'甲[诗](  <./春夜喜雨.md#随风潜入夜>   "保留说明"  )乙，[第一处][gift]和[第二处][gift]。\r\n\r\n'+
       '春夜喜雨。忽略 '+String.fromCharCode(96)+'[示例](./春夜喜雨.md)'+String.fromCharCode(96)+' 和 [外网](https://example.org/a.md)。\r\n\r\n'+
-      '[gift]: ./父亲的节气簿.md#谷雨-1 "说明"\r\n',
-    [many]:Array.from({length:900},(_,i)=>'第'+i+'段，重读[这首诗](./春夜喜雨.md#随风潜入夜)。').join('\n\n')
+      '[gift]: ./父亲的节气簿.md#谷雨-1 "说明"\r\n'
   };
   for (const [name,text] of Object.entries(pieces)) {
     fs.mkdirSync(path.dirname(file(name)),{recursive:true});

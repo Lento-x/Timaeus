@@ -190,8 +190,10 @@ async function test() {
     fs.writeFileSync(file(rel),body,{flag:'wx'});
   }
   require(path.join(base,'electron/handlers')).registerHandlers({windowManager:manager,trackRecent:false});
-  if (process.env.TIMAEUS_NOTE_MARGINS==='1') {
-    await require('./note-margin-desktop')({create,manager,file,docs,verifyWindow,display});
+  const behavior = process.env.TIMAEUS_NOTE_BEHAVIOR==='1';
+  if (behavior || process.env.TIMAEUS_NOTE_MARGINS==='1') {
+    const check = behavior ? require('./note-margin-behavior') : require('./note-margin-desktop');
+    await check({create,manager,file,docs,verifyWindow,display});
     for (const w of manager.getWindows()) verifyWindow(w);
     assert.deepEqual(failures,[]);
     console.log('PASS margin tests remained hidden on left external screen',out);
@@ -343,19 +345,19 @@ async function test() {
   await run('a.closeSettings()');
   for (const [rel,text] of Object.entries(docs)) assert.equal(fs.readFileSync(file(rel),'utf8'),text);
   console.log('PASS cross-window switch without changing any file');
-  const compatible = file('20_写作/论文/原稿往返.md');
+  const manuscript = file('20_写作/论文/原稿往返.md');
   const original = '这里的 don 不能直接理解为交换。\r\n\r\n[核对另一篇](<../../10_概念/原典 摘录.md> "保留说明")。\r\n';
   const link = '../../10_概念/赠予.md#核心论点-1';
   const written = original.replace('don','[don]('+link+')');
-  fs.writeFileSync(compatible,original,{flag:'wx'});
-  assert.ok(await run('return await a.openPath('+encode(compatible)+')'));
+  fs.writeFileSync(manuscript,original,{flag:'wx'});
+  assert.ok(await run('return await a.openPath('+encode(manuscript)+')'));
   await run('a.toggleSettings();$("settings-tab-association").click();$("set-note-links").click()');
   await until('a.notes?.state.phase==="ready"');
   await run('a.closeSettings();a.editor.enter(0);a.editor.selectText(a.editor.activeView(),"don");a.fmt("link")');
   await chooseHeading(first);
   assert.equal(await run('return a.notes.draft()'),written);
   assert.ok(await run('return await a.save()'));
-  assert.deepEqual(fs.readFileSync(compatible),Buffer.from(written));
+  assert.deepEqual(fs.readFileSync(manuscript),Buffer.from(written));
   assert.equal(await run('return a.dirty'),false);
   const exported = await run('const html=a.buildExportHtml(); return [...new DOMParser().parseFromString(html,"text/html").links].map(n=>n.getAttribute("href"))');
   assert.deepEqual(exported,[link,'../../10_概念/原典%20摘录.md']);
@@ -364,7 +366,7 @@ async function test() {
     assert.equal(require(path.join(oldDir,'package.json')).version,'4.0.1');
     assert.equal(fs.existsSync(path.join(oldDir,'js/note-links.js')),false);
     const legacy = await create(oldDir);
-    assert.ok(await legacy.run('return await a.openPath('+encode(compatible)+',{skipFocusOther:true})'));
+    assert.ok(await legacy.run('return await a.openPath('+encode(manuscript)+',{skipFocusOther:true})'));
     assert.deepEqual(await legacy.run('return [...a.content.querySelectorAll("a.mf-link")].map(n=>[n.textContent,MF.inline.sourceUrl(n,a.renderOpts())])'),
       [['don',link],['核对另一篇','../../10_概念/原典 摘录.md']]);
     assert.equal(await legacy.run('await a.setMode("source");return a.sourcePane.snapshot()'),written);
@@ -372,14 +374,15 @@ async function test() {
     legacy.win.destroy();
     console.log('PASS unmodified v4.0.1 renderer opens saved Markdown, both links, source/live and CRLF');
   } else console.log('SKIP unmodified v4.0.1 renderer unavailable');
-  const pandoc = require('node:child_process').spawnSync('pandoc',['-f','commonmark','-t','json',compatible],{windowsHide:true,encoding:'utf8'});
-  if (pandoc.error?.code==='ENOENT') console.log('SKIP Pandoc unavailable');
-  else {
+  for (const syntax of ['commonmark','gfm']) {
+    const pandoc = require('node:child_process').spawnSync('pandoc',['-f',syntax,'-t','json',manuscript],{windowsHide:true,encoding:'utf8'});
+    if (pandoc.error?.code==='ENOENT') { console.log('SKIP Pandoc unavailable'); break; }
     assert.equal(pandoc.status,0,pandoc.stderr);
-    const refs = JSON.parse(pandoc.stdout).blocks.flatMap(b=>b.c.filter(n=>n.t==='Link').map(n=>n.c[2]));
-    assert.deepEqual(refs,[[link,''],['../../10_概念/原典 摘录.md','保留说明']]);
-    assert.ok(fs.existsSync(path.resolve(path.dirname(compatible),refs[0][0].split('#')[0])));
-    console.log('PASS Pandoc CommonMark reads both destinations, fragment and original title');
+    const refs = JSON.parse(pandoc.stdout).blocks.flatMap(b=>b.c.filter(n=>n.t==='Link'));
+    assert.deepEqual(refs.map(n=>n.c[1].map(t=>t.c).join('')),['don','核对另一篇']);
+    assert.deepEqual(refs.map(n=>n.c[2]),[[link,''],['../../10_概念/原典 摘录.md','保留说明']]);
+    for (const {c} of refs) assert.ok(fs.existsSync(path.resolve(path.dirname(manuscript),c[2][0].split('#')[0])));
+    console.log('PASS Pandoc',syntax,'reads both labels, destinations, fragment and original title');
   }
   await run('await a.setMode("source");await a.loadFolderForPath('+encode(root)+');a.showSidebarTab("files")');
   await until('$("files-list").querySelectorAll(".file-item[draggable]").length>=5');
