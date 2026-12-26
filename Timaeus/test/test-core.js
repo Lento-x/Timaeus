@@ -1936,8 +1936,9 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   Date.now = () => now;
   try {
     record('a');
+    now += 449;
     record('ab');
-    eq('rapid typing coalesces without overwriting the initial rich snapshot', history.entries.map(e => e.text).join('|'), '|ab');
+    eq('a 449ms typing pause coalesces without overwriting the original', history.entries.map(e => e.text).join('|'), '|ab');
     record('ab，');
     record('ab，c');
     record('ab，cd');

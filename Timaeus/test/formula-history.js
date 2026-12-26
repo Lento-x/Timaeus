@@ -27,12 +27,15 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
     ['formulas','甲乙'+('江'+tex+'舟').repeat(40),40,false],
     ['note','甲乙'+('水<!-- 舟过桥洞，已近黄昏。 -->波').repeat(64),0,false],
     ['mixed','> - [x] 甲乙<!-- 舟 --> **船**'+tex+'到岸。  \r\n',1,false],
-    ['HTML','甲乙 <ruby>水<rt>shuǐ</rt></ruby>'+tex+'船',1,true],
+    ['ruby','甲乙 <ruby>水<rt>shuǐ</rt></ruby>'+tex+'船',1,false],
+    ['ruby with formulas','甲乙 <RUBY lang="zh">水<rt>shuǐ</rt></RUBY>'+('江'+tex+'舟').repeat(40),40,false],
+    ['HTML','甲乙 <span style="color:teal">水</span>'+tex+'船',1,true],
     ['display','> 甲乙\r\n>\r\n> $$\r\n> x+1\r\n> $$',1,false]
   ]) {
     await open(md);
     await call(()=>{
       const e=__app.editor;
+      e.beforeHistoryFormulas=Array.from(e.activeView().querySelectorAll('.katex'));
       e.captureRichSnapshot=function(...args){
         this.captureRichSnapshot.count++;
         return MF.Editor.prototype.captureRichSnapshot.apply(this,args);
@@ -48,13 +51,20 @@ module.exports = async function({run,rec,sendKey,sendChars}) {
     const edit=await state();
     await ctrl('Z');const undo=await state();
     await ctrl('Y');const redo=await state();
+    const identity=await call(()=>{
+      const e=__app.editor, before=e.beforeHistoryFormulas;
+      delete e.beforeHistoryFormulas;
+      const after=e.activeView().querySelectorAll('.katex');
+      return before.length>0 && before.length===after.length && before.every((node,i)=>node===after[i]);
+    });
     await sendChars('文');const more=await state();
     const stored=full?edit.full:edit.shared&&!edit.full&&edit.slots===1&&(!count||edit.nodes<4*count+20);
     rec('draft history '+kind+' stores the intended content and restores typesetting before typing',
-      stored&&(!['formulas','note'].includes(kind)||!copies)&&
+      stored&&(!['formulas','ruby','ruby with formulas','note'].includes(kind)||!copies)&&
+      (!['formulas','ruby','ruby with formulas'].includes(kind)||identity)&&
       edit.md===md.replace('甲','甲中')&&undo.md===md&&redo.md===edit.md&&
       undo.rendered===count&&redo.rendered===count&&more.md===md.replace('甲','甲中文'),
-      {stored,copies,edit:{...edit,md:edit.md.slice(0,80)},undo:undo.md===md,redo:redo.md===edit.md,
+      {stored,copies,identity,edit:{...edit,md:edit.md.slice(0,80)},undo:undo.md===md,redo:redo.md===edit.md,
         previews:[undo.rendered,redo.rendered],next:more.md.slice(0,80)});
   }
 

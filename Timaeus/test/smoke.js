@@ -500,11 +500,19 @@ async function runSmoke() {
     await pointCases();
     return finishSmoke();
   }
+  async function historySlots() {
+    await require('./formula-history')({run,rec,sendKey,sendChars});
+    await require('./history-slots')({run,rec,sendChars,sendKey});
+  }
+  if (process.env.TIMAEUS_SMOKE_SLOTS === '1') {
+    await historySlots();
+    return finishSmoke();
+  }
   async function articleCases() {
     await pointCases();
     await require('./command-syntax')({run,rec,sendKey,sendChars,wait,win});
     await require('./formula-safety')({run,rec,sendKey,sendChars,wait,win,dir:SHOTS});
-    await require('./formula-history')({run,rec,sendKey,sendChars});
+    await historySlots();
     await require('./language.js')({run,rec,sendKey,sendChars,wait,win});
     await require('./field-positions.js')({run,rec,sendKey,sendChars,wait});
     await require('./templates.js')({run,rec,sendKey,sendChars});

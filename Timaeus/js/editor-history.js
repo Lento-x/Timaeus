@@ -30,7 +30,7 @@
   const opaque = '[data-mf-raw-open],[data-mf-raw-html],.mf-html';
   const typeset = ':is(.katex,.mf-math-block:not(.mf-math-raw))';
   function captureLayout(root,previous) {
-    if (root.querySelector(opaque)) return;
+    if (root.querySelector('[data-mf-raw-html],.mf-html')) return;
     const children = [], values = [];
     let markup = 0;
     function walk(parent,at) {
@@ -39,10 +39,16 @@
           children.push({at,slot:values.length});
           values.push(n.data);
         } else {
-          if (n.nodeType !== 1 || !supported.test(n.tagName)) return false;
+          if (n.nodeType !== 1) return false;
+          // Plain phrasing tags retain their authored delimiters as text.
+          // Keep active resources and presentation attributes on the full
+          // fallback path. Never reconstruct a tag by parsing its source.
+          const authored = n.hasAttribute('data-mf-raw-open');
+          if (authored ? !MF.inline.PHRASING_HTML.test(n.tagName) : !supported.test(n.tagName)) return false;
           const attrs = [];
           markup += n.tagName.length*2 + 5;
           for (const a of n.attributes) {
+            if (authored && !/^(?:data-mf-raw-(?:open|close)|title|lang|dir)$/.test(a.name)) return false;
             // Attribute names from arbitrary HTML need not be valid for setAttribute.
             if (!/^[a-zA-Z_][\w.:-]*$/.test(a.name) || /^on/i.test(a.name)) return false;
             attrs.push(a.name,a.value);
@@ -63,29 +69,54 @@
     return snapshotFields(same ? previous : {children,base:values,markup},values);
   }
 
-  // When only character data changed, the preceding layout still describes
-  // the DOM. Normalization can coalesce adjacent nodes or drop empty ones.
-  // Fall back to the full snapshot unless each slot has one nonempty node.
-  function changedText(view,entry,records) {
+  // Only the current edit session knows a text node. The individual undo
+  // entries always refer to absolute slots of the shared, detached layout.
+  function updateTextSlot(entry,slot,text) {
+    const {layout,structure} = entry, base = layout.base[slot];
+    const edits = entry.edits.slice();
+    let i = edits.findIndex(e => e.slot >= slot);
+    if (i < 0) i = edits.length;
+    const old = edits[i]?.slot === slot ? edits.splice(i,1)[0] : null;
+    const before = old ? patched(base,old) : base;
+    if (text !== base) edits.splice(i,0,{slot,...difference(base,text)});
+    return {snap:{layout,structure,edits,size:entry.size + text.length - before.length},
+      boundary:crossesBoundary(before,text)};
+  }
+
+  // A complete pass verifies that each normalized slot has exactly one
+  // nonempty live text node. Remember only the active one. A child or
+  // attribute mutation, a coalesced node or another target revokes it.
+  function changedText(view,entry,records,hist) {
     const {layout,structure} = entry;
+    const last = hist.textRun;
+    hist.textRun = null;
     if (!layout || !records?.length ||
         records.some(r => r.type !== 'characterData' || !visibleTextLength(r.target.data))) return;
-    // Checkbox state is a property. Changing it need not enqueue a mutation.
+    const target = records[0].target;
+    const same = records.every(r => r.target === target);
+    const run = same && last?.get(target);
+    if (run) {
+      hist.textRun = last;
+      return updateTextSlot(entry,run.slot,target.data.replace(/\u200b/g,''));
+    }
+    // Checkbox state can change without enqueueing a mutation.
     if (view.querySelector('input.mf-task')) return;
     const skip = RICH_HISTORY_SKIP + ',' + typeset;
-    // Reject preview subtrees at their roots. Their text nodes have no
-    // slots in the history, regardless of how much markup KaTeX generates.
     const {SHOW_TEXT,SHOW_ELEMENT,FILTER_ACCEPT,FILTER_SKIP,FILTER_REJECT} = NodeFilter;
     const walker = view.querySelector(skip) ? document.createTreeWalker(view,SHOW_TEXT|SHOW_ELEMENT,{
       acceptNode: n => n.nodeType === 3 ? FILTER_ACCEPT : n.matches(skip) ? FILTER_REJECT : FILTER_SKIP
     }) : document.createTreeWalker(view,SHOW_TEXT);
     const values = [];
+    let slot;
     while (walker.nextNode()) {
       const node = walker.currentNode;
+      if (node === target) slot = values.length;
       const text = node.data.replace(/\u200b/g,'');
       if (text) values.push(text);
     }
-    if (values.length === layout.base.length) return {structure,...snapshotFields(layout,values)};
+    if (values.length !== layout.base.length) return;
+    if (same && slot != null) hist.textRun = new WeakMap([[target,{slot}]]);
+    return {snap:{structure,...snapshotFields(layout,values)}};
   }
 
   function snapshotFields(layout,values,size = values.reduce((n,s) => n+s.length,layout.markup)) {
@@ -437,17 +468,39 @@
     return sameRichPoint(a.anchor, b.anchor) && sameRichPoint(a.focus, b.focus);
   }
 
+  // A collapsed caret moving inside the same ordinary text node keeps its
+  // parent path and both offsets at the node's start. Recompute its affinity
+  // at each edge. Never reuse a position inside hidden controls or atoms.
+  function historyCaret(editor,view,hist) {
+    const sel = global.getSelection(), node = sel?.focusNode;
+    const run = sel?.isCollapsed && hist.textRun?.get(node);
+    if (!run || node.data.includes('\u200b')) return editor.captureRichCaret(view);
+    const offset = sel.focusOffset;
+    if (run.point) {
+      const {path,child,base} = run.point;
+      const point = {path,child,offset,charOffset:base+offset,...MF.editContent.textAffinity(node,offset)};
+      return {kind:'range',anchor:point,focus:point};
+    }
+    const caret = editor.captureRichCaret(view), p = caret?.anchor;
+    if (caret?.kind === 'range' && p.child != null && p.offset === offset &&
+        !node.parentElement.closest(MF.editContent.DOC_SELECTION_SKIP+','+MF.editContent.SELECTION_ATOM)) {
+      run.point = {path:p.path,child:p.child,base:p.charOffset-offset};
+    }
+    return caret;
+  }
+
   Editor.prototype.syncRichHistoryCaret = function (view) {
     var hist = this._draftHistory;
     if (!view || !hist || hist.raw || hist.idx !== this.editing || this._applyingHistory || this.composing) return;
     var entry = hist.entries[hist.pos];
     if (view !== this.activeView()) return;
     if (!hist.observer || hist.dirty || hist.observer.takeRecords().length) {
+      hist.textRun = null;
       hist.dirty = !sameContent(hist,entry,captureContent(view,entry.layout));
       if (hist.dirty) return;
       hist.observer?.takeRecords();
     }
-    var caret = this.captureRichCaret(view);
+    var caret = historyCaret(this,view,hist);
     if (!caret) return;
     if (hist.lastKind && !sameCaret(entry.caret, caret)) hist.lastKind = null;
     entry.caret = caret;
@@ -478,12 +531,17 @@
     const cur = hist.entries[hist.pos];
     const kind = opts.kind;
     const ordinary = kind === 'insert' || kind === 'delete';
-    let snap;
+    let snap, update;
     if (hist.raw) snap = fieldEntry(this,view,field,cur.layout);
     else {
-      if (ordinary && !hist.dirty) snap = changedText(view,cur,hist.observer?.takeRecords());
-      if (snap) snap.caret = this.captureRichCaret(view);
-      else snap = this.captureRichSnapshot(view,cur.layout);
+      if (ordinary && !hist.dirty) update = changedText(view,cur,hist.observer?.takeRecords(),hist);
+      if (update) {
+        snap = update.snap;
+        snap.caret = historyCaret(this,view,hist);
+      } else {
+        hist.textRun = null;
+        snap = this.captureRichSnapshot(view,cur.layout);
+      }
     }
     hist.observer?.takeRecords();
     hist.dirty = false;
@@ -495,7 +553,7 @@
       return;
     }
     snap.structural = !ordinary;
-    const boundary = ordinary && crossesBoundary(textOf(hist,cur),textOf(hist,snap));
+    const boundary = ordinary && (update?.boundary ?? crossesBoundary(textOf(hist,cur),textOf(hist,snap)));
     if (snap.plain && hist.entries[0].plain) {
       snap.change = difference(hist.entries[0].text,snap.text);
       delete snap.text;
@@ -530,6 +588,28 @@
     return !!((hist && hist.pos < hist.entries.length - 1) || (!this.changed && this.doc.canRedo()));
   };
 
+  // A reversible change to one text node leaves the rest of the layout
+  // (including already rendered formulas) intact. Require both the previous
+  // value and the destination caret. Otherwise rebuild from the snapshot.
+  function replayText(view,hist,current,entry) {
+    if (!entry.layout || current.layout !== entry.layout || hist.dirty ||
+        view !== document.activeElement || !hist.textRun || entry.caret?.kind !== 'range') return false;
+    const sel = global.getSelection(), node = sel.focusNode;
+    const run = sel.isCollapsed && hist.textRun.get(node);
+    const p = entry.caret.anchor, loc = run?.point;
+    if (!loc || !sameRichPoint(p,entry.caret.focus) || p.child !== loc.child ||
+        !sameArray(p.path,loc.path) || p.charOffset !== loc.base+p.offset ||
+        current.edits.some(e => e.slot !== run.slot) || entry.edits.some(e => e.slot !== run.slot)) return false;
+    const base = entry.layout.base[run.slot];
+    const value = snap => snap.edits.length ? patched(base,snap.edits[0]) : base;
+    const next = value(entry);
+    if (node.data !== value(current) || !next || p.offset > next.length) return false;
+    node.data = next;
+    sel.collapse(node,p.offset);
+    hist.observer.takeRecords();
+    return true;
+  }
+
   Editor.prototype.applyDraftHistory = function (command) {
     const active = this.editTarget(), hist = this._draftHistory;
     if (!active || this.composing) return false;
@@ -547,6 +627,7 @@
 
     if (!hist.raw) this.syncRichHistoryCaret(view);
     this._draftRevision++;
+    const current = hist.entries[hist.pos];
     hist.pos = next;
     hist.lastKind = null;
     this._pendingInputType = null;
@@ -566,6 +647,10 @@
       } finally {
         this._applyingHistory = false;
       }
+    } else if (replayText(view,hist,current,entry)) {
+      this.syncEmptyBlockState(idx,view);
+      this.updateContext();
+      this.viewport.invalidate(idx);
     } else this.restoreRichEntry(view,entry);
     this.reportDraftChange(next !== 0);
     return true;
@@ -580,6 +665,7 @@
       this.updateInlineMarkers(null, []);
       this.hideFloatingTableTools();
       this._activeCell = null;
+      hist.textRun = null;
       restoreEntry(view,hist,entry);
       const opts = this.ui.getRenderOpts();
       for (const atom of view.querySelectorAll(typeset+'[data-mf-tex]:empty')) {

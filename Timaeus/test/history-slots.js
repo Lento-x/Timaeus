@@ -1,0 +1,188 @@
+'use strict';
+
+// Use a fresh capture as an independent check on the current history entry.
+// The text oracle is written before each operation, never read from a view.
+module.exports = async function({run,rec,sendChars,sendKey}) {
+  const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
+  const seed=0x4e3501;
+  const trial=async(raw,steps,seed)=>{
+    const a=__app,e=a.editor;
+    await a.setMode('live');
+    await a.openText(raw,'岸边.md',null);
+    e.enter(0,{placeCaret(view){
+      const w=document.createTreeWalker(view,NodeFilter.SHOW_TEXT);
+      while(w.nextNode()){
+        const t=w.currentNode, i=t.data.indexOf('甲乙');
+        if(i>=0){getSelection().collapse(t,i+1);return;}
+      }
+      throw Error('Missing initial range');
+    }});
+    const h=e._draftHistory,v=e.activeView(),sel=getSelection();
+    const failures=[],states=[];
+    const pick=list=>{
+      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+      return list[seed%list.length];
+    };
+    function check(stage,body,at) {
+      const desired=raw.replace('甲乙',body);
+      const entry=h.entries[h.pos];
+      const observed=e.captureRichSnapshot(v,entry.layout);
+      const draft=a.readDraft();
+      const same=entry.layout?observed.layout===entry.layout &&
+        JSON.stringify(observed.edits)===JSON.stringify(entry.edits) &&
+        observed.size===entry.size:entry.html===observed.html;
+      const caret=JSON.stringify(entry.caret)===JSON.stringify(observed.caret);
+      const t=sel.anchorNode;
+      const point=sel.isCollapsed&&t?.nodeType===3&&t.data.indexOf(body)>=0&&
+        sel.anchorOffset===t.data.indexOf(body)+at;
+      if(!same||!caret||!point||draft!==desired) failures.push({
+        stage,pos:h.pos,same,caret,point,source:draft===desired,offset:sel.anchorOffset,at,
+        draft:draft?.slice(0,105),desired:desired.slice(0,105),stored:entry.caret,live:observed.caret
+      });
+    }
+    let body='甲乙',at=1;
+    for (let i=0;i<steps;i++){
+      const t=sel.focusNode;
+      // Force a real change of text-node boundaries, with no source edit.
+      if(i===6) { t.splitText(sel.focusOffset);v.normalize(); }
+      if(i===9) {
+        const old=t.parentElement;
+        old.setAttribute('data-check','1');
+        old.removeAttribute('data-check');
+      }
+      if(i===5 || i===12) {
+        const n=sel.focusNode;
+        at=i===5?1:body.length-1;
+        sel.collapse(n,n.data.indexOf(body)+at);
+      }
+      e.syncRichHistoryCaret(v);
+      states.push({body,at});
+      e.endTypingGroup();
+      const value=pick(['江','月','云','。','🛶','，','e\u0301','水']);
+      body=body.slice(0,at)+value+body.slice(at);
+      at+=value.length;
+      if(!document.execCommand('insertText',false,value))throw Error('Input rejected '+i);
+      check('type '+i,body,at);
+    }
+    states.push({body,at});
+    const count=h.entries.length;
+    for(let i=steps-1;i>=0;i--){
+      if(!a.undo())throw Error('No undo '+i);
+      check('undo '+i,states[i].body,states[i].at);
+    }
+    for(let i=1;i<=steps;i++){
+      if(!a.redo())throw Error('No redo '+i);
+      check('redo '+i,states[i].body,states[i].at);
+    }
+    a.undo();
+    const prev=states.at(-2);
+    const branch=prev.body.slice(0,prev.at)+'另'+prev.body.slice(prev.at);
+    document.execCommand('insertText',false,'另');
+    check('branch',branch,prev.at+1);
+    // Only the active session may hold an observer or a weak mapping.
+    const seen=new Set();
+    function holdsNode(value){
+      if(!value||typeof value!=='object'||seen.has(value))return false;
+      if(value instanceof Node||value instanceof Range||value instanceof WeakMap)return true;
+      seen.add(value);return Object.values(value).some(holdsNode);
+    }
+    const retained=holdsNode(h.entries);
+    return {count,problems:failures.length,first:failures[0],redo:e.canRedo(),retained,
+      committed:a.commitActiveEdit()&&a.doc.serialize()===raw.replace('甲乙',branch)};
+  };
+  const steps=16;
+  for(const [name,raw] of [
+    ['marks','水**岸**甲乙**江**山。'],['bold','开头**甲乙**结尾。'],
+    ['link','前[甲乙](./note.md#山 "保留")后。'],['quote','> - 甲乙，**靠岸**。\r\n潮水刚落。  \r\n'],
+    ['comment','甲乙<!-- 这行保留 -->尾声。'],['task','> - [x] 甲乙，**靠岸**。\r\n'],
+    ['cell','| 名称 | 说明 |\r\n| --- | --- |\r\n| 甲乙 | 左\\|右 |'],
+    ['ruby','甲乙与<RUBY lang="zh">水<rt>shuǐ</rt></RUBY>。'],
+    ['fallback','甲乙和<span style="color:teal">水</span>。']
+  ]){
+    const r=await call(trial,raw,steps,seed);
+    rec('local history seed '+seed+' '+name+' exact snapshots, undo, redo and branch',
+      !r.problems&&r.count===steps+1&&!r.redo&&!r.retained&&r.committed,r);
+  }
+
+  const moved=await call(async()=>{
+    const a=__app,e=a.editor;
+    await a.openText('甲乙 **丙丁** 戊己。','续写位置.md',null);
+    e.enter(0,{atStart:true});
+    const v=e.activeView();
+    const at=word=>{
+      const w=document.createTreeWalker(v,NodeFilter.SHOW_TEXT);
+      while(w.nextNode()) {
+        const n=w.currentNode,i=n.data.indexOf(word);
+        if(i>=0) {getSelection().collapse(n,i+1);e.updateContext();return;}
+      }
+      throw Error('missing '+word);
+    };
+    const lines=[];
+    for(const [word,insert] of [['戊己','西岸'],['甲乙','东岸'],['丙丁','中间']]){
+      at(word);
+      e.endTypingGroup();
+      for(const c of insert)document.execCommand('insertText',false,c);
+      lines.push(a.readDraft());
+    }
+    const h=e._draftHistory;
+    const rev=h.entries[h.pos];
+    const same=JSON.stringify(rev.edits)===JSON.stringify(e.captureRichSnapshot(v,rev.layout).edits);
+    for (let i=0;i<3;i++){a.undo();lines.push(a.readDraft());}
+    for (let i=0;i<3;i++){a.redo();lines.push(a.readDraft());}
+    return {same,lines};
+  });
+  const a='甲乙 **丙丁** 戊己。',b='甲乙 **丙丁** 戊西岸己。';
+  const c='甲东岸乙 **丙丁** 戊西岸己。',d='甲东岸乙 **丙中间丁** 戊西岸己。';
+  rec('changing slots in reverse source order keeps earlier edits and grouping',
+    moved.same && JSON.stringify(moved.lines)===JSON.stringify([b,c,d,c,b,a,b,c,d]),moved);
+
+  await call(async()=>{
+    const a=__app,e=a.editor;
+    await a.openText('开头，甲乙 **渡口**。','删到边缘.md',null);
+    e.enter(0,{placeCaret(v){getSelection().collapse(v.querySelector('p').firstChild,4);}});
+  });
+  await sendChars('中文');
+  await sendKey('Backspace');
+  await sendKey('Backspace');
+  const deletion=await call(()=>{
+    const a=__app,e=a.editor;
+    const before=a.readDraft();
+    a.undo();const prior=a.readDraft();
+    a.undo();const orig=a.readDraft();
+    a.redo();a.redo();const last=a.readDraft();
+    return {before,prior,orig,last};
+  });
+  rec('a local edit returning to its exact starting value is reversible',
+    deletion.before==='开头，甲乙 **渡口**。'&&deletion.before===deletion.orig&&deletion.before===deletion.last&&
+    deletion.prior==='开头，甲中文乙 **渡口**。',deletion);
+  // The cross-session budget counts UTF-16 units. Thirty-two fields of this
+  // length fit exactly, even though the Chinese text is much larger on disk.
+  const capacity=await call(async()=>{
+    const a=__app,e=a.editor;
+    const body=n=>String(n).padStart(2,'0')+'江'.repeat(32766);
+    const code=n=>'~~~txt\n'+body(n)+'\n~~~';
+    await a.openText(code(0),'长代码.md',null);
+    e.enter(0);
+    const field=e.editTarget().el.querySelector('.mf-code-area');
+    for(let i=1;i<=34;i++){
+      field.value=body(i);
+      field.setSelectionRange(2,2);
+      e.onWidgetInput(field,{kind:'structural'});
+    }
+    const h=e._draftHistory;
+    const history=e.historyBeforeWrite(false);
+    const covered=history.steps.every((entry,j)=>entry.text===code(j+2));
+    const stored=e.commit(false)&&a.doc.serialize()===code(34);
+    const stack=a.doc.undoStack.length;
+    let replay=true;
+    for(let j=33;j>=2;j--){
+      if(!a.undo()||a.readDraft()!==code(j)){replay=false;break;}
+    }
+    const start=a.undo()&&a.readDraft()===code(0);
+    const redo=a.redo()&&a.readDraft()===code(2);
+    return {stored,covered,count:history.steps.length,active:h.pos,stack,replay,start,redo};
+  });
+  rec('cross-session history preserves the clean baseline and all 32 in-budget fields',
+    capacity.stored&&capacity.active===34&&capacity.count===32&&capacity.covered&&
+    capacity.replay&&capacity.start&&capacity.redo,capacity);
+};
