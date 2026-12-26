@@ -104,7 +104,13 @@ del{color:var(--ui-muted)}
       if (/^#(?:h-\d+$|fn(?:ref)?-)/.test(url)) return url;
       if (!ids) {
         ids = new Map();
-        for (const h of app._olT ? MF.outline.headings(app.doc) : app.outline) {
+        const headings = app._olT ? MF.outline.headings(app.doc) : app.outline;
+        if (app.settings?.noteLinks && MF.noteLinks) {
+          for (const h of MF.noteLinks.headingTable(headings)) {
+            if (h.slug) ids.set(h.slug,'#h-'+app.doc.getBlock(h.idx).id);
+          }
+        }
+        for (const h of headings) {
           const key = MF.headingSlug(h.text || '');
           if (!ids.has(key)) ids.set(key,'#h-'+h.id);
         }

@@ -814,6 +814,15 @@
       }
       if (!hit && allowLinks && (m[0].length > 1 || src.charAt(pos + 1) === '@')) hit = bareLink(src, pos, opts);
       if (!hit) hit = tryRules(src, pos, opts, htmlStack);
+      if (!hit && !onToken && opts?.noteLinks && !opts.inLink && isLiveRich(opts) && !htmlStack?.length &&
+          src.startsWith('[[',pos) && !/[!\[]/.test(src.charAt(pos-1))) {
+        // Keep every typed bracket in the editable text. This span only
+        // distinguishes an explicit, unescaped example from plain prose.
+        const wiki = /^\[\[([^\[\]\r\n|]+)(?:\|[^\[\]\r\n]*)?\]\](?!\])/.exec(src.slice(pos));
+        if (wiki && wiki[1].trim() && !wiki[1].includes('#^')) {
+          hit = {html:'<span class="mf-wiki">'+escapeHtml(wiki[0])+'</span>',end:pos+wiki[0].length};
+        }
+      }
       if (!hit && isLiveRich(opts) && !onToken) {
         var unclosed = matchUnclosedDelimiter(src, pos, opts);
         if (unclosed && unclosed.skipTo) { candidates.lastIndex = unclosed.skipTo; continue; }

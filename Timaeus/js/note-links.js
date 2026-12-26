@@ -142,6 +142,7 @@
       if (!raw.includes('[')) continue;
       const blockText = raw.replace(/\r?\n$/,'');
       const base = li.lineStart(b.start);
+      const ordinals = new Map();
       for (const run of MF.containers.textMap(b,blockText,opts).runs) {
         if (!run?.src.includes('[')) continue;
         inlineUses(run.src,opts,defs,(start,end,url,label,kind,at) => {
@@ -153,7 +154,10 @@
           const {line,ch} = li.position(from);
           const before = text.slice(Math.max(li.lineStart(line),from-52),from);
           const after = text.slice(to,Math.min(li.lineEnd(li.position(to).line),to+72));
-          uses.push({kind,url,label,from,to,line,ch,addressStart,addressEnd,
+          const slot = (kind==='wiki'?'wiki:':'link:')+url;
+          const ordinal = ordinals.get(slot) || 0;
+          ordinals.set(slot,ordinal+1);
+          uses.push({kind,url,label,from,to,line,ch,ordinal,addressStart,addressEnd,
             section:items.length-1,before,after});
         });
       }

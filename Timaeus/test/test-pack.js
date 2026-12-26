@@ -28,7 +28,7 @@ const ENTRY_SCRIPTS = [
   'node_modules/codemirror/lib/codemirror.js', 'node_modules/codemirror/mode/xml/xml.js',
   'node_modules/codemirror/mode/markdown/markdown.js', 'node_modules/codemirror/addon/selection/active-line.js',
   'js/source-pane.js', 'js/commands.js', 'js/app.js', 'js/document-view.js', 'js/app-save.js', 'js/app-document.js', 'js/app-navigation.js', 'js/app-recovery.js', 'js/outline.js', 'js/app-export.js', 'js/app-status.js', 'js/selection-tools.js', 'js/app-menus.js', 'js/app-window-bar.js', 'js/app-panels.js', 'js/app-settings.js', 'js/app-guide.js', 'js/app-tips.js', 'js/app-notes.js', 'js/app-toolbar.js', 'js/app-chrome.js',
-  'js/note-links.js', 'js/app-associations.js', 'js/extra entry.js',
+  'js/note-links.js', 'js/app-associations.js', 'js/app-note-navigation.js', 'js/extra entry.js',
 ];
 const ENTRY_FILES = [...ENTRY_SCRIPTS, 'node_modules/katex/dist/katex.min.css',
   'node_modules/codemirror/lib/codemirror.css', 'css/app.css', 'css/themes.css', 'css/note-links.css', 'css/imported.css', 'css/fonts/example.woff2'];

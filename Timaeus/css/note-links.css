@@ -56,3 +56,13 @@
 .note-foot{border-top:var(--ui-border);padding:5px 14px;flex:none;font-size:11.5px;color:var(--muted)}
 .note-foot button{flex:none}
 #note-state{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.note-enabled .mf-wiki{color:var(--link-ink);text-decoration:underline dotted;text-underline-offset:3px}
+body.note-enabled.mf-mod-key .mf-wiki{cursor:pointer}
+.note-landed{background-color:var(--accent-soft);border-radius:4px;outline:2px solid var(--accent-soft)}
+.note-preview{
+  position:fixed;z-index:1600;pointer-events:none;width:min(370px,calc(100vw - 24px));padding:13px 16px 15px;
+  color:var(--fg);background:var(--bg);border:var(--ui-border);border-radius:12px;box-shadow:var(--shadow);
+  overflow-wrap:anywhere;font:13px/1.65 var(--prose-font);max-height:42vh;overflow:hidden
+}
+.note-preview strong{display:block;font:500 12px/1.55 var(--system-font);color:var(--ui-muted)}
+.note-preview p{margin:8px 0 0;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden}
