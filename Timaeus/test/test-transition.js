@@ -44,7 +44,7 @@ async function fixture() {
     commit() {
       const draft = this.draft;
       this.draft = null;
-      return app.applyEdit(0, draft);
+      return !!app.applyEdit(0,draft);
     },
     hasDocSelection: () => false,
     clearDocSelection() { this.selection = null; },
@@ -74,7 +74,7 @@ test('an edit during a small file read cancels installation and keeps undo', asy
   const opening = app.openPath(next.path);
   assert.deepEqual(await read.entered, [next.path]);
   assert.equal(app.loading, true);
-  assert.equal(app.applyEdit(0, 'Typed during read\n'), true);
+  assert.equal(app.applyEdit(0, 'Typed during read\n').changed, true);
   read.resolve(next);
 
   assert.equal(await opening, false);
@@ -308,7 +308,7 @@ test('a committed edit remains dirty and undoable if the viewport fails', async 
       attempts++;
       if (rebuildFails) throw new Error('full render');
     };
-    assert.equal(app.applyEdit(0, 'Changed\n'), true);
+    assert.equal(app.applyEdit(0, 'Changed\n').changed, true);
     assert.equal(dirtyAtRender, true);
     assert.equal(attempts, 1);
     assert.equal(app.messages.length, Number(rebuildFails));
@@ -469,4 +469,49 @@ test('settings acknowledgements keep newer edits and retry failed keys', async t
   requests[6].reply(true, 5);
   assert.equal(await retry,true);
   assert.equal(app.hasPendingSettings(),false);
+});
+
+test('only the frozen outcome and actual focus cross the editor bridge', async () => {
+  const app = await fixture(), initial = app.doc.revision;
+  let notifications = 0, repaints = 0;
+  app.reportEdit = () => { notifications++; };
+  app.virt.replaceRange = () => { repaints++; };
+  const same = app.applyEdit(0,original.text);
+  assert.deepEqual(same,{ok:true,changed:false,idx:0,removedCount:0,insertedCount:0,focusIndex:0,
+    beforeRevision:initial,revision:initial});
+  assert.ok(Object.isFrozen(same));
+  assert.equal(app.applyEdit(-1,''),null);
+  assert.equal(app.dirty,false);
+  assert.equal(notifications + repaints,0);
+  const split = app.splitBlockIntoTwo(0,'原','稿');
+  assert.ok(Object.isFrozen(split));
+  assert.deepEqual(split,{ok:true,changed:true,idx:0,removedCount:1,insertedCount:3,focusIndex:2,
+    beforeRevision:initial,revision:app.doc.revision});
+  assert.equal(notifications,1);
+  assert.equal(repaints,1);
+  const merge = app.mergeBlocks(0,2,original.text);
+  assert.ok(merge.changed && merge.focusIndex === 0 && merge.removedCount === 3);
+  const empty = app.applyEdit(0,'');
+  assert.ok(empty.changed && empty.focusIndex === 0);
+  assert.equal(app.doc.serialize(),'');
+  assert.equal(notifications,3);
+  assert.equal(app.doc.undoStack.length,3);
+});
+
+test('a Setext underline belongs to the heading even when the old index still exists', async () => {
+  for (const newline of ['\n','\r\n']) {
+    for (const more of ['',newline+'正文'+newline]) {
+      const app=await fixture(), raw='标题'+newline+newline+'尾声';
+      assert.ok(await app.openText(raw,'岸.md',null));
+      const receipt=app.applyEdit(1,'---'+newline+more);
+      assert.equal(receipt.idx,0);
+      assert.equal(receipt.removedCount,more?3:2);
+      assert.equal(receipt.insertedCount,more?3:1);
+      assert.equal(receipt.focusIndex,0);
+      assert.equal(app.blocks[receipt.focusIndex].type,'heading');
+      assert.equal(app.doc.serialize(),'标题'+newline+'---'+newline+more+'尾声');
+      assert.ok(app.undo());
+      assert.equal(app.doc.serialize(),raw);
+    }
+  }
 });

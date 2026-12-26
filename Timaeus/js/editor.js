@@ -210,7 +210,8 @@
 
   Editor.prototype.endEditSession = function (release) {
     var wasChanged = this.changed;
-    this.hideFloatingTableTools();
+    try { this.hideFloatingTableTools(); }
+    catch (error) { console.error('Table tools cleanup failed',error); }
     this._activeCell = null;
     this.editing = -1;
     this.rich = false;

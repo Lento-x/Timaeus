@@ -309,11 +309,37 @@
 
   function makeReceipt(idx, count, inserted, revision, oldLines, newLines, touchesRefs, anyHeading) {
     return {
-      ok: true, idx: idx, removedCount: count, inserted: inserted, insertedCount: inserted.length,
+      ok: true, changed: true, idx: idx, removedCount: count, inserted: inserted, insertedCount: inserted.length,
       delta: inserted.length - count, revision: revision, beforeRevision: revision,
       touchesRefs: touchesRefs, anyHeading: anyHeading, oldLines: oldLines, newLines: newLines,
       lineDelta: newLines - oldLines, fullRefresh: false, focusIndex: idx, totalReplaced: 1
     };
+  }
+
+  // A valid operation can have no effect, even at block zero. It must
+  // neither clear a redo branch nor run the hooks for an actual write.
+  function unchanged(doc,focusIndex) {
+    const lines = doc.totalSourceLines();
+    return {...makeReceipt(focusIndex,0,[],doc.revision,lines,lines,false,false),
+      changed:false,totalReplaced:0};
+  }
+
+  function samePlan(doc,plan) {
+    return plan.blocks.length === plan.count &&
+      plan.blocks.every((b,i) => sameBlock(doc.li,doc.blocks[plan.idx+i],b));
+  }
+
+  function checkVersion(doc) {
+    const {li,revision,partitionEpoch,changeSeq} = doc;
+    return () => doc.li === li && doc.revision === revision &&
+      doc.partitionEpoch === partitionEpoch && doc.changeSeq === changeSeq;
+  }
+
+  function prepareCommit(doc,hook) {
+    if (!hook) return true;
+    const current = checkVersion(doc);
+    hook();
+    return current();
   }
 
   DocumentModel.prototype._replaceBlocks = function (idx, count, insertedBlocks, exact, beforeCommit, finish) {
@@ -341,7 +367,7 @@
       touchesRefs = touchesRefs || isRefDef(removed[j]);
       anyHeading = anyHeading || removed[j].type === 'heading';
     }
-    if (typeof beforeCommit === 'function') beforeCommit();
+    if (!prepareCommit(this,beforeCommit)) return null;
     var beforeStats = this.countsReady ? this._measureDeltaStats(removed) : null;
     var afterStats = this.countsReady ? this._measureDeltaStats(nb) : null;
     var delta = nb.length - count, oldLines = this.totalSourceLines();
@@ -474,7 +500,20 @@
       if (plan.idx !== idx || plan.count !== count || content.length !== 1 ||
           !joinTypes.includes(content[0].type)) return null;
     }
-    return this._replaceBlocks(plan.idx, plan.count, plan.blocks, false, beforeCommit, finish);
+    if (samePlan(this,plan)) return unchanged(this,idx);
+    let finalize = finish;
+    if (plan.idx !== idx) {
+      // A Setext underline entered into a blank line belongs to the
+      // preceding heading. The old index might now name unrelated prose.
+      const line = this.sourceLines.prefix(idx);
+      const at = plan.blocks.findIndex(b => b.end > line);
+      const owner = plan.idx + (at < 0 ? plan.blocks.length-1 : at);
+      finalize = receipt => {
+        receipt.focusIndex = owner;
+        return finish(receipt);
+      };
+    }
+    return this._replaceBlocks(plan.idx, plan.count, plan.blocks, false, beforeCommit, finalize);
   };
 
   // Build the same contextual patch for a live edit and an undone draft.
@@ -629,9 +668,9 @@
   DocumentModel.prototype.applyEdit = function (idx, newRaw, opts) {
     if (!validRange(this.blocks, idx, 1) || typeof newRaw !== 'string') return null;
     var old = this.blocks[idx];
-    if (!old.empty && MF.blockRaw(this.li, old) === newRaw) return null;
+    if (!old.empty && MF.blockRaw(this.li, old) === newRaw) return unchanged(this,idx);
     return this._replaceRange(idx, 1, newRaw, opts && opts.beforeCommit, receipt =>
-      this._finishEdit(receipt, !opts || opts.record !== false, Math.min(idx, this.blocks.length - 1),opts?.history));
+      this._finishEdit(receipt, !opts || opts.record !== false, undefined,opts?.history));
   };
 
   // Templates must become one independent block in their actual context.
@@ -686,6 +725,7 @@
           (type === 'code' || type === 'math') && !target.closed)) return null;
     }
     const at = plan.blocks.indexOf(target);
+    if (samePlan(this,plan)) return unchanged(this,plan.idx+at);
     return this._replaceBlocks(plan.idx,plan.count,plan.blocks,false,null,receipt =>
       this._finishEdit(receipt,true,plan.idx+at,history));
   };
@@ -758,7 +798,7 @@
   DocumentModel.prototype.convertBlockToEmptyParagraph = function (idx, opts) {
     if (!validRange(this.blocks, idx, 1)) return null;
     var old = this.blocks[idx];
-    if (old.type === 'paragraph' && old.empty && !old.raw && !old.hadNl && !old.ephemeral) return null;
+    if (old.type === 'paragraph' && old.empty && !old.raw && !old.hadNl && !old.ephemeral) return unchanged(this,idx);
     return this._replaceBlocks(idx, 1, [MF.createEmptyParagraph(old.start || 0)], false, opts && opts.beforeCommit, receipt =>
       this._finishEdit(receipt, true, idx, opts?.history));
   };
@@ -770,7 +810,7 @@
     var anchor = this.blocks[start];
     var keepRaw = anchor.empty ? '' : MF.blockRaw(this.li, anchor);
     return this._replaceRange(start, idx - start + 1, keepRaw, opts && opts.beforeCommit, receipt =>
-      this._finishEdit(receipt, true, start));
+      this._finishEdit(receipt, true));
   };
 
   DocumentModel.prototype.mergeBlocks = function (firstIdx, lastIdx, raw, opts) {
@@ -907,9 +947,7 @@
   // Nothing has been published at a yield point. Abandoning the iterator
   // or resuming it against a different revision leaves the document intact.
   DocumentModel.prototype.batchReplaceSteps = function* (replaceBlock, opts) {
-    const {li,revision,partitionEpoch:epoch,changeSeq:seq} = this;
-    const current = () => this.li === li && this.revision === revision &&
-      this.partitionEpoch === epoch && this.changeSeq === seq;
+    const epoch = this.partitionEpoch, current = checkVersion(this);
     var plans = [], total = 0, shift = 0, lineShift = 0, structural = 0;
     let sameLines = true;
     // Search and replace must skip the same blocks. Scan a page without
@@ -1063,7 +1101,7 @@
       if (!text.startsWith(before, at)) return null;
       text = text.slice(0, at) + step.patchText(!undo) + text.slice(at + before.length);
     }
-    if (opts && opts.beforeCommit) opts.beforeCommit();
+    if (!prepareCommit(this,opts?.beforeCommit)) return null;
     var previous = {
       sourceLines: this.sourceLines, partitionEpoch: this.partitionEpoch, li: this.li, blocks: this.blocks, idIndex: this.idIndex, refs: this.refs, _emptyStates: this._emptyStates,
       charCount: this.charCount, wordCount: this.wordCount, countsReady: this.countsReady

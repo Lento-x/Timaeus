@@ -15,7 +15,7 @@
 
   Editor.prototype.clearEmptyWidget = function () {
     const idx = this.editing;
-    return this.transact({write:history => this.doc.convertBlockToEmptyParagraph(idx,history) ? idx : -1},
+    return this.transact({write:history => this.doc.convertBlockToEmptyParagraph(idx,history)},
       target => this.enterKeepingScroll(target, {atStart:true}));
   };
 

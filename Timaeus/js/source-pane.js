@@ -432,14 +432,19 @@
           this.steps.shift();
           if (receipt) app._applyModelReceipt(receipt,{fromSource:true});
         }
-        this.reset();
-        app.reportDraft();
-        return true;
       } catch (error) {
         console.error(error);
         app.toast('无法写回源码，已保留编辑内容。','error');
         return false;
       }
+      // The pane has no unaccepted steps at this point. A notification
+      // failure cannot undo the checkpoint or cause it to be retried.
+      try { this.reset(); app.reportDraft(); }
+      catch (error) {
+        console.error('Source checkpoint notification failed',error);
+        app.toast('修改已保留，源码视图未能完全更新。请手动保存。','error');
+      }
+      return true;
     }
     applyHistoryPatch(patch) {
       if (!patch || this.bareCR) return false;
@@ -490,9 +495,11 @@
         console.error('Cannot place object',error);
       }
       if (!receipt) return refuse();
-      receipt.caret = carets.after;
-      receipt.sourcePatch = {line,old,raw:app.doc.serialize(first,receipt.insertedCount)};
-      app._applyModelReceipt(receipt);
+      if (receipt.changed) {
+        receipt.caret = carets.after;
+        receipt.sourcePatch = {line,old,raw:app.doc.serialize(first,receipt.insertedCount)};
+        app._applyModelReceipt(receipt);
+      } else cm.setCursor(caret);
       cm.focus();
       return true;
     }

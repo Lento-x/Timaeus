@@ -233,7 +233,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,win,wai
     const e = window.__app.editor, merge = e.doc.mergeBlocks;
     let called = false;
     try {
-      e.doc.mergeBlocks = () => {called = true; return -1;};
+      e.doc.mergeBlocks = () => {called = true; return null;};
       e.activeView().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
       return called;
     } finally { e.doc.mergeBlocks = merge; }

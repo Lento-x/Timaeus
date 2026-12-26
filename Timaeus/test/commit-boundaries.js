@@ -102,6 +102,71 @@ module.exports = async function ({run,rec,sendKey,sendChars,dir}) {
       {accepted,saved});
   }
 
+  for (const [owner,method,accepted] of [
+    ['editor','readEdit',false],['editor','historyBeforeWrite',false],
+    ['model','applyEdit',false],['model','_record',false],
+    ['view','replaceRange',true],['app','reportEdit',true]
+  ]) {
+    const file=await select('single-'+method);
+    await sendChars('中');
+    await fail([owner,method]);
+    const checkpoint=await call(()=>{
+      const a=__app,e=a.editor,d=a.doc;
+      const session=e._editSession, current=getSelection(),anchor=current.anchorNode,offset=current.anchorOffset;
+      const ok=a.commitActiveEdit({keepEditing:true});
+      return {ok,model:d.serialize(),text:a.readDraft(),steps:d.undoStack.length,
+        same:session===e._editSession && getSelection().anchorNode===anchor && getSelection().anchorOffset===offset,
+        focused:e.activeView()===document.activeElement,faults:window.observedFaults.length};
+    });
+    await sendChars('文');
+    const outcome=await call(async()=>{
+      const a=__app;
+      const ok=await a.save(),steps=a.doc.undoStack.length,text=a.doc.serialize(),back=[];
+      for (let i=0;i<steps;i++){a.undo();back.push(a.readDraft());}
+      return {ok,steps,text,back};
+    });
+    const expected=typed.replace('中','中文');
+    rec('single block '+method+' keeps the draft or records it once, then accepts 文',
+      checkpoint.ok===accepted && checkpoint.faults===1 && checkpoint.focused && checkpoint.text===typed &&
+      checkpoint.steps===Number(accepted) && checkpoint.model===(accepted?typed:raw) && (accepted||checkpoint.same) &&
+      outcome.ok && outcome.text===expected && outcome.steps>=1 && outcome.steps<=2 &&
+      (!accepted||outcome.steps===2) && outcome.back.at(-1)===raw && (outcome.steps===1||outcome.back[0]===typed) &&
+      fs.readFileSync(file,'utf8')===expected,{checkpoint,outcome});
+  }
+
+  for (const redirected of [false,true]) {
+    await select('mount-retry',false);
+    const insertion=await call(redirected=>{
+      const a=__app,e=a.editor,enter=e.enterKeepingScroll,place=a.doc.insertBlockAfter;
+      let mounts=0,writes=0;
+      a.doc.insertBlockAfter=function(...args){writes++;return place.apply(this,args);};
+      e.enterKeepingScroll=function(...args){
+        if (++mounts===1) {
+          if (redirected) {
+            // A new session owns the page before the old position can retry.
+            e.enter(0,{atStart:true});
+            document.execCommand('insertText',false,'新');
+          }
+          throw Error('Injected first mount failure');
+        }
+        return enter.apply(this,args);
+      };
+      try {
+        const ok=a.insertBlock('落款',{select:'落款'});
+        return {ok,mounts,writes,raw:a.doc.serialize(),draft:a.readDraft(),
+          selected:getSelection().toString(),steps:a.doc.undoStack.length};
+      } finally {e.enterKeepingScroll=enter; a.doc.insertBlockAfter=place;}
+    },redirected);
+    await sendChars('中');
+    const after=await call(()=>__app.readDraft());
+    const inserted=raw+'\n落款\n';
+    rec('block insertion restores the position only while the old session is current '+redirected,
+      insertion.ok && insertion.writes===1 && insertion.steps===1 && insertion.raw===inserted &&
+      insertion.mounts===(redirected?1:2) && insertion.draft===(redirected?'新'+inserted:inserted) &&
+      (redirected||insertion.selected==='落款') &&
+      after===(redirected?'新中'+inserted:inserted.replace('落款','中')),{insertion,after});
+  }
+
   const output = await select('saved-once');
   await sendChars('中');
   const receipt = await call(async () => {

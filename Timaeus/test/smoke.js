@@ -614,15 +614,23 @@ async function runSmoke() {
     await require('./resource-paths.js')({run,rec,sendChars,dialog,dir:SHOTS});
     return finishSmoke();
   }
+  async function transactionCases() {
+    await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
+    await require('./transaction-faults.js')({run,rec,sendKey,sendChars,wait});
+    await draftCases();
+  }
+  if (process.env.TIMAEUS_SMOKE_TRANSACTIONS === '1') {
+    await require('./source-history.js')({run,rec,sendKey,sendChars,win,wait});
+    await transactionCases();
+    return finishSmoke();
+  }
   async function sourceCases() {
     await readingCases();
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
     await require('./source-history.js')({run,rec,sendKey,sendChars,win,wait});
     await require('./source-ime.js')({run,rec,sendKey,win,wait});
     await prepareSourceCases();
-    await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
-    await require('./transaction-faults.js')({run,rec,sendKey,sendChars,wait});
-    await draftCases();
+    await transactionCases();
     await saveCases();
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
   }

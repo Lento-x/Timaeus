@@ -156,7 +156,7 @@
         indexAtLine: function (line) { return self.doc.sourceLines.indexAt(Math.max(0,line-1)); },
         applyEdit: function (idx, newRaw, history) { return self.applyEdit(idx, newRaw, history); },
         replaceWithBlocks(first,last,parts,history) {
-          return self._applyTarget(self.doc.replaceWithBlocks(first,last,parts,history));
+          return self._applyModelReceipt(self.doc.replaceWithBlocks(first,last,parts,history));
         },
         retainDraftRedo: (idx,id,initial,steps) => self.doc.retainDraftRedo(idx,id,initial,steps),
         splitBlockIntoTwo: function (idx, leftMd, rightMd, splitOpts) { return self.splitBlockIntoTwo(idx, leftMd, rightMd, splitOpts); },

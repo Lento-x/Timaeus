@@ -21,7 +21,8 @@ module.exports=async function({run,rec,sendKey,sendChars,wait}){
   });
   for(const [owner,method,committed,stale] of [
     ['editor','historyBeforeWrite',false],['editor','historyBeforeWrite',false,true],
-    ['model','mergeBlocks',false],
+    ['model','mergeBlocks',false],['model','_record',false],
+    ['app','reportEdit',true],['editor','hideFloatingTableTools',true],
     ['app','syncDirty',true],['view','replaceRange',true],
     ['window','resumeAutoSave',true],['editor','restoreSourcePosition',true]
   ]){

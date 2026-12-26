@@ -704,11 +704,12 @@
     if (!/^\[[ xX]\][ \t]/.test(raw.slice(at - 1, at + 3))) return;
     const next = raw.slice(0, at) + (checked ? 'x' : ' ') + raw.slice(at + 1);
     const history = keyboard ? {carets:{before:{id:block.id,taskAt:at}}} : undefined;
-    if (this.writeEditPlan({first:idx,raw:next,apply:true},history) < 0) {
+    const receipt = this.writeEditPlan({first:idx,raw:next,apply:true},history);
+    if (!receipt) {
       checkbox.checked = !checked;
       this.ui.toast('无法修改任务状态，已保留原文。');
     } else if (keyboard) {
-      history.carets.after = {id:this.doc.getBlock(idx).id,taskAt:at};
+      history.carets.after = {id:this.doc.getBlock(receipt.focusIndex).id,taskAt:at};
       this.restoreStructuralCaret(history.carets.after);
     }
   };

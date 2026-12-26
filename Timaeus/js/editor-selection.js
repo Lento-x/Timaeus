@@ -612,7 +612,7 @@
       const whole = {start:point(0),end:point(Infinity),
         reversed:selectionReversed(sel,range)};
       return this.transact({first:h.idx,bounds:whole,
-        write:history => this.doc.convertBlockToEmptyParagraph(h.idx,history) ? h.idx : -1},
+        write:history => this.doc.convertBlockToEmptyParagraph(h.idx,history)},
         idx => this.enter(idx,{atStart:true}));
     }
 

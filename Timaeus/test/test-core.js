@@ -272,8 +272,8 @@ function formatAll(raw, kind, settings = {}) {
     indexOfId: id => model.indexOfId(id),
     getBlockText: b => MF.blockText(model.li,b),
     preferredEol: i => model.preferredEol(i),
-    replaceWithBlocks: (...args) => model.replaceWithBlocks(...args)?.focusIndex,
-    mergeBlocks: (first,last,value) => model.mergeBlocks(first,last,value)?.idx
+    replaceWithBlocks: (...args) => model.replaceWithBlocks(...args),
+    mergeBlocks: (first,last,value) => model.mergeBlocks(first,last,value)
   };
   e.enterObject = () => {};
   e.syncDocSelectionVisual = () => {};
@@ -2293,7 +2293,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   {
     const app = engine('text');
     const original = state(app);
-    const idx = app.appendEmptyParagraphAfter(0, true);
+    const {focusIndex:idx} = app.appendEmptyParagraphAfter(0,true);
     const appended = state(app), saved = app.doc.serialize();
     eq('line total excludes a dormant ephemeral separator', app._sourceLines.total + 1, saved.split('\n').length);
     app.doc.blocks[idx].empty = app.doc.blocks[idx].ephemeral = false; // inject a legacy placeholder mutation at the model boundary

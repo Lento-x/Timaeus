@@ -268,11 +268,11 @@
     if (id == null || !this.commit(false)) return false;
     const idx = this.doc.indexOfId(id);
     if (idx < 0) return false;
-    const target = this.writeEditPlan({write:history => above ?
+    const receipt = this.writeEditPlan({write:history => above ?
       this.doc.insertEmptyParagraphBefore(idx,undefined,history) :
       this.doc.appendEmptyParagraphAfter(idx,false,history)}, {carets});
-    if (target < 0) return false;
-    this.enterKeepingScroll(target,{atStart:true});
+    if (!receipt) return false;
+    this.restoreAfterWrite(() => this.enterKeepingScroll(receipt.focusIndex,{atStart:true}));
     carets.after = this.structuralCaret();
     return true;
   };

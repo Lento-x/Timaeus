@@ -171,22 +171,23 @@ async function benchmarkRenderer({ warmups, samples, profile, trace, lookup }) {
       check(actual === expected, label + ': Markdown mismatch after ' + phase);
       return elapsed;
     }
-    async function edit(phase, operation, expectedResult, blocks, expectedText, iteration) {
+    async function edit(phase, operation, expectedFocus, blocks, expectedText, iteration) {
       const sample = instrument ? await measure(operation) : { result: operation() };
-      check(sample.result === expectedResult, label + ': unexpected result from ' + phase);
+      check(sample.result?.ok && sample.result.changed && sample.result.focusIndex === expectedFocus,
+        label + ': unexpected result from ' + phase);
       const serializeMs = verify(phase, blocks, expectedText);
       if (instrument && iteration >= warmups) timings[phase].push({...sample.timing,serializeMs});
     }
 
     for (let iteration = 0; iteration < iterations; iteration++) {
       await positionTarget(i, label);
-      await edit('charEdit', () => a.applyEdit(i, charRaw), true, initialBlocks, charText, iteration);
+      await edit('charEdit', () => a.applyEdit(i, charRaw), i, initialBlocks, charText, iteration);
       check(a._charCount === initialChars, label + ': character edit changed character count');
       check(a.applyEdit(i, originalRaw), label + ': could not restore the character edit');
       verify('character restore', initialBlocks, text);
 
       await positionTarget(i, label);
-      await edit('enterSplit', () => a.applyEdit(i, splitRaw), true, initialBlocks + 2, splitText, iteration);
+      await edit('enterSplit', () => a.applyEdit(i, splitRaw), i, initialBlocks + 2, splitText, iteration);
       check(a.blocks[i].type === 'paragraph' && a.blocks[i + 1].type === 'blank' &&
         a.blocks[i + 2].type === 'paragraph', label + ': split did not create two separated paragraphs');
 

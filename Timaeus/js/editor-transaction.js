@@ -105,25 +105,25 @@
   // Only the host writes to the model. Restore a selection cleared by a
   // rejecting host, including a failed commit from an active draft.
   Editor.prototype.writeEditPlan = function (plan,history,version) {
-    if (version && !this.isCurrentEdit(version)) return -1;
-    if (plan.bounds && this._docSel && !this.sameDocSelection(plan.bounds)) return -1;
+    if (version && !this.isCurrentEdit(version)) return null;
+    if (plan.bounds && this._docSel && !this.sameDocSelection(plan.bounds)) return null;
     const {first,last = first,raw,joinTypes,focusEmpty,write} = plan;
     const selection = this._docSel, anchor = this._selAnchor;
-    let target;
+    let receipt;
     try {
-      if (write) target = write(history);
-      else if (plan.apply) target = this.doc.applyEdit(first,raw,history) ? first : -1;
-      else target = this.doc.mergeBlocks(first,last,raw,joinTypes,{history,focusEmpty});
+      if (write) receipt = write(history);
+      else if (plan.apply) receipt = this.doc.applyEdit(first,raw,history);
+      else receipt = this.doc.mergeBlocks(first,last,raw,joinTypes,{history,focusEmpty});
     } catch (error) {
       console.error('Edit rejected',error);
     }
-    if (Number.isInteger(target) && target >= 0) return target;
+    if (receipt?.ok) return receipt;
     if (selection && !this._docSel) {
       this._docSel = selection;
       this._selAnchor = anchor;
       this.syncDocSelectionVisual();
     }
-    return -1;
+    return null;
   };
 
   // Both history replay and structural edits can lose the first mount.
@@ -157,7 +157,7 @@
       if (cancel && ta) ta.value = rawBody(edit.oldRaw);
       if (view) {
         view.innerHTML = b.empty ? '<p class="mf-p"><br></p>' : MF.renderBlock(editor.doc.getLi(),b,editor.ui.getRenderOpts(),0);
-        if (edit.emptyRich) el.classList.add('mf-empty-block');
+        if (edit?.emptyRich) el.classList.add('mf-empty-block');
         if (!rich && b.type === 'code' && b.lang === 'mermaid') editor.viewport.renderMermaid(el,b);
       }
       editor.viewport.invalidate(idx);
@@ -180,8 +180,12 @@
       if (!cancel && !this.changed) this.retainDraftRedo();
       if (edit.newRaw !== edit.oldRaw && !edit.emptyRich) {
         const plan = {first:idx,raw:edit.newRaw,apply:true};
-        applied = this.writeEditPlan(plan,this.historyBeforeWrite(false),version) >= 0;
-        if (!applied) return false;
+        const receipt = this.writeEditPlan(plan,this.historyBeforeWrite(false),version);
+        if (!receipt) {
+          this.ui.toast('暂时无法回写此区块，请继续编辑或使用源码模式。');
+          return false;
+        }
+        applied = receipt.changed;
       }
     } catch (error) {
       this.ui.toast('暂时无法回写此区块，请继续编辑或使用源码模式。');
@@ -210,22 +214,22 @@
     } else if (!active || (draft && !this.isCurrentEdit(draft))) return false;
     const version = draft || this.editVersion();
     const carets = {};
-    let target;
+    let receipt;
     try {
       carets.before = bounds ? this.selectionBookmark(bounds) : this.structuralCaret();
       const history = {...this.historyBeforeWrite(true,draft),carets};
-      target = this.writeEditPlan(plan,history,version);
+      receipt = this.writeEditPlan(plan,history,version);
     } catch (error) {
       console.error('History preparation failed',error);
     }
-    if (!(target >= 0)) {
+    if (!receipt) {
       this.ui.toast(plan.rejection || '无法安全完成这次编辑，已保留原文和选区。');
       return false;
     }
-    if (active) release(this,active,true);
+    if (active) release(this,active,receipt.changed);
     try {
       if (bounds) this.clearDocSelection(false);
-      if (focus) this.restoreAfterWrite(() => focus(target));
+      if (focus) this.restoreAfterWrite(() => focus(receipt.focusIndex));
       carets.after = this.selectionBookmark(this.getDocSelectionBounds()) || this.structuralCaret();
     } catch (error) {
       console.error('Caret restoration failed',error);

@@ -180,7 +180,7 @@ module.exports = async function ({ run, sendKey, sendChars, rec }) {
     document.execCommand('insertText',false,'改');
     const merge = e.doc.mergeBlocks, sel = getSelection(), node = sel.anchorNode, offset = sel.anchorOffset;
     try {
-      e.doc.mergeBlocks = () => -1;
+      e.doc.mergeBlocks = () => null;
       view.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
       return {text:e.snapshotEdit()?.text,caret:node === sel.anchorNode && offset === sel.anchorOffset,
         sameView:view === e.activeView(),dirty:e.changed};

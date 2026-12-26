@@ -448,11 +448,18 @@
   // Undo can update the source view while the live viewport is hidden.
   // Even if *both* live renders fail, CodeMirror must receive the new
   // revision before it can accept another keystroke.
+  // Even a failed notification after acceptance must not turn success
+  // into a request to repeat the edit.
+  function editWarning(app,message) {
+    try { app.toast(message,'error'); }
+    catch (error) { console.error('Edit warning could not be shown',error); }
+  }
+
   function restorePosition(app,receipt,fromSource) {
     try { syncPosition(app,receipt,fromSource); }
     catch (error) {
       console.error('Position restoration failed',error);
-      app.toast('修改已保留，但无法恢复原来的输入位置。请重新选择位置。','error');
+      editWarning(app,'修改已保留，但无法恢复原来的输入位置。请重新选择位置。');
     }
   }
 
@@ -472,14 +479,18 @@
   }
 
   App.prototype._applyModelReceipt = function (receipt,{scrollTop,fromSource} = {}) {
-    if (!receipt?.ok) return false;
+    if (!receipt?.ok) return null;
+    // The renderer needs the result, never the model's live blocks or history.
+    const {ok,changed,idx,removedCount,insertedCount,focusIndex,beforeRevision,revision} = receipt;
+    const result = Object.freeze({ok,changed,idx,removedCount,insertedCount,focusIndex,beforeRevision,revision});
+    if (!changed) return result;
     ++this._countsToken;
     // From here on the model is committed. A view error must not retry the edit.
     try { this.syncDirty(); }
     catch (error) {
       this.dirty = true;
       console.error('Dirty state update failed',error);
-      this.toast('修改已保留，保存状态更新失败。请手动保存。','error');
+      editWarning(this,'修改已保留，保存状态更新失败。请手动保存。');
     }
     try {
       if (this.editor && this.editor.hasDocSelection()) this.editor.clearDocSelection(false);
@@ -489,16 +500,16 @@
         this.virt.setDocument(this.li, this.doc.blocks, true);
         if (scrollTop != null) this.virt.setScrollTop(scrollTop);
       } catch (rebuildError) {
-        this.toast('修改已保留，但视图刷新失败。请另存副本后重新打开。', 'error');
+        editWarning(this,'修改已保留，但视图刷新失败。请另存副本后重新打开。');
       }
     }
     restorePosition(this,receipt,fromSource);
     try { this.reportEdit(receipt); }
     catch (error) {
       console.error('Edit notification failed', error);
-      this.toast('修改已保留，状态栏更新失败。请手动保存。', 'error');
+      editWarning(this,'修改已保留，状态栏更新失败。请手动保存。');
     }
-    return true;
+    return result;
   };
 
   App.prototype._refreshEditedRange = function (receipt,scrollTop) {
@@ -516,23 +527,19 @@
     return this._applyModelReceipt(this.doc.applyEdit(idx,newRaw,{history}));
   };
 
-  App.prototype._applyTarget = function (receipt) {
-    return this._applyModelReceipt(receipt) ? receipt.focusIndex : -1;
-  };
-
   App.prototype.splitBlockIntoTwo = function (idx, leftMd, rightMd, splitOpts) {
-    return this._applyTarget(this.doc.splitBlockIntoTwo(idx, leftMd, rightMd, {
+    return this._applyModelReceipt(this.doc.splitBlockIntoTwo(idx, leftMd, rightMd, {
       history: splitOpts?.history,
       emptyBeforeRight: !!splitOpts?.emptyBeforeRight, preserveTerminal: !!splitOpts?.preserveTerminal
     }));
   };
 
   App.prototype.appendEmptyParagraphAfter = function (idx,ephemeral,history) {
-    return this._applyTarget(this.doc.appendEmptyParagraphAfter(idx,ephemeral,{history}));
+    return this._applyModelReceipt(this.doc.appendEmptyParagraphAfter(idx,ephemeral,{history}));
   };
 
   App.prototype.insertEmptyParagraphBefore = function (idx, headingRaw, history) {
-    return this._applyTarget(this.doc.insertEmptyParagraphBefore(idx,{headingRaw,history}));
+    return this._applyModelReceipt(this.doc.insertEmptyParagraphBefore(idx,{headingRaw,history}));
   };
 
   App.prototype.convertBlockToEmptyParagraph = function (idx,history) {
@@ -544,7 +551,7 @@
   };
 
   App.prototype.mergeBlocks = function (firstIdx, lastIdx, mergedRaw, joinTypes, options) {
-    return this._applyTarget(this.doc.mergeBlocks(firstIdx,lastIdx,mergedRaw,{joinTypes,...options}));
+    return this._applyModelReceipt(this.doc.mergeBlocks(firstIdx,lastIdx,mergedRaw,{joinTypes,...options}));
   };
 
   App.prototype.reportEdit = function (receipt) {
@@ -559,8 +566,14 @@
   App.prototype.applyBatchReplace = function (replaceBlock,job) {
     if (!this.blocks.length) return 0;
     const replace = raw => replaceBlock(raw);
-    const finish = receipt => this._applyModelReceipt(receipt,{scrollTop:this.virt.getScrollTop()})
-      ? receipt.totalReplaced : 0;
+    const finish = receipt => {
+      if (!receipt?.ok) return 0;
+      let scrollTop;
+      try { scrollTop = this.virt.getScrollTop(); }
+      catch (error) { console.error('Scroll position unavailable after replacement',error); }
+      this._applyModelReceipt(receipt,{scrollTop});
+      return receipt.totalReplaced;
+    };
     if (!job) return finish(this.doc.applyBatchReplace(replace));
     const source = sourceVersion(this), {mode,_openToken:open} = this;
     const current = () => job.current() && this.mode === mode && this._openToken === open &&
@@ -578,14 +591,20 @@
     }
     if (this.editor && this.editor.isEditing()) return this.editor.applyDraftHistory(undo ? 'undo' : 'redo');
     var receipt = undo ? this.doc.undo() : this.doc.redo();
-    return this._applyModelReceipt(receipt);
+    return !!this._applyModelReceipt(receipt);
   };
 
   App.prototype.undo = function () { return this._replayHistory(true); };
   App.prototype.redo = function () { return this._replayHistory(false); };
-  function enterInsertedBlock(app,idx,carets,options) {
-    app.editor.enterKeepingScroll(idx,options);
-    carets.after = app.editor.structuralCaret();
+  function enterInsertedBlock(app,receipt,carets,options) {
+    if (!receipt) return false;
+    try {
+      app.editor.restoreAfterWrite(() => app.editor.enterKeepingScroll(receipt.focusIndex,options));
+      carets.after = app.editor.structuralCaret();
+    } catch (error) {
+      console.error('Inserted block focus failed',error);
+      editWarning(app,'修改已保留，请重新选择输入位置。');
+    }
     return true;
   }
 
@@ -604,13 +623,15 @@
     const next = afterCurrent && idx >= 0 && this.doc.getBlock(idx+1);
     if (!this.commitActiveEdit() || !this.blocks.length) return false;
     const end = next ? this.doc.indexOfId(next.id) : this.blocks.length;
-    const receipt = this.doc.insertBlockAfter(end-1,raw,{carets});
-    if (!this._applyModelReceipt(receipt)) {
+    let receipt;
+    try { receipt = this._applyModelReceipt(this.doc.insertBlockAfter(end-1,raw,{carets})); }
+    catch (error) { console.error('Block insertion failed',error); }
+    if (!receipt) {
       if (carets.before) this.editor.restoreStructuralCaret(carets.before);
       this.toast('此处无法插入独立区块，请检查围栏是否闭合，或换一个位置。');
       return false;
     }
-    return enterInsertedBlock(this,receipt.focusIndex,carets,select && {
+    return enterInsertedBlock(this,receipt,carets,select && {
       placeCaret:view => this.editor.selectText(view,select) || this.editor.placeCaret(view,false)
     });
   };
@@ -705,8 +726,8 @@
     const nl = this.doc.preferredEol(0,true);
     const firstRaw = MF.blockText(this.li,first);
     const fm = template.replace(/\n/g,nl) + (firstRaw && first.type !== 'blank' ? nl : '');
-    if (!this.applyEdit(0,fm+firstRaw,{carets})) return false;
-    return enterInsertedBlock(this,0,carets,{caretOffset:template.indexOf('\n---',4)});
+    const receipt = this.applyEdit(0,fm+firstRaw,{carets});
+    return enterInsertedBlock(this,receipt,carets,{caretOffset:template.indexOf('\n---',4)});
   };
 
   App.prototype.fmt = function (kind) {

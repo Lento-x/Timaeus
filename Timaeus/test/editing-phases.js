@@ -138,7 +138,7 @@ module.exports = async function ({run,sendKey,rec}) {
     const a=window.__app,e=a.editor,merge=e.doc.mergeBlocks;
     const view=e.activeView(),pos=e._draftHistory.pos,s=getSelection(),node=s.anchorNode,offset=s.anchorOffset;
     let tried=false;
-    e.doc.mergeBlocks=()=>{tried=true;return -1;};
+    e.doc.mergeBlocks=()=>{tried=true;return null;};
     try {view.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true}));}
     finally {e.doc.mergeBlocks=merge;}
     return {tried,kept:view===e.activeView() && e._draftHistory?.pos===pos && node===s.anchorNode && offset===s.anchorOffset,

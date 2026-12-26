@@ -630,7 +630,7 @@ test('splits, merges, inserts, converts and removes empty paragraphs', () => {
   transact(doc, () => doc.convertBlockToEmptyParagraph(0));
   assert.equal(doc.getBlock(0).empty, true);
   assert.equal(doc.serialize(), '\n\nworld\n');
-  assert.equal(doc.convertBlockToEmptyParagraph(0), null);
+  assert.equal(doc.convertBlockToEmptyParagraph(0).changed, false);
   assert.equal(doc.removeEmptyBlockAt(0), null);
 });
 
@@ -1100,7 +1100,13 @@ test('invalid ranges, unchanged edits and empty history leave selection hooks un
   const doc = load('unchanged');
   const initial = state(doc);
   const opts = { beforeCommit() { assert.fail('a no-op cannot prepare a commit'); } };
-  assert.equal(doc.applyEdit(0, 'unchanged', opts), null);
+  for (const receipt of [doc.applyEdit(0,'unchanged',opts),doc.mergeBlocks(0,0,'unchanged',opts)]) {
+    assert.equal(receipt.ok,true);
+    assert.equal(receipt.changed,false);
+    assert.equal(receipt.focusIndex,0);
+    assert.equal(receipt.removedCount + receipt.insertedCount,0);
+    assert.equal(receipt.beforeRevision,receipt.revision);
+  }
   assert.equal(doc.applyEdit(-1, 'invalid', opts), null);
   assert.equal(doc.mergeBlocks(0, 1, 'invalid', opts), null);
   assert.equal(doc.applyBatchReplace(() => null, opts), null);
@@ -1498,4 +1504,54 @@ test('source history retains its selection after grammar changes invalidate bloc
   assert.equal(undo.sourcePatch,undefined);
   assert.deepEqual(doc.redo().caret,after);
   assert.equal(doc.serialize(),original.replace('说明','注'));
+});
+
+test('a write or replay prepared against an older draft cannot cover a later one', () => {
+  for (const action of ['edit','merge','split','clear','append','undo','redo','reparse']) {
+    const doc = load('原稿');
+    const options = {beforeCommit() { doc.applyEdit(0,'刚写完的新稿'); }};
+    if (['undo','redo','reparse'].includes(action)) doc.applyEdit(0,'校样');
+    if (action === 'redo') doc.undo();
+    if (action === 'reparse') assert.ok(doc.setSyntax({tables:false}));
+    const prior = doc.serialize(), steps = doc.undoStack.length;
+    const write = {
+      edit:() => doc.applyEdit(0,'过期修改',options),
+      merge:() => doc.mergeBlocks(0,0,'合并',options),
+      split:() => doc.splitBlockIntoTwo(0,'原','稿',options),
+      clear:() => doc.convertBlockToEmptyParagraph(0,options),
+      append:() => doc.appendEmptyParagraphAfter(0,false,options),
+      undo:() => doc.undo(options), redo:() => doc.redo(options), reparse:() => doc.undo(options)
+    }[action];
+    assert.equal(write(),null,action);
+    assert.equal(doc.serialize(),'刚写完的新稿',action);
+    assert.equal(doc.undoStack.length,steps+1,action);
+    assert.ok(doc.undo());
+    assert.equal(doc.serialize(),prior,action);
+    assert.ok(doc.redo());
+    assert.equal(doc.serialize(),'刚写完的新稿',action);
+  }
+});
+
+test('a no-op range keeps the redo branch and respects structural guards', () => {
+  const raw='甲\r\n\r\n乙  \n续行';
+  const doc=load(raw);
+  doc.applyEdit(0,'中\r\n');
+  doc.undo();
+  const branch=doc.redoStack.at(-1),initial=state(doc);
+  const guard={beforeCommit:()=>assert.fail('unchanged edit')};
+  for (const receipt of [
+    doc.applyEdit(0,'甲\r\n',guard),
+    doc.mergeBlocks(0,2,raw,guard),
+    doc.replaceWithBlocks(0,2,{prefix:'',suffix:'',nl:'\r\n',terminal:'',value:raw})
+  ]) {
+    assert.equal(receipt.changed,false);
+    assert.equal(receipt.revision,0);
+    assert.equal(doc.undoStack.length,0);
+    assert.equal(doc.redoStack.at(-1),branch);
+    assert.deepEqual(state(doc),initial);
+  }
+  assert.equal(doc.mergeBlocks(0,2,raw,{...guard,joinTypes:['paragraph']}),null);
+  assert.equal(doc.mergeBlocks(0,0,'甲\r\n',{...guard,joinTypes:['heading']}),null);
+  doc.redo();
+  assert.equal(doc.serialize(),'中\r\n\r\n乙  \n续行');
 });

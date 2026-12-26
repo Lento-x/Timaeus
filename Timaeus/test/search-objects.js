@@ -27,7 +27,20 @@ module.exports = async function ({call,rec,open,key,sendChars,wait,snapshot}) {
   const west=await call(target);
   await key('Enter');
   const east=await call(target);
-  await key('Tab'); await sendChars('ship.md'); await key('Enter'); await key('Escape');
+  await key('Tab'); await sendChars('ship.md');
+  const refused=await call(()=>{
+    const a=__app,f=a.finder,d=a.doc,apply=d.applyEdit, step=d.undoStack.length;
+    d.applyEdit=()=>null;
+    try {
+      const result=f.replaceOne();
+      return {result,text:a.readDraft(),at:f.activeTarget?.match.offset,pos:f.matchPos,
+        history:d.undoStack.length-step,dirty:a.dirty};
+    } finally {d.applyEdit=apply;}
+  });
+  rec('a rejected replacement leaves the second link selected for retry',
+    refused.result===false && refused.text===sample && refused.at===21 &&
+    refused.pos===east.pos && !refused.history && !refused.dirty,refused);
+  await key('Enter'); await key('Escape');
   const written=await snapshot();
   await key('Z','control');
   const undone=await snapshot();

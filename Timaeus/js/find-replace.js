@@ -1226,10 +1226,13 @@
     var newRaw = oldRaw.slice(0, match.offset) + replacement + oldRaw.slice(match.offset + match.length);
 
     this._suppressEditRefind = true;
-    try {
-      doc.applyEdit(idx, newRaw);
-    } finally {
-      this._suppressEditRefind = false;
+    let receipt;
+    try { receipt = doc.applyEdit(idx,newRaw); }
+    catch (error) { console.error('Replacement rejected',error); }
+    finally { this._suppressEditRefind = false; }
+    if (!receipt?.ok) {
+      this.ui.toast?.('未能替换这一处，已保留原文。请重新查找。','error');
+      return false;
     }
 
     // Relexing can split the replacement across blocks. Advance past the inserted text.

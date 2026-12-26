@@ -195,7 +195,7 @@ module.exports = async function({run,rec,sendKey,sendChars,sendMouseDrag,sendMou
     e.doc.mergeBlocks=(first,last,raw) => {
       writes.push({first,last,raw});
       e.clearDocSelection(false);
-      return -1;
+      return null;
     };
     try { e.pasteMarkdownText('新**内容**'); }
     finally { e.doc.mergeBlocks=merge; e.docBlockRoot=root; }

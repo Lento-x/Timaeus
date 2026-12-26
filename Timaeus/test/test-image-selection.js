@@ -34,7 +34,7 @@ function fixture(t, mode = 'live', text = original) {
       getBlockText: block => MF.blockText(doc.li, block),
       blockCount: () => doc.blockCount(),
       indexOfId: id => doc.indexOfId(id),
-      mergeBlocks: (first, last, raw) => doc.mergeBlocks(first, last, raw).focusIndex
+      mergeBlocks: (first, last, raw) => doc.mergeBlocks(first, last, raw)
     },
     viewport: { scrollToIndex() {} },
     ui: {

@@ -124,6 +124,52 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait}) {
       return a.doc.sourceLineOf(a.virt.visibleRange().first) > line;
     },reader.firstLine+1));
 
+  for (const failure of ['reject','rollback','notification']) {
+    await open('岸');
+    const result = await call(failure => {
+      const a = window.__app, s = a.sourcePane, cm = s.cm, d = a.doc;
+      for (const [i,c] of [...'甲乙丙丁'].entries()) {
+        cm.replaceRange(c,{line:0,ch:i},undefined,'step'+i);
+        s.endTypingGroup();
+      }
+      const model=d.mergeBlocks, record=d._record, notify=a.reportDraft, attempts=[], accepted=[];
+      const capture=() => ({model:d.serialize(),draft:a.readDraft(),pending:s.steps.length,undo:d.undoStack.length});
+      d.mergeBlocks=function(...args) {
+        attempts.push(args[2]);
+        if (attempts.length===3 && failure==='reject') return null;
+        const result=model.apply(this,args);
+        if (result?.changed) accepted.push(result.revision);
+        return result;
+      };
+      d._record=function(...args) {
+        record.apply(this,args);
+        if (attempts.length===3 && failure==='rollback') throw Error('Injected after third history entry');
+      };
+      a.reportDraft=function() {
+        if (failure==='notification') throw Error('Injected after accepting source');
+        return notify.apply(this,arguments);
+      };
+      const before=capture();
+      let first,partial,second,done;
+      try {
+        first=s.commit(); partial=capture();
+        second=s.commit(); done=capture();
+      } finally {d.mergeBlocks=model; d._record=record; a.reportDraft=notify;}
+      const undone=[],redone=[];
+      for(let i=0;i<4;i++){a.undo();undone.push(a.readDraft());}
+      for(let i=0;i<4;i++){a.redo();redone.push(a.readDraft());}
+      return {before,first,partial,second,done,attempts,accepted,undone,redone};
+    },failure);
+    const {before,first,partial,second,done,attempts,accepted,undone,redone}=result;
+    const all='甲乙丙丁岸', early=failure!=='notification';
+    rec('source step 3 '+failure+' preserves accepted steps and retries only the remainder',
+      before.pending===4 && before.model==='岸' && before.draft===all && first===!early &&
+      partial.model===(early?'甲乙岸':all) && partial.draft===all && partial.pending===(early?2:0) &&
+      partial.undo===(early?2:4) && second && done.model===all && done.pending===0 && done.undo===4 &&
+      accepted.join()==='1,2,3,4' && attempts.join()===(early?'甲岸,甲乙岸,甲乙丙岸,甲乙丙岸,甲乙丙丁岸':'甲岸,甲乙岸,甲乙丙岸,甲乙丙丁岸') &&
+      undone.join()==='甲乙丙岸,甲乙岸,甲岸,岸' && redone.join()==='甲岸,甲乙岸,甲乙丙岸,甲乙丙丁岸',result);
+  }
+
   await open('甲');
   await run('window.__app.sourcePane.cm.setCursor(0,1)');
   await sendChars('乙');
