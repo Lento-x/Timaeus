@@ -50,11 +50,12 @@
   // The virtual offsets and the actual buttons share one height.
   const ROW = 26, OVERSCAN = 6;
   class OutlineList {
-    constructor(el,labelEnds,caption) {
+    constructor(el,labelEnds,caption,filter) {
       this.el = el;
       el.style.setProperty('--outline-row',ROW+'px');
       this.labelEnds = labelEnds;
       this.caption = caption;
+      this.filter = filter;
       this.buttons = new Map();
       el.addEventListener('scroll',() => this.paint());
       el.addEventListener('focusin',event => {
@@ -69,6 +70,12 @@
       new ResizeObserver(() => this.paint()).observe(el);
     }
     reset(out,query,folded,heading,keepScroll) {
+      // The keyboard can be browsing a different chapter from the one on
+      // the page. Read focus now, not when the pending edit was scheduled.
+      const focus = this.el.contains(document.activeElement) ? document.activeElement.closest('button[data-id]') : null;
+      const focusId = focus && +focus.dataset.id;
+      const oldRow = focus && +focus.parentElement.dataset.row;
+      let target;
       this.active = null;
       this.stop = null;
       this.buttons.clear();
@@ -80,6 +87,7 @@
         o.row = query ? (o.text.toLowerCase().includes(query) ? this.rows.length : -1) :
           o.hiddenBy ? -1 : this.rows.length;
         if (o.row >= 0) this.rows.push(o);
+        if (o.id === focusId) target = o;
       }
       this.start = this.end = -1;
       const holder = this.holder = document.createElement('div');
@@ -94,7 +102,12 @@
       this.el.replaceChildren(holder);
       // Choose the destination before laying out any labels. Opening in
       // the middle of a book should not first paint chapter one.
-      this.select(heading,keepScroll);
+      this.select(heading,keepScroll || !!focus);
+      if (focus) {
+        if (!this.rows.length) return this.filter.focus({preventScroll:true});
+        if (!query && target?.hiddenBy) target = target.hiddenBy;
+        this.focusRow(target?.row >= 0 ? target.row : oldRow,focus.classList.contains('ol-turn'));
+      }
     }
     rename(out,doc,change) {
       if (this.query || change.fullRefresh || change.removedCount !== 1 || change.insertedCount !== 1) return false;
@@ -181,14 +194,15 @@
       }
       if (next && next.tabIndex !== 0) next.tabIndex = 0;
     }
-    focusRow(i) {
+    focusRow(i,disclosure = false) {
       if (!this.rows?.length) return;
       i = Math.max(0,Math.min(this.rows.length-1,i));
       const y = i*ROW, el = this.el;
       if (y < el.scrollTop) el.scrollTop = y;
       else if (y+ROW > el.scrollTop+el.clientHeight) el.scrollTop = y+ROW-el.clientHeight;
       this.paint();
-      this.buttons.get(this.rows[i].id)?.focus({preventScroll:true});
+      const button = this.buttons.get(this.rows[i].id), turn = button?.previousElementSibling;
+      (disclosure && turn?.matches('button') ? turn : button)?.focus({preventScroll:true});
     }
     onKey(e) {
       if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;

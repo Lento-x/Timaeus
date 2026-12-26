@@ -60,6 +60,56 @@ module.exports = async function ({run,rec}) {
     tree.before.join() === '上游' && tree.after.join() === '新上游' && tree.level === 1 &&
     tree.parent === '第二章' && tree.removed && tree.restored === '第二章' && tree.count === 802,tree);
 
+  const keyboard=await call(async()=>{
+    const a=__app,v=a._outlineView,filter=a.dom.outlineFilter;
+    const original=Array.from({length:120},(_,i)=>'## 第'+i+'章\n\n舟人答曰，风正好。').join('\n\n');
+    await a.openText(original,'键盘读目录.md',null);
+    a.showSidebarTab('outline');
+    const settle=async()=>{
+      const until=performance.now()+1500;
+      do {await new Promise(r=>requestAnimationFrame(r));} while(a._olT&&performance.now()<until);
+    };
+    const focused=()=>+document.activeElement.dataset.id;
+    const query=value=>{filter.value=value;filter.dispatchEvent(new Event('input'));};
+    v.focusRow(93);
+    const id=focused(),body=a.virt.readingBlock();
+    a.applyEdit(a.outline[5].idx,'# 章首\n');
+    await settle();
+    const retained=focused()===id && a.virt.readingBlock()===body;
+    const stops=v.el.querySelectorAll('.ol-item[tabindex="0"]').length;
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,cancelable:true,key:'ArrowDown'}));
+    const down=focused()===a.outline[94].id;
+    a.undo();
+    await settle();
+    const back=focused()===a.outline[94].id;
+    v.focusRow(93);
+    const following=a.outline[94].id;
+    a.applyEdit(a.outline[93].idx,'这一章暂时放入正文。\n');
+    await settle();
+    const nearby=focused()===following;
+    a.undo();
+    await settle();
+    query('第93章');
+    v.focusRow(0);
+    a.applyEdit(a.outline[93].idx,'## 新标题\n');
+    await settle();
+    const empty=!v.rows.length && document.activeElement===filter && filter.value==='第93章';
+    a.undo();
+    await settle();
+    const restored=v.rows.length===1&&document.activeElement===filter;
+    query('');
+    v.focusRow(93);
+    a.applyEdit(a.outline[1].idx,'# 上卷\n');
+    a.dom.scroller.focus({preventScroll:true});
+    await settle();
+    const left=document.activeElement===a.dom.scroller;
+    a.undo();
+    await settle();
+    return {retained,down,back,stops,nearby,empty,restored,left,original:a.doc.serialize()===original};
+  });
+  rec('outline follows its focused heading, then a neighbour or the empty filter, without reclaiming focus',
+    keyboard.stops===1 && Object.values(keyboard).every(Boolean),keyboard);
+
   const reading = await call(async () => {
     const a = window.__app, v = a.virt;
     const text = Array.from({length:100},(_,i) => '## 第 '+i+' 回\n\n'+'南岸的水位。'.repeat(75)).join('\n\n');

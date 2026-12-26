@@ -482,7 +482,7 @@
 
   App.prototype.renderOutline = function (keepScroll) {
     const el = this.dom.outlineList, fold = byId('outline-fold');
-    this._outlineView ??= new MF.outline.OutlineList(el,H.labelEnds,byId('outline-caption'));
+    this._outlineView ??= new MF.outline.OutlineList(el,H.labelEnds,byId('outline-caption'),this.dom.outlineFilter);
     const branches = this.outline.filter(o => o.branch);
     const collapse = branches.some(o => !this._folded.has(o.id));
     fold.disabled = !branches.length;

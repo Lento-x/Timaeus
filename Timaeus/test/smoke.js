@@ -508,6 +508,12 @@ async function runSmoke() {
     await historySlots();
     return finishSmoke();
   }
+  if (process.env.TIMAEUS_SMOKE_OUTLINE === '1') {
+    await require('./live-outline')({run,rec});
+    await require('./outline-book')({run,rec,sendKey,wait});
+    await require('./chapter-location')({run,rec,sendKey,wait,win,shot});
+    return finishSmoke();
+  }
   async function articleCases() {
     await pointCases();
     await require('./command-syntax')({run,rec,sendKey,sendChars,wait,win});
