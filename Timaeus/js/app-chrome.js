@@ -910,6 +910,7 @@
     if (typeof global.prompt === 'function' && global.prompt !== this._nativePrompt) {
       return global.prompt(opts.message || opts.title || '', opts.value || '');
     }
+    if (opts.noteLink && this.notes?.picker) return this.notes.picker.prompt(opts);
     return this.showDialog({
       title: opts.title || '输入',
       message: opts.message || '',

@@ -2,9 +2,47 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const links = require('../js/note-links');
+const insert = require('../js/note-insert');
 const sample = require('./note-sample');
 const source = 'D:\\札记库\\20_写作\\论文\\初稿.md';
 const dest = 'D:\\札记库\\10_概念\\赠予.md';
+
+function inspect(raw,from,to,completion=false) {
+  const {li,blocks} = MF.lex(raw,{});
+  const opts = {refs:MF.collectRefDefs(li,blocks)};
+  const run = MF.containers.textMap(blocks[0],raw,opts).runs.find(r=>r?.toInline(from)!=null && r.toInline(to)!=null);
+  return run && insert.inspect({run,raw,from,to,opts},completion);
+}
+test('single-use splices preserve surrounding Markdown and existing address styles',()=>{
+  const url = links.address(source,dest,'核心论点-1');
+  for (const raw of ['这里的 **don**。','> - 在解释 don 时','[^a]: 这是 don','## don','段落的 *don*']) {
+    const from = raw.indexOf('don'), slot = inspect(raw,from,from+3);
+    const edit = insert.plan(slot,url,'赠予');
+    assert.equal(edit.next,raw.replace('don','[don]('+url+')'));
+    assert.equal(edit.caret,from+edit.insert.length);
+  }
+  const raw = '核对 [**旧名**](<原典 摘录.md> "说明")。';
+  const slot = inspect(raw,6,6);
+  assert.equal(insert.plan(slot,url,'赠予').next,raw.replace('原典 摘录.md',url));
+  const wiki = '[[10_概念/赠予#辨析|don]]';
+  assert.equal(insert.plan(inspect(wiki,5,5),'../../10_概念/赠予.md#辨析','').next,'[don](../../10_概念/赠予.md#辨析)');
+});
+test('only literal openings in prose may initiate completion',()=>{
+  const beforeLink = '[[这里的 [don](./赠予.md)';
+  assert.equal(inspect(beforeLink,2,2,true).query,'');
+  assert.equal(links.analyze(beforeLink).uses[0].label,'don');
+  const protectedName = '[[10\\_概念/赠予';
+  assert.equal(inspect(protectedName,protectedName.length,protectedName.length,true).query,'10_概念/赠予');
+  for (const text of ['\\[[','![[','`[[`','$[[$','[已有](./[[.md)','[文[[字](./x.md)','<!-- [[ -->','<span>[[</span>','[已有](./[[']) {
+    const pos = text.indexOf('[[')+2;
+    assert.ok(!inspect(text,pos,pos,true),text);
+  }
+  const raw = '这里 [[10_概念/赠予#辨析|don';
+  const slot = inspect(raw,raw.length,raw.length,true);
+  assert.equal(slot.alias,'don');
+  assert.equal(slot.query,'10_概念/赠予#辨析');
+  assert.equal(insert.plan(slot,'./a.md','a').next,'这里 [don](./a.md)');
+});
 
 test('generated addresses stay readable, relative and round-trip through the Markdown parser', () => {
   const base = '../../10_概念/';

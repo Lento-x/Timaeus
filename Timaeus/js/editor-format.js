@@ -777,6 +777,7 @@
         var existing = anchorEl && anchorEl.closest ? anchorEl.closest('a') : null;
         return formatObject(this,view,range,{
           title:existing ? '编辑超链接' : '插入超链接',
+          noteLink:true,
           message:'请输入链接地址（支持 https://、mailto: 或本地相对路径）',
           value:existing ? this.linkUrl(existing) : 'https://',placeholder:'https://example.com'
         },(url,clean) => {

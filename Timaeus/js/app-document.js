@@ -718,6 +718,7 @@
       this.newFile().then(function (ok) { if (ok) { self.editor.enter(0, { atStart: true }); self.fmt(kind); } });
       return;
     }
+    if (kind==='link' && this.sourcePane?.active && this.notes?.picker) return this.notes.picker.sourceCommand();
     if (this.sourcePane?.active) return this.sourcePane.format(kind);
     // A rejected command still has a target. Never turn it into a new block.
     if (this.editor.isEditing() || this.editor.lastIndex >= 0 || this.editor.selectionIndex() !== -1) {
