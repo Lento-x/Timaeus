@@ -16,6 +16,7 @@ module.exports = async function({run,rec,sendKey,sendChars,win,dir,wait,shot}) {
     return {visible:!!__app._modalResolve,default:document.activeElement.dataset.choice,
       inside:r.top>=0&&r.bottom<=innerHeight&&actions.every(b=>b.left>=0&&b.right<=innerWidth&&b.bottom<=innerHeight&&b.top>=0),
       heading:m.querySelector('h2').textContent,body:m.innerText,highlights:Array.from(m.querySelectorAll('mark'),n=>n.textContent),
+      receipt:__app.dom.toast.classList.contains('show')&&__app.dom.toast.textContent.startsWith('已保存'),
       warning:__app._saveWarning.textContent,paused:__app._savePause};
   });
   async function shown(heading) {
@@ -100,6 +101,50 @@ module.exports = async function({run,rec,sendKey,sendChars,win,dir,wait,shot}) {
       suggested===file.replace('.md','-副本.md')&&next.path===copy&&!next.dirty&&!next.paused&&
       bytes(file,late)&&fs.existsSync(copy)&&bytes(copy,draft),{next,suggested});
 
+    dialog.showSaveDialog=async()=>({canceled:false,filePath:file});
+    const startCopy=()=>call(()=>{void __app.saveAs()});
+    await call(()=>{
+      const view=__app.editor.activeView();
+      if(!view?.isContentEditable||document.activeElement!==view)throw Error('Copy lost the active editor');
+      const node=view.querySelector('p').firstChild;
+      getSelection().setBaseAndExtent(node,0,node,1);
+    });
+    await sendChars('江');
+    await call(()=>{
+      const node=__app.editor.activeView().querySelector('p').firstChild;
+      const i=node.data.indexOf('轻舟');
+      getSelection().setBaseAndExtent(node,i+2,node,i);
+    });
+    const changed=draft.replace('桥边','江边');
+    await startCopy();
+    const existing=await shown('同名文件');
+    rec('an occupied copy names the destination without pausing the original',
+      existing.default==='cancel'&&existing.inside&&!existing.receipt&&existing.body.includes(file)&&
+      existing.body.includes('本窗口改用新文件')&&!existing.paused&&bytes(file,late),existing);
+    await shot('save-as-existing');
+    await select('compare');await shown('比较');
+    fs.writeFileSync(file,'后到的第四稿');
+    await sendKey('Escape');await shown('同名文件');
+    await select('overwrite');
+    const repeated=await shown('再次修改');
+    await sendKey('Escape');
+    const back=await done();
+    rec('one approval cannot cover a later copy and cancel restores the reverse selection',
+      repeated.default==='cancel'&&bytes(file,'后到的第四稿')&&bytes(copy,draft)&&back.path===copy&&
+      !back.paused&&back.dirty&&back.selected==='轻舟'&&back.reverse,{repeated,back});
+    await sendChars('中');
+    const replaced=await call(()=>__app.doc.serializeDraft(__app.editor.snapshotEdit()));
+    await sendKey('Z',['control']);
+    await sendKey('S',['control']);
+    const written=await done();
+    rec('after cancelled Save As, typing, undo and Ctrl+S still belong to the original',
+      replaced===changed.slice(1).replace('轻舟','中')&&!written.dirty&&written.path===copy&&
+      bytes(copy,changed)&&bytes(file,'后到的第四稿'),{replaced,written});
+    await startCopy();await shown('同名文件');await select('overwrite');
+    const approved=await done();
+    rec('explicitly confirming this copy changes the window path and preserves the source',
+      approved.path===file&&!approved.paused&&!approved.dirty&&bytes(copy,changed)&&bytes(file,changed),approved);
+
     // Check the same preview without attempting to save these examples.
     web.setZoomFactor(2);
     win.setContentSize(740,508);
@@ -125,7 +170,7 @@ module.exports = async function({run,rec,sendKey,sendChars,win,dir,wait,shot}) {
       previews.every(r=>r.safe&&!r.text.includes('\ufffd'))&&
       JSON.stringify(previews.slice(0,4).map(r=>r.marks))===JSON.stringify([['CRLF','LF'],['␠','Tab'],['e\u0301','e\u0300'],['文末','x']]),previews);
     rec('equal decoded content shows both encodings and never authorises overwrite',
-      ['文字相同','UTF-16 LE BOM','UTF-8'].every(s=>previews.at(-1).text.includes(s))&&bytes(file,late)&&bytes(copy,draft),previews.at(-1));
+      ['文字相同','UTF-16 LE BOM','UTF-8'].every(s=>previews.at(-1).text.includes(s))&&bytes(file,changed)&&bytes(copy,changed),previews.at(-1));
   } finally {
     dialog.showSaveDialog=dialogBefore;
     await call(async auto=>{

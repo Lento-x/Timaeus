@@ -120,7 +120,7 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
     }
   }
 
-  async function atomicWrite(destination, data, observed, canPublish, metrics) {
+  async function atomicWrite(destination, data, observed, canPublish, metrics, confirmTarget) {
     const previousMtime = observed?.version.mtimeMs;
     const tmp = path.join(path.dirname(destination), '.timaeus-tmp-' + randomUUID());
     const backup = observed && path.join(path.dirname(destination),'.timaeus-previous-'+randomUUID()+'.bak');
@@ -158,6 +158,7 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
           if (!sameVersion(observed?.version ?? null, current?.version ?? null) ||
               (observed && !sameFile(observed.stat,current.stat))) return conflict(current);
           if (canPublish && !canPublish()) return { code: 'window-expired', error: '窗口已失效，写入已取消。' };
+          if (confirmTarget?.()) return { ...conflict(current), otherWindow:true };
           if (metrics) metrics.stage = 'publish';
           await publisher.publish(tmp,destination,backup);
           renamed = true;
@@ -206,12 +207,14 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
     return enqueue(destination,async () => {
       if (document?.metrics) document.metrics.stage = 'observe';
       const observed = await observe(destination,!!document);
+      if (document?.canPublish && !document.canPublish()) return {code:'window-expired',error:'窗口已失效，写入已取消。'};
+      // A different window can claim an empty path. Its ownership is
+      // independent of the observed bytes, including a missing file.
+      if (document?.confirmTarget?.()) return { ...conflict(observed), otherWindow:true };
       if (document && Object.hasOwn(document, 'expectedVersion')) {
         if (!sameVersion(document.expectedVersion, observed?.version ?? null)) return conflict(observed);
       } else if (expectedMtime != null &&
           (!observed || Math.abs(observed.version.mtimeMs - expectedMtime) > 0.5)) {
-        return conflict(observed);
-      } else if (document?.confirmTarget) {
         return conflict(observed);
       }
       if (!document) return atomicWrite(destination, Buffer.isBuffer(data) ? data : Buffer.from(data), observed);
@@ -247,7 +250,13 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
       // that character from the signature stripped by the reader.
       const bom = !!outputFormat.bom || data.startsWith('\ufeff');
       const output = encodeText(data, { encoding, bom });
-      const saved = await atomicWrite(destination, output, observed, document.canPublish, document.metrics);
+      // Keep resource work inside this destination's queue. Never wait
+      // for a user decision here. atomicWrite checks the same snapshot again.
+      if (document.prepare) {
+        const failure = await document.prepare();
+        if (failure) return failure;
+      }
+      const saved = await atomicWrite(destination, output, observed, document.canPublish, document.metrics, document.confirmTarget);
       if (saved.error) return saved;
       return { ...saved, format: { encoding, bom, ...describeEol(data), lossy: false } };
     });

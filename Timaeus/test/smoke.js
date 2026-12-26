@@ -584,6 +584,17 @@ async function runSmoke() {
     await readingCases();
     return finishSmoke();
   }
+  async function saveCases() {
+    await require('./save-continuation.js')({run,rec,sendKey,sendChars,dir:SHOTS});
+    await require('./save-transfer')({run,rec,sendChars});
+    await require('./file-truth')({run,rec,sendKey,sendChars,wait,shot,dir:SHOTS});
+    await require('./conflict-choice')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});
+  }
+  if (process.env.TIMAEUS_SMOKE_FILES === '1') {
+    await saveCases();
+    await require('./resource-paths.js')({run,rec,sendChars,dialog,dir:SHOTS});
+    return finishSmoke();
+  }
   async function sourceCases() {
     await readingCases();
     await require('./source-outline.js')({run,rec,sendKey,sendChars,shot,sendMouseDrag,sendMouseClick,win});
@@ -592,10 +603,7 @@ async function runSmoke() {
     await prepareSourceCases();
     await require('./commit-boundaries.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./transaction-faults.js')({run,rec,sendKey,sendChars,wait});
-    await require('./save-continuation.js')({run,rec,sendKey,sendChars,dir:SHOTS});
-    await require('./save-transfer')({run,rec,sendChars});
-    await require('./file-truth')({run,rec,sendKey,sendChars,wait,shot,dir:SHOTS});
-    await require('./conflict-choice')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});
+    await saveCases();
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
   }
   async function editingCases() {

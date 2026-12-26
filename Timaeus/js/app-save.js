@@ -25,8 +25,19 @@
 
   App.prototype.syncDirty = function () {
     this.dirty = this.doc.revision !== this._savedRevision || !!this.sourcePane?.pending || !!(this.editor && this.editor.hasUncommittedChanges());
+    if (this.dirty || !this._lastWrite) dismissReceipt(this);
     scheduleBackup(this);
   };
+
+  // A saved notice only describes the document and revision just written.
+  // Leave unrelated errors and the permanent last-write details alone.
+  function dismissReceipt(app) {
+    const toast = app.dom?.toast;
+    if (!toast?.classList.contains('save-confirmed')) return;
+    clearTimeout(app._toastT);
+    toast.classList.remove('show','save-confirmed');
+    toast.classList.add('hidden');
+  }
 
   App.prototype.reportDraft = function () {
     this.syncDirty();
@@ -156,6 +167,7 @@
   App.prototype._writeSave = async function (request, queued) {
     if (request.docId !== this._docId || (queued && !this.commitActiveEdit({keepEditing:true}))) return false;
     if (request.silent && this._savePause) return false;
+    dismissReceipt(this);
     var self = this;
     if (!this.filePath) {
       request.saveAs = true;
@@ -173,10 +185,11 @@
     function isCurrent() {
       return sameTarget(self, snapshot);
     }
-    var r, convertedCopy = false;
+    var r, convertedCopy = false, retried = false;
     var options = { sourcePath: snapshot.path, format: snapshot.format, expectedMtime: snapshot.mtime };
     if (snapshot.version) options.expectedVersion = snapshot.version;
     function pickCopy(conflict = false) {
+      retried = false;
       // A copy receives its own disk version when the selected destination is saved.
       var name = snapshot.name;
       var defaultPath = snapshot.path || undefined;
@@ -194,26 +207,36 @@
       r = saveAs ? await pickCopy() : await PF.save(snapshot.path, snapshot.text, snapshot.mtime, false, options);
       while (isCurrent() && r?.code === 'external-modified' && !r.recoveryPath) {
         var target = r.path || snapshot.path;
+        // A failed copy belongs to the chosen destination. Its conflict
+        // must not pause automatic saves to the open document.
+        const copyTarget = r.copyTarget ?? (saveAs && target !== snapshot.path);
         var versioned = Object.prototype.hasOwnProperty.call(r, 'observedVersion');
         var deleted = versioned && r.observedVersion === null;
-        var buttons = [{ id: 'overwrite', label: deleted ? '重新创建' : '覆盖保存', dangerGhost: true, splitLeft: true }];
+        var buttons = [{ id: 'overwrite', label: deleted ? (copyTarget ? '创建文件' : '重新创建') : '覆盖保存', dangerGhost: true, splitLeft: true }];
         if (versioned) {
           buttons.push({ id: 'copy', label: '另存副本' });
           if (!deleted) buttons.push({ id: 'compare', label: '比较' });
         }
         buttons.push({ id: 'cancel', label: '取消', primary: true, default: true });
-        if (!self._savePause) {
+        if (!copyTarget && !self._savePause) {
           self._setSavePause(deleted ? '磁盘文件已移动或删除，请按 Ctrl+S 选择保存位置' :
             '磁盘已改，按 Ctrl+S 比较或另存副本');
           if (request.silent) self.toast('磁盘文件已变化，自动保存已暂停。请手动保存处理。', 'error');
         }
         if (request.silent) return false;
+        const heading = r.otherWindow ? '另一窗口正在使用这个位置' :
+          deleted ? '磁盘文件已被移动或删除' :
+          retried ? '文件已在其他程序中再次修改' :
+          copyTarget ? '这个位置已有同名文件' : '文件已在其他程序中修改';
+        const behind = self.doc.revision !== snapshot.revision || MF.DocumentSession.hasDraft(self);
+        const action = deleted ? '将把窗口快照写入这个位置。' : '覆盖会用窗口快照替换磁盘上的版本。';
         var choice = await self.showDialog({
-          title: deleted ? '磁盘文件已被移动或删除' : '文件已在其他程序中修改',
+          title: heading,
           tone: 'danger',
           icon: 'i-alert',
-          message: (deleted ? '重新创建会把窗口快照写回原位置。' : '覆盖会用窗口快照替换磁盘上的版本。') +
-            (versioned ? '\n另存副本后，本窗口改用新文件。' : ''),
+          message: action + (copyTarget ? '保存成功后，本窗口改用新文件。' :
+            versioned ? '\n另存副本后，本窗口改用新文件。' : '') +
+            (behind ? '\n这次保存不包含后来输入的文字。' : ''),
           detail: target,
           buttons: buttons
         });
@@ -227,8 +250,9 @@
           var targetName = r.name;
           var approval = Object.assign({}, options, { convertedCopy: convertedCopy });
           if (versioned) approval.expectedVersion = r.observedVersion;
+          retried = true;
           r = await PF.save(target, snapshot.text, snapshot.mtime, true, approval);
-          if (saveAs && r) r = Object.assign({ path: target, name: targetName }, r);
+          if (saveAs && r) r = Object.assign({ path: target, name: targetName, copyTarget }, r);
         } else return false;
       }
     } catch (err) {
@@ -243,7 +267,8 @@
       self._setSavePause('请核对磁盘副本',r.recoveryPath);
       await self.showDialog({title:'保存时文件发生变化',tone:'danger',icon:'i-alert',
         message:r.error+' 当前编辑内容仍保留在窗口中。请核对以下副本，再决定是否另存。',
-        detail:r.recoveryPath,buttons:[{id:'ok',label:'知道了',primary:true,default:true}]});
+        detail:'目标文件\n'+(r.path || snapshot.path)+'\n保留的磁盘副本\n'+r.recoveryPath,
+        buttons:[{id:'ok',label:'知道了',primary:true,default:true}]});
       return false;
     }
     if (r && r.error) {
@@ -308,7 +333,7 @@
       app.toast(message+'。窗口显示未能完全更新，请核对文件位置。','error');
       return;
     }
-    if (!silent && (saveAs || !app.dom?.stSave)) app.toast(message);
+    if (!silent && (saveAs || !app.dom?.stSave)) app.toast(message,'saved');
   };
 
   App.prototype.scheduleAutoSave = function () {

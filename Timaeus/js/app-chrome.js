@@ -996,6 +996,7 @@
   };
   App.prototype.toast = function (msg, type) {
     var t = this.dom.toast; t.textContent = msg; t.classList.toggle('error', type === 'error'); t.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    t.classList.toggle('save-confirmed', type === 'saved');
     t.classList.remove('hidden'); t.classList.add('show');
     clearTimeout(this._toastT);
     this._toastT = setTimeout(() => {

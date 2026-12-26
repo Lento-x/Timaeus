@@ -609,13 +609,109 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     } finally { peer.destroy(); }
   });
 
+  await t.test('Save As guards the destination before, during and after copying managed images', async t => {
+    const { registerDocumentIPC } = require('../electron/document-ipc');
+    const { createDocumentStore } = require('../electron/document-store');
+    const { createManagedImages } = require('../electron/managed-images');
+    const images = createManagedImages(path.join(dir,'cache'));
+    const src = path.join(dir,'渡口.md'), original = 'A\r\n';
+    await fsp.writeFile(src,original);
+    const bytes = await fsp.readFile(path.join(__dirname,'../assets/icon.png'));
+    const img = await images.paste(src,bytes,'png');
+    const body = 'B ![水尺]('+img.src+')';
+    const handlers = new Map(), sender = blank.webContents;
+    let target, phase, prepared, claimed;
+    registerDocumentIPC({
+      handle:(key,fn)=>handlers.set(key,fn),senderWin:()=>blank,addRecent(){},
+      windowManager:{rendererEpoch:()=>1,findWindowByFile:()=>claimed},
+      store:createDocumentStore(),dialog:{showSaveDialog:async()=>({filePath:target,canceled:false})},
+      images:{async prepare(from,to,text) {
+        assert.equal(from,src);
+        assert.equal(to,target);
+        await images.prepare(from,to,text);
+        prepared++;
+        if (phase==='appear') await fsp.writeFile(to,'C',{flag:'wx'});
+        if (phase==='change') await fsp.writeFile(to,'D');
+        if (phase==='claim') claimed=true;
+      }}
+    });
+    const call=(key,arg)=>handlers.get('doc:'+key)(arg,{sender});
+    const a=await call('read',src);
+    const opts={sourcePath:src,text:body,format:a.format,expectedVersion:a.version,expectedMtime:a.mtime};
+    const retry=r=>call('save',{...opts,path:target,force:true,expectedVersion:r.observedVersion});
+    for(const testCase of ['appear','existing','already-open','claim','clean']) {
+      const out=path.join(dir,'另存 # '+testCase);
+      await fsp.mkdir(out);
+      target=path.join(out,'渡口.md');
+      claimed=testCase==='already-open';
+      prepared=0;
+      phase=testCase;
+      if(testCase==='existing')await fsp.writeFile(target,'T');
+      const r=await call('saveAs',opts);
+      const disk=()=>fsp.readFile(target,'utf8').catch(e=>{if(e.code!=='ENOENT')throw e;return null});
+      const early=testCase==='existing'||testCase==='already-open';
+      assert.equal(prepared,early?0:1,testCase);
+      assert.equal(fs.existsSync(path.join(out,img.src)),!early);
+      assert.equal(await fsp.readFile(src,'utf8'),original);
+      if(testCase==='clean'){
+        assert.equal(await disk(),body);
+        assert.deepEqual(await fsp.readFile(path.join(out,img.src)),bytes);
+        assert.ok(r.version);
+        continue;
+      }
+      assert.equal(await disk(),({appear:'C',existing:'T'})[testCase]??null,testCase);
+      assert.equal(r.code,'external-modified');
+      assert.equal(r.version,undefined);
+      assert.equal(r.path,target);
+      assert.equal((await call('save',{path:target,text:'blind'})).code,'target-denied');
+      assert.equal((await call('save',{path:target,text:'blind',force:true})).code,'invalid-request');
+      if (claimed) continue;
+      // An explicit decision about T cannot replace C, even after delete + recreate.
+      if(testCase==='existing'){
+        await fsp.unlink(target);
+        await fsp.writeFile(target,'C',{flag:'wx'});
+        const stale=await retry(r);
+        assert.equal(await disk(),'C');
+        assert.equal(stale.code,'external-modified');
+        assert.equal(prepared,0);
+        phase='change';
+        const changed=await retry(stale);
+        assert.equal(await disk(),'D');
+        assert.equal(changed.code,'external-modified');
+        phase='approved';
+        assert.ok((await retry(changed)).version);
+        assert.equal(await disk(),body);
+        assert.deepEqual(await fsp.readFile(path.join(out,img.src)),bytes);
+      }
+    }
+    target=alias(src);
+    await fsp.writeFile(src,'C');
+    assert.equal((await call('saveAs',opts)).code,'external-modified');
+    assert.equal(await fsp.readFile(src,'utf8'),'C');
+  });
+
+  await t.test('two Save As pickers choose one empty path, only the first publishes',async t=>{
+    const file=path.join(dir,'shared.md'), peer=manager.createWindow();
+    t.mock.method(dialog,'showSaveDialog',async parent=>({canceled:false,filePath:parent===peer?alias(file):file}));
+    try {
+      const results=await Promise.all([blank,peer].map((win,i)=>invoke('doc:saveAs',{text:String(i)},win)));
+      const index=results.findIndex(r=>r.version);
+      assert.ok(index>=0);
+      assert.equal(results[1-index].code,'external-modified');
+      assert.deepEqual(results[1-index].observedVersion,results[index].version);
+      assert.equal(await fsp.readFile(file,'utf8'),String(index));
+    } finally {peer.destroy()}
+  });
+
   await t.test('Save As and export serialize with saves to the same destination', { timeout: 3000 }, async t => {
     const file = path.join(dir, 'destination.md');
     await fsp.writeFile(file, 'original');
     t.mock.method(dialog, 'showSaveDialog', async () => ({ filePath: file, canceled: false }));
     const rename = publication.publish;
     for (const [channel, contents] of [['doc:saveAs', 'save as contents'], ['doc:export', '<p>export</p>']]) {
-      const previous = (await invoke('doc:stat', file)).mtime;
+      // The queued ordinary writer has opened the target independently.
+      // The picker alone does not grant permission for an unrelated save.
+      const previous = (await invoke('doc:read', file)).mtime;
       const atRename = deferred();
       const release = deferred();
       const renameMock = t.mock.method(publication, 'publish', async (tmp, destination, backup) => {
@@ -623,7 +719,12 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
         await release.promise;
         await rename(tmp, destination, backup);
       });
-      const writing = invoke(channel, { text: contents });
+      const writing = channel === 'doc:saveAs'
+        ? invoke(channel,{text:contents}).then(conflict=>{
+            assert.equal(conflict.code,'external-modified');
+            return invoke('doc:save',{path:file,text:contents,force:true,expectedVersion:conflict.observedVersion});
+          })
+        : invoke(channel,{text:contents});
       await Promise.race([atRename.promise, writing.then(result => assert.fail(JSON.stringify(result)))]);
       const staleSave = save(alias(file), 'stale', previous);
       await tick();

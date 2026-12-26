@@ -2229,7 +2229,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     take('save').finish({code:'save-race',error:'conflict',recoveryPath:'/docs/previous.bak'});
     eq('a late replacement keeps the draft dirty and displays the recovery path',
       !await last && app.dirty && app.doc.serialize() === 'Keep my draft\n' &&
-      notice?.detail === '/docs/previous.bak',true);
+      notice?.detail.includes(app.filePath) && notice.detail.endsWith('/docs/previous.bak'),true);
     eq('a late replacement pauses later autosaves',
       !await app.save({silent:true}) && !writes.length,true);
     app._setSavePause('');
@@ -2237,7 +2237,8 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     const missingTarget = app.save({silent:true});
     take('save').finish({code:'external-modified',error:'lost',observedVersion:null,recoveryPath:'/docs/retained.bak'});
     eq('a missing target after publication shows the backup even during autosave',
-      !await missingTarget && app.dirty && notice?.detail === '/docs/retained.bak' && !!app._savePause,true);
+      !await missingTarget && app.dirty && notice?.detail.includes(app.filePath) &&
+      notice.detail.endsWith('/docs/retained.bak') && !!app._savePause,true);
   }
   await checkSaveRequests();
 

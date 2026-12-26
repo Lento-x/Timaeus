@@ -38,15 +38,17 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
         const key = file && pathKey(file);
         if (state.active === key) return;
         const purpose = state.targets.get(key);
+        if (purpose === 'retry') return;
         state.active = purpose ? key : null;
         if (purpose || !key) state.targets.clear();
         if (state.active) state.targets.set(key,'write');
         // Reading a file can still be followed by Cancel or a parse error.
         if (purpose === 'open') addRecent(file);
       },
-      mayWrite(file) {
+      mayWrite(file, retry = false) {
         const key = pathKey(file);
-        return valid() && (state.active === key || state.targets.get(key) === 'write');
+        const purpose = state.targets.get(key);
+        return valid() && (state.active === key || purpose === 'write' || (retry && purpose === 'retry'));
       }
     };
   }
@@ -185,7 +187,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     documentHandle(channel, async (a,request,entry) => {
       const direct = channel === 'doc:save';
       if (!validWrite(a) || direct && !validPath(a.path)) return invalid;
-      const current = () => direct ? request.mayWrite(a.path) : request.valid();
+      const current = () => direct ? request.mayWrite(a.path,a.force) : request.valid();
       if (!current()) return { code: 'target-denied', error: '请先打开目标文件，或使用另存为。' };
       if (typeof a.text !== 'string') {
         entry.stage = 'receive';
@@ -200,16 +202,17 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     });
   }
   saveHandle('doc:save', async (a, request, entry) => {
+    if (a.force && !Object.hasOwn(a,'expectedVersion')) return invalid;
     const document = { format: a.format, convertedCopy: a.convertedCopy, sourcePath: a.sourcePath,
-      metrics: entry, canPublish: () => request.mayWrite(a.path) };
-    if (a.sourcePath && a.sourcePath !== a.path || !a.sourcePath && a.force) {
-      const failure = await prepareImages(a, a.path, request, entry);
-      if (failure) return failure;
+      metrics: entry, canPublish: () => request.mayWrite(a.path,a.force) };
+    if (a.sourcePath ? pathKey(a.sourcePath) !== pathKey(a.path) : a.force) {
+      document.prepare = () => prepareImages(a, a.path, request, entry);
     }
     const versioned = Object.hasOwn(a, 'expectedVersion');
     if (versioned) document.expectedVersion = a.expectedVersion;
     const r = await writeDestination(a.path, a.text, a.force ? null : a.expectedMtime, document);
     if (r.error) return r;
+    if (a.force) request.approve(a.path);
     onSaved?.(a.path);
     addRecent(a.path);
     const receipt = versioned || a.format || a.convertedCopy ? r : { bytes: r.bytes, mtime: r.mtime };
@@ -225,19 +228,28 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     if (r.canceled || !r.filePath) return null;
     if (!request.valid()) return expired;
     const target = r.filePath;
-    request.approve(target);
+    if (a.sourcePath && !request.mayWrite(a.sourcePath)) return invalid;
+    const sameTarget = !!a.sourcePath && pathKey(a.sourcePath) === pathKey(target);
     const document = {
-      metrics: entry, canPublish: () => request.mayWrite(target),
+      metrics: entry, canPublish: () => request.valid() && (!a.sourcePath || request.mayWrite(a.sourcePath)),
       format: a.format, convertedCopy: a.convertedCopy, sourcePath: a.sourcePath,
-      confirmTarget: !!windowManager?.findWindowByFile?.(target, parent)
+      confirmTarget: () => !!windowManager?.findWindowByFile?.(target, parent),
+      prepare: sameTarget ? null : () => prepareImages(a, target, request, entry)
     };
-    const sameTarget = a.sourcePath && pathKey(a.sourcePath) === pathKey(target);
-    if (sameTarget && Object.hasOwn(a, 'expectedVersion')) document.expectedVersion = a.expectedVersion;
-    const failure = await prepareImages(a, target, request, entry);
-    if (failure) return failure;
+    // A picker grants a path, never consent to replace unobserved content.
+    if (!sameTarget) document.expectedVersion = null;
+    else if (Object.hasOwn(a,'expectedVersion')) document.expectedVersion = a.expectedVersion;
+    else if (a.expectedMtime == null) document.expectedVersion = null;
     const w = await writeDestination(target, a.text, sameTarget ? a.expectedMtime : null, document);
-    if (!w.error) { onSaved?.(target); addRecent(target); }
-    return { path: target, name: path.basename(target), ...w };
+    if (!w.error) {
+      request.approve(target);
+      onSaved?.(target);
+      addRecent(target);
+    } else if (w.code === 'external-modified' && !w.recoveryPath && !request.mayWrite(target)) {
+      // Cancelling a copy must not turn its picker into an ordinary save grant.
+      request.approve(target,'retry');
+    }
+    return { path: target, name: path.basename(target), ...(w.error && {copyTarget: !sameTarget}), ...w };
   });
   handle('win:setFile', async (info, e) => {
     const request = documentRequest(e);
