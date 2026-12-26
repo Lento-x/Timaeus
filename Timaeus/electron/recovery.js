@@ -2,8 +2,36 @@
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
+const { setImmediate: yieldToIO } = require('node:timers/promises');
 const MiB = 1024 * 1024;
 const limits = Object.freeze({textBytes:8*MiB,totalBytes:64*MiB});
+const chunkUnits = 128 * 1024;
+
+// A large draft can otherwise occupy the desktop process for an entire
+// JSON.stringify plus a second full UTF-8 conversion. Keep the same bytes
+// and field order, including any image origins after the manuscript.
+async function encodeLargeDraft(draft) {
+  const {text} = draft;
+  const fields = Object.entries(draft);
+  const index = fields.findIndex(([key]) => key === 'text');
+  const before = Object.fromEntries(fields.slice(0,index));
+  const after = JSON.stringify(Object.fromEntries(fields.slice(index+1)));
+  const parts = [Buffer.from(JSON.stringify({...before,text:''}).slice(0,-2))];
+  let until = 0;
+  for (let start = 0; start < text.length;) {
+    let end = Math.min(start + chunkUnits,text.length);
+    // JSON escapes unpaired surrogates. Never make one by dividing a pair.
+    if (end < text.length && /[\ud800-\udbff]/.test(text[end-1])) end--;
+    parts.push(Buffer.from(JSON.stringify(text.slice(start,end)).slice(1,-1)));
+    start = end;
+    if (performance.now() >= until) {
+      await yieldToIO();
+      until = performance.now() + 5;
+    }
+  }
+  parts.push(Buffer.from(after === '{}' ? '"}' : '",'+after.slice(1)));
+  return Buffer.concat(parts);
+}
 
 // Only IDs minted by this process can be updated. A restarted app can read
 // old snapshots or explicitly delete them, never overwrite them in place.
@@ -71,7 +99,9 @@ function createRecovery(root, { disk = fs, limit = limits.totalBytes, textLimit 
         if (data.id && active.get(id) !== owner) throw new Error('草稿已失效');
         if (typeof data.text !== 'string' || typeof data.name !== 'string') throw new Error('无法读取当前草稿');
         if (Buffer.byteLength(data.text) > textLimit) throw new Error('草稿超过 '+textLimit/MiB+' MiB，未备份');
-        const bytes = Buffer.from(JSON.stringify({ ...data, id }));
+        const draft = { ...data, id };
+        const bytes = draft.text.length <= 2*chunkUnits ?
+          Buffer.from(JSON.stringify(draft)) : await encodeLargeDraft(draft);
         const used = (await entries()).reduce((sum, item) => sum + (item.id === id ? 0 : item.size), 0);
         if (used + bytes.length > limit) throw new Error('恢复空间已满，请清理旧草稿');
         await disk.mkdir(root, { recursive: true });
