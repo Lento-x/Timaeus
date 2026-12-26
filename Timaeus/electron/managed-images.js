@@ -7,7 +7,21 @@ const { pathToFileURL } = require('node:url');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 // Only the filename convention belongs here. The Markdown reader decides
 // which destinations are images, including those resolved through a label.
-const managed = /^(?:\.\/)?\.assets\/(timaeus-([a-f0-9]{64})\.(?:png|jpe?g|gif|bmp|webp|avif|svg|tiff|ico))(?:[?#].*)?$/;
+const asset = /\.assets\/(timaeus-([a-f0-9]{64})\.(?:png|jpe?g|gif|bmp|webp|avif|svg|tiff|ico))/;
+const managed = new RegExp('^(?:\\./)?'+asset.source+'(?:[?#].*)?$');
+
+// A source may already contain assets before the first paste in this session.
+// Keep only possible names for undo across Save As. This grants no file read:
+// references() must still find a real image in the snapshot being published.
+function originalNames(text) {
+  if (!text?.includes('.assets/timaeus-')) return;
+  const names = new Set();
+  for (const [,name] of text.matchAll(new RegExp(asset.source,'g'))) {
+    // A small sliced string can keep the entire manuscript alive.
+    if (!names.has(name)) names.add(Buffer.from(name,'ascii').toString('ascii'));
+  }
+  if (names.size) return names;
+}
 
 async function references(text,syntax) {
   if (!text.includes('.assets/timaeus-')) return new Map();
@@ -108,6 +122,6 @@ function createManagedImages(cache) {
     }
     return files;
   }
-  return { paste, prepare, originsFor, cacheBase: pathToFileURL(cache + path.sep).href };
+  return { paste, prepare, originsFor, originalNames, cacheBase: pathToFileURL(cache + path.sep).href };
 }
 module.exports = { createManagedImages };

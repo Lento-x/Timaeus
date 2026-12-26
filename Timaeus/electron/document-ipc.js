@@ -11,49 +11,54 @@ const MD_FILTERS = [
 function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, senderWin, dialog, windowManager, store, addRecent, onSaved, onReady }) {
   const { readDoc, writeDestination, pathKey } = store;
   const grants = new WeakMap();
-  function documentRequest(event) {
+  function documentRequest(event, writing = false) {
     const sender = event.sender;
     const owner = senderWin(event);
     if (!owner) return null;
     const frame = sender.mainFrame;
     const epoch = windowManager.rendererEpoch(owner);
-    const valid = () => !owner.isDestroyed() && !sender.isDestroyed() && !sender.isCrashed() &&
-      sender.mainFrame === frame && windowManager.rendererEpoch(owner) === epoch;
     let state = grants.get(sender);
     if (!state || state.epoch !== epoch || state.frame !== frame) {
       if (state && recovery) recovery(state, 'release');
-      state = { epoch, frame, targets: new Map(), pasted: new Map() };
+      state = { epoch, frame, targets: new Map(), imageOrigins: new Map() };
       grants.set(sender, state);
     }
+    // Typing changes a revision. Opening another manuscript (even the same
+    // path again) changes the document and ends its outstanding permission.
+    const id = state.documentId;
+    const valid = () => !owner.isDestroyed() && !sender.isDestroyed() && !sender.isCrashed() &&
+      sender.mainFrame === frame && windowManager.rendererEpoch(owner) === epoch &&
+      (!writing || id === state.documentId);
     return {
       owner, valid, session: state,
-      approve(file, purpose = 'write') {
+      approve(file, purpose = 'write', text) {
         if (!valid()) return;
         const key = pathKey(file);
         state.targets.delete(key);
-        state.targets.set(key, purpose);
+        state.targets.set(key, {purpose,names:images?.originalNames?.(text)});
         // Pending reads and cancelled copy dialogs must not grow without bound.
         if (state.targets.size > 8) state.targets.delete(state.targets.keys().next().value);
       },
       activate(file,documentId) {
-        if (documentId !== state.documentId) {
+        const key = file && pathKey(file);
+        const {purpose,names} = state.targets.get(key) || {};
+        if (purpose === 'retry') return;
+        if (documentId !== state.documentId || (names && state.active !== key)) {
           state.documentId = documentId;
           state.windowNotice = null;
-          state.pasted = new Map();
+          state.imageOrigins = new Map();
+          if (names) for (const name of names) state.imageOrigins.set(name,file);
         }
-        const key = file && pathKey(file);
         if (state.active === key) return;
-        const purpose = state.targets.get(key);
-        if (purpose === 'retry') return;
         state.active = purpose ? key : null;
         if (purpose || !key) state.targets.clear();
-        if (state.active) state.targets.set(key,'write');
+        if (state.active) state.targets.set(key,{purpose:'write'});
         // Reading a file can still be followed by Cancel or a parse error.
         if (purpose === 'open') addRecent(file);
       },
       mayWrite(file, retry = false) {
         const key = pathKey(file);
-        const purpose = state.targets.get(key);
+        const purpose = state.targets.get(key)?.purpose;
         return valid() && (state.active === key || purpose === 'write' || (retry && purpose === 'retry'));
       }
     };
@@ -80,7 +85,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const entry = { id: ++sequence, channel, stage: 'validate', retries: 0 };
     let result, request;
     try {
-      request = documentRequest(event);
+      request = documentRequest(event,channel === 'doc:save' || channel === 'doc:saveAs');
       result = request ? await fn(arg, request, entry) : expired;
     } catch (error) {
       result = { code: errorCodes[error.code] || 'io-error', error: String(error.message || error) };
@@ -123,7 +128,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     }
     const doc = await readDoc(r.filePaths[0]);
     if (!request.valid()) return expired;
-    request.approve(doc.path, 'open');
+    request.approve(doc.path, 'open', doc.text);
     return doc;
   });
   documentHandle('doc:read', async (arg, request, entry) => {
@@ -134,11 +139,8 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const doc = await readDoc(file);
     if (!request.valid()) return expired;
     if (!preview) {
-      if (opening) request.approve(file, 'open');
-      else {
-        request.approve(file);
-        addRecent(file);
-      }
+      request.approve(file, opening ? 'open' : 'write', doc.text);
+      if (!opening) addRecent(file);
     }
     return doc;
   });
@@ -193,19 +195,18 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
   });
   documentHandle('doc:saveImage', async (a, request) => {
     if (!a || typeof a.dataBase64 !== 'string' || (a.docPath && (!validPath(a.docPath) || !request.mayWrite(a.docPath)))) return invalid;
-    const pasted = request.session.pasted;
+    const origins = request.session.imageOrigins;
     const result = await images.paste(a.docPath, Buffer.from(a.dataBase64, 'base64'), a.ext || 'png');
-    pasted.set(path.basename(result.src),a.docPath || null);
+    origins.set(path.basename(result.src),a.docPath || null);
     return result;
   });
 
-  // Remember only files issued by this window's image store. A paste in
-  // draft B may finish while A's picker is still waiting. Neither a URL
-  // written in the document nor a renderer-supplied path grants this access.
+  // Only the activated file and pastes in this manuscript supply origins.
+  // Neither a URL in the draft nor a renderer-supplied path grants access.
   function outside(session,source) {
     const origins = new Map();
     const current = source ? path.dirname(source) : null;
-    for (const [name,original] of session.pasted) {
+    for (const [name,original] of session.imageOrigins) {
       if ((original ? path.dirname(original) : null) !== current) origins.set(name,original);
     }
     return origins;
@@ -259,9 +260,9 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
         request.session.windowNotice = {...request.occupied,ticket:entry.id};
         result.windowNotice = entry.id;
       }
-      if (result?.path && !result.error && request.session.pasted.size) {
-        const pasted = request.session.pasted;
-        for (const name of pasted.keys()) if (request.references?.has(name)) pasted.set(name,result.path);
+      if (result?.path && !result.error && request.valid() && request.session.imageOrigins.size) {
+        const origins = request.session.imageOrigins;
+        for (const name of origins.keys()) if (request.references?.has(name)) origins.set(name,result.path);
         const pending = outside(request.session,result.path);
         if (pending.size) result.pendingImages = Array.from(pending,([name,file])=>[
           '.assets/'+name,file ? pathToFileURL(path.dirname(file)+path.sep).href : images.cacheBase

@@ -120,6 +120,36 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
       savedB && !stateB.dirty && fs.readFileSync(late,'utf8')===inserted &&
       fs.existsSync(destImage)&&fs.readFileSync(destImage).equals(fs.readFileSync(srcImage)),stateB);
     if(!fs.existsSync(destImage))throw Error('missing image on second save');
+    // Start from a new document: these bytes came from disk, not a paste
+    // pending in this renderer. Removing the only use must not migrate it.
+    const historySource=path.join(folder,'图版.md'),historyDir=path.join(work,'还原 #20%');
+    fs.mkdirSync(historyDir);
+    const historyTarget=path.join(historyDir,'图版.md');
+    const definition='\r\n\r\n[图]: <./'+image+'> "水尺"';
+    const withPlate='岸边。![图版][图]'+definition,withoutPlate='岸边。'+definition;
+    fs.writeFileSync(historySource,'\ufeff'+withPlate);
+    dialog.showSaveDialog=async()=>({filePath:historyTarget,canceled:false});
+    await call(async p=>{
+      const a=__app;
+      await a.openDoc(await PF.read(p));
+      a.applyEdit(0,'岸边。\r\n');
+    },historySource);
+    const copied=await call(()=>__app.saveAs());
+    const retained=await read();
+    rec('Save As leaves a removed image behind even with its definition intact',
+      copied&&!retained.dirty&&retained.raw===withoutPlate&&
+      fs.readFileSync(historyTarget,'utf8')==='\ufeff'+withoutPlate&&!fs.existsSync(path.join(historyDir,image)),retained);
+    await call(()=>{__app.undo()});
+    const recovered=await read();
+    rec('undo immediately shows the original image in the new draft before saving',
+      recovered.raw===withPlate&&recovered.dirty&&recovered.widths.includes(36)&&
+      !fs.existsSync(path.join(historyDir,image)),recovered);
+    const committed=await call(()=>__app.save());
+    rec('the restored reference and its verified bytes move together on the next save',
+      committed&&fs.readFileSync(historySource,'utf8')==='\ufeff'+withPlate&&
+      fs.readFileSync(historyTarget,'utf8')==='\ufeff'+withPlate&&fs.existsSync(path.join(historyDir,image))&&
+      fs.readFileSync(path.join(historyDir,image)).equals(fs.readFileSync(srcImage)),committed);
+
     const linked=path.join(folder,'引用.md'), other=path.join(work,'独立 #100%');
     fs.mkdirSync(other);
     const target=path.join(other,'引用.md');
@@ -131,6 +161,10 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
     await call(()=>__app.openText('另一本','临时.md',null));
     fs.renameSync(folder,folder+' 隔离');
     fs.renameSync(path.dirname(source),path.dirname(source)+' 隔离');
+    await call(async p=>__app.openDoc(await PF.read(p)),historyTarget);
+    const reopened=await read();
+    rec('the restored plate opens alone when both earlier directories are offline',
+      !reopened.dirty&&reopened.raw===withPlate&&reopened.widths.includes(36),reopened);
     await call(async p=>__app.openDoc(await PF.read(p)),target);
     const alone=await read();
     rec('nested and footnote references decode after both source directories become unavailable',

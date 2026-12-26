@@ -819,6 +819,103 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     await invoke('draft:request',{op:'remove',data:{id:draft.id}},blank);
   });
 
+  await t.test('switching manuscripts in the same renderer expires a pending write even at the same path',async t=>{
+    const {registerDocumentIPC}=require('../electron/document-ipc');
+    const {createDocumentStore}=require('../electron/document-store');
+    const handlers=new Map(),sender=blank.webContents;
+    const target=path.join(dir,'重开同一路径.md'),fresh=path.join(dir,'早已切走的草稿.md');
+    await fsp.writeFile(target,'A');
+    let phase;
+    const call=(key,arg)=>handlers.get(key)(arg,{sender});
+    registerDocumentIPC({
+      handle:(key,fn)=>handlers.set(key,fn),senderWin:()=>blank,addRecent(){},
+      store:createDocumentStore(),
+      windowManager:{rendererEpoch:()=>1,setWindowFile:()=>true,findWindowByFile:()=>null,
+        async receiveSnapshot(){
+          await call('doc:read',{path:target,opening:true});
+          await call('win:setFile',{documentId:4,path:target});
+          return 'B';
+        }},
+      dialog:{async showSaveDialog(){
+        if (phase==='picker') await call('win:setFile',{documentId:2,path:null});
+        return {filePath:fresh,canceled:false};
+      }},
+      images:{async prepare(){if (phase==='images') await call('win:setFile',{documentId:3,path:target});}}
+    });
+    await call('win:setFile',{documentId:1,path:null});
+    phase='picker';
+    const first=await call('doc:saveAs',{text:'未命名的原稿'});
+    assert.equal(first.code,'window-expired');
+    assert.equal(fs.existsSync(fresh),false);
+    const opened=await call('doc:read',{path:target,opening:true});
+    phase='images';
+    const second=await call('doc:saveAs',{text:'新的未命名稿'});
+    assert.equal(second.code,'window-expired');
+    assert.equal(fs.existsSync(fresh),false);
+    const third=await call('doc:save',{path:target,sourcePath:target,
+      text:{id:1,length:1},expectedVersion:opened.version});
+    assert.equal(third.code,'window-expired');
+    assert.equal(await fsp.readFile(target,'utf8'),'A');
+    const allowed=await call('doc:save',{path:target,sourcePath:target,text:'D',expectedVersion:opened.version});
+    assert.ok(allowed.version);
+    assert.equal(await fsp.readFile(target,'utf8'),'D');
+  });
+
+  await t.test('undo after Save As reuses this manuscript’s original managed images only when referenced',async t=>{
+    const {registerDocumentIPC}=require('../electron/document-ipc');
+    const {createDocumentStore}=require('../electron/document-store');
+    const {createManagedImages}=require('../electron/managed-images');
+    const images=createManagedImages(path.join(dir,'撤销缓存'));
+    const source=path.join(dir,'河岸原稿','桥.md'),target=path.join(dir,'重读副本','桥.md');
+    await fsp.mkdir(path.dirname(source));
+    await fsp.mkdir(path.dirname(target));
+    const bytes=await fsp.readFile(path.join(__dirname,'../assets/icon.png'));
+    const img=await images.paste(source,bytes,'png');
+    const absent='.assets/timaeus-'+'d'.repeat(64)+'.png';
+    const prose='斜阳落下。\r\n\r\n', example='`![]('+absent+')`';
+    const body=prose+'![渡口][河]\r\n\r\n[河]: <./'+img.src+'>\r\n\r\n'+example;
+    await fsp.writeFile(source,body);
+    const handlers=new Map(),sender=blank.webContents;
+    registerDocumentIPC({
+      handle:(key,fn)=>handlers.set(key,fn),senderWin:()=>blank,addRecent(){},
+      store:createDocumentStore(),images,dialog:{showSaveDialog:async()=>({filePath:target})},
+      windowManager:{rendererEpoch:()=>1,setWindowFile:()=>true,findWindowByFile:()=>null}
+    });
+    const call=(key,arg)=>handlers.get(key)(arg,{sender});
+    const opened=await call('doc:read',{path:source,opening:true});
+    await call('win:setFile',{documentId:7,path:source});
+    const snapshot=prose+example;
+    const result=await call('doc:saveAs',{sourcePath:source,expectedVersion:opened.version,
+      format:opened.format,text:snapshot});
+    assert.ok(result.version);
+    assert.equal(await fsp.readFile(target,'utf8'),snapshot);
+    const folder=path.join(path.dirname(target),'.assets');
+    assert.equal(fs.existsSync(folder),false);
+    const pending=new Map(result.pendingImages);
+    assert.equal(pending.get(img.src),require('node:url').pathToFileURL(path.dirname(source)+path.sep).href);
+    await call('win:setFile',{documentId:7,path:target});
+    const undo={path:target,sourcePath:target,expectedVersion:result.version,format:result.format,text:body};
+    await fsp.rename(img.path,img.path+'.hold');
+    assert.equal((await call('doc:save',undo)).code,'missing');
+    assert.equal(await fsp.readFile(target,'utf8'),snapshot);
+    await fsp.rename(img.path+'.hold',img.path);
+    const saved=await call('doc:save',undo);
+    assert.ok(saved.version);
+    assert.ok(!new Map(saved.pendingImages).has(img.src));
+    assert.deepEqual(await fsp.readFile(path.join(path.dirname(target),img.src)),bytes);
+    assert.equal(await fsp.readFile(target,'utf8'),body);
+    assert.equal(await fsp.readFile(source,'utf8'),body);
+    assert.deepEqual(await fsp.readdir(folder),[path.basename(img.src)]);
+    // A different manuscript does not inherit a past document’s fallback.
+    const next=path.join(dir,'无关稿.md');
+    await fsp.writeFile(next,'无关稿');
+    const replacement=await call('doc:read',{path:next,opening:true});
+    await call('win:setFile',{documentId:8,path:next});
+    const separate=await call('doc:save',{path:next,sourcePath:next,text:'无关稿二',expectedVersion:replacement.version});
+    assert.ok(separate.version);
+    assert.equal(separate.pendingImages,undefined);
+  });
+
   await t.test('two Save As pickers choose one empty path, only the first publishes',async t=>{
     const file=path.join(dir,'shared.md'), peer=manager.createWindow();
     t.mock.method(dialog,'showSaveDialog',async parent=>({canceled:false,filePath:parent===peer?alias(file):file}));
