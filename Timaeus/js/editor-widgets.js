@@ -484,7 +484,7 @@
     return raw.math ? MF.blockSyntax.buildMathRaw(raw.math,body) : body;
   };
 
-  Editor.prototype.onWidgetInput = function (target,opts) {
+  Editor.prototype.onWidgetInput = function (target,opts,sourceWritten) {
     const active = this.editTarget();
     if (!active?.ta || !active.el.contains(target)) return;
     const {el,ta,idx} = active;
@@ -493,6 +493,7 @@
     const language = code?.querySelector('.mf-lang-input').value;
     const body = area.value;
     ta.value = this.fieldSource(this._draftHistory.raw,body,language);
+    if (typeof sourceWritten === 'function') sourceWritten();
     if (code) this.refreshCodeMirror(code);
     else {
       this.autoGrow(area);

@@ -185,4 +185,89 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
   rec('cross-session history preserves the clean baseline and all 32 in-budget fields',
     capacity.stored&&capacity.active===34&&capacity.count===32&&capacity.covered&&
     capacity.replay&&capacity.start&&capacity.redo,capacity);
+
+  // A redo from the clean baseline is easy to lose. If the new characters
+  // are already visible, Save must read them even when the view fails.
+  const fs=require('node:fs'),path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(require('electron').app.getPath('userData'),'history-replay-'));
+  const replay=async(file,kind,method,rejected)=>{
+    const a=__app,e=a.editor;
+    await a.setMode('live');
+    const doc=await PF.read(file);
+    if(!await a.openDoc(doc)||a.filePath!==file)throw Error('history sample unavailable');
+    const original=doc.text,edited=original.replace('xy','x+y');
+    const field=()=>e.rawHistoryInput(e.editTarget().el);
+    function type(body){
+      if(!e.isEditing())e.enter(0);
+      if(e.rich){
+        const w=document.createTreeWalker(e.activeView(),NodeFilter.SHOW_TEXT);
+        while(w.nextNode()){
+          const n=w.currentNode,k=n.data.indexOf('y');
+          if(k<0)continue;
+          getSelection().collapse(n,k);
+          return document.execCommand('insertText',false,body);
+        }
+        return false;
+      }
+      const input=field();
+      input.focus();
+      // The YAML key also ends in y. Edit the value shared by every fixture.
+      const p=input.value.lastIndexOf('y');
+      if (p<0) throw Error('missing history insertion point '+kind);
+      input.setRangeText(body,p,p,'end');
+      if(input===e.editTarget().ta)e.onRawSrcInput(input,{kind:'structural'});
+      else e.onWidgetInput(input,{kind:'structural'});
+      return true;
+    }
+    if(!type('+')||a.readDraft()!==edited||!a.undo()||a.readDraft()!==original)
+      throw Error('cannot establish clean history '+kind);
+    const h=e._draftHistory,rev=e._draftRevision;
+    if(kind==='plain')h.textRun=null;
+    if(kind==='code')field().setSelectionRange(0,2,'backward');
+    const owner=method==='replaceChildren'?e.activeView():method==='invalidate'?e.viewport:e;
+    const fn=owner[method];
+    let fired=false,accepted;
+    owner[method]=function(...args){
+      if(fired)return fn.apply(this,args);
+      fired=true;
+      throw Error('injected history '+method);
+    };
+    try {accepted=a.redo();} finally {owner[method]=fn;}
+    const result={fired,accepted,pos:h.pos,changed:e.changed,dirty:a.dirty,
+      source:a.readDraft()===(rejected?original:edited),
+      direction:!rejected||kind!=='code'||(field().selectionDirection==='backward'&&
+        field().selectionStart===0&&field().selectionEnd===2)};
+    result.history=rejected ? h.pos===0&&rev===e._draftRevision&&!e.changed&&!a.dirty&&
+      e.canRedo()&&a.redo() : h.pos===1&&e.changed&&a.dirty;
+    result.saved=a.readDraft()===edited&&await a.save()&&!a.dirty&&a.doc.serialize()===edited;
+    result.back=a.undo()&&a.readDraft()===original;
+    result.forward=a.redo()&&a.readDraft()===edited;
+    result.continued=type('z')&&a.readDraft()===edited.replace('x+y','x+zy')&&
+      a.undo()&&a.readDraft()===edited;
+    return result;
+  };
+  try {
+    for(const [kind,raw,method,rejected=false] of [
+      ['rich','前**xy**后','updateContext'],
+      ['rich','前**xy**后','invalidate'],
+      ['plain','xy','replaceChildren',true],
+      ['plain','xy','restoreRichCaret'],
+      ['raw','---\r\nkey: xy\r\n---\r\n\r\n正文','autoGrow'],
+      ['code','~~~js\r\nxy\r\n~~~','fieldSource',true],
+      ['code','~~~js\r\nxy\r\n~~~','refreshCodeMirror'],
+      ['math','$$\r\nxy\r\n$$','refreshMathPreview'],
+      ['math','$$\r\nxy\r\n$$','restoreFieldCaret']
+    ]){
+      const file=path.join(dir,method+'.md');
+      fs.writeFileSync(file,raw,{flag:'wx'});
+      const v=await call(replay,file,kind,method,rejected);
+      v.disk=fs.readFileSync(file).equals(Buffer.from(raw.replace('xy','x+y')));
+      rec('history '+kind+' '+method+' keeps the correct draft, disk bytes and next edit',
+        v.fired&&v.accepted===!rejected&&v.source&&v.direction&&v.history&&v.saved&&v.disk&&
+        v.back&&v.forward&&v.continued,v);
+    }
+  } finally {
+    await call(()=>__app.openText('收尾。','短札.md',null));
+    fs.rmSync(dir,{recursive:true,force:true,maxRetries:3});
+  }
 };

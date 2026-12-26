@@ -591,7 +591,7 @@
   // A reversible change to one text node leaves the rest of the layout
   // (including already rendered formulas) intact. Require both the previous
   // value and the destination caret. Otherwise rebuild from the snapshot.
-  function replayText(view,hist,current,entry) {
+  function replayText(view,hist,current,entry,accept) {
     if (!entry.layout || current.layout !== entry.layout || hist.dirty ||
         view !== document.activeElement || !hist.textRun || entry.caret?.kind !== 'range') return false;
     const sel = global.getSelection(), node = sel.focusNode;
@@ -605,14 +605,53 @@
     const next = value(entry);
     if (node.data !== value(current) || !next || p.offset > next.length) return false;
     node.data = next;
+    accept();
     sel.collapse(node,p.offset);
     hist.observer.takeRecords();
     return true;
   }
 
+  // Code and math have a visible field and a separate Markdown source.
+  // Until the latter accepts the edit, keep the original field and direction.
+  function replayFields(editor,{idx,el,ta},entry,accept) {
+    const input = editor.rawHistoryInput(el), language = el.querySelector('.mf-lang-input');
+    const values = fieldValues(entry), active = document.activeElement;
+    const caret = active === input || active === language ? fieldCaret(active) : null;
+    const old = input.value, trailing = input._mfHadTrailingSameLine, info = language?.value;
+    let written = false;
+    const done = () => { written = true; accept(); };
+    editor._applyingHistory = true;
+    try {
+      input.value = values[0];
+      input._mfHadTrailingSameLine = entry.trailing;
+      if (language) language.value = values[1];
+      if (input === ta) {
+        done();
+        editor.onRawSrcInput(input);
+      } else editor.onWidgetInput(input,undefined,done);
+      if (!written) throw Error('Inactive history field');
+      editor.restoreFieldCaret(el,entry.caret);
+      editor.viewport.invalidate(idx);
+    } finally {
+      editor._applyingHistory = false;
+      if (!written) {
+        input.value = old;
+        input._mfHadTrailingSameLine = trailing;
+        if (language) language.value = info;
+        if (caret) active.setSelectionRange(caret.start,caret.end,caret.direction);
+      }
+    }
+  }
+
+  function historyWarning(editor,message,error) {
+    console.error(message,error);
+    try { editor.ui.toast(message,'error'); }
+    catch (failure) { console.error('History warning failed',failure); }
+  }
+
   Editor.prototype.applyDraftHistory = function (command) {
     const active = this.editTarget(), hist = this._draftHistory;
-    if (!active || this.composing) return false;
+    if (!active || this.composing || this._applyingHistory) return false;
     const {idx,el,view} = active;
     if (el.classList.contains('mf-refdef-widget-editing')) return this.applyRefDefHistory(el,command);
     if (!hist || hist.idx !== idx) return false;
@@ -625,40 +664,39 @@
       return this.doc[command]();
     }
 
-    if (!hist.raw) this.syncRichHistoryCaret(view);
-    this._draftRevision++;
-    const current = hist.entries[hist.pos];
-    hist.pos = next;
-    hist.lastKind = null;
-    this._pendingInputType = null;
-    const entry = hist.entries[next];
-    if (hist.raw) {
-      const input = this.rawHistoryInput(el), values = fieldValues(entry);
-      const language = el.querySelector('.mf-lang-input');
-      this._applyingHistory = true;
-      try {
-        input.value = values[0];
-        input._mfHadTrailingSameLine = entry.trailing;
-        if (language) language.value = values[1];
-        if (input === active.ta) this.onRawSrcInput(input);
-        else this.onWidgetInput(input);
-        this.restoreFieldCaret(el,entry.caret);
-        this.viewport.invalidate(idx);
-      } finally {
-        this._applyingHistory = false;
+    // Publish the new position and dirty state at the content write. A
+    // failed preview, focus or scroll must not hide that content from Save.
+    let applied = false;
+    const accept = () => {
+      applied = true;
+      this._draftRevision++;
+      hist.pos = next;
+      hist.lastKind = null;
+      this._pendingInputType = null;
+      try { this.reportDraftChange(next !== 0); }
+      catch (error) { historyWarning(this,'内容已恢复，修改状态未能更新。请手动保存。',error); }
+    };
+    const current = hist.entries[hist.pos], entry = hist.entries[next];
+    try {
+      if (hist.raw) replayFields(this,active,entry,accept);
+      else {
+        this.syncRichHistoryCaret(view);
+        if (replayText(view,hist,current,entry,accept)) {
+          this.syncEmptyBlockState(idx,view);
+          this.updateContext();
+          this.viewport.invalidate(idx);
+        } else this.restoreRichEntry(view,entry,true,accept);
       }
-    } else if (replayText(view,hist,current,entry)) {
-      this.syncEmptyBlockState(idx,view);
-      this.updateContext();
-      this.viewport.invalidate(idx);
-    } else this.restoreRichEntry(view,entry);
-    this.reportDraftChange(next !== 0);
-    return true;
+    } catch (error) {
+      historyWarning(this,applied ? '内容已恢复，显示或光标位置未能更新。请重新选择输入位置。' :
+        '未能恢复这一步，原有编辑仍保留。',error);
+    }
+    return applied;
   };
 
   // IME cancellation restores the current entry without moving the history
   // cursor. Undo and redo choose a different entry and own the dirty flag.
-  Editor.prototype.restoreRichEntry = function (view,entry,focus = true) {
+  Editor.prototype.restoreRichEntry = function (view,entry,focus = true,accept) {
     const idx = this.editing, hist = this._draftHistory;
     this._applyingHistory = true;
     try {
@@ -667,6 +705,7 @@
       this._activeCell = null;
       hist.textRun = null;
       restoreEntry(view,hist,entry);
+      accept?.();
       const opts = this.ui.getRenderOpts();
       for (const atom of view.querySelectorAll(typeset+'[data-mf-tex]:empty')) {
         if (atom.closest(opaque)) continue;
