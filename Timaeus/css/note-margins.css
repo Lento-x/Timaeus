@@ -41,7 +41,7 @@
 .margin-book{height:1.51em;position:relative;top:.06em}
 .margin-book svg{display:block;width:100%;grid-area:1 / 1}
 .margin-entry{
-  --tint:5.6%;width:fit-content;margin:0;padding-block:calc(.33em + 1px) calc(.33em + 2px);
+  --tint:5.6%;box-sizing:border-box;width:100%;margin:0;padding-block:calc(.33em + 1px) calc(.33em + 2px);
   color:inherit;font:inherit;row-gap:3px;border-radius:7px;border:0;cursor:pointer;
   background-color:color-mix(in srgb,var(--accent) var(--tint),var(--bg))
 }
