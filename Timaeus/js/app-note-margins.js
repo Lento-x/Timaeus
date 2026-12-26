@@ -243,8 +243,13 @@
       const origin = rail.getBoundingClientRect(), paper = content.getBoundingClientRect();
       const gutter = parseFloat(getComputedStyle(content).getPropertyValue('--page-gutter'));
       const right = paper.right-origin.left-gutter;
-      const inset = Math.min(38,Math.max(15,width*.032-11));
-      const column = narrow ? Math.min(382,paper.width-2*gutter) : Math.min(216,width-right-inset-9);
+      // Keep clear of the scrollbar. Share the extra space with the gap
+      // beside the prose before taking any more width from long titles.
+      const edge = Math.min(22,Math.max(16,Math.round(width*.02)));
+      const room = width-right-edge, maxColumn = 216;
+      const preferredGap = Math.min(38,Math.max(15,width*.032-11));
+      const inset = Math.min(preferredGap,Math.max(16,room-maxColumn));
+      const column = narrow ? Math.min(382,paper.width-2*gutter) : Math.min(maxColumn,room-inset);
       rail.style.setProperty('--rail-width',Math.max(0,column)+'px');
       rail.style.setProperty('--rail-left',(narrow?right-column:right+inset)+'px');
       rail.classList.toggle('slim',!narrow && width<1000);

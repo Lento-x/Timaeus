@@ -54,7 +54,7 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
     await wait(70);
     const result = await run('const cards=[...document.querySelectorAll(".margin-item:not([hidden])")],'+
       'rect=n=>n.getBoundingClientRect(),s=$("scroller"),r=rect(s),v=rect($("write").querySelector(".mf-block-paragraph .mf-view"));'+
-      'return {fullWidth:s.clientWidth,excess:s.scrollWidth-s.clientWidth,scroll:s.scrollTop,shift:r.left+s.clientWidth/2-v.left-v.width/2,'+
+      'return {width:s.clientWidth,rightEdge:r.left+s.clientWidth,excess:s.scrollWidth-s.clientWidth,scroll:s.scrollTop,shift:r.left+s.clientWidth/2-v.left-v.width/2,'+
       'lineRight:v.right,lineBottom:v.bottom,narrow:s.classList.contains("after-note-margin"),'+
       'cards:cards.map(el=>{const b=rect(el),k=q=>el.querySelector(q),mid=q=>{const p=rect(k(q));return p.left+p.width/2};'+
       'const bg=rect(k(".margin-entry"));return {x:b.left,y:b.top,bottom:b.bottom,right:b.right,bgLeft:bg.left,bgRight:bg.right,book:mid(".margin-book"),sign:k(".margin-sign")?mid(".margin-sign"):null,'+
@@ -65,7 +65,9 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
     assert.ok(narrow ? Math.abs(result.shift)<1.5 : result.shift>3 && result.shift<9,JSON.stringify(result));
     for (const [i,b] of result.cards.entries()) {
       assert.ok(narrow ? b.y>=result.lineBottom-1 : b.x>=result.lineRight+8,JSON.stringify(result));
-      assert.ok(b.right<=result.fullWidth+1 && !b.overflow,JSON.stringify(result));
+      assert.ok(b.right<=result.rightEdge+1 && !b.overflow,JSON.stringify(result));
+      if (!narrow) assert.ok(result.rightEdge-b.bgRight>=15.5,
+        'leave space before the scrollbar, got '+(result.rightEdge-b.bgRight)+'px');
       assert.ok(Math.abs(b.bgLeft-result.cards[0].x)<.8 && Math.abs(b.bgRight-result.cards[0].right)<.8,
         'short titles and long titles must fill the same column '+JSON.stringify(b));
       assert.ok(!i || b.y>=result.cards[i-1].bottom+7,JSON.stringify(result));
@@ -85,7 +87,14 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
   await run('a.closeSettings()');
   await count(4);
   await shot('rain');
-  await geometry(false);
+  const wide = await geometry(false);
+  assert.equal(wide.cards.length,4);
+  if (wide.width>=1230) {
+    assert.ok(wide.cards.every(c=>wide.rightEdge-c.bgRight>=21.5 && c.bgRight-c.bgLeft>=215.5),
+      'keep the full title width as well as the right gutter on wide pages');
+  }
+  console.log('Margin geometry',JSON.stringify({page:wide.width,outer:wide.rightEdge-wide.cards[0].bgRight,
+    inner:wide.cards[0].bgLeft-wide.lineRight,column:wide.cards[0].bgRight-wide.cards[0].bgLeft}));
   assert.deepEqual(await run('return [...document.querySelectorAll(".margin-original")].map(n=>n.textContent)'),['嘱咐','落款','铅笔字']);
   assert.deepEqual(await run('return [...document.querySelectorAll(".margin-section")].map(n=>n.textContent)'),
     ['赠语的条件','谷雨','为什么整本书里，只有写到春雨的那一页留着一行铅笔字？','随风潜入夜']);
