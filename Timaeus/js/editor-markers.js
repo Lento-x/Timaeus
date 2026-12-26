@@ -350,7 +350,13 @@
     }
     if (isEscapeOwner(owner)) return {kind:'escape',defaults:{escape:'\\'}};
     if (isEntityOwner(owner)) return {kind:'entity',defaults:{entity:owner.dataset.mfEntity || ''}};
-    if (isHeadingOwner(owner)) return {kind:'heading',defaults:{heading:'#'.repeat(+owner.tagName[1])+' '}};
+    if (isHeadingOwner(owner)) {
+      const style = owner.dataset.mfHeading && JSON.parse(owner.dataset.mfHeading);
+      const setext = !!style && style.suffix.startsWith('\n');
+      const defaults = setext ? {} : {heading:style ? style.prefix : '#'.repeat(+owner.tagName[1])+' '};
+      if (style?.suffix) defaults.headingTail = setext ? style.suffix.slice(1) : style.suffix;
+      return {kind:'heading',setext,defaults};
+    }
     if (isAngleAutolinkOwner(owner)) return {kind:'angle',defaults:{open:'<',close:'>'}};
     if (isRefLinkOwner(owner)) return {kind:'refLink',...reference(owner,{open:'['})};
     if (isRawHtmlImageOwner(owner)) {
@@ -389,11 +395,16 @@
       if (group.abbreviatedDisplay) spans.url.dataset.mfUrlAbbreviated = '1';
       owner.before(bar);
     } else if (kind === 'heading') {
-      owner.querySelectorAll(':scope > .mf-delimiter-heading').forEach(n => n.remove());
+      owner.querySelectorAll(':scope > :is(.mf-delimiter-heading,.mf-delimiter-headingTail)').forEach(n => n.remove());
       const sel = global.getSelection();
       const atStart = sel?.isCollapsed && sel.anchorNode === owner && !sel.anchorOffset;
-      owner.prepend(spans.heading = this.makeDelimiter(owner,'heading',defaults.heading));
-      if (atStart) {
+      if (defaults.heading != null) owner.prepend(spans.heading = this.makeDelimiter(owner,'heading',defaults.heading));
+      if (defaults.headingTail != null) {
+        const tail = spans.headingTail = this.makeDelimiter(owner,'headingTail',defaults.headingTail);
+        if (group.setext) tail.classList.add('mf-setext-marker');
+        owner.append(tail);
+      }
+      if (atStart && spans.heading) {
         const first = spans.heading.nextSibling;
         if (first?.nodeType === 3) setCollapsedCaret(first,0);
         else setCollapsedCaret(owner,1);
