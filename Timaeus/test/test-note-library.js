@@ -173,6 +173,22 @@ test('previews are a bounded plain string, exact chapter only, no document rende
   assert.ok(result.text.length<=550);
 });
 
+test('paged views count the entire library and filter before pagination',async t=>{
+  const notes = sample();
+  for (let i=0;i<129;i++) notes['稿件'+i+'.md'] = '[出典](./10_概念/赠予.md#辨析)';
+  const {lib,file} = await fixture(t,notes);
+  await lib.start();
+  const page = (incoming,section)=>lib.relations(file(concept),null,{limit:60,pages:{incoming},section});
+  assert.deepEqual(page(0).counts.incoming,{notes:131,uses:132,offset:0});
+  assert.equal(page(120).incoming.length,12);
+  const all = [0,60,120].flatMap(i=>page(i).incoming.map(r=>r.path+' '+r.from));
+  assert.equal(new Set(all).size,132);
+  assert.equal(page(0,'辨析').counts.incoming.uses,129);
+  assert.equal(page(120,'辨析').incoming.length,9);
+  assert.equal(page(120,'核心论点-1').incoming[0].rel,article);
+  assert.equal(page(120,'核心论点-1').sections.length,2);
+});
+
 test('master switch, explicit selection, pause, cross-window drafts, library isolation and restart',async t=>{
   const {root,file,write} = await fixture(t);
   const alternate = await fixture(t,{'本库笔记.md':'只属于另一个资料夹'});

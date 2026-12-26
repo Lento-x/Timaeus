@@ -334,28 +334,47 @@ class Library {
     return result;
   }
 
-  relations(file,draft) {
+  relations(file,draft,{pages={},section='',limit=Infinity}={}) {
     const id = key(file), original = this.files.get(id);
     if (!original) return {outside:!inside(this.root,file),pending:!this.files.has(id)};
     const doc = typeof draft==='string' ? {...original,...analyze(draft,this.syntax)} : original;
-    const incoming = [], outgoing = [], issues = [];
+    const incoming = [], outgoing = [], issues = [], chapters = new Map(), checked = new Map();
     const accept = use => {
       if (use.source===id) return;
-      const target = this.check(use.target,doc);
+      // Reverse edges in this bucket already have the same destination.
+      // Resolve each distinct section just once, including ambiguous bare names.
+      const cacheKey = (use.target.bare?'wiki:':'file:')+use.target.fragment;
+      if (!checked.has(cacheKey)) checked.set(cacheKey,this.check(use.target,doc));
+      const target = checked.get(cacheKey);
       if (!target.path || key(target.path)!==id) return;
       const other = this.files.get(use.source);
-      incoming.push(this.row(other,use,target));
+      if (target.slug) chapters.set(target.slug,target.fragment);
+      incoming.push({other,use,target});
     };
     this.incoming.get(id)?.forEach(accept);
     this.bare.get(keyName(doc.name))?.forEach(accept);
     for (const use of doc.uses) {
       const target = this.check(use.target || this.destination(file,use),doc);
-      const row = this.row(doc,use,target);
+      const row = {other:doc,use,target};
       if (target.problem) issues.push(row);
       if (target.path && key(target.path)!==id && (!target.problem || target.problem==='section')) outgoing.push(row);
     }
-    incoming.sort((a,b)=>compare(a,b)||a.from-b.from);
-    return {incoming,outgoing,issues,digest:original.digest,rel:doc.rel};
+    const selected = chapters.has(section) ? incoming.filter(r=>r.target.slug===section) : incoming;
+    selected.sort((a,b)=>compare(a.other,b.other)||a.use.from-b.use.from);
+    const counts = {};
+    const page = (kind,rows) => {
+      const offset = Number.isFinite(limit) && rows.length ?
+        Math.min(Math.max(0,pages[kind]|0),Math.floor((rows.length-1)/limit)*limit) : 0;
+      const group = r=>kind==='incoming' ? r.other.path : r.target.path;
+      const groups = new Map();
+      for (const row of rows) groups.set(group(row),(groups.get(group(row))||0)+1);
+      counts[kind] = {uses:rows.length,notes:groups.size,offset};
+      return rows.slice(offset,offset+limit).map(({other,use,target})=>({
+        ...this.row(other,use,target),groupCount:groups.get(kind==='incoming'?other.path:target.path)
+      }));
+    };
+    return {incoming:page('incoming',selected),outgoing:page('outgoing',outgoing),issues:page('issues',issues),
+      counts,sections:[...chapters].sort(),digest:original.digest,rel:doc.rel};
   }
 
   row(doc,use,target) {
