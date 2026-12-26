@@ -1,4 +1,4 @@
-/* Exercise the actual preview entry, main process, renderer, worker, IPC and
+/* Exercise the packaged entry, main process, renderer, worker, IPC and
  * restart. Only the native chooser and window presentation are suppressed. */
 'use strict';
 const fs = require('node:fs');
@@ -7,21 +7,43 @@ const os = require('node:os');
 const assert = require('node:assert/strict');
 const {setTimeout:wait} = require('node:timers/promises');
 const sample = require('./note-sample');
-const profileName = 'Timaeus Notes Preview';
 const base = process.env.TIMAEUS_NOTE_APP;
-assert.ok(base && path.isAbsolute(base),'Set TIMAEUS_NOTE_APP to the preview resources/app directory');
+assert.ok(base && path.isAbsolute(base),'Set TIMAEUS_NOTE_APP to the packaged resources/app directory');
 const manifest = require(path.join(base,'package.json'));
-assert.equal(manifest.main,'electron/note-preview-entry.js');
-assert.equal(manifest.productName,profileName);
+const preview = manifest.main==='electron/note-preview-entry.js';
+const profileName = preview ? 'Timaeus Notes Preview' : 'Timaeus Package Check';
+assert.equal(manifest.main,preview ? 'electron/note-preview-entry.js' : 'electron/main.js');
+assert.equal(manifest.productName,preview ? profileName : 'Timaeus');
+
+// The distribution stays byte-for-byte untouched. Copy its executable
+// and runtime to the test profile. The temporary launcher installs the
+// display guard before loading the *original* packaged application.
+function packagedRunner(scratch) {
+  const bundle = path.resolve(base,'../..'), dest = path.join(scratch,'runtime');
+  assert.equal(path.basename(bundle),'Timaeus-win32-x64');
+  assert.equal(path.join(bundle,'resources','app'),base);
+  const exe = path.join(dest,'Timaeus.exe');
+  fs.cpSync(bundle,dest,{recursive:true,filter:p=>p!==base && p!==path.join(bundle,'示例笔记库')});
+  const fingerprint = p => require('node:crypto').createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+  assert.equal(fingerprint(exe),fingerprint(path.join(bundle,'Timaeus.exe')));
+  const entry = path.join(dest,'resources','app');
+  fs.mkdirSync(entry);
+  fs.writeFileSync(path.join(entry,'package.json'),JSON.stringify({
+    name:'timaeus-package-check',productName:profileName,version:manifest.version,main:'check.js'
+  }));
+  fs.writeFileSync(path.join(entry,'check.js'),'require('+JSON.stringify(__filename)+');\n');
+  return exe;
+}
 
 if (!process.versions.electron) {
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'timaeus-main-notes-')));
   const env = {...process.env,TIMAEUS_TEST_DATA:scratch};
   delete env.ELECTRON_RUN_AS_NODE;
   try {
+    const runner = preview ? require('electron') : packagedRunner(scratch);
     for (const pass of ['first','restart']) {
-      const child = require('node:child_process').spawnSync(require('electron'),
-        [__filename,'--user-data-dir='+path.join(scratch,profileName),'--disable-gpu'],
+      const child = require('node:child_process').spawnSync(runner,
+        [...(preview ? [__filename] : []),'--user-data-dir='+path.join(scratch,profileName),'--disable-gpu'],
         {env:{...env,TIMAEUS_PASS:pass},windowsHide:true,stdio:'inherit',timeout:60000});
       if (child.error) throw child.error;
       if (child.status!==0) { process.exitCode = child.status || 1; break; }
@@ -41,6 +63,19 @@ const notes = sample(1800);
 const [card,concept,,article] = Object.keys(notes);
 const root = path.join(scratch,'测试札记'), file = rel=>path.join(root,rel);
 const profile = path.join(scratch,profileName);
+if (!preview) {
+  assert.equal(app.getVersion(),manifest.version);
+  assert.ok(app.isPackaged);
+  const temp = path.join(profile,'Temp');
+  fs.mkdirSync(temp,{recursive:true});
+  app.setPath('userData',profile);
+  app.setPath('sessionData',profile);
+  app.setPath('temp',temp);
+  app.setAppPath(base);
+  app.setAppUserModelId('Timaeus.PackageCheck');
+  process.env.TMP = process.env.TEMP = temp;
+  console.log('Windows executable with shipped runtime and production entry',manifest.version);
+}
 const fail = e=>{ console.error(e?.stack || e); app.exit(1); };
 process.on('uncaughtException',fail);
 process.on('unhandledRejection',fail);
@@ -89,6 +124,14 @@ app.whenReady().then(()=>{
   left = screen.getAllDisplays().find(d=>d.id!==primary.id &&
     d.bounds.x+d.bounds.width<=primary.bounds.x && d.workArea.width>=800 && d.workArea.height>=560)?.bounds;
   if (!left) fail(new Error('no left external display'));
+  if (!preview && left) {
+    const state = path.join(profile,'window-state.json');
+    if (!fs.existsSync(state)) {
+      const box = screen.getDisplayMatching(left).workArea;
+      fs.writeFileSync(state,JSON.stringify({x:box.x+24,y:box.y+24,
+        width:Math.min(1140,box.width-64),height:Math.min(795,box.height-64)}),{flag:'wx'});
+    }
+  }
 });
 require(path.join(base,manifest.main));
 

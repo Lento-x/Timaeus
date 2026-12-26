@@ -32,7 +32,7 @@ function bundle(directory) {
 
 function sources(directory,commit) {
   const root = path.join(directory,'resources','app');
-  const entries = git('ls-tree','-rz',commit,'--','js','css','electron','assets','index.html','package.json','README.md');
+  const entries = git('ls-tree','-rz',commit,'--','js','css','electron','assets','index.html','package.json','README.md','笔记关联.md');
   const config = JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
   const checked = [];
   for (const entry of entries.toString().split('\0')) {
@@ -57,7 +57,19 @@ function sources(directory,commit) {
     const file = path.join(root,'node_modules',name,'package.json');
     dependencies[name] = JSON.parse(fs.readFileSync(file,'utf8')).version;
   }
-  return {checked:checked.length,version:config.version,dependencies};
+  let examples = 0;
+  if (checked.includes('笔记关联.md')) {
+    assert.deepEqual(fs.readFileSync(path.join(directory,'笔记关联.md')),fs.readFileSync(path.join(root,'笔记关联.md')));
+    const library = path.join(directory,'示例笔记库');
+    const sample = {...require('./note-sample')(),...require('./note-reading-sample')()};
+    const docs = fs.readdirSync(library,{recursive:true,withFileTypes:true}).filter(e=>!e.isDirectory());
+    assert.equal(docs.length,Object.keys(sample).length,'Unexpected example library contents');
+    for (const [name,value] of Object.entries(sample)) {
+      assert.equal(fs.readFileSync(path.join(library,name),'utf8'),value,'Example differs: '+name);
+      examples++;
+    }
+  }
+  return {checked:checked.length,examples,version:config.version,dependencies};
 }
 
 function verify(ref,directory,extracted,zip) {
