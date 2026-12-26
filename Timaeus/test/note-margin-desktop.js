@@ -57,7 +57,7 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
       'return {fullWidth:s.clientWidth,excess:s.scrollWidth-s.clientWidth,scroll:s.scrollTop,shift:r.left+s.clientWidth/2-v.left-v.width/2,'+
       'lineRight:v.right,lineBottom:v.bottom,narrow:s.classList.contains("after-note-margin"),'+
       'cards:cards.map(el=>{const b=rect(el),k=q=>el.querySelector(q),mid=q=>{const p=rect(k(q));return p.left+p.width/2};'+
-      'return {x:b.left,y:b.top,bottom:b.bottom,right:b.right,book:mid(".margin-book"),sign:k(".margin-sign")?mid(".margin-sign"):null,'+
+      'const bg=rect(k(".margin-entry"));return {x:b.left,y:b.top,bottom:b.bottom,right:b.right,bgLeft:bg.left,bgRight:bg.right,book:mid(".margin-book"),sign:k(".margin-sign")?mid(".margin-sign"):null,'+
       'column:[".margin-title",".margin-section",".margin-original",".margin-path"].map(k).filter(n=>n?.offsetWidth).map(n=>rect(n).left),'+
       'overflow:[el,...el.querySelectorAll("button,span")].some(n=>n.scrollWidth-n.clientWidth>1)}})}');
     assert.equal(result.narrow,narrow,JSON.stringify(result));
@@ -66,6 +66,8 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
     for (const [i,b] of result.cards.entries()) {
       assert.ok(narrow ? b.y>=result.lineBottom-1 : b.x>=result.lineRight+8,JSON.stringify(result));
       assert.ok(b.right<=result.fullWidth+1 && !b.overflow,JSON.stringify(result));
+      assert.ok(Math.abs(b.bgLeft-result.cards[0].x)<.8 && Math.abs(b.bgRight-result.cards[0].right)<.8,
+        'short titles and long titles must fill the same column '+JSON.stringify(b));
       assert.ok(!i || b.y>=result.cards[i-1].bottom+7,JSON.stringify(result));
       if (b.sign!=null) assert.ok(Math.abs(b.book-b.sign)<.8,JSON.stringify(b));
       assert.ok(Math.max(...b.column)-Math.min(...b.column)<.8,JSON.stringify(b));
