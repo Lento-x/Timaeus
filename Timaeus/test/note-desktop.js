@@ -1,0 +1,153 @@
+/* Non-interactive Electron acceptance tests. Real isolated renderer and IPC,
+ * off focus, wholly inside the left monitor. No desktop input or clipboard. */
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const assert = require('node:assert/strict');
+const {setTimeout:wait} = require('node:timers/promises');
+const sample = require('./note-sample');
+if (!process.versions.electron) {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(),'timaeus-note-profile-'));
+  const env = {...process.env,TIMAEUS_NOTE_PROFILE:profile};
+  delete env.ELECTRON_RUN_AS_NODE;
+  try {
+    const child = require('node:child_process').spawnSync(require('electron'),
+      [__filename,'--user-data-dir='+profile,'--disable-gpu'],{env,windowsHide:true,stdio:'inherit',timeout:120000});
+    if (child.error) throw child.error;
+    process.exitCode = child.status ?? 1;
+  } finally {
+    fs.rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+  }
+  return;
+}
+
+const {app,screen,BrowserWindow,Menu,dialog,ipcMain} = require('electron');
+const profile = process.env.TIMAEUS_NOTE_PROFILE;
+const out = path.join(__dirname,'..','release','notes-1226','desktop');
+const base = process.env.TIMAEUS_NOTE_APP || path.resolve(__dirname,'..');
+const failures = [];
+function fail(e) { console.error(e?.stack||e); app.exit(1); }
+process.on('uncaughtException',fail);
+process.on('unhandledRejection',fail);
+assert.ok(profile && path.isAbsolute(profile));
+app.setPath('userData',profile);
+app.setPath('sessionData',profile);
+app.setAppUserModelId('Timaeus.NoteAcceptance');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+const root = path.join(profile,'札记库');
+const file = rel => path.join(root,rel);
+const docs = sample(2600);
+const [card,concept,excerpt,article,other] = Object.keys(docs);
+let chosen = root, display;
+const meta = new Map();
+const desktop = require(path.join(base,'electron/desktop-ipc')).createDesktopIPC(ipcMain,()=>1);
+const manager = {
+  isDocumentWindow:w=>meta.has(w),rendererEpoch:()=>1,closingNormally:()=>false,
+  receiveSnapshot:desktop.receiveSnapshot,readMenu:()=>[],chooseMenu:()=>false,
+  getWindows:()=>[...meta.keys()].filter(w=>!w.isDestroyed()),
+  setWindowFile(w,info) { meta.set(w,{filePath:info.path,dirty:info.dirty}); return true; },
+  noteDocument:w=>meta.get(w),
+  findWindowByFile(name,other) {
+    return this.getWindows().find(w=>w!==other && meta.get(w)?.filePath===name);
+  },
+  focusWindowByFile(name,other) { return !!this.findWindowByFile(name,other); }
+};
+const encode = JSON.stringify;
+function verifyWindow(win) {
+  const bounds = win.getBounds(), box = display.bounds;
+  assert.ok(!win.isVisible() && !win.isFocused(),'test window must stay hidden');
+  assert.ok(bounds.x>=box.x && bounds.x+bounds.width<=box.x+box.width &&
+    bounds.y>=box.y && bounds.y+bounds.height<=box.y+box.height,JSON.stringify({bounds,box}));
+}
+async function create(baseDir=base) {
+  const area = display.workArea;
+  const win = new BrowserWindow({x:area.x+32,y:area.y+28,width:Math.min(1140,area.width-64),height:Math.min(795,area.height-60),
+    show:false,focusable:false,skipTaskbar:true,paintWhenInitiallyHidden:true,title:'Timaeus · 笔记测试',
+    frame:false,webPreferences:{preload:path.join(baseDir,'electron/preload.js'),contextIsolation:true,
+      nodeIntegration:false,sandbox:false,spellcheck:false,backgroundThrottling:false}});
+  verifyWindow(win);
+  win.on('show',()=>fail(new Error('unexpected show')));
+  win.on('focus',()=>fail(new Error('unexpected focus')));
+  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  win.webContents.on('will-navigate',e=>e.preventDefault());
+  win.webContents.on('console-message',(_e,d)=>{
+    if (d.level==='error' && !d.message.includes('DevTools')) {
+      failures.push(d.message); console.error(d.message,d.sourceId,d.lineNumber);
+    }
+  });
+  meta.set(win,{});
+  await win.loadFile(path.join(baseDir,'index.html'));
+  const run = s=>win.webContents.executeJavaScript('(async()=>{const a=window.__app,$=id=>document.getElementById(id);'+s+'})()',true);
+  async function until(expression,label=expression) {
+    const limit = Date.now()+8000;
+    do {
+      if (await run('return !!('+expression+')')) return;
+      await wait(30);
+    } while (Date.now()<limit);
+    const detail = await run('return [a?.notes?.state, a?.filePath,$("toast")?.innerText,$("pane-relations")?.innerText.slice(0,300)]');
+    throw new Error(label+' '+JSON.stringify(detail));
+  }
+  async function shot(name) {
+    await win.webContents.capturePage();
+    await run('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+    await wait(160);
+    verifyWindow(win);
+    await win.webContents.capturePage();
+    await wait(70);
+    const image = await win.webContents.capturePage();
+    assert.ok(!image.isEmpty());
+    fs.writeFileSync(path.join(out,name+'.png'),image.toPNG());
+  }
+  await until('a?.editor');
+  return {run,win,until,shot};
+}
+
+async function test() {
+  display = screen.getAllDisplays().find(d=>d.id!==screen.getPrimaryDisplay().id &&
+    d.bounds.x+d.bounds.width<=screen.getPrimaryDisplay().bounds.x && d.bounds.width>720);
+  assert.ok(display,'no left external screen — no test windows were created');
+  console.log('Left display',JSON.stringify(display.bounds));
+  fs.mkdirSync(out,{recursive:true});
+  Menu.setApplicationMenu(null);
+  dialog.showOpenDialog = async()=>({filePaths:[chosen],canceled:!chosen});
+  dialog.showSaveDialog = async()=>({canceled:true});
+  dialog.showMessageBox = async()=>({response:0});
+  for (const [rel,body] of Object.entries(docs)) {
+    fs.mkdirSync(path.dirname(file(rel)),{recursive:true});
+    fs.writeFileSync(file(rel),body,{flag:'wx'});
+  }
+  require(path.join(base,'electron/handlers')).registerHandlers({windowManager:manager,trackRecent:false});
+  const first = await create();
+  const {run,shot,until} = first;
+  assert.ok(await run('return await a.openPath('+encode(file(concept))+')'));
+  assert.ok(await run('return !a.notes && $("tab-btn-relations").hidden'));
+  await run('a.toggleSettings();$("settings-tab-association").click()');
+  await shot('settings-off');
+  await run('$("set-note-links").click()');
+  await until('a.notes?.state.phase==="single"');
+  await run('$("note-choose").click()');
+  await until('a.notes?.state.phase==="ready" && a.notes.state.total===5');
+  assert.ok(await run('return $("set-note-links").checked'));
+  await shot('settings-on');
+  await run('a.closeSettings(); $("tab-btn-relations").click()');
+  await until('$("note-relations").innerText.includes("2 篇 · 3 处")');
+  assert.equal(await run('return document.querySelectorAll("#note-relations .note-use").length'),4);
+  assert.equal(await run('return a.dirty'),false);
+  await shot('sidebar');
+  console.log('PASS preferences and existing links');
+  const second = await create();
+  await second.until('a.notes?.state.phase==="ready"');
+  assert.ok(await second.run('return await a.openPath('+encode(file(article))+')'));
+  await run('a.toggleSettings();$("settings-tab-association").click();$("set-note-links").click()');
+  await until('!a.notes && $("tab-btn-relations").hidden');
+  await second.until('!a.notes && $("tab-btn-relations").hidden');
+  await run('a.closeSettings()');
+  for (const [rel,text] of Object.entries(docs)) assert.equal(fs.readFileSync(file(rel),'utf8'),text);
+  console.log('PASS cross-window switch without changing any file');
+  for (const w of manager.getWindows()) verifyWindow(w);
+  assert.deepEqual(failures,[]);
+  console.log('PASS all windows remained hidden on left external screen',out);
+  app.exit(0);
+}
+app.whenReady().then(test).catch(fail);

@@ -207,6 +207,7 @@
       this.updateTitle();
       this.refreshRecent();
       this.renderFilesList();
+      this.notes?.opened();
       if (this.filePath) this.loadFolderForPath(this.filePath);
       if (!text) requestAnimationFrame(function () { if (self.mode !== 'source' && ticket === self._openToken && self.blocks[0]) self.editor.enter(0, { atStart: true }); });
       return true;

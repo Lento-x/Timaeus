@@ -381,6 +381,7 @@
 
   App.prototype.openDocumentSidebar = function (headings) {
     const panel = this.dom.outline;
+    if (this.sidebarTab === 'relations' && this.notes?.active) return;
     const filesOpen = this.sidebarTab === 'files' && !panel.classList.contains('hidden');
     // A lone title at the start offers nowhere to navigate.
     const sections = headings.length > 1 || headings[0]?.idx > 0;
@@ -391,17 +392,20 @@
 
   App.prototype.showSidebarTab = function (tab,focus) {
     if (focus) this.closePanel();
-    this.sidebarTab = tab === 'files' ? 'files' : 'outline';
+    this.sidebarTab = tab === 'relations' && this.notes?.active ? tab : tab === 'files' ? 'files' : 'outline';
     this.dom.outline.classList.remove('hidden');
     var isFiles = this.sidebarTab === 'files';
-    byId('outline-fold').classList.toggle('hidden', isFiles);
-    this.dom.paneOutline.classList.toggle('hidden', isFiles);
+    const relations = this.sidebarTab === 'relations';
+    byId('outline-fold').classList.toggle('hidden', isFiles || relations);
+    this.dom.paneOutline.classList.toggle('hidden', isFiles || relations);
     this.dom.paneFiles.classList.toggle('hidden', !isFiles);
-    H.markTab(isFiles ? this.dom.tabFiles : this.dom.tabOutline);
-    if (!isFiles) this.renderOutline();
+    byId('pane-relations')?.classList.toggle('hidden', !relations);
+    H.markTab(relations ? byId('tab-btn-relations') : isFiles ? this.dom.tabFiles : this.dom.tabOutline);
+    if (relations) this.notes.refresh();
+    else if (!isFiles) this.renderOutline();
     else this.renderFilesList();
     if (focus) {
-      const input = isFiles ? this.dom.filesFilter : this.dom.outlineFilter;
+      const input = relations ? byId('note-search') : isFiles ? this.dom.filesFilter : this.dom.outlineFilter;
       input.focus({preventScroll:true});
       input.select();
     }
@@ -417,6 +421,7 @@
     this.dom.outline.classList.toggle('hidden');
     if (!this.dom.outline.classList.contains('hidden')) {
       if (this.sidebarTab === 'files') this.renderFilesList();
+      else if (this.sidebarTab === 'relations') this.notes?.refresh();
       else this.buildOutline();
     }
     this.updateChrome();

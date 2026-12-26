@@ -11,7 +11,7 @@
     list.addEventListener('keydown',e => {
       if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
       const vertical = list.getAttribute('aria-orientation') === 'vertical';
-      const tabs = [...list.querySelectorAll('[role=tab]')];
+      const tabs = [...list.querySelectorAll('[role=tab]:not([hidden])')];
       let i = tabs.indexOf(e.target);
       if (i < 0) return;
       if (e.key === 'Home') i = 0;

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="node_modules/codemirror/lib/codemirror.css">
 <link rel="stylesheet" href="css/themes.css">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/note-links.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -231,6 +232,7 @@
         <div class="sb-seg" role="tablist" aria-label="侧边栏切换">
           <button type="button" class="sb-tab" id="tab-btn-outline" data-act="outlineTab" role="tab" aria-controls="pane-outline" aria-selected="true">大纲</button>
           <button type="button" class="sb-tab" id="tab-btn-files" data-act="filesTab" role="tab" aria-controls="pane-files" aria-selected="false" tabindex="-1">文件</button>
+          <button type="button" class="sb-tab" id="tab-btn-relations" role="tab" aria-controls="pane-relations" aria-selected="false" tabindex="-1" hidden>关联</button>
         </div>
         <button type="button" class="tb" id="outline-fold" aria-controls="outline-list" title="全部收起" aria-label="全部收起" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-fold"/></svg></button>
         <button type="button" class="tb sb-close" data-act="outline" title="隐藏侧边栏 (Ctrl+\)" aria-label="关闭侧边栏"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
@@ -255,6 +257,15 @@
           <input id="files-filter" type="text" class="sb-search" placeholder="筛选文件名…" spellcheck="false" autocomplete="off" aria-label="筛选文件">
         </div>
         <div id="files-list" class="files-list"></div>
+      </div>
+      <div id="pane-relations" class="sb-pane hidden" role="tabpanel" aria-labelledby="tab-btn-relations">
+        <div class="sb-search-wrap">
+          <svg class="ic sb-search-ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="note-search" type="search" class="sb-search" placeholder="查找笔记或标题…" autocomplete="off" spellcheck="false" aria-label="查找库内笔记或标题" aria-controls="note-results">
+        </div>
+        <div id="note-results" class="note-scroll" hidden></div>
+        <div id="note-relations" class="note-scroll"></div>
+        <div class="note-foot"><span id="note-state" role="status"></span><button type="button" id="note-check">检查全库</button></div>
       </div>
     </aside>
 
@@ -465,6 +476,7 @@
         <button type="button" id="settings-tab-editing" role="tab" aria-selected="true" aria-controls="settings-editing"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>编辑<span>与保存</span></button>
         <button type="button" id="settings-tab-reading" role="tab" aria-selected="false" aria-controls="settings-reading" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg>阅读<span>与排版</span></button>
         <button type="button" id="settings-tab-markdown" role="tab" aria-selected="false" aria-controls="settings-markdown" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-source"/></svg><span>Markdown </span>语法</button>
+        <button type="button" id="settings-tab-association" role="tab" aria-selected="false" aria-controls="settings-association" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-link"/></svg><span>笔记</span>关联</button>
         <button type="button" id="settings-tab-access" role="tab" aria-selected="false" aria-controls="settings-access" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-keyboard"/></svg>快捷键<span>与辅助</span></button>
         <button type="button" id="settings-tab-privacy" role="tab" aria-selected="false" aria-controls="settings-privacy" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-lock"/></svg>隐私<span>与恢复</span></button>
       </div>
@@ -526,6 +538,24 @@
             <p class="settings-note" id="sanitize-note">渲染原始 HTML 时过滤不安全的内容。</p>
           </section>
         </section>
+        <section id="settings-association" role="tabpanel" aria-labelledby="settings-tab-association" hidden>
+          <label class="chk settings-save" data-search="笔记库 反向链接 反链 双向链接 断链 关联 Wikilinks">
+            <input id="set-note-links" type="checkbox" aria-controls="note-library">
+            <span class="chk-label">启用笔记关联<small>用 Ctrl+K 或 [[ 选择笔记和小节，插入普通 Markdown 链接。按住 Ctrl 悬停预览，单击跳转，用 Alt+← 返回。</small></span>
+          </label>
+          <div id="note-library" hidden>
+            <div class="note-root-row"><strong>本地笔记库</strong><button type="button" class="btn mini" id="note-choose">选择文件夹…</button></div>
+            <p id="note-root"></p>
+            <p id="note-progress" class="settings-note" role="status"></p>
+            <div id="note-control" hidden>
+              <button id="note-rebuild" type="button">重新检查</button>
+              <button id="note-pause" type="button">暂停并清除索引</button>
+              <button id="note-leave" type="button">退出笔记库</button>
+            </div>
+          </div>
+          <p class="settings-note" id="note-intro">选定文件夹后，侧边栏的「关联」会显示已有的 Markdown 链接和双括号链接。只追踪明确写下的链接，原稿保持不变。</p>
+          <p class="settings-note" id="note-privacy">索引只存于本机内存。关闭后停止扫描和追踪，保留上次选定的目录。</p>
+        </section>
         <section id="settings-access" role="tabpanel" aria-labelledby="settings-tab-access" hidden>
           <p>按 Tab 移到下一个控件，Shift+Tab 返回。用方向键切换分类，Esc 回到正文。</p>
           <p>按 F1 按用途查找操作。试着搜“回到刚才”或“只看源文”。</p>
@@ -544,7 +574,7 @@
     </div>
     <footer class="settings-foot">
       <button type="button" class="btn" data-act="settingsReset" aria-haspopup="dialog" aria-describedby="settings-reset-note">恢复默认设置…</button>
-      <small id="settings-reset-note" hidden>重置会关闭自动保存和崩溃恢复，并恢复初始排版和语法设置。文稿、已有备份和最近记录的隐藏选择都会保留。</small>
+      <small id="settings-reset-note" hidden>重置会关闭自动保存、笔记关联和崩溃恢复，并恢复初始排版和语法设置。文稿、已有备份和最近记录的隐藏选择都会保留。</small>
       <button type="button" class="btn settings-done" data-act="settingsClose">完成</button>
     </footer>
   </section>
@@ -649,6 +679,7 @@
 <script src="js/editor-clipboard.js"></script>
 <script src="js/editor-paste.js"></script>
 <script src="js/format-inline.js"></script>
+<script src="js/note-links.js"></script>
 <script src="js/editor-format.js"></script>
 <script src="js/source-format.js"></script>
 <script src="js/math-sheet.js"></script>
@@ -679,6 +710,7 @@
 <script src="js/app-guide.js"></script>
 <script src="js/app-tips.js"></script>
 <script src="js/app-notes.js"></script>
+<script src="js/app-associations.js"></script>
 <script src="js/app-toolbar.js"></script>
 <script src="js/app-chrome.js"></script>
 </body>
