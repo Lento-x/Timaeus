@@ -513,7 +513,7 @@
     var body = renderLines(fragment.lines,opts,depth,false,mapped,!exportOnly,fragment);
     var open = '<div class="mf-footnote-def" id="fn-' + id + '"';
     if (exportOnly) {
-      const back = opts.noteLinks?.(b.footnoteId) || '';
+      const back = opts.footnoteReturns?.(b.footnoteId) || '';
       return open + '><span>[' + id + ']</span><div>' + body + '</div>' + back + '</div>';
     }
     return open + ' data-fn-id="' + id + '" data-mf-fn-source="' + esc(JSON.stringify(raw)) + '">' +

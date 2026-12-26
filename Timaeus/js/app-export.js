@@ -175,7 +175,7 @@ del{color:var(--ui-muted)}
         }
       },
       footnoteRefs:refs,
-      noteLinks:label => later(() => returnLinks(label,refs.get(label))),
+      footnoteReturns:label => later(() => returnLinks(label,refs.get(label))),
       diagram:(source,fallback) => later(async () => {
         try { return await MF.renderDiagram('mmd-export-'+crypto.randomUUID(),source); }
         catch (_) { failed++; return fallback; }

@@ -13,7 +13,18 @@
   const basename = p => slash(p).split('/').pop().replace(markdown,'');
   const segment = s => s.replace(/[\s\x00-\x1f\x7f%#&+?()[\]<>"'`\\|{}^!]/gu,
     c => encodeURIComponent(c).replace(/[()'!]/g,v => '%'+v.charCodeAt(0).toString(16)));
-  const literal = s => s.replace(/([\\*_`~$<>])/g,'\\$1').replace(/\[/g,'&#91;').replace(/\]/g,'&#93;');
+  const literal = s => s.replace(/&(?=(?:#\d{1,7}|#[xX][a-fA-F0-9]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});)/g,'&amp;')
+    .replace(/([\\*_`~$<>])/g,'\\$1').replace(/\[/g,'&#91;').replace(/\]/g,'&#93;');
+
+  function isNoteUrl(url) {
+    if (!url || /^(?!file:|[a-z]:[\\/])[a-z][a-z0-9+.-]*:/i.test(url)) return false;
+    if (url.startsWith('#')) return url.length>1;
+    const file = url.split(/[?#]/,1)[0];
+    if (markdown.test(file)) return true;
+    if (!file.includes('%')) return false;
+    try { return markdown.test(decodeURIComponent(file)); }
+    catch { return false; }
+  }
 
   function address(from,to,fragment) {
     const anchor = fragment ? '#'+segment(fragment) : '';
@@ -112,8 +123,7 @@
         if (n.type==='link') {
           const url = n.destination?.url ?? opts.refs[n.ref]?.url;
           const at = n.destination ? end-n.close.length+1+n.destination.prefix.length : defs.get(n.ref);
-          if (url && at!=null && (url.startsWith('#') || markdown.test(url.split(/[?#]/,1)[0]) || /%[a-f0-9]{2}/i.test(url)) &&
-              !/^(?!file:|[a-z]:[\\/])[a-z][a-z0-9+.-]*:/i.test(url)) {
+          if (at!=null && isNoteUrl(url)) {
             add(start,end,url,n.raw.slice(1,n.raw.length-n.close.length),n.ref?'reference':'inline',at);
           }
         } else if (n.type==='text' && n.raw.includes('[[')) {
@@ -165,6 +175,6 @@
     return {headings:headingTable(items),uses};
   }
 
-  MF.noteLinks = {address,resolve,basename,key,markdown,slash,native,literal,headingTable,heading,analyze};
+  MF.noteLinks = {address,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,analyze};
   if (typeof module !== 'undefined' && module.exports) module.exports = MF.noteLinks;
 })(typeof window !== 'undefined' ? window : globalThis);
