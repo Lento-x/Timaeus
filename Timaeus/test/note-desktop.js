@@ -51,7 +51,13 @@ const manager = {
   findWindowByFile(name,other) {
     return this.getWindows().find(w=>w!==other && meta.get(w)?.filePath===name);
   },
-  focusWindowByFile(name,other) { return !!this.findWindowByFile(name,other); }
+  focusWindowByFile(name,other) { return !!this.findWindowByFile(name,other); },
+  async openFileInWindow(name) {
+    const reader = this.lastWindow = await create();
+    await reader.until('a.notes?.state.enabled');
+    setTimeout(()=>reader.run('return a.openPath('+encode(name)+',{skipFocusOther:true})'),50);
+    return {window:reader.win};
+  }
 };
 const encode = JSON.stringify;
 function verifyWindow(win) {
@@ -334,6 +340,29 @@ async function test() {
   assert.equal(await unsaved.run('return document.querySelector(".note-landed h3").id'),anchor[1].slice(1));
   assert.equal(await unsaved.run('return a.notes.draft()'),headings);
   console.log('PASS HTML and live reader resolve the same duplicate heading, no absolute library paths in exported note links');
+  const dirtyText = await run('return a.notes.draft()');
+  assert.ok(await run('return await a.notes.navigation.go({path:'+encode(file(excerpt))+'})'));
+  const extra = manager.lastWindow;
+  assert.ok(extra);
+  assert.equal(await extra.run('return a.filePath'),file(excerpt));
+  assert.equal(await run('return a.notes.draft()'),dirtyText);
+  assert.ok(await extra.run('return await a.returnToReading()'));
+  assert.equal(await run('return a.notes.draft()'),dirtyText);
+  assert.equal(fs.readFileSync(mixed,'utf8'),wikiText);
+  assert.ok(await run('return a.dirty'));
+  await extra.run('await a.setMode("source");const cm=a.sourcePane.cm;cm.setCursor(0,0);cm.replaceSelection("## 新加标题\\n\\n","end","+input")');
+  assert.ok(await run('return await a.notes.navigation.go({path:'+encode(file(excerpt))+',fragment:"新加标题"})'));
+  assert.equal(await extra.run('return a.sourcePane.cm.getCursor().line'),0);
+  assert.equal(await extra.run('return a.sourcePane.cm.getLine(0)'),'## 新加标题');
+  assert.equal(fs.readFileSync(file(excerpt),'utf8'),docs[excerpt]);
+  console.log('PASS dirty source retained in own window and target heading located in another window’s unsaved draft');
+  await unsaved.run('await a.openText("甲乙丙丁","验收.md",null);a.editor.enter(0);a.editor.selectText(a.editor.activeView(),"甲乙");window.__slot=MF.noteInsert.capture(a);a.editor.selectText(a.editor.activeView(),"丙丁")');
+  for (const mode of ['live','source']) {
+    if (mode==='source') await unsaved.run('await a.setMode("source");const cm=a.sourcePane.cm;cm.setSelection({line:0,ch:0},{line:0,ch:2});window.__slot=MF.noteInsert.capture(a);cm.setCursor(0,4)');
+    assert.equal(await unsaved.run('return MF.noteInsert.apply(a,window.__slot,"#例","例")'),false);
+    assert.equal(await unsaved.run('return a.notes.draft()'),'甲乙丙丁');
+  }
+  console.log('PASS stale selection cannot insert in live or source mode');
   for (const w of manager.getWindows()) verifyWindow(w);
   assert.deepEqual(failures,[]);
   console.log('PASS all windows remained hidden on left external screen',out);

@@ -125,7 +125,9 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
     if (!w) {
       await require('./note-library').checkedPath(file);
       if (owner.isDestroyed() || data.epoch!==epoch) return expired;
-      w = windows.openFileInWindow(file,{forceNewWindow:true,parentWindow:owner})?.window;
+      const opened = await windows.openFileInWindow(file,{forceNewWindow:true,parentWindow:owner});
+      if (owner.isDestroyed() || data.epoch!==epoch) return expired;
+      w = opened?.window;
     }
     if (!w || w.isDestroyed()) return expired;
     routes.get(w)?.finish(expired);
