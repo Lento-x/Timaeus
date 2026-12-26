@@ -195,6 +195,23 @@ module.exports = async function ({run,rec,sendKey,sendChars,win,wait,dir}) {
   });
   rec('a superseded source preparation can never change the new document or its mode',
     race.pending&&race.mode==='live'&&race.name==='后来.md'&&race.clean&&race.same&&race.closed,race);
+  const batches=await call(()=>{
+    const pane=__app.sourcePane;
+    // Exercise the last CR separately: LineIndex.get() would strip it.
+    const prefix='过桥\r\n'.repeat(16383);
+    const inputs=[prefix+'末行\n',prefix+'无换行',prefix+'🚤\r',
+      prefix+'旧式\r\r\n新行\r\n尾行',prefix+'舟'.repeat(16001)+'\r\n尾行'];
+    return inputs.map((raw,i)=>{
+      const index=new MF.LineIndex(i===1?'旧稿':raw);
+      const {doc,bareCR,wrap}=MF.work.finish(pane.prepare(raw,index));
+      const expected=CodeMirror.splitLines(raw);
+      return {i,lines:doc.lineCount(),ok:doc.getValue('\n')===expected.join('\n')&&
+        doc.lineCount()===expected.length&&wrap===expected.every(s=>s.length<=16000)&&
+        bareCR===/\r(?!\n)/.test(raw)&&!doc.historySize().undo};
+    });
+  });
+  rec('prepared source batches preserve trailing empty lines, isolated CR and the wrap limit',
+    batches.every(item=>item.ok),batches);
   const work=fs.mkdtempSync(path.join(dir,'source-'));
   const text='开头\r\n\n'+'江上风来。\r\n\n'.repeat(20000)+'尾行'+'舟'.repeat(17000)+'\r旧式换行\r\n终章甲乙  ';
   const file=path.join(work,'轻舟 #混排.md');

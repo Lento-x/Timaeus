@@ -913,13 +913,15 @@ body.mf-mod-key .mf-fnref a{cursor:pointer;text-decoration:underline}
 }
 
 /* Keep the geometry for the selection we will return to. */
-:is(body:has(> .modal-layer:not(.hidden)),#editor-wrap:has(> #loading:not(.hidden)))
-  :is(#float-bar,#table-tools-float,.mf-tbl-toggle){visibility:hidden}
-body:has(> [role=menu]:not(.hidden)) #float-bar,
-#app:has(> #window-menu:not(.hidden),> #toolbar .dropdown:not(.hidden)) #float-bar{visibility:hidden}
+#app:has(~ .modal-layer:not(.hidden)) :is(#float-bar,#table-tools-float,.mf-tbl-toggle),
+:is(#float-bar,#table-tools-float):has(~ #loading:not(.hidden)),
+#table-tools-float:has(~ #loading:not(.hidden)) .mf-tbl-toggle{visibility:hidden}
+#app:has(~ [role=menu]:not(.hidden)) #float-bar,
+#window-menu:not(.hidden) ~ #main #float-bar,
+#toolbar:has(.dropdown:not(.hidden)) ~ #main #float-bar{visibility:hidden}
 
 /* ---------- loading ---------- */
-#loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(3px);z-index:40}
+#loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 94%,transparent);z-index:40}
 .load-card{text-align:center;padding:24px 32px;background:var(--bg);border:var(--ui-border);border-radius:var(--panel-radius);box-shadow:var(--shadow);width:min(340px,94%)}
 .spinner{width:30px;height:30px;margin:0 auto 14px;border:2.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -1270,7 +1272,7 @@ html:is([data-theme="dark"],[data-theme="nord"],[data-theme="night"]) .btn.dange
   border:var(--ui-border);border-radius:8px;background:var(--bg);cursor:text
 }
 .panel-search:focus-within{border-color:var(--accent);box-shadow:var(--focus-ring)}
-.panel-search:has(:placeholder-shown) button,.panel-search:not(:has(:placeholder-shown)) kbd{display:none}
+.panel-search input:placeholder-shown ~ button,.panel-search input:not(:placeholder-shown) ~ kbd{display:none}
 .panel-search kbd{font:12px/17px var(--mono-font);text-align:center;min-width:18px;border-radius:4px;border:var(--ui-border);color:var(--muted)}
 .panel-search .tb{width:25px;height:25px;margin-right:-5px;border-radius:50%;background:var(--panel)}
 .panel-search .tb .ic{width:14px;height:14px;color:inherit}
@@ -1363,7 +1365,7 @@ body:not(.source-mode) #st-position,body.source-mode #statusbar #st-scroll{displ
 .st-divider{width:1px;height:14px;background:var(--border);margin:0 4px;flex:none}
 #statusbar #st-btn-tb.active{color:inherit;background:transparent}
 #statusbar #st-btn-tb:not(.active){color:var(--accent);font-weight:600}
-#app:has(#toolbar:not(.hidden)) #st-btn-sidebar{display:none}
+#toolbar:not(.hidden) ~ #statusbar #st-btn-sidebar{display:none}
 .file-alert{
   flex:none;max-height:24vh;overflow:auto;overflow-wrap:anywhere;padding:7px 14px;
   background:color-mix(in srgb,#e5a431 13%,var(--bg));color:var(--fg);

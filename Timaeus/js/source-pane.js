@@ -58,19 +58,37 @@
   }
 
   const BATCH_LINES = 16384;
-  // Split on original LF boundaries (including CRLF). CodeMirror also
-  // recognises lone CRs, so check wrapping on the lines it will display.
+  // The line index already has each LF and CRLF boundary. Fall back to
+  // CodeMirror for a batch with standalone CR, including a final CR that
+  // LineIndex.get() would otherwise strip as a terminator.
+  function indexedBatch(index,start,end) {
+    const lines = [];
+    for (let i = start; i < end; i++) {
+      const line = index.get(i);
+      if (line.includes('\r')) return null;
+      lines.push(line);
+    }
+    if (end < index.count) lines.push('');
+    else if (index.text.endsWith('\r')) return null;
+    return lines;
+  }
+
+  // Check wrapping on the lines CodeMirror will display.
   function* splitSource(raw, index) {
     const batches = [];
     let wrap = true, bareCR = false;
     const count = index?.count || 1;
     for (let i = 0; i < count; i += BATCH_LINES) {
-      const part = index ? index.sliceLines(i,i+BATCH_LINES) : raw;
-      const lines = CodeMirror.splitLines(part);
+      const end = Math.min(i+BATCH_LINES,count);
+      let lines = index && indexedBatch(index,i,end);
+      if (!lines) {
+        const part = index ? index.sliceLines(i,end) : raw;
+        lines = CodeMirror.splitLines(part);
+        bareCR ||= /\r(?!\n)/.test(part);
+      }
       batches.push(lines);
       if (wrap && lines.some(line => line.length > 16000)) wrap = false;
-      bareCR ||= /\r(?!\n)/.test(part);
-      yield .25 * Math.min(i+BATCH_LINES,count)/count;
+      yield .25 * end/count;
     }
     return {batches,wrap,bareCR,eol:raw.match(/\r\n?|\n/)?.[0] || '\n'};
   }
