@@ -219,7 +219,7 @@
 
   function analyze(text,syntax={},onlyHeadings=false) {
     const {li,blocks} = MF.lex(text,syntax);
-    const items = [], uses = [];
+    const items = [], uses = [], contexts = new Map(), addresses = new Map();
     let refs = onlyHeadings ? null : MF.collectRefDefs(li,blocks);
     const opts = {...syntax,live:false,katex:false,noteLinks:true,noteTokens:true,refs};
     const defs = !onlyHeadings && definitions(li,blocks,refs);
@@ -251,8 +251,17 @@
           const slot = (kind==='wiki'?'wiki:':'link:')+url;
           const ordinal = ordinals.get(slot) || 0;
           ordinals.set(slot,ordinal+1);
-          uses.push({kind,url,label,from,to,line,ch,ordinal,addressStart,addressEnd,
-            section:items.length-1,before,after});
+          const use = {kind,url,label,from,to,line,ch,ordinal,addressStart,addressEnd,
+            section:items.length-1,before,after};
+          // A later edit may leave a single indistinguishable copy. Keep
+          // the ambiguity flag, not another copy of the manuscript.
+          // A reference definition may have a very long shared address.
+          if (!addresses.has(url)) addresses.set(url,addresses.size);
+          const context = JSON.stringify([kind,addresses.get(url),label,before,after]);
+          const earlier = contexts.get(context);
+          if (earlier) use.repeatedContext = earlier.repeatedContext = true;
+          else contexts.set(context,use);
+          uses.push(use);
         });
       }
     }

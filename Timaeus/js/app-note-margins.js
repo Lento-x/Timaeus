@@ -15,7 +15,6 @@
     return copy.textContent;
   }
   function occurrence(notes,link) {
-    if (link.closest('.mf-raw-editing,.mf-refdef,.mf-html,.mf-comment,[data-mf-raw-open]')) return;
     const use = notes.navigation.linkFor(link);
     if (!use || use.target?.problem || use.url.startsWith('#')) return;
     const wiki = use.kind==='wiki';

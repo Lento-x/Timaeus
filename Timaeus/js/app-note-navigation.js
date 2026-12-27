@@ -97,11 +97,19 @@
   }
   function currentUse(app,row) {
     if (clean(app) && row.digest && row.digest===app.fileVersion?.digest) return row;
+    // One survivor can be a different sentence after another occurrence
+    // was deleted. Require a unique context in both versions of the text.
+    if (row.repeatedContext) return null;
     const {uses} = links.analyze(app.doc.serialize(),app.settings);
-    const candidates = uses.filter(u=>u.label===row.label && u.url===row.url && u.kind===row.kind);
-    if (candidates.length===1) return candidates[0];
-    const exact = candidates.filter(u=>u.before===row.before && u.after===row.after);
+    const exact = uses.filter(u=>u.label===row.label && u.url===row.url && u.kind===row.kind &&
+      u.before===row.before && u.after===row.after);
     return exact.length===1 ? exact[0] : null;
+  }
+  // Indexing skips the children of raw HTML. Keep ordinary link activation
+  // independent while using the same subset for margins and return jumps.
+  function indexedLink(app,node) {
+    if (!node || node.closest('.mf-raw-editing,.mf-refdef,.mf-html,.mf-comment,[data-mf-raw-open],[data-mf-autolink]')) return null;
+    return linkFor(app,node);
   }
   function linkFor(app,node) {
     if (!node || node.closest('.mf-html, .mf-code, .mf-fnref, .mf-fn-back')) return null;
@@ -153,7 +161,7 @@
       let highlight = container;
       if (row && container) {
         const nodes = [...container.querySelectorAll(row.kind==='wiki'?'.mf-wiki':'a.mf-link')];
-        const found = nodes.filter(n=>linkFor(app,n)?.url===row.url)[row.ordinal||0];
+        const found = nodes.filter(n=>indexedLink(app,n)?.url===row.url)[row.ordinal||0];
         if (found) {
           highlight = found;
           found.scrollIntoView({block:'nearest'});
@@ -378,7 +386,7 @@
       },{signal,capture:true});
       return PF.onNoteRoute(receive);
     }
-    return {go,travel,listen,reset,follow,linkFor:node=>linkFor(app,node),
+    return {go,travel,listen,reset,follow,linkFor:node=>indexedLink(app,node),
       opened() { if (!same(opening,app.filePath)) reset(); dismiss(); },
       dispose() { events.abort(); reset(); }
     };

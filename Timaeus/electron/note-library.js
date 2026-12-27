@@ -439,7 +439,11 @@ class Library {
     const {source,target:_,...fact} = use;
     // Candidate paths are fetched only on explicit disambiguation.
     const {candidates,...result} = target;
-    return {...fact,...summary(doc),section:doc.headings[use.section]?.text || '',target:result};
+    const sourceInfo = summary(doc);
+    // Rows computed from a draft must not certify a line or ordinal
+    // against the digest of the on-disk manuscript after a later Undo.
+    if (doc!==this.files.get(doc.id)) sourceInfo.digest = null;
+    return {...fact,...sourceInfo,section:doc.headings[use.section]?.text || '',target:result};
   }
 
   report() {
