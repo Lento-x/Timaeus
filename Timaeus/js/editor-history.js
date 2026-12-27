@@ -148,6 +148,31 @@
       });
   }
 
+  // Chromium may split a very long paragraph into adjacent text nodes.
+  // Preserve the other nodes only when a single replacement fits one
+  // node and the whole paragraph still matches the accepted snapshot.
+  function patchPlain(view,hist,entry) {
+    const current = hist.entries[hist.pos];
+    if (!entry.plain || !current.plain || hist.dirty || view !== document.activeElement ||
+        !view.firstChild?.firstChild?.nextSibling) return false;
+    const before = textOf(hist,current), next = textOf(hist,entry);
+    if (!before || !next || plainText(view) !== before) return false;
+    const {from,to,insert} = difference(before,next);
+    let start = 0, target, offset;
+    for (const node of view.firstChild.childNodes) {
+      if (node.nodeType !== 3 || !node.length || node.data.includes('\u200b')) return false;
+      const end = start+node.length;
+      if (start <= from && to <= end && node.length > to-from) {
+        target = node;
+        offset = from-start;
+      }
+      start = end;
+    }
+    if (!target) return false;
+    target.replaceData(offset,to-from,insert);
+    return true;
+  }
+
   function restoreEntry(root,hist,entry) {
     const doc = root.ownerDocument;
     if (entry.layout) {
@@ -706,7 +731,7 @@
       this.hideFloatingTableTools();
       this._activeCell = null;
       hist.textRun = null;
-      restoreEntry(view,hist,entry);
+      if (!accept || !patchPlain(view,hist,entry)) restoreEntry(view,hist,entry);
       accept?.();
       const opts = this.ui.getRenderOpts();
       for (const atom of view.querySelectorAll(typeset+'[data-mf-tex]:empty')) {

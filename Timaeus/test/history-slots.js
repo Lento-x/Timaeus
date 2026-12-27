@@ -28,7 +28,7 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
       const entry=h.entries[h.pos];
       const observed=e.captureRichSnapshot(v,entry.layout);
       const draft=a.readDraft();
-      const same=entry.layout?observed.layout===entry.layout &&
+      const same=entry.plain ? observed.plain && observed.text===desired : entry.layout?observed.layout===entry.layout &&
         JSON.stringify(observed.edits)===JSON.stringify(entry.edits) &&
         observed.size===entry.size:entry.html===observed.html;
       const caret=JSON.stringify(entry.caret)===JSON.stringify(observed.caret);
@@ -92,6 +92,7 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
   };
   const steps=16;
   for(const [name,raw] of [
+    ['plain','水岸。甲乙。江山。'],
     ['marks','水**岸**甲乙**江**山。'],['bold','开头**甲乙**结尾。'],
     ['link','前[甲乙](./note.md#山 "保留")后。'],['quote','> - 甲乙，**靠岸**。\r\n潮水刚落。  \r\n'],
     ['comment','甲乙<!-- 这行保留 -->尾声。'],['task','> - [x] 甲乙，**靠岸**。\r\n'],
@@ -102,6 +103,58 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
     const r=await call(trial,raw,steps,seed);
     rec('local history seed '+seed+' '+name+' exact snapshots, undo, redo and branch',
       !r.problems&&r.count===steps+1&&!r.redo&&!r.retained&&r.committed,r);
+  }
+
+  const plain=async(len,layout)=>{
+    const a=__app,e=a.editor;
+    const left='江'.repeat(len)+'A', mark='e\u0301🛶乙',right='B'+'月'.repeat(12);
+    const raw=left+mark+right;
+    await a.setMode('live');
+    await a.openText(raw,'单段.md',null);
+    e.enter(0,{placeCaret(v) {
+      const w=document.createTreeWalker(v,NodeFilter.SHOW_TEXT);
+      let base=0,last,first;
+      while(w.nextNode()){
+        const n=w.currentNode,end=base+n.length;
+        if(!first&&end>=left.length) first=[n,left.length-base];
+        if(end>=left.length+mark.length){last=[n,left.length+mark.length-base];break;}
+        base=end;
+      }
+      getSelection().setBaseAndExtent(...last,...first);
+    }});
+    const v=e.activeView(),sel=getSelection();
+    function at(anchor,focus) {
+      const p=e.captureRichCaret(v);
+      return p?.anchor.charOffset===anchor&&p?.focus.charOffset===focus;
+    }
+    const reverse=()=>sel.toString()===mark&&at(left.length+mark.length,left.length);
+    const ready=reverse();
+    e.syncRichHistoryCaret(v);
+    if(!document.execCommand('insertText',false,'新稿')) throw Error('input failed');
+    const next=left+'新稿'+right;
+    const exact=a.readDraft()===next&&sel.isCollapsed&&at(left.length+2,left.length+2);
+    const p=v.firstChild;
+    if(layout==='cross') {
+      const walker=document.createTreeWalker(p,NodeFilter.SHOW_TEXT);
+      while(walker.nextNode()){
+        const n=walker.currentNode,k=n.data.indexOf('新稿');
+        if(k>=0){n.splitText(k+1);break;}
+      }
+    }
+    if(layout==='local'&&len===3) p.firstChild.splitText(1);
+    const back=a.undo()&&a.readDraft()===raw&&reverse();
+    const local=p===v.firstChild;
+    const redo=a.redo()&&a.readDraft()===next&&sel.isCollapsed&&at(left.length+2,left.length+2);
+    const rewind=a.undo()&&reverse();
+    const branch=document.execCommand('insertText',false,'中')&&a.readDraft()===left+'中'+right&&
+      sel.isCollapsed&&at(left.length+1,left.length+1)&&!e.canRedo();
+    const accepted=a.commitActiveEdit()&&a.doc.serialize()===left+'中'+right;
+    return {ready,exact,back,local,redo,rewind,branch,accepted};
+  };
+  for(const [len,layout] of [[3,'local'],[3,'cross'],[3,'single'],[65533,'local'],[80000,'local']]){
+    const v=await call(plain,len,layout);
+    rec('plain undo restores the reverse selection and next edit '+len+' '+layout,
+      v.ready&&v.exact&&v.back&&v.local===(layout==='local')&&v.redo&&v.rewind&&v.branch&&v.accepted,v);
   }
 
   const moved=await call(async()=>{
@@ -230,9 +283,10 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
     if(!type('+')||a.readDraft()!==edited||!a.undo()||a.readDraft()!==original)
       throw Error('cannot establish clean history '+kind);
     const h=e._draftHistory,rev=e._draftRevision;
-    if(kind==='plain')h.textRun=null;
+    if(method==='replaceData') e.activeView().firstChild.firstChild.splitText(1);
     if(kind==='code')field().setSelectionRange(0,2,'backward');
-    const owner=method==='replaceChildren'?e.activeView():method==='invalidate'?e.viewport:e;
+    const owner=method==='replaceData'?e.activeView().firstChild.lastChild:
+      method==='replaceChildren'?e.activeView():method==='invalidate'?e.viewport:e;
     const fn=owner[method];
     let fired=false,accepted;
     owner[method]=function(...args){
@@ -258,6 +312,7 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
     for(const [kind,raw,method,rejected=false] of [
       ['rich','前**xy**后','updateContext'],
       ['rich','前**xy**后','invalidate'],
+      ['plain','甲xy','replaceData',true],
       ['plain','xy','replaceChildren',true],
       ['plain','xy','restoreRichCaret'],
       ['raw','---\r\nkey: xy\r\n---\r\n\r\n正文','autoGrow'],
