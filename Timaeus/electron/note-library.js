@@ -299,11 +299,15 @@ class Library {
   }
 
   destination(file,use) {
-    if (use.kind!=='wiki') return resolve(file,use.url);
+    if (use.kind!=='wiki') {
+      const target = resolve(file,use.url);
+      if (target?.fragment && use.url.startsWith('#')) target.localAnchor = true;
+      return target;
+    }
     const hash = use.url.indexOf('#');
     const fragment = hash<0 ? '' : use.url.slice(hash+1).trim();
     const name = slash(hash<0 ? use.url : use.url.slice(0,hash)).trim();
-    if (!name) return {path:file,fragment};
+    if (!name) return {path:file,fragment,localAnchor:true};
     if (name.startsWith('/') || name.split('/').includes('..') || name.includes(':')) return {problem:'outside'};
     if (!name.includes('/')) return {bare:keyName(basename(name)),fragment};
     return {path:path.join(this.root,markdown.test(name)?name:name+'.md'),fragment};
@@ -346,8 +350,16 @@ class Library {
       if (this.names.get(keyName(doc.name))?.size>1) result.directory = slash(path.dirname(doc.rel));
     }
     if (fragment) {
-      const h = heading(doc.headings,fragment);
-      if (!h) return {...result,problem:'section'};
+      const h = heading(doc.headings,fragment,anchor=>{
+        if (target.localAnchor) {
+          if (doc.noteAnchors?.has(anchor)) return {local:true};
+          // h-N is a transient editor id, never the Nth title in a file.
+          if (/^h-[1-9]\d*$/.test(anchor)) return {session:true};
+        }
+        return null;
+      });
+      if (h?.local) return result;
+      if (!h || h.session) return {...result,problem:h?.session?'session':'section'};
       result.slug = h.slug;
       if (caption) result.chapter = links.chapter(doc.headings,h,doc.name);
     }

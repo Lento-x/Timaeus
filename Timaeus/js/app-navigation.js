@@ -252,7 +252,7 @@
   MF.elementAnchorIndex = function (app,anchor) {
     if (/^h-\d+$/.test(anchor)) {
       const idx = app.indexOfId(Number(anchor.slice(2)));
-      if (idx >= 0 && app.doc.getBlock(idx).type==='heading') return idx;
+      if (idx >= 0 && app.doc.getBlock(idx).type==='heading' && 'h-'+app.doc.getBlock(idx).id===anchor) return idx;
     }
     const note = /^(fn|fnref)-(.+)$/.exec(anchor);
     if (note && app.settings.footnotes !== false) {
@@ -261,15 +261,23 @@
         if (found) return found.index;
       } else {
         const needle = '[^'+note[2]+']';
-        const renderedId = 'id="'+MF.escapeHtml(anchor)+'"', opts = app.renderOpts();
+        const opts = app.renderOpts();
         for (let i = 0; i < app.doc.blockCount(); ++i) {
           const b = app.doc.getBlock(i);
-          if (/^(blank|code|html|refdef)$/.test(b.type) || !MF.blockText(app.li,b).includes(needle)) continue;
-          if (MF.renderBlock(app.li,b,opts,0).includes(renderedId)) return i;
+          if (!MF.blockText(app.li,b).includes(needle)) continue;
+          let found = false;
+          MF.containers.visitFootnotes(app.li,b,opts,null,id=>{ if (id===note[2]) found = true; });
+          if (found) return i;
         }
       }
     }
     return -1;
+  };
+
+  MF.footnoteElement = function (block,anchor) {
+    if (!block || !/^fn(?:ref)?-/.test(anchor)) return;
+    const tag = anchor.startsWith('fn-') ? '.mf-footnote-def' : '.mf-fnref';
+    return block.querySelector(tag+'[data-fn-id]#'+CSS.escape(anchor));
   };
 
   function headingIndex(app,anchor) {
@@ -310,7 +318,7 @@
     if (named) origin.target = null;
     this.rememberOrigin(origin);
     const block = this.virt.scrollToIndex(idx,note ? 'center' : 'start');
-    if (note) block?.querySelector('#'+CSS.escape(anchor))?.scrollIntoView({block:'nearest'});
+    if (note) MF.footnoteElement(block,anchor)?.scrollIntoView({block:'nearest'});
     this.dom.scroller.focus({preventScroll:true});
     return true;
   };

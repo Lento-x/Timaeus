@@ -123,13 +123,16 @@
     };
   }
 
-  function heading(headings,fragment) {
+  // A spelling that names two headings is still a heading address. Only
+  // the complete absence of such a name permits a local element fallback.
+  function heading(headings,fragment,onMissing) {
     if (!fragment) return null;
     const exact = headings.find(h=>h.slug===fragment);
     if (exact) return exact;
     const key = headingKey(fragment);
     let matches = headings.filter(h=>h.slug===key || addressKey(h)===key);
     if (!matches.length) matches = headings.filter(h=>h.anchorText!=null && headingKey(h.text)===key);
+    if (!matches.length && onMissing) return onMissing(fragment);
     return matches.length===1 ? matches[0] : null;
   }
 
@@ -217,7 +220,35 @@
     walk(tree,0);
   }
 
-  function analyze(text,syntax={},onlyHeadings=false) {
+  // Collect only the explicit same-document note anchors that need a
+  // lookup. A normal note without a #fn- link keeps no footnote index.
+  function localNotes(li,blocks,opts,uses,fragment) {
+    if (opts.footnotes===false) return;
+    const needed = new Set();
+    const want = id=>{ if (/^fn(?:ref)?-.+/.test(id)) needed.add(id); };
+    if (fragment) want(fragment);
+    for (const u of uses) {
+      if (u.url.startsWith('#')) want(resolve(null,u.url)?.fragment);
+    }
+    if (!needed.size) return;
+    const notes = new Map();
+    opts.refs ??= MF.collectRefDefs(li,blocks);
+    for (const b of blocks) {
+      function record(id,offset) {
+        if (!needed.delete(id)) return;
+        const {line} = li.position(li.lineStart(b.start)+offset);
+        notes.set(id,line);
+      }
+      MF.containers.visitFootnotes(li,b,opts,(id,pos)=>record('fn-'+id,pos),(id,run,pos)=>{
+        const anchor = 'fnref-'+id;
+        if (needed.has(anchor)) record(anchor,run.toRaw(pos));
+      });
+      if (!needed.size) break;
+    }
+    return notes;
+  }
+
+  function analyze(text,syntax={},onlyHeadings=false,localFragment) {
     const {li,blocks} = MF.lex(text,syntax);
     const items = [], uses = [], contexts = new Map(), addresses = new Map();
     let refs = onlyHeadings ? null : MF.collectRefDefs(li,blocks);
@@ -265,7 +296,8 @@
         });
       }
     }
-    return {headings:headingTable(items),uses};
+    const noteAnchors = localNotes(li,blocks,opts,uses,localFragment);
+    return {headings:headingTable(items),uses,noteAnchors};
   }
 
   MF.noteLinks = {address,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,headingLookup,chapter,sameTitle,analyze};

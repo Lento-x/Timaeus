@@ -350,3 +350,23 @@ test('master switch, explicit selection, pause, cross-window drafts, library iso
   assert.equal(service.state().root,'');
   assert.equal(powerMonitor.listenerCount('resume'),0);
 });
+
+
+test('local anchors use real controls, honour explicit headings and stay within their manuscript',async t=>{
+  const chapter = '正文[^甲]。\n\n> [^甲]: 见水位。\n\n';
+  const local = '[脚注](#fn-%E7%94%B2) [首处][返回]\n\n[返回]: #fnref-甲';
+  const missing = '[别篇](另一篇.md#fn-甲) [显式文件名](原稿.md#fn-甲)';
+  const hidden = '\x60[^x]\x60 <span id="fnref-x">说明</span>\n\n~~~\n[^x]: 只是代码\n~~~\n\n[样例](#fnref-x) [不存在](#fn-x)';
+  const conflict = '# fn-X\n\n# fn-X\n\n[^X]: 注\n\n[重名](#fn-X) [标题](#fn-x) [第二处](#fn-x-1)';
+  const {lib,relations} = await fixture(t,{'原稿.md':chapter+local+'\n\n'+missing,'另一篇.md':chapter,
+    '例子.md':hidden,'同名.md':conflict,'临时.md':'[位置](#h-127)'});
+  await lib.start();
+  const issues = name=>relations(name).issues.map(r=>r.label);
+  assert.deepEqual(issues('原稿.md'),['别篇','显式文件名']);
+  assert.deepEqual(issues('例子.md'),['样例','不存在']);
+  assert.deepEqual(issues('同名.md'),['重名']);
+  assert.equal(relations('临时.md').issues[0]?.target.problem,'session');
+  assert.deepEqual(relations('原稿.md',local).issues.map(r=>r.label),['脚注','首处']);
+  assert.deepEqual(relations('原稿.md',chapter+local).issues,[]);
+  assert.deepEqual(lib.report().map(r=>r.label).sort(),['别篇','显式文件名','样例','不存在','重名','位置'].sort());
+});

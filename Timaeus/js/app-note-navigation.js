@@ -134,31 +134,46 @@
     if (!use) return;
     return use.kind==='wiki' ? use : {...use,target:links.resolve(app.filePath,use.url)};
   }
+  function notePosition(app,idx,anchor) {
+    const block = app.doc.getBlock(idx);
+    let offset;
+    MF.containers.visitFootnotes(app.li,block,app.renderOpts(),
+      (id,pos)=>{ if ('fn-'+id===anchor) offset ??= pos; },
+      (id,run,pos)=>{ if ('fnref-'+id===anchor) offset ??= run.toRaw(pos); });
+    if (offset==null) return null;
+    return new MF.LineIndex(MF.blockText(app.li,block)).position(offset,app.doc.sourceLineOf(idx)-1);
+  }
   function locate(app,target) {
     const {fragment} = target;
-    let row = target.row, idx = 0, ch = 0;
+    let row = target.row, idx = 0, note;
     if (row) {
       row = currentUse(app,row);
       if (!row) { app.toast('引用内容已变化，未能确定原句。'); return false; }
       idx = app.doc.sourceLines.indexAt(row.line);
-      ch = row.ch;
     } else if (fragment) {
-      const h = links.heading(links.headingTable(MF.outline.headings(app.doc)),fragment);
-      idx = h ? h.idx : target.localAnchor ? MF.elementAnchorIndex(app,fragment) : -1;
+      const h = links.heading(links.headingTable(MF.outline.headings(app.doc)),fragment,
+        anchor=>target.localAnchor ? {idx:MF.elementAnchorIndex(app,anchor),element:true} : null);
+      idx = h?.idx ?? -1;
+      note = h?.element && /^fn(?:ref)?-/.test(fragment);
       if (idx < 0) {
         app.toast('已打开《'+links.basename(app.fileName)+'》，未找到小节“'+fragment+'”。');
         return false;
       }
     }
     if (app.sourcePane?.active) {
-      const pane = app.sourcePane, line = row?.line ?? app.doc.sourceLineOf(idx)-1;
-      pane.goto(line,true,ch);
+      const point = note ? notePosition(app,idx,fragment) : row;
+      const pane = app.sourcePane, line = point?.line ?? app.doc.sourceLineOf(idx)-1;
+      pane.goto(line,true,point?.ch ?? 0);
       const handle = pane.cm.addLineClass(line,'background','note-landed');
       setTimeout(()=>{ if (pane.active && handle) pane.cm.removeLineClass(handle,'background','note-landed'); },1250);
     } else {
       clearSelection(app);
       const container = app.virt.scrollToIndex(idx,row?'center':'start');
       let highlight = container;
+      if (note) {
+        highlight = MF.footnoteElement(container,fragment) || container;
+        highlight?.scrollIntoView({block:'nearest'});
+      }
       if (row && container) {
         const nodes = [...container.querySelectorAll(row.kind==='wiki'?'.mf-wiki':'a.mf-link')];
         const found = nodes.filter(n=>indexedLink(app,n)?.url===row.url)[row.ordinal||0];
@@ -316,7 +331,15 @@
       if (same(target.path,app.filePath) || !target.path && target.fragment) {
         const text = notes.draft();
         if (text==null) return;
-        const h = target.fragment && links.heading(links.analyze(text,app.settings,true).headings,target.fragment);
+        const local = use.url?.startsWith('#') && target.fragment;
+        const facts = target.fragment && links.analyze(text,app.settings,true,local);
+        const h = facts && links.heading(facts.headings,target.fragment,anchor=>{
+          if (!local) return null;
+          if (facts.noteAnchors?.has(anchor)) return {line:facts.noteAnchors.get(anchor)};
+          if (!anchor.startsWith('h-') || session.hasDraft(app)) return null;
+          const idx = MF.elementAnchorIndex(app,anchor);
+          return idx<0 ? null : {line:app.doc.sourceLineOf(idx)-1};
+        });
         const start = h ? new MF.LineIndex(text).lineStart(h.line) : 0;
         result = !h && target.fragment ? {problem:'section'} : {text:text.slice(start,start+550)};
       } else result = await notes.request('preview',{file:target.path,fragment:target.fragment,url:use.url},true);

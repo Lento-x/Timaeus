@@ -753,7 +753,7 @@
     const cm = this.sourcePane?.active && this.sourcePane.cm;
     const before = !cm && this.editor.navigationCaret();
     if (!cm && !this.commitActiveEdit()) return false;
-    const opts = {...this.renderOpts(),katex:false,onFootnoteRef:reserve};
+    const opts = this.renderOpts();
     const {li,blocks} = cm ? MF.lex(cm.getValue(),opts) : this;
     let maxId = '0';
     function reserve(id) {
@@ -761,13 +761,7 @@
       id = id.replace(/^0+(?=\d)/,'');
       if (id.length > maxId.length || (id.length === maxId.length && id > maxId)) maxId = id;
     }
-    for (const b of blocks) {
-      if (b.type === 'footnote') reserve(b.footnoteId);
-      if (!/^(paragraph|heading|list|quote|table|footnote)$/.test(b.type)) continue;
-      const body = MF.blockText(li,b);
-      if (!body.includes('[^')) continue;
-      MF.renderBlock(li,b,opts,0);
-    }
+    for (const b of blocks) MF.containers.visitFootnotes(li,b,opts,reserve,reserve);
     var nextId = String(BigInt(maxId) + 1n);
     const select = '脚注说明', raw = '[^' + nextId + ']: ' + select;
     if (cm) {

@@ -5,7 +5,7 @@
   const {MF,PF} = global, {App,noteLinks:links} = MF;
   const $ = id => document.getElementById(id);
   const problems = {
-    missing:'找不到文件',section:'章节待核对',outside:'库外地址',unknown:'等待核对',
+    missing:'找不到文件',section:'章节待核对',session:'临时位置，仅当前窗口可核对',outside:'库外地址',unknown:'等待核对',
     excluded:'已排除',encoding:'地址编码有误',base:'缺少基准目录',query:'地址含查询参数',
     ambiguous:'有多个同名目标',unreadable:'无法读取',unsupported:'不支持的地址'
   };

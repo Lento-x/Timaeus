@@ -4,7 +4,10 @@
 (function (global) {
   'use strict';
   const MF = global.MF;
-  if (typeof module !== 'undefined' && module.exports) require('./block-syntax.js');
+  if (typeof module !== 'undefined' && module.exports) {
+    require('./block-syntax.js');
+    require('./format-inline.js');
+  }
   const MAX_DEPTH = 16;
 
   function dedent(line, n) {
@@ -279,6 +282,32 @@
     return textMap(block,raw,opts,null,true);
   }
 
+  // A number or a local anchor can name a real note, not the spelling
+  // of one in code, a link label or an HTML attribute. Use the same
+  // container boundaries and inline tokens as the reader.
+  function visitFootnotes(li,block,opts,definition,reference) {
+    if (opts?.footnotes===false || (!block.commentTrailing &&
+        !/^(paragraph|heading|list|quote|table|footnote|math)$/.test(block.type))) return;
+    const raw = MF.blockText(li,block);
+    if (!raw.includes('[^')) return;
+    const settings = {...opts,katex:false,onFootnoteDefinition:definition};
+    const {runs} = inlineMap(block,raw.replace(/\r?\n$/,''),settings);
+    if (!reference) return;
+    for (const run of runs) {
+      if (!run?.src.includes('[^')) continue;
+      // Runs can contain several lines. A nested marker keeps its own
+      // source offset rather than borrowing the start of the paragraph.
+      function visit(nodes,at) {
+        for (const node of nodes) {
+          if (node.type==='atom' && node.open==='[^') reference(node.value,run,at);
+          else if (node.children) visit(node.children,at+node.open.length);
+          at += node.raw.length;
+        }
+      }
+      visit(MF.inlineTree(run.src,settings),0);
+    }
+  }
+
   // Runs address text. Objects describe the structure around it, including
   // objects with no editable text. Both use the same source coordinates.
   function textMap(block, raw, opts, onQuote, readInline = false) {
@@ -286,6 +315,9 @@
     function walk(b, lines, base, depth, owner, parent) {
       const lineStart = row => index.lineEnd(base+row) - lines[row].length;
       if (b.type === 'quote' || b.type === 'list' || b.type === 'footnote') {
+        if (readInline && b.type==='footnote' && opts?.footnotes!==false) {
+          opts?.onFootnoteDefinition?.(b.footnoteId,lineStart(0));
+        }
         // Match renderLines. Stop before opening another container, while
         // retaining the last rendered paragraph for selection, find and images.
         if (depth > MAX_DEPTH) return;
@@ -415,7 +447,7 @@
     if (MF.blockSyntax.isContainedRawType(type)) return {lines,body:run(0,text.length)};
   }
 
-  MF.containers = {parse,parseLines,quoteLines,offsets,prefixes,MAX_DEPTH,proseLine,textMap,inlineMap,commentParts,fieldMap,reparseText,
+  MF.containers = {parse,parseLines,quoteLines,offsets,prefixes,MAX_DEPTH,proseLine,textMap,inlineMap,visitFootnotes,commentParts,fieldMap,reparseText,
     coverage,sourceRange,preservesObjects};
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;

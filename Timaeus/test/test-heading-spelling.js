@@ -283,3 +283,40 @@ test('the batch lookup agrees with one-at-a-time note navigation',()=>{
     for(const key of [value,value.toLowerCase(),value.toUpperCase(),value+'-1',value+'-2'])
       assert.equal(lookup(key),links.heading(table,key),key);
 });
+
+
+test('a local link uses a real footnote reference, never an id copied into an HTML example',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const example = '<span id="fnref-x">示例</span> \x60[^x]\x60。\n\n';
+  const raw = example+'正文**[^x]**。\n\n[^x]: 注。\n\n[原句](#fnref-x)';
+  const a = appFor(raw);
+  a.settings.noteLinks = a.settings.footnotes = true;
+  const nav = MF.noteNavigation(a.notes={app:a});
+  const idx = a.doc.blocks.findIndex(b=>MF.blockText(a.li,b).includes('正文**'));
+  assert.equal(MF.elementAnchorIndex(a,'fnref-x'),idx);
+  assert.ok(await nav.follow(nav.linkFor(textLink('#fnref-x'))));
+  assert.equal(a.landed,idx);
+  a.doc.load(example+'[原句](#fnref-x)');
+  assert.equal(MF.elementAnchorIndex(a,'fnref-x'),-1);
+  nav.dispose();
+});
+
+test('an ambiguous heading spelling cannot silently select an unrelated note',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const a = appFor('# fn-X\n\n# fn-X\n\n正文[^X]。\n\n[^X]: 注。\n\n[去](#fn-X)');
+  a.settings.noteLinks = a.settings.footnotes = true;
+  const nav = MF.noteNavigation(a.notes={app:a});
+  assert.equal(await nav.follow(nav.linkFor(textLink('#fn-X'))),false);
+  assert.ok(await nav.follow(nav.linkFor(textLink('#fn-x'))));
+  assert.equal(a.landed,a.outline[0].idx);
+  assert.ok(a.scrollToAnchor('fn-X'));
+  assert.equal(a.doc.getBlock(a.landed).type,'footnote');
+  nav.dispose();
+});
+
+test('generated heading IDs must be literal and belong to the current heading',()=>{
+  const a = appFor('# 北岸');
+  const h = a.doc.getBlock(0);
+  assert.equal(MF.elementAnchorIndex(a,'h-'+h.id),0);
+  assert.equal(MF.elementAnchorIndex(a,'h-0'+h.id),-1);
+});
