@@ -3,10 +3,21 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { MAX_STRING_LENGTH } = require('node:buffer').constants;
+const { isTextEncoding } = require('./text-codec');
 const MD_FILTERS = [
   { name: 'Markdown 文档', extensions: ['md', 'markdown', 'mdown', 'mkd', 'mkdn', 'mdx', 'txt'] },
   { name: '所有文件', extensions: ['*'] }
 ];
+
+// A restored copy has no path. Its encoding belongs to the snapshot,
+// never to a possibly newer file on disk. EOLs are in the text itself.
+function recoveryFormat(format) {
+  if (!format) return;
+  const {encoding,bom,lossy} = format;
+  if (!isTextEncoding(encoding) || typeof bom!=='boolean' ||
+      typeof lossy!=='boolean' || (encoding!=='utf8' && !bom)) return;
+  return {encoding,bom,lossy};
+}
 
 function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, senderWin, dialog, windowManager, store, addRecent, onSaved, onReady }) {
   const { readDoc, writeDestination, pathKey } = store;
@@ -84,7 +95,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       (a.force == null || typeof a.force === 'boolean') &&
       (a.expectedVersion == null || (typeof a.expectedVersion.digest === 'string' &&
         Number.isFinite(a.expectedVersion.mtimeMs) && Number.isSafeInteger(a.expectedVersion.size))) &&
-      (!a.format || ['utf8', 'utf16le', 'utf16be'].includes(a.format.encoding));
+      (!a.format || isTextEncoding(a.format.encoding));
   }
   const diagnostics = [];
   let sequence = 0;
@@ -182,11 +193,15 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       const pending = outside(session,data.source);
       const imageOrigins = pending.size ? await images.originsFor(data.text,data.syntax,pending) : undefined;
       if (!request.valid()) return expired;
-      payload = {...data,imageOrigins};
+      payload = {...data,format:recoveryFormat(data.format),imageOrigins};
     }
     if (op === 'read') session.restore = {ticket:entry.id,names:[]};
     const result = await recovery(session, op, payload);
     if (op === 'read') {
+      if (result.format != null) {
+        result.format = recoveryFormat(result.format);
+        if (!result.format) result.formatWarning = true;
+      }
       result.assetBase = images.cacheBase;
       if (result.source) {
         if (result.version) {

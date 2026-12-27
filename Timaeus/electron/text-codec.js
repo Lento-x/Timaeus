@@ -8,6 +8,10 @@ const boms = {
   utf16be: Buffer.from([0xfe, 0xff])
 };
 
+function isTextEncoding(encoding) {
+  return typeof encoding === 'string' && Object.hasOwn(boms, encoding);
+}
+
 function describeEol(text) {
   // Uniform manuscripts need no match allocation or counters per line.
   // A bare CR or LF among CRLF pairs still requires the full histogram.
@@ -51,10 +55,10 @@ function inspectText(bytes, preview = false) {
 const decodeText = bytes => inspectText(bytes, true);
 
 function encodeText(text, { encoding = 'utf8', bom = false } = {}) {
-  if (!Object.hasOwn(boms, encoding)) throw new Error('不支持的文件编码。');
+  if (!isTextEncoding(encoding)) throw new Error('不支持的文件编码。');
   const body = Buffer.from(text, encoding === 'utf8' ? 'utf8' : 'utf16le');
   if (encoding === 'utf16be') body.swap16();
   return bom ? Buffer.concat([boms[encoding], body]) : body;
 }
 
-module.exports = { decodeText, encodeText, describeEol, inspectText };
+module.exports = { decodeText, encodeText, describeEol, inspectText, isTextEncoding };

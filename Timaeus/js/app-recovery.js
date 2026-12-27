@@ -105,7 +105,7 @@
         if (typeof text !== 'string') throw new Error('暂时无法读取当前编辑段');
         if (!fits(text,textBytes)) throw new Error(tooLarge);
         session.receipt = await request('write', { id: session.id, name: this.fileName,
-          source: this.filePath, version: this.fileVersion, revision: this.doc.revision,
+          source: this.filePath, version: this.fileVersion, format: this.fileFormat, revision: this.doc.revision,
           documentId: this._docId, syntax: global.MF.markdownSyntax(this.settings), text: text });
         session.failure = '';
       }).catch(err => {
@@ -124,12 +124,13 @@
     return this.replaceDocument(async () => {
       var data = await request('read', { id: id });
       if (!await this.openDoc({ name: '恢复-' + data.name, text: data.text, assetBase: data.assetBase,
-        restoreTicket: data.restoreTicket, pendingImages:data.pendingImages })) return false;
+        format: data.format, restoreTicket: data.restoreTicket, pendingImages:data.pendingImages })) return false;
       this._savedRevision = -1;
       this.reportDraft();
       var warnings = [];
       if (data.sourceChanged) warnings.push('原件已变化或无法读取，已恢复为单独副本');
       if (data.imageWarning) warnings.push('部分图片无法恢复，请核对原目录');
+      if (data.formatWarning) warnings.push('草稿的编码记录不完整，请核对文字后另存');
       if (warnings.length) this.toast(warnings.join('。'), 'error');
       return true;
     });

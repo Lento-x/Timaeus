@@ -309,12 +309,14 @@ test('restore as untitled and save as copy while crossing quota',async t=>{
  assert.equal(await app.confirmWindowClose(),'cancel');
  assert.equal(await app.replaceDocument(()=>r.load(p.other)),false);
  assert.deepEqual(await fs.readFile(p.file),bytes('A',p.encoding));
- assert.equal((await fs.readFile(p.third,'utf8')).replace(/^\uFEFF/,''),'A副');
+ assert.deepEqual(await fs.readFile(p.third),bytes('A副',p.encoding));
  await r.release();
  assert.equal((await read(p,id)).text,'R');
  assert.equal((await read(p,id2)).text,'R');
  const u=await windowFor(p,false);
  assert.ok(await u.app.restoreDraft(id2));
+ assert.equal(u.app.fileFormat.encoding,p.encoding);
+ assert.equal(u.app.fileFormat.bom,true);
  assert.equal(u.app.doc.serialize(),'R');
  assert.ok(u.app.dirty);
  await u.release();

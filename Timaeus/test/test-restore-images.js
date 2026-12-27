@@ -63,9 +63,9 @@ async function fixture(t) {
   app.renderFilesList = app.updateStatus = app.updateChrome = app.scheduleCounts = app.scheduleOutline = noop;
   app.updateFileStatus = app.loadFolderForPath = app.focusReader = noop;
   app.toast = app.showDialog = message=>{messages.push(message);};
-  const backup = async (source,text,imageOrigins) => {
+  const backup = async (source,text,imageOrigins,format) => {
     const session = {};
-    const {id} = await recovery(session,'write',{source,text,name:'岸.md',imageOrigins});
+    const {id} = await recovery(session,'write',{source,text,name:'岸.md',imageOrigins,format});
     await recovery(session,'release');
     return id;
   };
@@ -78,6 +78,25 @@ async function fixture(t) {
   };
   return {root,cache,images,backup,call,app,state,saveAs,messages,embedImages,sender};
 }
+
+test('optional recovery metadata never blocks access to the only copy of the text',async t=>{
+  const {backup,app,messages,saveAs} = await fixture(t);
+  const text = '旧渡口\r\n\r\n水深 3 尺。\n末页🌙';
+  const invalid = [
+    {encoding:'utf16le',bom:false,lossy:false}, {encoding:'utf8',bom:1,lossy:false},
+    {encoding:'utf8',bom:true,lossy:'yes'}, {encoding:'constructor',bom:true,lossy:false}
+  ];
+  for (const [i,format] of [undefined,...invalid].entries()) {
+    const id = await backup(null,text,undefined,format);
+    messages.length = 0;
+    assert.ok(await app.restoreDraft(id));
+    assert.equal(app.fileFormat,null);
+    assert.ok(!app.filePath && app.dirty);
+    assert.equal(messages.some(m=>String(m).includes('编码记录不完整')),!!format);
+    const copy = await saveAs('恢复'+i);
+    assert.deepEqual(await fs.readFile(copy),Buffer.from(text));
+  }
+});
 
 test('desktop HTML keeps a verified recovery picture after Save As and Undo without disclosing either directory',async t=>{
   const {root,images,backup,app,state,saveAs,embedImages,sender} = await fixture(t);
