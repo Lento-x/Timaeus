@@ -190,3 +190,63 @@ test('one missing original does not strand other images, including a paste still
   assert.ok(app.dirty);
   assert.equal(await fs.readFile(target,'utf8'),body);
 });
+
+for (const back of [false,true]) {
+  test((back?'return to the original folder':'new name in the same folder')+
+    ' checks a missing or changed image without borrowing a cached copy',async t=>{
+    const {root,images,app,call,state,saveAs} = await fixture(t);
+    const source = path.join(root,'Original','draft.md');
+    const image = await images.paste(source,bytes,'svg');
+    const cached = await images.paste(null,bytes,'svg');
+    const body = '轻舟  \r\n\r\n![水尺][图]\r\n\r\n[图]: <./'+image.src+'>';
+    const cut = '轻舟  \r\n\r\n[图]: <./'+image.src+'>';
+    await fs.writeFile(source,body);
+    assert.ok(await app.openDoc(await call('doc:read',{path:source,opening:true})));
+    const prepare = t.mock.method(images,'prepare');
+    assert.ok(await app.save());
+    state.target = source;
+    assert.ok(await app.saveAs());
+    assert.equal(prepare.mock.callCount(),0,'ordinary saves keep their existing fast path');
+    if (process.platform==='win32') {
+      state.target = path.join(root,'ORIGINAL','DRAFT.MD');
+      assert.ok(await app.saveAs());
+      state.target = source;
+      assert.ok(await app.saveAs());
+    }
+    const sameFileChecks = prepare.mock.callCount();
+    if (back) {
+      assert.ok(app.mergeBlocks(0,app.doc.blockCount()-1,cut).changed);
+      const interim = await saveAs('中间稿');
+      await absent(path.join(path.dirname(interim),'.assets'));
+      assert.ok(app.undo());
+      assert.equal(app.doc.serialize(),body);
+    }
+    const active = app.filePath;
+    state.target = path.join(root,'Original','交稿.md');
+    await fs.rename(image.path,image.path+'.away');
+    for (const failure of ['missing','changed']) {
+      if (failure==='changed') await fs.writeFile(image.path,'错图');
+      assert.equal(await app.saveAs(),false,failure);
+      assert.equal(app.filePath,active);
+      assert.equal(app.doc.serialize(),body);
+      assert.equal(await fs.readFile(source,'utf8'),body);
+      assert.deepEqual(await fs.readFile(cached.path),bytes);
+      await absent(state.target);
+    }
+    assert.equal(await fs.readFile(image.path,'utf8'),'错图');
+    await fs.writeFile(image.path,bytes);
+    const before = await fs.stat(image.path,{bigint:true});
+    assert.ok(await app.saveAs());
+    assert.equal(await fs.readFile(state.target,'utf8'),body);
+    const after = await fs.stat(image.path,{bigint:true});
+    assert.equal(after.ino,before.ino);
+    assert.equal(after.mtimeNs,before.mtimeNs);
+    const other = path.join(root,'另处');
+    await fs.mkdir(other);
+    state.target = path.join(other,'交稿.md');
+    assert.ok(await app.saveAs());
+    assert.deepEqual(await fs.readFile(path.join(other,image.src)),bytes);
+    assert.equal(await fs.readFile(state.target,'utf8'),body);
+    assert.equal(sameFileChecks,0,'a case alias is still the same file');
+  });
+}

@@ -197,6 +197,27 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
       },previousRecovery);
     }
 
+    const nearby=path.join(recoveryDir,'桥的副本.md');
+    dialog.showSaveDialog=async()=>({filePath:nearby,canceled:false});
+    fs.renameSync(picture,picture+'.away');
+    try {
+      const missing=await call(async()=>{
+        const a=__app,dialog=a.showDialog;
+        let warning;
+        try {
+          a.showDialog=async value=>{warning=value.message;return 'ok';};
+          return {saved:await a.saveAs(),current:a.filePath,text:a.readDraft(),warning};
+        } finally {a.showDialog=dialog;}
+      });
+      rec('a new name in the same folder cannot report success with a missing plate',
+        !missing.saved&&missing.current===delivered&&missing.text===withPlate&&
+        missing.warning?.includes('随稿图片')&&!fs.existsSync(nearby),missing);
+    } finally {fs.renameSync(picture+'.away',picture);}
+    const retried=await call(()=>__app.saveAs());
+    rec('the same copy succeeds once the original plate is back',
+      retried&&fs.readFileSync(nearby,'utf8')===withPlate&&
+      fs.readFileSync(picture).equals(fs.readFileSync(srcImage)),retried);
+
     const linked=path.join(folder,'引用.md'), other=path.join(work,'独立 #100%');
     fs.mkdirSync(other);
     const target=path.join(other,'引用.md');

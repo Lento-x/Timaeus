@@ -118,12 +118,17 @@ function createManagedImages(cache) {
   }
   async function prepare(source, target, text, syntax, origins, onCopy) {
     const from = folder(source), to = folder(target);
-    if (from === to && (!origins?.size || (origins.size < 5 &&
+    // A new manuscript can share an asset folder with the old one.
+    // Verify the image even when no copy is needed, including a return
+    // to the original folder after undo. Keep ordinary saves local.
+    const sameFile = source === target;
+    if (sameFile && (!origins?.size || (origins.size < 5 &&
         ![...origins.keys()].some(name=>text.includes(name))))) return;
     const files = await references(text,syntax);
     for (const [name,hash] of files) {
       const origin = origins?.has(name) ? folder(origins.get(name)) : from;
-      if (origin !== to && await copyImage(origin,to,name,hash)) onCopy?.(to);
+      if (sameFile && origin === to) continue;
+      if (await copyImage(origin,to,name,hash)) onCopy?.(to);
     }
     return files;
   }

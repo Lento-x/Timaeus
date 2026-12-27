@@ -225,7 +225,8 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const origins = new Map();
     const current = source ? path.dirname(source) : null;
     for (const [name,original] of session.imageOrigins) {
-      if ((original ? path.dirname(original) : null) !== current) origins.set(name,original);
+      const origin = original ? path.dirname(original) : null;
+      if (origin !== current && (!origin || !current || pathKey(origin) !== pathKey(current))) origins.set(name,original);
     }
     return origins;
   }
