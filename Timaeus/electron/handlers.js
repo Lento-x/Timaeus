@@ -241,9 +241,9 @@ function registerHandlers(options) {
     catch { return false; }
   }
   handle('notes:request',(data,event)=>notes.request(data,senderWin(event)));
-  registerDocumentIPC({ recovery, recoveryEnabled, onSaved: notes.saved, onReady: notes.ready,
+  const embedImages = registerDocumentIPC({ recovery, recoveryEnabled, onSaved: notes.saved, onReady: notes.ready,
     images, handle, senderWin, dialog, windowManager, store, addRecent });
-  registerExportIPC({handle,senderWin,windowManager,store});
+  registerExportIPC({handle,senderWin,windowManager,store,embedImages});
   handle('doc:stat', statDoc);
   handle('recent:get', getRecent);
   handle('recent:clear', clearRecent);

@@ -360,6 +360,15 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     if (w && !w.isDestroyed()) w.close();
     return true;
   });
+  return function embedImages(event,proof) {
+    const request = documentRequest(event,true);
+    if (!request?.valid() || !Number.isSafeInteger(proof.documentId) ||
+        request.session.documentId !== proof.documentId) return;
+    const origins = new Map(request.session.imageOrigins);
+    const embed = html => request.valid() && images.embed(html,proof,origins,request.valid);
+    embed.valid = request.valid;
+    return embed;
+  };
 }
 
 module.exports = { registerDocumentIPC };

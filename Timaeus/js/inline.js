@@ -104,14 +104,18 @@
     if (image && opts?.pendingImages && isRelative(s)) {
       const relative = s.replace(/^\.\//,'');
       const pending = opts.pendingImages.get(relative.split(/[?#]/,1)[0]);
-      if (pending) return pending+relative;
+      if (pending) return opts.portableImage?.(relative) ?? pending+relative;
     }
     if (s !== '#' && typeof u === 'string' && u.includes(' ')) s = safeUrl(u.replace(/ /g,'%20'));
     if (!opts?.baseUrl && opts?.imageBases?.size) {
       // An untitled recovery copy may spell the same cached asset with
       // either relative prefix. Keep the author's spelling in sourceUrl.
       const relative = s.replace(/^\.\//,'');
-      if (relative.startsWith('.assets/timaeus-')) return opts.imageBases.values().next().value + relative;
+      if (relative.startsWith('.assets/timaeus-')) {
+        const base = opts.imageBases.values().next().value;
+        if (opts.portableImage) return image ? opts.portableImage(relative) : s;
+        return base+relative;
+      }
     }
     if (s.startsWith('#') && opts?.anchorUrl) return opts.anchorUrl(s);
     if (!opts?.baseUrl || !isRelative(s)) return s;

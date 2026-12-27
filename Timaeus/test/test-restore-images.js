@@ -30,7 +30,7 @@ async function fixture(t) {
   const handlers = new Map(), sender = {mainFrame:{},isDestroyed:()=>false,isCrashed:()=>false};
   const owner = {webContents:sender,isDestroyed:()=>false};
   const state = {epoch:1};
-  registerDocumentIPC({
+  const embedImages = registerDocumentIPC({
     handle:(key,fn)=>handlers.set(key,fn),senderWin:()=>owner,addRecent(){},
     windowManager:{rendererEpoch:()=>state.epoch,setWindowFile:()=>true},
     store:createDocumentStore(),images,dialog:{showSaveDialog:async()=>({filePath:state.target})},
@@ -69,8 +69,69 @@ async function fixture(t) {
     assert.equal(app.filePath,state.target);
     return state.target;
   };
-  return {root,cache,images,backup,call,app,state,saveAs,messages};
+  return {root,cache,images,backup,call,app,state,saveAs,messages,embedImages,sender};
 }
+
+test('desktop HTML keeps a verified recovery picture after Save As and Undo without disclosing either directory',async t=>{
+  const {root,images,backup,app,state,saveAs,embedImages,sender} = await fixture(t);
+  const original = path.join(root,'原稿','岸.md');
+  const image = await images.paste(original,bytes,'svg');
+  const text = '正文 ![水尺][图]\r\n\r\n[图]: ./'+image.src;
+  assert.ok(await app.restoreDraft(await backup(original,text)));
+  const previous = [globalThis.document,globalThis.getComputedStyle,PF.export];
+  t.after(()=>{ [globalThis.document,globalThis.getComputedStyle,PF.export] = previous; });
+  globalThis.document = {documentElement:{},createElement:()=>({content:{querySelectorAll:()=>[]}})};
+  globalThis.getComputedStyle = ()=>({getPropertyValue:()=>''});
+  let page, proof, draft;
+  PF.export = async (_name,html,_filters,_base,report)=>{
+    draft = html;
+    proof = report.portable;
+    page = proof && await embedImages({sender},proof)(html);
+    return {name:'交付.html'};
+  };
+  for (const step of ['restored','undone']) {
+    if (step==='undone') {
+      assert.ok(app.mergeBlocks(0,app.doc.blockCount()-1,'删图稿').changed);
+      const copy = await saveAs('交付');
+      assert.ok(app.undo());
+      assert.equal(await fs.readFile(copy,'utf8'),'删图稿');
+      await absent(path.join(path.dirname(copy),'.assets'));
+    }
+    assert.ok(await app.exportHtml());
+    assert.ok(page?.includes('src="data:image/svg+xml;base64,'+bytes.toString('base64')+'"'),step);
+    assert.doesNotMatch(page,/file:|timaeus-asset-/);
+    assert.equal(app.doc.serialize(),text);
+  }
+  const other = await images.paste(null,Buffer.from('other window'),'png');
+  const read = t.mock.method(fs,'readFile');
+  for (const proposal of [
+    {...proof,text:'\x60![]('+image.src+')\x60'},
+    {...proof,text:'<img src="'+image.src+'">'},
+    {...proof,text:'<!-- ![]('+image.src+') -->'},
+    {...proof,text:'![]('+other.src+')',names:[other.src]},
+    {...proof,text:'![]('+pathToFileURL(other.path).href+')'},
+    {...proof,text:proof.text+'\n\ntimaeus-asset-'+proof.key+'-0/'}
+  ]) assert.ok(!await embedImages({sender},proposal)(draft));
+  const late = embedImages({sender},proof);
+  const stat = fs.lstat;
+  const repeated = t.mock.method(fs,'lstat',async file=>{
+    const info = await stat(file);
+    // One occurrence fits. Two would exceed the cap after Base64 expansion.
+    if (info.isFile()) info.size = 13*1024*1024;
+    return info;
+  });
+  await assert.rejects(late(draft+draft),{code:'image-limit'});
+  repeated.mock.restore();
+  t.mock.method(fs,'lstat',async file=>{
+    const info = await stat(file);
+    if (info.isFile()) state.epoch++;
+    return info;
+  });
+  assert.ok(!await late(draft));
+  assert.equal(late.valid(),false);
+  assert.ok(!await late(draft));
+  assert.equal(read.mock.callCount(),0);
+});
 
 for (const named of [true,false]) for (const reference of [true,false]) {
   test('restore '+(named?'named':'untitled')+' draft, remove '+(reference?'reference only':'direct image')+

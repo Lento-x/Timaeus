@@ -2,10 +2,10 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const {nativeImage} = require('electron');
+const {nativeImage,BrowserWindow} = require('electron');
 
-// Replace only the file picker. Both saves, reads, late edits and image
-// loads go through Electron in a directory created just for this run.
+// Replace the file picker and the confirmation for embedded images. The
+// manuscript and the exported page both use the normal desktop paths.
 module.exports = async function ({run,rec,sendChars,dialog,dir}) {
   const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
   const work = fs.mkdtempSync(path.join(dir,'两岸 #+% & '));
@@ -144,6 +144,25 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
     rec('undo immediately shows the original image in the new draft before saving',
       recovered.raw===withPlate&&recovered.dirty&&recovered.widths.includes(36)&&
       !fs.existsSync(path.join(historyDir,image)),recovered);
+    // Delivery before saving the restored image must stand on its own.
+    const page=path.join(historyDir,'岸.html'), offline=path.join(work,'校读.html');
+    const confirm=dialog.showMessageBox;
+    dialog.showSaveDialog=async()=>({filePath:page,canceled:false});
+    try {
+      let response=0,detail;
+      dialog.showMessageBox=async (_owner,opts)=>{ detail=opts.detail; return {response}; };
+      rec('embedding a pending picture can be cancelled without creating a page',
+        !await call(()=>__app.exportHtml())&&!fs.existsSync(page)&&detail?.includes('嵌入'),detail);
+      response=1;
+      const exported=await call(()=>__app.exportHtml()), draft=await read();
+      const body=fs.readFileSync(page,'utf8');
+      rec('the page contains the exact picture, no private path, and leaves the draft unsaved',
+        exported&&draft.raw===withPlate&&draft.dirty&&!fs.existsSync(path.join(historyDir,image))&&
+        fs.readFileSync(historyTarget,'utf8')==='\ufeff'+withoutPlate&&
+        body.includes('data:image/png;base64,'+fs.readFileSync(srcImage).toString('base64'))&&
+        !/file:|timaeus-asset-/i.test(body),draft);
+      fs.renameSync(page,offline);
+    } finally {dialog.showMessageBox=confirm;}
     const committed=await call(()=>__app.save());
     rec('the restored reference and its verified bytes move together on the next save',
       committed&&fs.readFileSync(historySource,'utf8')==='\ufeff'+withPlate&&
@@ -230,6 +249,17 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
     fs.renameSync(folder,folder+' 隔离');
     fs.renameSync(path.dirname(source),path.dirname(source)+' 隔离');
     await call(async p=>__app.openDoc(await PF.read(p)),historyTarget);
+    const reader=new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
+    try {
+      await reader.loadFile(offline);
+      const width=await reader.webContents.executeJavaScript('('+ (async()=>{
+        const img=document.images[0];
+        img.loading='eager';
+        await img.decode();
+        return img.naturalWidth;
+      }) +')()');
+      rec('the exported picture decodes in a separate reader with the old folders offline',width===36,width);
+    } finally {reader.destroy();}
     const reopened=await read();
     rec('the restored plate opens alone when both earlier directories are offline',
       !reopened.dirty&&reopened.raw===withPlate&&reopened.widths.includes(36),reopened);

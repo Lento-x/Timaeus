@@ -14,6 +14,13 @@ const managed = new RegExp('^(?:\\./)?'+asset.source+'(?:[?#].*)?$');
 // The managed filename pattern accepts ASCII only.
 const detachedName = name => Buffer.from(name,'ascii').toString('ascii');
 
+// Limit the total expansion of temporary images in the single HTML page,
+// including repetitions. Saved images remain ordinary relative URLs.
+const MAX_EMBEDDED = 32*1024*1024;
+function checkSize(length,budget) {
+  if (length > budget) throw Object.assign(new Error('暂存图片过大。'),{code:'image-limit'});
+}
+
 // A source may already contain assets before the first paste in this session.
 // Keep only possible names for undo across Save As. This grants no file read:
 // references() must still find a real image in the snapshot being published.
@@ -102,19 +109,60 @@ function createManagedImages(cache) {
     await publish(dir, name, bytes);
     return { src: '.assets/' + name, path: path.join(dir,name), assetBase: pathToFileURL(path.dirname(dir) + path.sep).href };
   }
-  async function copyImage(origin, to, name, hash) {
+  async function verifiedImage(origin, name, hash, budget = Infinity, valid) {
     const file = path.join(origin, name);
     let bytes;
     try {
       if ((await fs.lstat(origin)).isSymbolicLink()) throw new Error('原图片目录是链接，请核对图片后再另存。');
-      if (!(await fs.lstat(file)).isFile()) throw new Error('原图片不是普通文件，已取消保存。');
+      const stat = await fs.lstat(file);
+      if (!stat.isFile()) throw new Error('原图片不是普通文件，已取消保存。');
+      checkSize(stat.size,budget);
+      if (valid && !valid()) return null;
       bytes = await fs.readFile(file);
     } catch (e) {
       if (e.code !== 'ENOENT') throw e;
       throw Object.assign(new Error('找不到随稿图片。请补回图片后重试，或先将源码复制到新文稿保留文字。\n'+file),{code:e.code});
     }
-    if (digest(bytes) !== hash) throw new Error('原图片内容已改变，请核对后重新插入。\n'+file);
+    if (valid && !valid()) return null;
+    checkSize(bytes.length,budget);
+    if (digest(bytes) !== hash) throw Object.assign(
+      new Error('原图片内容已改变，请核对后重新插入。\n'+file),{code:'image-changed'});
+    return bytes;
+  }
+  async function copyImage(origin, to, name, hash) {
+    const bytes = await verifiedImage(origin,name,hash);
     return origin !== to && publish(to, name, bytes);
+  }
+
+  // Never accept a renderer path. Require both a real Markdown image in
+  // the frozen manuscript and an origin granted to this window.
+  async function embed(html,{key,names,text,syntax},origins,valid) {
+    if (!valid() || typeof key !== 'string' || !/^[a-f0-9-]{36}$/.test(key) ||
+        typeof text !== 'string' || !Array.isArray(names) || !names.length) return;
+    const prefix = 'timaeus-asset-'+key+'-';
+    if (text.includes(prefix)) return;
+    const files = await references(text,syntax);
+    const pattern = new RegExp(prefix+'(0|[1-9]\\d*)/','g');
+    const counts = new Map(), urls = [];
+    for (const [,i] of html.matchAll(pattern)) counts.set(+i,(counts.get(+i)||0)+1);
+    if (counts.size !== names.length) return;
+    let budget = MAX_EMBEDDED;
+    for (let i=0;i<names.length;i++) {
+      const match = managed.exec(names[i]), count = counts.get(i);
+      if (!match || !count || !valid()) return;
+      const [,name,hash] = match;
+      if (names[i] !== '.assets/'+name || !origins.has(name) || files.get(name)!==hash) return;
+      const ext = path.extname(name).slice(1);
+      const mime = ({svg:'svg+xml',jpg:'jpeg',ico:'x-icon'})[ext] || ext;
+      const head = 'data:image/'+mime+';base64,';
+      // Base64 consumes four characters per started three-byte group.
+      const limit = Math.floor((budget/count-head.length)/4)*3;
+      const bytes = await verifiedImage(folder(origins.get(name)),name,hash,limit,valid);
+      if (!bytes?.length) return;
+      urls.push(head+bytes.toString('base64'));
+      budget -= urls[i].length*count;
+    }
+    return valid() ? html.replace(pattern,(_,i)=>urls[+i]) : null;
   }
   async function prepare(source, target, text, syntax, origins, onCopy) {
     const from = folder(source), to = folder(target);
@@ -145,6 +193,6 @@ function createManagedImages(cache) {
     }
     return {names:Array.from(files.keys(),detachedName),warning};
   }
-  return { paste, prepare, restore, originsFor, originalNames, cacheBase: pathToFileURL(cache + path.sep).href };
+  return { paste, prepare, restore, originsFor, originalNames, embed, cacheBase: pathToFileURL(cache + path.sep).href };
 }
 module.exports = { createManagedImages };

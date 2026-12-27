@@ -213,9 +213,19 @@ del{color:var(--ui-muted)}
     const pending = [], refs = new Map();
     const later = fill => '<!--'+key+':'+(pending.push(fill)-1)+'-->';
     const report = {images:[],warnings:[]};
+    // A picture still supplied by Undo or a recovered draft has no portable
+    // address beside this manuscript. Only its temporary token enters HTML.
+    const portable = new Map(), prefix = 'timaeus-asset-'+key+'-';
+    function portableImage(relative) {
+      const name = relative.split(/[?#]/,1)[0];
+      if (!portable.has(name)) portable.set(name,prefix+portable.size+'/');
+      return portable.get(name)+(relative.match(/#.*$/)?.[0] || '');
+    }
     const images = new Map();
     const collectImage = src => {
-      images.set(src,(images.get(src) || 0)+1);
+      // Never probe a cache path invented by a document. Only the main
+      // process can match this name to an authorized origin.
+      if (!src.startsWith(prefix)) images.set(src,(images.get(src) || 0)+1);
       return src;
     };
     const template = document.createElement('template');
@@ -223,6 +233,7 @@ del{color:var(--ui-muted)}
     let html = app.buildExportHtml({
       baseUrl:base?.marker || app.baseUrl,
       relativeExport:!!base,
+      portableImage:format==='html' && PF.isElectron ? portableImage : null,
       isolateHtml(prefix) {
         incomplete++;
         // Close earlier open elements (e.g. details) inside their own block.
@@ -250,6 +261,8 @@ del{color:var(--ui-muted)}
       })
     });
     if (html === null) return false;
+    if (portable.size) report.portable = {key,documentId:docId,names:[...portable.keys()],
+      text:app.doc.serialize(),syntax:MF.markdownSyntax(app.settings)};
     if (pending.length) {
       // Render sequentially to keep only one temporary diagram in the DOM.
       for (let i = 0; i < pending.length; i++) pending[i] = await pending[i]();

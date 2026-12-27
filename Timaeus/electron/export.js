@@ -35,12 +35,12 @@ function rebaseHtml(html,file,base,warnings) {
   return html.replaceAll(base.marker,() => prefix);
 }
 
-async function exportWriter(file,owner,store,windowManager) {
+async function exportWriter(file,owner,store,windowManager,valid) {
   function available() {
     if (windowManager?.findWindowByFile?.(file)) {
       throw new Error('目标文件正在 Timaeus 中打开。请换一个导出文件名，原稿未改动。');
     }
-    return owner && !owner.isDestroyed();
+    return owner && !owner.isDestroyed() && (!valid || valid());
   }
   available();
   const write = await store.prepareExport(file,available);
@@ -78,12 +78,12 @@ async function checkImages(images,file,base) {
   ].filter(Boolean);
 }
 
-async function confirmIssues(owner,format,file,warnings) {
+async function confirmIssues(owner,format,file,warnings,hasPaths = true) {
   if (!owner || owner.isDestroyed()) return false;
   if (!warnings.length) return true;
   const action = format === '打印' ? '打印' : '导出 '+format;
-  const note = format === 'HTML' ? '图片仍按路径引用。移动网页时请一起移动图片并保留目录关系。'
-    : '只印入已加载的图片。';
+  const note = format !== 'HTML' ? '只印入已加载的图片。'
+    : hasPaths && '移动网页时请一起移动按路径引用的本地图片，并保留相对位置。';
   const {response} = await dialog.showMessageBox(owner,{
     type:'warning',title:action,message:format==='打印'?'打印前请核对内容':'请核对即将导出的 '+format+' 文件',
     detail:[file,...warnings,note].filter(Boolean).join('\n\n'),
@@ -134,10 +134,13 @@ async function printHtml(html,owner,file,write,warnings) {
   }
 }
 
-function registerExportIPC({handle,senderWin,windowManager,store}) {
+function registerExportIPC({handle,senderWin,windowManager,store,embedImages}) {
   async function publish(a,event,format) {
     const owner = senderWin(event), html = format === 'HTML';
     const warnings = a.report?.warnings || [];
+    const portable = html && a.report?.portable;
+    const embed = portable && embedImages?.(event,portable);
+    if (portable && !embed) return {error:'文稿已切换或无法核对暂存图片，未导出。'};
     if (format === '打印') return printHtml(await prepareHtml(a.html),owner,null,null,warnings);
     const result = await dialog.showSaveDialog(owner,{
       title:html ? '导出' : '导出 PDF',
@@ -146,13 +149,24 @@ function registerExportIPC({handle,senderWin,windowManager,store}) {
       filters:html ? a.filters || [{name:'HTML 网页',extensions:['html']}] : [{name:'PDF 文档',extensions:['pdf']}]
     });
     const file = result.filePath;
-    if (result.canceled || !file || owner.isDestroyed()) return null;
+    if (result.canceled || !file || owner.isDestroyed() || (embed && !embed.valid())) return null;
     // Pin the version *before* checking resources or asking for confirmation.
-    const write = await exportWriter(file,owner,store,windowManager);
+    const write = await exportWriter(file,owner,store,windowManager,embed?.valid);
     if (!html) return printHtml(await prepareHtml(a.html),owner,file,write,warnings);
     const missing = await checkImages(a.report?.images || [],file,a.base);
-    const page = rebaseHtml(a.text,file,a.base,missing);
-    if (!await confirmIssues(owner,format,file,warnings.concat(missing))) return null;
+    let page = rebaseHtml(a.text,file,a.base,missing);
+    if (portable) {
+      try { page = await embed(page); }
+      catch (err) {
+        if (err.code === 'image-limit') return {error:'暂存图片嵌入网页后会超过 32 MiB，未导出。请先保存文稿，再导出网页并随附图片文件夹。'};
+        if (err.code === 'ENOENT') return {error:'找不到暂存图片，未导出。请补回原图或重新插入。'};
+        if (err.code === 'image-changed') return {error:'暂存图片的内容已改变，未导出。请核对原图后重新插入。'};
+        page = null;
+      }
+      if (!page) return {error:'无法核对暂存图片，未导出。请检查图片路径或用 Markdown 图片语法重新插入。'};
+      warnings.push('有 '+portable.names.length+' 张图片尚未随稿保存，将嵌入网页。导出后请打开网页，检查图片能否正常显示。');
+    }
+    if (!await confirmIssues(owner,format,file,warnings.concat(missing),!!a.report?.images?.length)) return null;
     const saved = await write(await prepareHtml(page));
     return {...saved,warning:missing.join(' ')};
   }
