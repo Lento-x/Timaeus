@@ -11,7 +11,9 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   const root = '50_阅读/';
   const source = root+'手记.md', target = root+'原典.md', many = root+'长卷.md', batch = root+'校勘.md';
   const line = '看[同上](./原典.md#细雨)和[同上](./春日.md)，这里还有[《原典》](./原典.md)。';
+  const refs = root+'标签手记.md';
   const pieces = {
+    [refs]:'见[甲]。\n\n[甲]: ./原典.md#细雨\n[乙]: ./春日.md',
     [source]:[line,'原典、春日、细雨。这里提到了书名。[^1]',
       '正文只有这些。另见 [不存在](./失落.md)、[站外](https://example.invalid/网页.md)、[本文](./手记.md) 和 '+String.fromCharCode(96)+'[示例](./原典.md)'+String.fromCharCode(96)+'。',
       '[^1]: 脚注原文有 **自己的位置**。'].join('\n\n'),
@@ -65,6 +67,39 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   await run('$("note-choose").click()');
   await until('a.notes?.state.phase==="ready"');
   await run('a.closeSettings()');
+  // In a shorthand the caption can change while the target stays put.
+  // A missing definition must immediately retire the old preview.
+  await load(refs,1);
+  const targetTitle = 'document.querySelector(".margin-title")?.textContent';
+  const edit = async (field,text)=>run('return ('+((field,text)=>{
+    const e=window.__app.editor;
+    if (!e.activeView()) e.enter(0);
+    const v=e.activeView(), link=v.querySelector('a.mf-link');
+    v.focus({preventScroll:true});
+    e.updateInlineMarkers(v,[link]);
+    const node=(field?e.inlineMarkerGroupFor(link).spans.ref:link).firstChild;
+    getSelection().setBaseAndExtent(node,node.length,node,0);
+    e.endTypingGroup();e.syncRichHistoryCaret(v);
+    return document.execCommand('insertText',false,text);
+  })+')('+field+','+encode(text)+')');
+  assert.ok(await edit(false,'舟'));
+  await until('document.querySelector(".margin-original")?.textContent==="舟" && '+targetTitle+'==="原典"');
+  assert.equal(await run('return a.readDraft()'),pieces[refs].replace('[甲]','[舟][甲]'));
+  assert.ok(await edit(true,'未定'));
+  await until(cards+'.length===0');
+  assert.ok(await edit(true,'乙'));
+  await until(targetTitle+'==="春日"');
+  await run(cards+'[0].click()');
+  await until('$("link-reader").querySelector(".note-text")?.textContent.includes("继续读下去。")');
+  await dismiss();
+  await run('a.undo()');
+  await until(cards+'.length===0');
+  await run('a.undo()');
+  await until(targetTitle+'==="原典"');
+  await run('a.undo()');
+  assert.equal(await run('return a.readDraft()'),pieces[refs]);
+  assert.equal(fs.readFileSync(file(refs),'utf8'),pieces[refs]);
+  console.log('PASS live shorthand, explicit reference, missing, preview and undo share the same definition');
   await load(many);
   await until(cards+'.length>5');
   const paint = ()=>run('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');

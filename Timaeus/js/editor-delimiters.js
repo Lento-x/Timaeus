@@ -10,14 +10,6 @@
     caretOffsetInElement,mergeAdjacentRawDelims,cleanTextOnly,placeCaretAtLinearOffset} = MF.markers;
   const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE,PHRASING_HTML:RAW_HTML_PHRASING_RE,graphemeStep:step,cutEdge} = MF.inline;
 
-  function lookupRefDef(editor, label) {
-    var opts = editor.ui.getRenderOpts();
-    var refs = opts && opts.refs;
-    if (!refs) return null;
-    var key = MF.normalizeRefLabel ? MF.normalizeRefLabel(label) : String(label || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    return Object.prototype.hasOwnProperty.call(refs, key) ? refs[key] : null;
-  }
-
   /* ====================================================================== *
    * Unescape & Extended Delimiter Reconciliation (Level 2)
    * ====================================================================== */
@@ -376,13 +368,9 @@
         var upgradeFull = /^\]\[([^\[\]]+)\]$/.exec(rc);
         if (upgradeFull) {
           var newLbl = upgradeFull[1];
-          var defFull = lookupRefDef(this, newLbl);
-          if (defFull) {
-            owner.setAttribute('data-mf-ref', newLbl);
-            owner.setAttribute('data-mf-ref-style', 'full');
-            owner.setAttribute('href', MF.inline.resolveUrl(defFull.url, this.ui.getRenderOpts()));
-            if (defFull.title != null) owner.setAttribute('title', defFull.title);
-            else owner.removeAttribute('title');
+          const opts = this.ui.getRenderOpts(), def = MF.inline.definition(newLbl,opts);
+          if (def) {
+            MF.inline.setReference(owner,newLbl,opts,def);
             owner.removeAttribute('data-mf-open');
             owner.removeAttribute('data-mf-close');
             this.removeMarkerGroup(group);
@@ -403,15 +391,7 @@
 
       var validRef = false;
       if (style === 'full') {
-        if (ro === '[' && rs === '][' && rc === ']') {
-          validRef = true;
-          var def = lookupRefDef(this, rr);
-          if (def) {
-            owner.setAttribute('href', MF.inline.resolveUrl(def.url, this.ui.getRenderOpts()));
-            if (def.title != null) owner.setAttribute('title', def.title);
-            else owner.removeAttribute('title');
-          }
-        }
+        validRef = ro === '[' && rs === '][' && rc === ']';
       } else if (style === 'collapsed') {
         validRef = ro === '[' && rc === '][]';
       } else {
@@ -608,10 +588,6 @@
       var iref = group.isRef && group.spans.ref?.isConnected ? markerText(group.spans.ref) : (owner.getAttribute('data-mf-ref') || '');
 
       this.syncImageCaption(group,ia);
-      if (group.isRef && group.style === 'full') {
-        var rDef = lookupRefDef(this, iref);
-        if (rDef) owner.setAttribute('src', MF.inline.resolveUrl(rDef.url, this.ui.getRenderOpts(), true));
-      }
 
       const intact = isep === (group.defaults.sep ?? '') && ic === group.defaults.close;
       if (io === '[' && intact) {
@@ -809,7 +785,7 @@
     }
     delimiter.textContent = text;
     editor.placeCaretInSpan(delimiter,offset);
-    if (!group.kind) editor.syncMarkerState();
+    if (!group.kind || group.spans.ref) editor.syncMarkerState();
     const changed = group.kind ? editor.reconcileExtendedMarkers(view,group) : editor.reconcileInlineMarkers(view);
     if (!changed) editor.markChanged({kind:'delete'});
     return true;

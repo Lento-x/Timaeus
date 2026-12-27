@@ -1,5 +1,6 @@
 /* Non-interactive Electron acceptance tests. Real isolated renderer and IPC,
- * off focus, wholly inside the left monitor. No desktop input or clipboard. */
+ * unfocusable, hidden on the left display by default. TIMAEUS_NOTE_PRIMARY_HIDDEN=1
+ * also permits a single monitor. No desktop input or clipboard. */
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -63,7 +64,7 @@ const manager = {
 const encode = JSON.stringify;
 function verifyWindow(win) {
   const bounds = win.getBounds(), box = display.bounds;
-  assert.ok(!win.isVisible() && !win.isFocused(),'test window must stay hidden');
+  assert.ok(!win.isVisible() && !win.isFocused() && !win.isFocusable(),'test window must stay hidden');
   assert.ok(bounds.x>=box.x && bounds.x+bounds.width<=box.x+box.width &&
     bounds.y>=box.y && bounds.y+bounds.height<=box.y+box.height,JSON.stringify({bounds,box}));
 }
@@ -206,15 +207,16 @@ async function compare() {
   }));
   assert.deepEqual(failures,[]);
   assert.equal(fs.readFileSync(file(article),'utf8'),docs[article]);
-  console.log('PASS hidden reader comparison and five-note example on the left display');
+  console.log('PASS hidden reader comparison and five-note example');
   app.exit(0);
 }
 
 async function test() {
-  display = screen.getAllDisplays().find(d=>d.id!==screen.getPrimaryDisplay().id &&
-    d.bounds.x+d.bounds.width<=screen.getPrimaryDisplay().bounds.x && d.bounds.width>720);
+  const primary = screen.getPrimaryDisplay(), single = process.env.TIMAEUS_NOTE_PRIMARY_HIDDEN==='1';
+  display = single ? primary : screen.getAllDisplays().find(d=>d.id!==primary.id &&
+    d.bounds.x+d.bounds.width<=primary.bounds.x && d.bounds.width>720);
   assert.ok(display,'no left external screen — no test windows were created');
-  console.log('Left display',JSON.stringify(display.bounds));
+  console.log(single?'Hidden primary':'Hidden left display',JSON.stringify(display.bounds));
   fs.mkdirSync(out,{recursive:true});
   Menu.setApplicationMenu(null);
   dialog.showOpenDialog = async()=>({filePaths:[chosen],canceled:!chosen});
@@ -229,7 +231,7 @@ async function test() {
     await require('./source-fields-desktop')({create,file,verifyWindow});
     for (const w of manager.getWindows()) verifyWindow(w);
     assert.deepEqual(failures,[]);
-    console.log('PASS in-place source tests remained hidden on left external screen',out);
+    console.log('PASS in-place source tests remained hidden and unfocusable',out);
     return app.exit(0);
   }
   const behavior = process.env.TIMAEUS_NOTE_BEHAVIOR==='1';
@@ -238,7 +240,7 @@ async function test() {
     await check({create,manager,file,docs,verifyWindow,display});
     for (const w of manager.getWindows()) verifyWindow(w);
     assert.deepEqual(failures,[]);
-    console.log('PASS margin tests remained hidden on left external screen',out);
+    console.log('PASS margin tests remained hidden and unfocusable',out);
     return app.exit(0);
   }
   if (compareReader) return compare();
@@ -578,7 +580,7 @@ async function test() {
   console.log('PASS delayed picker and sidebar do not accept the previous result on Enter');
   for (const w of manager.getWindows()) verifyWindow(w);
   assert.deepEqual(failures,[]);
-  console.log('PASS all windows remained hidden on left external screen',out);
+  console.log('PASS all windows remained hidden and unfocusable',out);
   app.exit(0);
 }
 app.whenReady().then(test).catch(fail);

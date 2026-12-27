@@ -21,10 +21,6 @@
     const wiki = use.kind==='wiki';
     if (!wiki && MF.associations.same(use.target.path,notes.app.filePath)) return;
     const label = labelFor(link,use).replace(/\u200b/g,'').replace(/[\r\n]+/g,' ').trim();
-    if (link.hasAttribute('data-mf-ref')) {
-      const ref = link.dataset.mfRefStyle==='full' ? link.dataset.mfRef : label;
-      if (notes.app.refs?.[MF.normalizeRefLabel(ref)]?.url!==use.url) return;
-    }
     return {link,label,key:(wiki?'w':'m')+use.url,use:{kind:wiki?'wiki':'inline',url:use.url}};
   }
   function caption(row,target,activate) {

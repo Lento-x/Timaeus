@@ -115,12 +115,24 @@
     return /[\[\]]/.test(alt) ? alt.replace(/[\\[\]]/g,'\\$&') : alt;
   };
 
+  MF.referenceText = function (el,ctx) {
+    return el.tagName === 'IMG' ? MF.imageCaption(el) : inlineChildren(el,{...ctx,referenceText:true});
+  };
+
+  // A shorthand can retain its destination after a caption edit only by
+  // spelling out the second label. Show the same choice in the live fields.
+  MF.referenceStyle = function (el,ctx,text) {
+    const style = el.getAttribute('data-mf-ref-style');
+    if (style !== 'shortcut' && style !== 'collapsed') return 'full';
+    const original = el.getAttribute('data-mf-ref-original') ?? el.getAttribute('data-mf-ref');
+    if (text == null) text = MF.referenceText(el,ctx);
+    return text === original ? style : 'full';
+  };
+
   function referenceMarkdown(el, text, prefix) {
-    var label = el.getAttribute('data-mf-ref');
+    const label = el.getAttribute('data-mf-ref');
     if (label === null) return null;
-    var style = el.getAttribute('data-mf-ref-style');
-    var original = el.getAttribute('data-mf-ref-original');
-    if (text !== (original === null ? label : original)) return prefix + '[' + text + '][' + label + ']';
+    const style = MF.referenceStyle(el,null,text);
     if (style === 'shortcut') return prefix + '[' + label + ']';
     if (style === 'collapsed') return prefix + '[' + label + '][]';
     return prefix + '[' + text + '][' + label + ']';
@@ -282,7 +294,7 @@
     if (tag === 'A') {
       var isOpen = el.hasAttribute('data-mf-open');
       if (el.hasAttribute('data-mf-ref') && !el.hasAttribute('data-mf-url')) {
-        var refContent = inlineChildren(el, Object.assign({}, ctx, { referenceText: true }));
+        var refContent = MF.referenceText(el,ctx);
         if (isOpen) {
           var rOpen = el.getAttribute('data-mf-open');
           var rSep = el.getAttribute('data-mf-sep');

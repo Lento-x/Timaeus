@@ -364,11 +364,35 @@
     return span;
   };
 
-  function reference(owner,head) {
-    const style = owner.dataset.mfRefStyle || 'full';
+  function reference(owner,head,style = owner.dataset.mfRefStyle || 'full') {
     const tail = style === 'full' ? {sep:'][',ref:owner.dataset.mfRef,close:']'} :
       {close:style === 'collapsed' ? '][]' : ']'};
     return {style,defaults:{...head,...tail}};
+  }
+
+  // Keep the caption and its selection in place. Until the author edits
+  // the second label, restoring the caption restores the initial shorthand.
+  function refreshReference(editor,group) {
+    const {owner,spans,defaults,order} = group;
+    if (editor.composing || owner.dataset.mfRefStyle === 'full' ||
+        !spans.close.isConnected || markerText(spans.close) !== defaults.close) return;
+    const style = MF.referenceStyle(owner,editor.ui.getRenderOpts());
+    if (style === group.style) return;
+    const tail = reference(owner,{},style).defaults;
+    for (const role of ['sep','ref']) {
+      if (style === 'full') {
+        defaults[role] = tail[role];
+        spans.close.before(spans[role] = editor.makeDelimiter(owner,role,tail[role]));
+        order.splice(order.indexOf('close'),0,role);
+      } else {
+        spans[role].remove();
+        delete spans[role];
+        delete defaults[role];
+        order.splice(order.indexOf(role),1);
+      }
+    }
+    if (defaults.close !== tail.close) spans.close.textContent = defaults.close = tail.close;
+    group.style = style;
   }
 
   function directTarget(owner,url) {
@@ -505,6 +529,28 @@
       const {owner,kind,spans,defaults} = group;
       if (!owner.isConnected || kind === 'escape' || kind === 'heading') continue;
       const value = role => markerText(spans[role]);
+      // Blink removes the editable span along with its last character.
+      // Recreate the empty field only between two intact, adjacent edges.
+      const target = spans.ref || spans.url;
+      if (target && !target.isConnected && spans.sep?.isConnected && spans.sep.nextSibling === spans.close &&
+          value('sep') === defaults.sep && value('close') === defaults.close) {
+        target.textContent = '';
+        spans.close.before(target);
+      }
+      if (kind === 'image' && spans.alt?.isConnected) this.syncImageCaption(group,value('alt'));
+      if (kind === 'refLink' || group.isRef) {
+        if (spans.ref?.isConnected) {
+          const label = value('ref'), opts = this.ui.getRenderOpts();
+          // An empty second label makes the caption the destination key.
+          const implicit = label ? null : MF.referenceText(owner,opts);
+          if (label !== owner.dataset.mfRef || (implicit != null && implicit !== group.implicit)) {
+            if (group.isRef && owner.dataset.mfRefStyle !== 'full') owner.dataset.mfRefOriginal = owner.dataset.mfRef;
+            MF.inline.setReference(owner,label,opts,MF.inline.definition(implicit ?? label,opts));
+          }
+          group.implicit = implicit;
+        }
+        refreshReference(this,group);
+      }
       if (kind === 'entity') {
         const raw = value('entity');
         if (ENTITY_EXACT_RE.test(raw) && !ENTITY_ZW_RE.test(raw) && raw !== owner.dataset.mfEntity) {
@@ -531,8 +577,6 @@
           applySanitizedRawAttrs(owner,full,this.ui.getRenderOpts());
         }
       } else if (kind === 'image') {
-        if (spans.alt?.isConnected) this.syncImageCaption(group,value('alt'));
-        if (spans.ref?.isConnected && value('ref') !== owner.dataset.mfRef) owner.dataset.mfRef = value('ref');
         if (!spans.url?.isConnected) continue;
         const url = imageFieldSource(value('url'),spans.url,editedField === spans.url);
         syncDirectTarget(this,group,value,url);
@@ -546,7 +590,7 @@
       } else {
         if (group.direct) syncDirectTarget(this,group,value);
         for (const role of Object.keys(spans)) {
-          if (role === 'ref' && !spans.ref.isConnected) continue;
+          if (role === 'ref') continue;
           const attr = 'data-mf-'+role, old = owner.getAttribute(attr), next = value(role);
           if (next !== (old ?? defaults[role])) owner.setAttribute(attr,next);
         }

@@ -131,10 +131,31 @@
     return name+'="'+escapeHtml(resolveUrl(url,opts,name==='src'))+'"'+origin;
   }
 
+  function definition(label,opts) {
+    const refs = opts?.refs, key = MF.normalizeRefLabel(label);
+    return refs && Object.prototype.hasOwnProperty.call(refs,key) ? refs[key] : null;
+  }
+
+  // The label can be temporarily unresolved while its owner is being
+  // edited. Clear all traces of the former destination until it resolves.
+  function setReference(el,label,opts,def) {
+    const img = el.tagName === 'IMG', attr = img ? 'src' : 'href';
+    el.dataset.mfRef = label;
+    el.dataset.mfRefStyle = 'full';
+    const target = def && resolveUrl(def.url,opts,img);
+    if (def) el.setAttribute(attr,target);
+    else el.removeAttribute(attr);
+    if (isRelative(def?.url)) el.dataset.mfRelative = def.url;
+    else el.removeAttribute('data-mf-relative');
+    if (def?.title != null) el.setAttribute('title',def.title);
+    else el.removeAttribute('title');
+    if (img) el.classList.toggle('mf-img-empty',!def?.url || target === '#');
+  }
+
   function sourceUrl(el,opts) {
     const label = el.getAttribute('data-mf-ref');
-    const ref = label && opts?.refs?.[MF.normalizeRefLabel(label)];
-    const written = el.getAttribute('data-mf-url') ?? ref?.url ?? el.getAttribute('data-mf-relative') ?? originalLink(el)?.url;
+    if (label != null && opts?.refs) return definition(label || MF.referenceText(el,opts),opts)?.url ?? '';
+    const written = el.getAttribute('data-mf-url') ?? el.getAttribute('data-mf-relative') ?? originalLink(el)?.url;
     if (written != null) return written;
     // Fallback for pasted nodes without Markdown metadata.
     const url = el.getAttribute(el.tagName === 'IMG' ? 'src' : 'href') || '';
@@ -601,9 +622,7 @@
   function reference(m, src, at, opts) {
     var style = m[2] === undefined ? 'shortcut' : (m[2] === '' ? 'collapsed' : 'full');
     var label = style === 'full' ? m[2] : m[1];
-    var refs = opts && opts.refs;
-    var key = MF.normalizeRefLabel(label);
-    var def = refs && Object.prototype.hasOwnProperty.call(refs, key) ? refs[key] : null;
+    const def = definition(label,opts);
     // Consume both bracket pairs together, even if the first label could
     // resolve on its own or the second pair resembles another inline token.
     if (!def) {
@@ -1083,7 +1102,7 @@
   }
 
   MF.inline = {
-    referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
+    definition, setReference, referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
