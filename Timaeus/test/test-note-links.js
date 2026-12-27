@@ -181,3 +181,37 @@ test('the same inline and container boundaries as the editor, including literal 
   assert.equal(uses.at(-2).kind,'wiki');
   assert.equal(links.analyze('赠予，赠予，don。').uses.length,0);
 });
+
+test('the closing line of an HTML comment exposes only its prose to note analysis',()=>{
+  for (const prefix of ['','> > ']) {
+    const text = ['<!-- 私注 [甲](甲.md)','', '私末 [[乙]] --> 正文 [岸](岸.md) <!-- 私注 [[丙]] --> [[舟]] [查][注]']
+      .map(line=>prefix+line).join('\r\n')+'\r\n\r\n[注]: <../注 释.md>';
+    const {uses} = links.analyze(text);
+    assert.deepEqual(uses.map(use=>use.url),['岸.md','舟','../注 释.md']);
+    for (const use of uses) {
+      assert.equal(text.slice(use.addressStart,use.addressEnd),use.url);
+      assert.ok(text.slice(use.from,use.to).includes(use.label));
+      assert.equal(use.line,2);
+      assert.doesNotMatch(use.before+use.after,/私注|私末|乙|丙/);
+    }
+    assert.deepEqual(links.analyze(text,{html:false}).uses,[]);
+  }
+});
+
+
+test('note label and nearby prose omit real comments, including nested and multiline comments',()=>{
+  const raw='正文 [西<!-- 私甲 -->岸](岸.md) 再读 [舟](舟.md) <!-- 私乙\r\n私丙 --> 尾文 [南**渡<!-- 私丁 -->口**](口.md)';
+  const uses=links.analyze(raw).uses;
+  assert.deepEqual(uses.map(x=>x.label),['西岸','舟','南**渡口**']);
+  assert.match(uses[2].before,/尾文/);
+  for(const u of uses){
+    assert.doesNotMatch(u.before+u.label+u.after,/私|<!--|-->/);
+    assert.equal(raw.slice(u.addressStart,u.addressEnd),u.url);
+    assert.match(raw.slice(u.from,u.to),/^\[.+\]\(.+\.md\)$/);
+  }
+  const table='| 甲 | 乙 |\n|---|---|\n| <!-- 私稿 --> | [岸](岸.md) |';
+  assert.doesNotMatch(links.analyze(table).uses[0].before,/私稿/);
+  const example='示例 \x60<!-- 原样 -->\x60 [岸](岸.md)';
+  assert.match(links.analyze(example).uses[0].before,/原样/);
+  assert.match(links.analyze(raw,{html:false}).uses[0].label,/私甲/);
+});

@@ -10,7 +10,7 @@
     if (use.kind==='wiki') return use.label;
     if (!link.firstElementChild) return link.textContent;
     const copy = link.cloneNode(true);
-    copy.querySelectorAll('.mf-delimiter').forEach(n=>n.remove());
+    copy.querySelectorAll('.mf-delimiter,.mf-comment,.mf-html-source').forEach(n=>n.remove());
     copy.querySelectorAll('img').forEach(n=>n.replaceWith(n.alt));
     return copy.textContent;
   }

@@ -164,7 +164,8 @@
   function prefixes(source,first,body,normal,skipMarker = false) {
     const prefix = (line,i) => source[first+i].slice(0,source[first+i].length-line.length);
     for (let i = skipMarker ? 1 : 0; i < body.length; i++) {
-      if ((!skipMarker || body[i]) && prefix(body[i],i) !== normal) return body.map(prefix).join('\n');
+      const expected = skipMarker && !body[i] ? '' : normal;
+      if (prefix(body[i],i) !== expected) return body.map(prefix).join('\n');
     }
   }
 
@@ -259,9 +260,28 @@
     return {from,to,before,after};
   }
 
+  // The editor keeps the entire HTML block indivisible. Readers may
+  // inspect the Markdown after a closed comment on its final line.
+  function commentParts(raw,b) {
+    const parts = /^( {0,3})(<!--[\s\S]*?-->)([\s\S]*)$/.exec(raw);
+    if (parts && b?.unclosedTail) {
+      const {row,column} = b.unclosedTail;
+      const lines = raw.split('\n',row+1);
+      lines[row] = lines[row].slice(0,column);
+      const at = lines.join('\n').length;
+      parts[3] = raw.slice(parts[1].length+parts[2].length,at);
+      parts.unclosed = raw.slice(at);
+    }
+    return parts;
+  }
+
+  function inlineMap(block,raw,opts) {
+    return textMap(block,raw,opts,null,true);
+  }
+
   // Runs address text. Objects describe the structure around it, including
   // objects with no editable text. Both use the same source coordinates.
-  function textMap(block, raw, opts, onQuote) {
+  function textMap(block, raw, opts, onQuote, readComments = false) {
     const index = new MF.LineIndex(raw), runs = [], objects = [];
     function walk(b, lines, base, depth, owner, parent) {
       const lineStart = row => index.lineEnd(base+row) - lines[row].length;
@@ -339,6 +359,20 @@
         // With math switched off the renderer reads this body as inline
         // Markdown, while range editing must still protect the whole object.
         if (b.type === 'math' && opts?.math === false) object.inline = lines.join('\n');
+        if (readComments && b.isComment && opts?.html !== false) {
+          // A comment without prose still occupies a p.mf-p slot. Never
+          // shift a following link onto the wrong paragraph in Find.
+          const parts = b.commentTrailing && commentParts(lines.join('\n'),b);
+          if (parts && parts[3]) {
+            const first = parts[2].split('\n').length-1;
+            const run = textRun(raw,parts[3].split('\n').map((line,i)=>{
+              const start = lineStart(first+i) + (i ? 0 : lines[first].indexOf('-->')+3);
+              return {start,end:start+line.length};
+            }));
+            run.commentPrefix = parts[1].length + parts[2].length;
+            runs.push(run);
+          } else runs.push(null);
+        }
         objects.push(object);
       }
     }
@@ -376,7 +410,7 @@
     if (MF.blockSyntax.isContainedRawType(type)) return {lines,body:run(0,text.length)};
   }
 
-  MF.containers = {parse,parseLines,quoteLines,offsets,prefixes,MAX_DEPTH,proseLine,textMap,fieldMap,reparseText,
+  MF.containers = {parse,parseLines,quoteLines,offsets,prefixes,MAX_DEPTH,proseLine,textMap,inlineMap,commentParts,fieldMap,reparseText,
     coverage,sourceRange,preservesObjects};
   MF.footnoteSource = footnoteSource;
   MF.dedent = dedent;

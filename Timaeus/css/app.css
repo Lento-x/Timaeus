@@ -666,6 +666,7 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-mermaid svg{max-width:100%;height:auto}
 .mf-html{margin:.65em 0 .75em}
 .mf-html-source{margin:.55em 0 .65em;padding:5px 10px;border:1px dashed color-mix(in srgb,var(--border) 82%,transparent);border-radius:var(--radius);background:color-mix(in srgb,var(--panel) 55%,transparent);cursor:text}
+.mf-inline-html-raw.mf-html-source{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 .mf-html-source-code{margin:0;padding:0;background:transparent;border:0;font-family:var(--mono-font);font-size:.84em;line-height:1.5;color:var(--muted);opacity:.82;white-space:pre-wrap;overflow-wrap:anywhere}
 .mf-html-source[data-mf-error]::before{content:attr(data-mf-error);display:block;font:600 12px/1.6 var(--ui-font);margin-bottom:4px}
 .mf-html-raw,.mf-frontmatter-raw{font-family:var(--mono-font);font-size:.88em;color:var(--muted);background:var(--code-bg);border-radius:var(--radius);padding:.6em;white-space:pre-wrap}

@@ -281,7 +281,7 @@
       const part = spans[index];
       if (!part || start < part.start || end > part.end) return;
       if (part.kind !== 'text') return part.element && {match,element:part.element};
-      const at = part.visible + start - part.start;
+      const at = (run.commentPrefix || 0) + part.visible + start - part.start;
       text ??= {nodes:MF.editContent.selectionTextNodes(element)};
       const range = rangeFromSpan(text,at,at + end-start);
       if (range && range.toString() === match.text) return {match,range};
@@ -291,7 +291,7 @@
   // Runs and find results are both ordered by source offset. Materialize a
   // paragraph's inline map only if this query actually hits that paragraph.
   function proseHits(block,raw,matches,view,opts) {
-    const {runs} = MF.containers.textMap(block,MF.blockSyntax.body(raw),opts);
+    const {runs} = MF.containers.inlineMap(block,MF.blockSyntax.body(raw),opts);
     const elements = MF.editContent.proseElements(view);
     if (elements.length !== runs.length) return matches.map(match=>({match,element:view}));
     let index = 0, resolve;

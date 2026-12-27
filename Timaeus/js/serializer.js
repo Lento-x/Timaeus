@@ -675,7 +675,10 @@
       const same = saved?.length === lines.length && saved[0] === marker;
       for (let k = 1; k < lines.length; k++) {
         const line = lines[k];
-        if (!line) continue;
+        if (!line) {
+          if (same && /^[ \t]+$/.test(saved[k])) lines[k] = saved[k];
+          continue;
+        }
         let prefix = indent;
         if (same && saved[k] !== indent) {
           const candidate = saved[k] + line;
@@ -802,7 +805,9 @@
               source.prefixes[start + k] : base);
           // A changed block may have acquired new lines after a blank.
           if (lines.length && edited[k] && !prefix && !source.body[start + k]) prefix = base;
-          lines.push(edited[k] ? prefix + edited[k] : (!lines.length ? head : ''));
+          const blank = start >= 0 && edited.length === end-start && source.lines[start+k];
+          lines.push(edited[k] ? prefix + edited[k] : !lines.length ? head :
+            blank && /^[ \t]+$/.test(blank) ? blank : '');
         }
       }
       previous = { end: end };

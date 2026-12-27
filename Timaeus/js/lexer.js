@@ -561,7 +561,59 @@
     return null;
   }
 
-  function scanHtml(li, i, hardTo) {
+  // Only a genuine second opener in prose continues a comment block.
+  // Code, escaped delimiters and link destinations are already tokens.
+  function openCommentInProse(src,opts) {
+    if (src.lastIndexOf('<!--') <= src.lastIndexOf('-->')) return -1;
+    if (typeof module !== 'undefined' && module.exports) {
+      require('./inline.js');
+      require('./format-inline.js');
+    }
+    function walk(nodes,at) {
+      for (const node of nodes) {
+        if (node.type === 'text') {
+          const pos = node.raw.indexOf('<!--');
+          if (pos >= 0) return at+pos;
+        } else if (node.children) {
+          const pos = walk(node.children,at+node.open.length);
+          if (pos >= 0) return pos;
+        }
+        at += node.raw.length;
+      }
+      return -1;
+    }
+    // DocumentModel keeps only structural options. Never let view switches
+    // or render callbacks alter the partition used by Save As.
+    return walk(MF.inlineTree(src,{footnotes:opts.footnotes,katex:false,forPlainText:true}),0);
+  }
+
+  function commentTail(li,start,row,from,hardTo,opts,extra) {
+    while (row < hardTo) {
+      const open = openCommentInProse(li.get(row).slice(from),opts);
+      if (open < 0) break;
+      const until = Math.min(hardTo,row+1+HTML_UNCLOSED_LOOKAHEAD);
+      let end = row+1, closed = false;
+      for (let next=row+1;next<until;next++) {
+        const line = li.get(next), close = line.indexOf('-->'), again = line.indexOf('<!--');
+        if (again >= 0 && (close < 0 || again < close)) break;
+        if (close >= 0) {
+          row = next;
+          from = close+3;
+          closed = true;
+          break;
+        }
+        if (next === end && lazyContinuation(li,next,line,opts)) end++;
+      }
+      if (!closed) {
+        // Never consume an independent paragraph when the end is missing.
+        extra.unclosedTail = {row:row-start,column:from+open};
+        return end;
+      }
+    }
+    return row+1;
+  }
+
+  function scanHtml(li, i, hardTo, opts) {
     var first = li.get(i);
     var spec = htmlType15CloseSpec(first);
     if (spec) {
@@ -597,7 +649,9 @@
           if (spec.isComment) {
             var hasTail = line.slice(cm.index + cm[0].length).trim() !== '';
             if (hasTail && firstBlank < 0) return null;
-            return { end: j + 1, block: mkBlock('html', i, j + 1, { isComment: true, hasBlank: firstBlank >= 0, commentTrailing: hasTail }) };
+            const extra = {isComment:true,hasBlank:firstBlank >= 0,commentTrailing:hasTail};
+            const end = hasTail ? commentTail(li,i,j,cm.index+3,hardTo,opts,extra) : j+1;
+            return {end,block:mkBlock('html',i,end,extra)};
           }
           return { end: j + 1, block: mkBlock('html', i, j + 1) };
         }
@@ -714,7 +768,7 @@
         var fn = RE.footnoteDef.exec(line);
         if (fn) res = scanFootnote(li, i, hardTo, fn, opts);
       }
-      if (!res && startsHtmlBlock(line)) res = scanHtml(li, i, hardTo);
+      if (!res && startsHtmlBlock(line)) res = scanHtml(li, i, hardTo, opts);
       if (!res && RE.indent4.test(line)) res = scanIndentedCode(li, i, hardTo);
       if (!res && opts.tables !== false && i + 1 < hardTo) {
         var d = li.get(i + 1);

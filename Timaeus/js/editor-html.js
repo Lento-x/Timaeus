@@ -110,7 +110,7 @@
     var result = { mutated: false, spilled: false, unwrapped: false };
     if (!root) return result;
     var sel = global.getSelection();
-    var comments = root.querySelectorAll('.mf-comment');
+    var comments = root.querySelectorAll('.mf-comment,.mf-inline-html-raw[data-mf-html-kind="comment"]');
 
     for (var i = 0; i < comments.length; i++) {
       var c = comments[i];
@@ -134,6 +134,15 @@
       var degenerate = null;
       if (!m) degenerate = /^([\s\S]*?)(<!-?)(-->)([\s\S]*)$/.exec(full);
 
+      // An unfinished second comment is already Markdown source. Do not
+      // escape its opener, or turn its private contents into live links.
+      if (c.dataset.mfHtmlKind === 'comment') {
+        if (!m && !degenerate && full.startsWith('<!--')) continue;
+        c.className = 'mf-comment mf-comment-expanded';
+        c.removeAttribute('data-mf-error');
+        delete c.dataset.mfHtmlKind;
+        delete c.dataset.mfSpacing;
+      }
       if (m || degenerate) {
         var prefix = m ? m[1] : degenerate[1];
         var openTxt = m ? m[2] : degenerate[2];
@@ -554,7 +563,7 @@
   Editor.prototype.reconcileInlineHtmlRaw = function (root) {
     var result = { mutated: false, spilled: false, unwrapped: false };
     if (!root) return result;
-    var spans = root.querySelectorAll('.mf-inline-html-raw');
+    var spans = root.querySelectorAll('.mf-inline-html-raw:not([data-mf-html-kind="comment"])');
     if (!spans.length) return result;
     var sel = global.getSelection();
     var opts = Object.assign({}, this.ui.getRenderOpts(), { live: true, autolink: false });
@@ -736,6 +745,16 @@
     return result;
   };
 
+  Editor.prototype.insertCommentSource = function (view,field,range,value) {
+    this.syncRichHistoryCaret(view);
+    const text = document.createTextNode(value);
+    range.deleteContents();
+    range.insertNode(text);
+    setCollapsedCaret(text,text.length);
+    if (value.includes('\u200b')) field.dataset.mfSpacing = '\u200b';
+    this.finishRichInput(view,STRUCTURAL_HISTORY);
+  };
+
   Editor.prototype.handleInlineHtmlRawEnter = function (e, view, sel, anchorEl) {
     if (!sel || !sel.rangeCount) return false;
     var rawEl = anchorEl && anchorEl.closest ? anchorEl.closest('.mf-inline-html-raw') : null;
@@ -753,6 +772,11 @@
       sel.removeAllRanges();
       sel.addRange(rBefore);
       return false;
+    }
+    if (rawEl.dataset.mfHtmlKind === 'comment') {
+      e.preventDefault();
+      this.insertCommentSource(view,rawEl,range,'\n');
+      return true;
     }
     if (range.collapsed && absStart >= full.length) {
       var rAfter = document.createRange();

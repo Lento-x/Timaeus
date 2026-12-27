@@ -12,7 +12,10 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   const source = root+'手记.md', target = root+'原典.md', many = root+'长卷.md', batch = root+'校勘.md';
   const line = '看[同上](./原典.md#细雨)和[同上](./春日.md)，这里还有[《原典》](./原典.md)。';
   const refs = root+'标签手记.md';
+  const comments = root+'夹注手记.md';
   const pieces = {
+    [comments]:'可见 [岸<!-- 私甲 -->边](./原典.md) <!-- 私乙\r\n私丙 --> 尾文 [舟](./春日.md)\r\n\r\n'+
+      '<!-- 私丁\r\n\r\n私戊 --> 另读 [霁](./原典.md) <!-- 私己 [藏](./春日.md)',
     [refs]:'见[甲]。\n\n[甲]: ./原典.md#细雨\n[乙]: ./春日.md',
     [source]:[line,'原典、春日、细雨。这里提到了书名。[^1]',
       '正文只有这些。另见 [不存在](./失落.md)、[站外](https://example.invalid/网页.md)、[本文](./手记.md) 和 '+String.fromCharCode(96)+'[示例](./原典.md)'+String.fromCharCode(96)+'。',
@@ -67,6 +70,20 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   await run('$("note-choose").click()');
   await until('a.notes?.state.phase==="ready"');
   await run('a.closeSettings()');
+  await load(comments,3);
+  const marginText=await run('return [...document.querySelectorAll(".margin-entry")].map(b=>b.getAttribute("aria-label")).join(" ")');
+  await run('a.showSidebarTab("relations")');
+  await until('$("note-relations").querySelectorAll("[data-kind=outgoing] .note-use").length===3','three public links');
+  const contexts=await run('return [...$("note-relations").querySelectorAll("[data-kind=outgoing] .note-use")].map(n=>n.textContent).join(" ")');
+  for(const text of [marginText,contexts]){
+    assert.doesNotMatch(text,/私|藏|<!--|-->/);
+    assert.match(text,/岸边/);
+    assert.match(text,/舟/);
+    assert.match(text,/霁/);
+  }
+  assert.match(contexts,/尾文/);
+  assert.equal(await run('return a.readDraft()'),pieces[comments]);
+  console.log('PASS comment text stays out of note margins and relationship excerpts');
   // In a shorthand the caption can change while the target stays put.
   // A missing definition must immediately retire the old preview.
   await load(refs,1);

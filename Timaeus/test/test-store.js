@@ -719,3 +719,113 @@ test('the last rendered quote agrees with plain text, search spans and the image
     else await assert.rejects(fs.stat(image),{code:'ENOENT'},label);
   }
 });
+
+test('a multiline HTML comment protects its body but not the Markdown on its closing line',async t=>{
+  require('../js/lexer'); require('../js/inline'); require('../js/highlighter');
+  require('../js/render'); require('../js/find-replace');
+  const {MF} = globalThis, {findInText,compileMatcher} = MF.FindReplace;
+  const source = await fixture(t,'原件'), root = path.dirname(source);
+  const images = require('../electron/managed-images').createManagedImages(path.join(root,'cache'));
+  const bytes = Buffer.from('picture');
+  const {src} = await images.paste(source,bytes,'png');
+  const hidden = '.assets/timaeus-'+'0'.repeat(64)+'.png';
+  const comment = '<!-- 私注 ![藏]('+hidden+')\r\n\r\n校样 -->';
+  const defs = '\r\n\r\n[图]: <./'+src+'>';
+  const cases = [
+    ['top',comment+' 正文 ![水尺]('+src+')'],
+    ['quote','> > '+comment.replaceAll('\r\n','\r\n> > ')+' 正文 [![水尺][图]](岸.md)'],
+    ['list','- '+(comment+' 正文 ![水尺][图]').replaceAll('\r\n','\r\n  ')],
+    ['footnote','[^岸]: '+(comment+' 正文 ![水尺][图]').replaceAll('\r\n','\r\n    ')]
+  ];
+  for (const [label,body] of cases) for (const html of [true,false]) {
+    const text = body+defs, syntax = {html};
+    const {li,blocks} = MF.lex(text,syntax);
+    const opts = {html,refs:MF.collectRefDefs(li,blocks)};
+    const live = MF.renderBlock(li,blocks[0],{...opts,live:true});
+    assert.equal(live.includes('class="mf-img"'),html,label);
+    const dest = path.join(root,label+'-'+html,'副本.md');
+    await images.prepare(source,dest,text,syntax);
+    const pic = path.join(path.dirname(dest),src);
+    if (html) assert.deepEqual(await fs.readFile(pic),bytes,label);
+    else await assert.rejects(fs.stat(pic),{code:'ENOENT'},label);
+    const exported = MF.renderDocument(li,blocks,opts);
+    const copy = MF.clipboardBlocks({li,getBlock:i=>blocks[i],serialize:()=>text},0,blocks.length,{...opts,forClipboard:true},0);
+    assert.equal(copy.markdown,text);
+    for (const output of [exported,copy.html]) assert.equal(output.includes('class="mf-img"'),html,label);
+    if (html) {
+      if (label==='top') assert.ok(exported.startsWith(comment));
+      for (const output of [copy.html,copy.text]) {
+        assert.match(output,/正文/);
+        assert.doesNotMatch(output,/私注|校样|藏/);
+      }
+      assert.doesNotMatch(copy.text,/\.assets|!\[/);
+    }
+    const [hit] = findInText(body,compileMatcher('正文'));
+    const run = MF.containers.inlineMap(blocks[0],body,opts).runs.find(r=>r?.src.includes('正文'));
+    assert.equal(!!run,html,label);
+    if (run) assert.equal(run.toRaw(run.src.indexOf('正文')),hit.offset,label);
+    assert.ok(!MF.containers.textMap(blocks[0],body,opts).runs.some(Boolean));
+  }
+});
+
+test('a second comment on the closing line cannot grant a read or leak into published prose',async t=>{
+  require('../js/lexer'); require('../js/inline'); require('../js/highlighter'); require('../js/render');
+  const {MF} = globalThis, links = require('../js/note-links');
+  const source = await fixture(t,'原件'), root = path.dirname(source);
+  const images = require('../electron/managed-images').createManagedImages(path.join(root,'cache'));
+  const {src} = await images.paste(source,Buffer.from('picture'),'png');
+  const hidden = '.assets/timaeus-'+'0'.repeat(64)+'.png';
+  const start = '<!-- 私稿\n\n校完 --> 正文 [岸](岸.md) ';
+  const secret = '保密 [密](密.md) ![藏]('+hidden+')';
+  const pic = ' ![舟]('+src+')';
+  const cases = [
+    ['unfinished',pic+' <!-- '+secret,true],
+    ['continued',pic+' <!-- 备注\n'+secret,true],
+    ['closed','<!-- 备注\n\n'+secret+'\n收尾 --> [读](读.md)'+pic,false],
+    ['examples','\x60<!-- 例\x60 \\<!-- [书](书.md "<!-- 例")'+pic,false]
+  ];
+  for (const [name,tail,unfinished] of cases) for (const prefix of ['','> > ']) {
+    const label = name+(prefix?'quote':'top');
+    const text = (start+tail).split('\n').map(line=>prefix+line).join('\r\n')+'\r\n\r\n另段';
+    const {li,blocks} = MF.lex(text,{}), opts = {refs:MF.collectRefDefs(li,blocks)};
+    const dest = path.join(root,label,'副本.md');
+    await images.prepare(source,dest,text,{});
+    assert.deepEqual(await fs.readdir(path.join(root,label,'.assets')),[path.basename(src)]);
+    const live = MF.renderBlock(li,blocks[0],{...opts,live:true});
+    assert.equal(live.includes('data-mf-error'),unfinished,label);
+    assert.ok(!live.includes(hidden) || !live.includes('src="'+hidden+'"'));
+    let warnings = 0;
+    const html = MF.renderDocument(li,blocks,{...opts,isolateHtml(s){ warnings++; return s; }});
+    assert.equal(warnings,Number(unfinished),label);
+    const copy = MF.clipboardBlocks({li,getBlock:i=>blocks[i],serialize:()=>text},0,blocks.length,{...opts,forClipboard:true},0);
+    assert.equal(copy.markdown,text);
+    for (const prose of [copy.text,copy.html,html.replace(/<!--[\s\S]*?-->/g,'')]) {
+      assert.doesNotMatch(prose,/私稿|保密|密\.md|藏/);
+      assert.match(prose,/正文[\s\S]*舟[\s\S]*另段/);
+    }
+    const {uses} = links.analyze(text);
+    assert.doesNotMatch(JSON.stringify(uses),/保密|密\.md|藏/);
+    const expected = name==='closed'?['岸.md','读.md']:name==='examples'?['岸.md','书.md']:['岸.md'];
+    assert.deepEqual(uses.map(u=>u.url),expected);
+    for (const u of uses) assert.equal(text.slice(u.addressStart,u.addressEnd),u.url);
+  }
+});
+
+test('comment boundaries agree with the loaded document across view switches',async()=>{
+  for (const mod of ['lexer','inline','height-map','document-model','render']) require('../js/'+mod);
+  const {MF} = globalThis;
+  const name = 'timaeus-'+'a'.repeat(64)+'.png';
+  const images = require('../electron/managed-images').createManagedImages('unused');
+  for (const marker of ['<!-- 私注','$x<!-- y$','\x60<!-- 例\x60']) {
+    const text = '<!-- 首\r\n\r\n结束 --> 正文 '+marker+'\r\n![图](.assets/'+name+')\r\n--> 尾文';
+    for (const html of [false,true]) for (const math of [false,true]) {
+      const opts = MF.markdownSyntax({html,math}), doc = new MF.DocumentModel(opts);
+      doc.load(text);
+      const rendered = doc.blocks.map(b=>MF.renderBlock(doc.li,b,{...opts,live:true})).join('');
+      const projected = await images.originsFor(text,opts,new Map([[name,null]]));
+      assert.equal(!!projected?.length,rendered.includes('class="mf-img"'),marker+' '+html+' '+math);
+      if (marker==='<!-- 私注') assert.ok(!projected?.length);
+      assert.equal(doc.serialize(),text);
+    }
+  }
+});

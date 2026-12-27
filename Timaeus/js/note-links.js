@@ -136,6 +136,34 @@
   // The editor has already separated escapes, images, math, code, raw HTML
   // and ordinary Markdown. Only the remaining literal text may contain Wiki links.
   function inlineUses(src,opts,defs,add) {
+    const tree = MF.inlineTree(src,opts);
+    // The context appears in both directions of the relationship panel.
+    // Use the parser's comment ranges, never a search for angle brackets in
+    // code or a URL. Link offsets still refer to the original manuscript.
+    const hidden = [];
+    function comments(nodes,start) {
+      for (const n of nodes) {
+        if (n.type==='atom' && n.raw.startsWith('<!--')) hidden.push([start,start+n.raw.length]);
+        else if (n.children) comments(n.children,start+n.open.length);
+        start += n.raw.length;
+      }
+    }
+    if (opts.html!==false && src.includes('<!--')) comments(tree,0);
+    let index = 0, left = 0;
+    function emit(start,end,url,label,kind,at) {
+      while (index<hidden.length && hidden[index][1]<=start) left = hidden[index++][1];
+      if (index<hidden.length && hidden[index][0]<end) {
+        let text = '', pos = start+1;
+        while (index<hidden.length && hidden[index][0]<end) {
+          const [from,to] = hidden[index++];
+          text += src.slice(pos,from);
+          pos = to;
+        }
+        label = text+src.slice(pos,start+1+label.length);
+      }
+      add(start,end,url,label,kind,at,left,hidden[index]?.[0] ?? src.length);
+      if (index && hidden[index-1][1]>start) left = end;
+    }
     function walk(nodes,start) {
       for (const n of nodes) {
         const end = start+n.raw.length;
@@ -143,19 +171,19 @@
           const url = n.destination?.url ?? opts.refs[n.ref]?.url;
           const at = n.destination ? end-n.close.length+1+n.destination.prefix.length : defs.get(n.ref);
           if (at!=null && isNoteUrl(url)) {
-            add(start,end,url,n.raw.slice(1,n.raw.length-n.close.length),n.ref?'reference':'inline',at);
+            emit(start,end,url,n.raw.slice(1,n.raw.length-n.close.length),n.ref?'reference':'inline',at);
           }
         } else if (n.type==='text' && n.raw.includes('[[')) {
           for (const m of n.raw.matchAll(/(?<![!\[])\[\[([^\[\]\r\n|]+)(?:\|([^\[\]\r\n]*))?\]\](?!\])/g)) {
             if (m[1].includes('#^') || !m[1].trim()) continue;
             const from = start+m.index;
-            add(from,from+m[0].length,m[1],m[2] || m[1],'wiki',from+2);
+            emit(from,from+m[0].length,m[1],m[2] || m[1],'wiki',from+2);
           }
         } else if (n.children && n.type!=='rawHtml') walk(n.children,start+n.open.length);
         start = end;
       }
     }
-    walk(MF.inlineTree(src,opts),0);
+    walk(tree,0);
   }
 
   function analyze(text,syntax={},onlyHeadings=false) {
@@ -169,23 +197,26 @@
         if (b.refHeading) refs ??= MF.collectRefDefs(li,blocks);
         items.push({text:MF.headingText(b,refs),level:b.level,line:b.start});
       }
-      if (onlyHeadings || !/^(paragraph|heading|list|quote|table|footnote)$/.test(b.type)) continue;
+      if (onlyHeadings || (!b.commentTrailing && !/^(paragraph|heading|list|quote|table|footnote)$/.test(b.type))) continue;
       const raw = MF.blockText(li,b);
       if (!raw.includes('[')) continue;
       const blockText = raw.replace(/\r?\n$/,'');
       const base = li.lineStart(b.start);
       const ordinals = new Map();
-      for (const run of MF.containers.textMap(b,blockText,opts).runs) {
+      const clip = opts.html!==false && blockText.includes('<!--');
+      for (const run of MF.containers.inlineMap(b,blockText,opts).runs) {
         if (!run?.src.includes('[')) continue;
-        inlineUses(run.src,opts,defs,(start,end,url,label,kind,at) => {
+        inlineUses(run.src,opts,defs,(start,end,url,label,kind,at,publicStart,publicEnd) => {
           const left = run.toRaw(start), right = run.toRaw(end);
           if (left==null || right==null) return;
           const from = base+left, to = base+right;
           const addressStart = kind==='reference' ? at : base+run.toRaw(at);
           const addressEnd = kind==='reference' ? at+url.length : base+run.toRaw(at+url.length);
           const {line,ch} = li.position(from);
-          const before = text.slice(Math.max(li.lineStart(line),from-52),from);
-          const after = text.slice(to,Math.min(li.lineEnd(li.position(to).line),to+72));
+          const leftEdge = clip ? base+run.toRaw(publicStart) : 0;
+          const rightEdge = clip ? base+run.toRaw(publicEnd) : text.length;
+          const before = text.slice(Math.max(leftEdge,li.lineStart(line),from-52),from);
+          const after = text.slice(to,Math.min(rightEdge,li.lineEnd(li.position(to).line),to+72));
           const slot = (kind==='wiki'?'wiki:':'link:')+url;
           const ordinal = ordinals.get(slot) || 0;
           ordinals.set(slot,ordinal+1);

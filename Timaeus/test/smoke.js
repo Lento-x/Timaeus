@@ -512,6 +512,7 @@ async function runSmoke() {
     await require('./history-ref-target')({run,rec});
     await require('./history-spacing')({run,rec});
     await require('./history-literals')({run,rec});
+    await require('./history-comment-tail')({run,rec,sendChars,sendKey});
     await require('./history-reference-pairs')({run,rec});
     await require('./history-words')({run,rec});
     await require('./history-styles')({run,rec});

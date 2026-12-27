@@ -195,6 +195,11 @@
     // 1c. Pasting inside an inline raw HTML tag (.mf-inline-html-raw): step outside at edges, flatten to single line inside
     var inPasteRawHtml = pasteStartEl && pasteStartEl.closest ? pasteStartEl.closest('.mf-inline-html-raw') : null;
     if (inPasteRawHtml && inPasteRawHtml === (pasteEndEl && pasteEndEl.closest ? pasteEndEl.closest('.mf-inline-html-raw') : null)) {
+      if (inPasteRawHtml.dataset.mfHtmlKind === 'comment') {
+        const value = String(plain || fallbackMd || '').replace(/\r\n?/g,'\n');
+        if (value) this.insertCommentSource(view,inPasteRawHtml,range,value);
+        return {handled:true};
+      }
       var steppedOutRaw = false;
       if (range.collapsed) {
         var rRawPre = document.createRange();

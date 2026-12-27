@@ -45,10 +45,10 @@ async function references(text,syntax) {
     for (let i=0;i<blocks.length;i++) {
       if (i && !(i%512)) yield;
       const b = blocks[i];
-      if (!/^(paragraph|heading|list|quote|table|footnote|math)$/.test(b.type)) continue;
+      if (!b.commentTrailing && !/^(paragraph|heading|list|quote|table|footnote|math)$/.test(b.type)) continue;
       const raw = MF.blockText(li,b);
       if (!raw.includes('![')) continue;
-      const {runs,objects} = MF.containers.textMap(b,raw.replace(/\r?\n$/,''),opts);
+      const {runs,objects} = MF.containers.inlineMap(b,raw.replace(/\r?\n$/,''),opts);
       for (const run of runs) if (run?.src.includes('![')) MF.inline.render(run.src,opts);
       for (const object of objects) if (object.inline) MF.inline.render(object.inline,opts);
     }

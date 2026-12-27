@@ -236,13 +236,27 @@
     var raw = MF.blockText(li, b);
     if (opts && opts.html === false) return '<pre class="mf-html-raw">' + esc(raw) + '</pre>';
     if (b.isComment) {
+      if (b.commentTrailing && (opts?.forClipboard || opts?.forExport)) {
+        const body = raw.replace(/\r?\n$/,'');
+        const parts = MF.containers.commentParts(body,b);
+        if (parts) {
+          const tail = inline.render(parts[3],opts);
+          const html = opts.forClipboard ? tail : parts[1]+parts[2]+tail+raw.slice(body.length);
+          return parts.unclosed && opts.isolateHtml ? opts.isolateHtml(html) : html;
+        }
+      }
       if (opts && opts.forClipboard) return '';
       var liveComment = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText);
       if (liveComment) {
         var trimmedRaw = raw.replace(/\r?\n$/, '').replace(/\r\n?/g, '\n');
-        var cm = /^( {0,3})(<!--[\s\S]*?-->)([\s\S]*)$/.exec(trimmedRaw);
+        var cm = MF.containers.commentParts(trimmedRaw,b);
         if (cm) {
           var tail = cm[3] ? inline.render(cm[3], opts) : '';
+          if (cm.unclosed) {
+            const spacing = cm.unclosed.includes('\u200b') ? ' data-mf-spacing="\u200b"' : '';
+            tail += '<span class="mf-inline-html-raw mf-html-source" data-mf-html-kind="comment"'+spacing+
+              ' data-mf-error="注释缺少 --&gt;，下方文字将从导出和复制的正文中省略。">'+esc(cm.unclosed)+'</span>';
+          }
           return '<p class="mf-p mf-comment-block">' + esc(cm[1]) + inline.renderCommentSpan(cm[2]) + tail + '</p>';
         }
       }
@@ -600,6 +614,10 @@
         var raw = MF.blockText(li, b);
         if (opts.html === false) return raw;
         var html = raw.replace(/\r?\n$/, '');
+        if (b.commentTrailing) {
+          const parts = MF.containers.commentParts(html,b);
+          if (parts) return inlineText(parts[3],opts);
+        }
         return htmlToText(opts.sanitize === false ? html : MF.sanitizeFragment(html));
       }
       default: return '';
