@@ -523,6 +523,7 @@ async function runSmoke() {
   if (process.env.TIMAEUS_SMOKE_OUTLINE === '1') {
     await require('./live-outline')({run,rec});
     await require('./outline-book')({run,rec,sendKey,wait});
+    await require('./outline-reference')({run,rec});
     await require('./chapter-location')({run,rec,sendKey,wait,win,shot});
     return finishSmoke();
   }
@@ -622,6 +623,7 @@ async function runSmoke() {
     await require('./viewport-edits')({run,rec});
     await loadProgressCases();
     await require('./outline-book')({run,rec,sendKey,wait});
+    await require('./outline-reference')({run,rec});
     await require('./title-layout')({run,rec,sendKey,sendChars,wait,win,shot});
     await toolbarCases();
     await statusCases();

@@ -271,17 +271,17 @@
     }
     let name;
     try { name = MF.headingSlug(decodeURIComponent(anchor)); } catch (_) { return -1; }
-    const matches = h => MF.headingSlug(h.text || '') === name;
+    const matches = text => MF.headingSlug(text || '') === name;
     // A commit can leave the sidebar pointing at a reused ID. Use current
     // labels until the queued refresh, stopping at the first matching name.
     if (app._olT) {
       for (let i = 0; i < app.doc.blockCount(); i++) {
         const block = app.doc.getBlock(i);
-        if (block.type === 'heading' && matches(block)) return i;
+        if (block.type === 'heading' && matches(MF.headingText(block,app.doc.refs))) return i;
       }
       return -1;
     }
-    return app.outline.find(matches)?.idx ?? -1;
+    return app.outline.find(h=>matches(h.text))?.idx ?? -1;
   }
 
   App.prototype.scrollToAnchor = function (anchor) {

@@ -572,7 +572,8 @@
     this.updateTitle();
     if (this._countsReady) this.updateStatus(false);
     else this.scheduleCounts();
-    if ((receipt.fullRefresh && !receipt.sameBlockOrder) || receipt.anyHeading) this.scheduleOutline(receipt);
+    if ((receipt.fullRefresh && !receipt.sameBlockOrder) || receipt.anyHeading ||
+        (receipt.touchesRefs && this.outline?.some(h=>h.usesRefs))) this.scheduleOutline(receipt);
     if (this.finder) this.finder.onDocumentEdit();
   };
 

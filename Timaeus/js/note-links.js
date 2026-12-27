@@ -161,11 +161,14 @@
   function analyze(text,syntax={},onlyHeadings=false) {
     const {li,blocks} = MF.lex(text,syntax);
     const items = [], uses = [];
-    const refs = onlyHeadings ? null : MF.collectRefDefs(li,blocks);
+    let refs = onlyHeadings ? null : MF.collectRefDefs(li,blocks);
     const opts = {...syntax,live:false,katex:false,noteLinks:true,noteTokens:true,refs};
     const defs = !onlyHeadings && definitions(li,blocks,refs);
     for (const b of blocks) {
-      if (b.type==='heading') items.push({text:b.text,level:b.level,line:b.start});
+      if (b.type==='heading') {
+        if (b.refHeading) refs ??= MF.collectRefDefs(li,blocks);
+        items.push({text:MF.headingText(b,refs),level:b.level,line:b.start});
+      }
       if (onlyHeadings || !/^(paragraph|heading|list|quote|table|footnote)$/.test(b.type)) continue;
       const raw = MF.blockText(li,b);
       if (!raw.includes('[')) continue;

@@ -149,3 +149,43 @@ test('rename, undo and redo reuse parsed titles without re-rendering every outli
     assert.equal(calls,0);
   }finally{MF.inline.render=render;}
 });
+
+
+const referenced='# **[小船][甲]** ###\r\n\r\n![江_岸][  甲 ]\n=====\n\n## [远帆][]\n\n### [远帆]\n\n'+
+  '## [示例][未定]\n\n## \x60[示例][甲]\x60\n\n[甲]: a.md "题名"\n[远帆]: b.md\n\n[跳转](#江_岸)';
+const displayed=['小船','江_岸','远帆','远帆','[示例][未定]','[示例][甲]'];
+test('headings, note lookup, local links and export can read definitions written below the title',()=>{
+  const a=appFor(referenced);
+  for(const only of [true,false]){
+    const titles=links.analyze(referenced,{},only).headings;
+    assert.deepEqual(titles.map(h=>h.text),displayed);
+    assert.equal(links.heading(titles,'远帆-1').line,7);
+    assert.equal(links.heading(titles,'江_岸').line,2);
+  }
+  assert.deepEqual(a.outline.map(h=>h.text),displayed);
+  assert.ok(a.scrollToAnchor('江_岸'));
+  assert.equal(a.landed,a.outline[1].idx);
+  assert.ok(a.buildExportHtml().includes('href="#h-'+a.outline[1].id+'"'));
+  assert.equal(a.doc.serialize(),referenced);
+});
+test('adding, losing and undoing a definition relabels only dependent chapters',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const a=appFor(referenced),d=a.doc;
+  a.updateTitle=a.updateStatus=a.scheduleCounts=()=>{};
+  a.buildOutline=out=>{a._olT=null;a.outline=out||MF.outline.headings(d);};
+  const changed=['[小船][甲]','![江_岸][ 甲 ]','远帆','远帆','示例','[示例][甲]'];
+  const verify=(receipt,want,index)=>{
+    a.reportEdit(receipt);
+    assert.ok(a._olT,'a changed reference should schedule new labels');
+    assert.ok(a.scrollToAnchor(want[index]));
+    assert.equal(a.landed,a.outline[index].idx);
+    t.mock.timers.tick(41);
+    assert.deepEqual(a.outline.map(h=>h.text),want);
+    assert.deepEqual(links.analyze(d.serialize(),{},true).headings.map(h=>h.text),want);
+  };
+  verify(d.applyEdit(d.blocks.findIndex(b=>b.type==='refdef'),'[未定]: a.md "题名"\n'),changed,4);
+  verify(d.undo(),displayed,0);
+  verify(d.redo(),changed,4);
+  verify(d.undo(),displayed,1);
+  assert.equal(d.serialize(),referenced);
+});

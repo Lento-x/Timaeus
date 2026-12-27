@@ -668,7 +668,7 @@
 
     if (setext) {
       var body = li.sliceLines(i, j - 1).replace(/^[ \t]+/, '').trim();
-      return { end: j, block: mkBlock('heading', i, j, { level: level, setext: true, text: stripInline(body) }) };
+      return { end: j, block: headingBlock(i,j,level,body,true) };
     }
     return { end: j, block: mkBlock('paragraph', i, j) };
   }
@@ -704,7 +704,7 @@
         var am = RE.atx.exec(line);
         if (am) {
           var txt = (am[3] || '').replace(/[ \t]+#+[ \t]*$/, '').trim();
-          res = { end: i + 1, block: mkBlock('heading', i, i + 1, { level: am[2].length, text: stripInline(txt) }) };
+          res = { end: i + 1, block: headingBlock(i,i+1,am[2].length,txt) };
         }
       }
       if (!res && RE.quote.test(line)) res = scanQuote(li, i, hardTo, opts);
@@ -741,12 +741,24 @@
 
   // One label per heading block, shared by the outline, navigation and note index.
   const headingOptions = {katex:false,forPlainText:true};
-  function stripInline(md) {
+  function stripInline(md,refs) {
     let text = String(md);
     if (!MF.inline && typeof module !== 'undefined' && module.exports) require('./inline.js');
-    if (MF.inline) text = MF.inline.plainText(text,headingOptions);
+    if (MF.inline) text = MF.inline.plainText(text,refs ? {...headingOptions,refs} : headingOptions);
     return text.replace(/\s+/g, ' ').trim();
   }
+
+  function headingBlock(start,end,level,body,setext) {
+    const text = stripInline(body);
+    const block = mkBlock('heading',start,end,{level,text});
+    if (setext) block.setext = true;
+    // A definition may appear later or change outside the heading. Keep
+    // the source only when a literal bracket could still be a reference.
+    if (text.includes('[') && body.includes('[')) block.refHeading = body;
+    return block;
+  }
+
+  MF.headingText = (block,refs) => block.refHeading && refs ? stripInline(block.refHeading,refs) : block.text;
 
   var CJK = '\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF';
   var CJK_RE = new RegExp('[' + CJK + ']', 'g');

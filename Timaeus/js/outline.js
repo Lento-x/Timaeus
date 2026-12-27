@@ -9,6 +9,7 @@
       this.id = block.id;
       this.level = block.level || 1;
       this.text = text;
+      this.usesRefs = !!block.refHeading;
       this.initial = idx;
       this.branch = false;
       this.parent = undefined;
@@ -21,7 +22,7 @@
   }
 
   function headingText(doc,block) {
-    return block.text ?? MF.stripInline(MF.blockText(doc.li,block));
+    return MF.headingText(block,doc.refs) ?? MF.stripInline(MF.blockText(doc.li,block));
   }
 
   function at(out,index) {
@@ -62,7 +63,7 @@
   // be out of date after earlier paragraph edits.
   function update(out,doc,change) {
     const {idx,removedCount,insertedCount,inserted} = change;
-    if (change.fullRefresh || removedCount > 8192 || insertedCount > 8192 ||
+    if (change.fullRefresh || change.touchesRefs || removedCount > 8192 || insertedCount > 8192 ||
         !inserted || inserted.length !== insertedCount) return false;
     const lookup = id => doc.indexOfId(id);
     let lo = 0, hi = out.length;
@@ -207,12 +208,13 @@
       }
     }
     rename(out,doc,change) {
-      if (change.fullRefresh || change.removedCount !== 1 || change.insertedCount !== 1) return false;
+      if (change.fullRefresh || change.touchesRefs || change.removedCount !== 1 || change.insertedCount !== 1) return false;
       const block = change.inserted[0], item = at(out,change.idx);
       if (block.type !== 'heading' || item?.id !== block.id || item.level !== block.level) return false;
       const text = headingText(doc,block);
       if (this.query && text.toLowerCase().includes(this.query) !== (item.row >= 0)) return false;
       item.text = text;
+      item.usesRefs = !!block.refHeading;
       const button = this.buttons.get(item.id);
       if (button) this.label(button,item);
       return true;
