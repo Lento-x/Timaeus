@@ -121,7 +121,9 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
       }
       return receipt(result.version);
     } catch (err) {
-      if (!backup) throw err;
+      // A permission or read error here occurs after publication. The
+      // renderer must not treat it as a refusal to replace the old file.
+      if (!backup) return {code:'save-race',error:'文件已替换，但无法核对。请检查磁盘文件。'};
       return recovery(backup);
     } finally {
       release?.();

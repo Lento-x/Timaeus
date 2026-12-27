@@ -23,8 +23,15 @@
     for (const request of this._saveQueue.splice(0)) request.resolve(false);
   };
 
+  // Undo can revisit the last receipt after a different snapshot has
+  // replaced the file but before its own receipt reaches this window.
+  function replacing(app, snapshot) {
+    return !!snapshot && sameTarget(app,snapshot) && snapshot.revision !== app.doc.revision;
+  }
+
   App.prototype.syncDirty = function () {
-    this.dirty = this.doc.revision !== this._savedRevision || hasPendingEdit(this);
+    this.dirty = this.doc.revision !== this._savedRevision || hasPendingEdit(this) ||
+      replacing(this,this._activeSave?.snapshot);
     if (this.dirty || !this._lastWrite) dismissReceipt(this);
   };
 
@@ -165,10 +172,20 @@
       if (this._docId === request.docId) this.toast('未能确认保存结果，请保留窗口并核对磁盘文件。','error');
     } finally {
       if (this._activeSave !== request) return;
+      this._activeSave = null;
+      if (request.unconfirmed && request.snapshot.path && sameTarget(this,request.snapshot)) {
+        // Even a later undo must not certify the old bytes. Retain the
+        // last receipt and version for display and the next comparison.
+        this._savedRevision = -1;
+        if (!this.dirty) this.reportDraft();
+      } else if (this.doc.revision === this._savedRevision && replacing(this,request.snapshot) &&
+                 !hasPendingEdit(this)) {
+        // The picker was cancelled or the write definitely failed.
+        this.reportDraft();
+      }
       const next = this._saveQueue.shift();
       if (next) this._startSave(next,true);
       else {
-        this._activeSave = null;
         refreshButton(this);
         this._resumeAutoSave();
       }
@@ -196,6 +213,9 @@
     function isCurrent() {
       return sameTarget(self, snapshot);
     }
+    function separateTarget(result) {
+      return result?.copyTarget ?? !!(saveAs && result?.path && result.path !== snapshot.path);
+    }
     var r, convertedCopy = false, retried = false;
     var options = { sourcePath: snapshot.path, format: snapshot.format, syntax: snapshot.syntax, expectedMtime: snapshot.mtime };
     if (snapshot.version) options.expectedVersion = snapshot.version;
@@ -220,7 +240,7 @@
         var target = r.path || snapshot.path;
         // A failed copy belongs to the chosen destination. Its conflict
         // must not pause automatic saves to the open document.
-        const copyTarget = r.copyTarget ?? (saveAs && target !== snapshot.path);
+        const copyTarget = separateTarget(r);
         var versioned = Object.prototype.hasOwnProperty.call(r, 'observedVersion');
         var deleted = versioned && r.observedVersion === null;
         var buttons = [{ id: 'overwrite', label: deleted ? (copyTarget ? '创建文件' : '重新创建') : '覆盖保存', dangerGhost: true, splitLeft: true }];
@@ -229,6 +249,7 @@
           if (!deleted) buttons.push({ id: 'compare', label: '比较' });
         }
         buttons.push({ id: 'cancel', label: '取消', primary: true, default: true });
+        if (!copyTarget) request.unconfirmed = true;
         if (!copyTarget && !self._savePause) {
           self._setSavePause(deleted ? '磁盘文件已移动或删除，请按 Ctrl+S 选择保存位置' :
             '磁盘已改，按 Ctrl+S 比较或另存副本');
@@ -272,14 +293,19 @@
       }
     } catch (err) {
       if (isCurrent() && err?.name !== 'AbortError') {
-        if (!self._savePause) self._setSavePause('未能确认写入，请核对磁盘或另存副本');
+        if (!separateTarget(r)) {
+          request.unconfirmed = true;
+          if (!self._savePause) self._setSavePause('未能确认写入，请核对磁盘或另存副本');
+        }
         self.toast('保存失败：' + (err?.message || err), 'error');
       }
       return false;
     }
     if (!isCurrent()) return false;
+    const original = !separateTarget(r);
     if (r?.recoveryPath) {
-      self._setSavePause('请核对磁盘副本',r.recoveryPath);
+      if (original) request.unconfirmed = true;
+      self._setSavePause(original ? '请核对磁盘副本' : self._savePause || '',r.recoveryPath);
       await self.showDialog({title:'保存时文件发生变化',tone:'danger',icon:'i-alert',
         message:r.error+' 当前编辑内容仍保留在窗口中。请核对以下副本，再决定是否另存。',
         detail:'目标文件\n'+(r.path || snapshot.path)+'\n保留的磁盘副本\n'+r.recoveryPath+imageNotice(r),
@@ -288,8 +314,9 @@
     }
     if (r && r.error) {
       const reason = {permission:'没有写入权限或文件只读', 'disk-full':'磁盘空间不足', busy:'文件正被占用'}[r.code];
+      if (original && (!r.code || ['missing','io-error','save-race'].includes(r.code))) request.unconfirmed = true;
       if (r.imageDirectory || r.code === 'missing') {
-        if (!saveAs) self._setSavePause('请核对文件和随稿图片后再保存');
+        if (original) self._setSavePause('请核对文件和随稿图片后再保存');
         if (!request.silent) await self.showDialog({
           title:'文稿未能确认保存', tone:'warning',
           message:(reason || r.error)+'\n当前修改仍保留在窗口中。',
@@ -299,16 +326,17 @@
         return false;
       }
       if (reason) {
-        if (!saveAs) self._setSavePause(reason+'，请重试或另存');
+        if (original) self._setSavePause(reason+'，请重试或另存');
         self.toast('保存失败，'+reason+'。当前修改仍在窗口中，请重试或另存到其他位置。', 'error');
         return false;
       }
-      if (!saveAs) self._setSavePause(r.code === 'lossy-encoding' ?
+      if (original) self._setSavePause(r.code === 'lossy-encoding' ?
         '编码无法无损保存，请另存副本' : '写入未确认，请核对磁盘或另存副本');
       self.toast('保存失败：' + r.error, 'error');
       return false;
     }
     if (!r) return false;
+    request.unconfirmed = false;
     acceptSave(self,snapshot,r,saveAs,request.silent);
     return true;
   };

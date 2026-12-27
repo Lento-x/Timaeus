@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-globalThis.PF = { isElectron: false };
+globalThis.PF = { isElectron: false, recoveryLimits:require('../electron/recovery').limits, recovery() {} };
 require('../js/lexer.js');
 require('../js/height-map.js');
 require('../js/app.js');
@@ -294,6 +294,156 @@ test('an edit during save-and-continue stays dirty and prevents reading', async 
   assert.equal(read.mock.callCount(), 0);
   assert.equal(app.doc.serialize(), 'Newer version\n');
   assert.equal(app.dirty, true);
+});
+
+test('undo to the old receipt while saving protects close, switch and the queued restoration', async t => {
+  const app = await fixture(), dialogs = [], writes = [], backups = [], removals = [];
+  let dispatch;
+  const window = {__app:app, MF, PF:{registerDesktop(fn) { dispatch = fn; }}};
+  require('node:vm').runInNewContext(require('node:fs').readFileSync(
+    require.resolve('../js/desktop-requests'),'utf8'),{window});
+  t.mock.timers.enable({apis:['setTimeout']});
+  app.settings.recovery = true;
+  app.showDialog = async dialog => { dialogs.push(dialog.title); return 'cancel'; };
+  const read = t.mock.method(PF,'read');
+  const backup = deferred(), started = deferred();
+  t.mock.method(PF,'recovery',async (op,data) => {
+    if (op === 'remove') return removals.push(data.id);
+    backups.push([data.text,data.id]);
+    if (backups.length === 1) { started.resolve(); await backup.promise; }
+    return {id:'one'};
+  });
+  t.mock.method(PF,'save',(path,text,mtime) => {
+    const result = deferred();
+    writes.push({text,mtime,finish:time => result.resolve({path,mtime:time})});
+    return result.promise;
+  });
+  app.applyEdit(0,'A\n');
+  const session = app._draft;
+  t.mock.timers.tick(1200);
+  await started.promise;
+  const saving = app.save();
+  assert.ok(app.undo());
+  assert.equal(app.doc.serialize(),original.text);
+  assert.equal(app.doc.revision,app._savedRevision);
+  assert.equal(dispatch('pending',[]),true);
+  assert.equal(await dispatch('confirm',[{}]),'cancel');
+  assert.equal(await app.openPath(next.path),false);
+  assert.equal(read.mock.callCount(),0);
+  assert.deepEqual(dialogs,['关闭前保存更改？','切换前保存更改？']);
+  assert.equal(app._draft,session);
+  const queued = app.save();
+  assert.equal(writes.length,1);
+  t.mock.timers.tick(1200);
+  writes[0].finish(2);
+  assert.ok(await saving && app.dirty);
+  assert.deepEqual(writes.map(w=>[w.text,w.mtime]),[['A\n',1],[original.text,2]]);
+  backup.resolve();
+  await session.tail;
+  t.mock.timers.tick(1200);
+  await session.tail;
+  assert.deepEqual(backups,[['A\n',undefined],[original.text,'one']]);
+  assert.deepEqual(removals,[]);
+  writes[1].finish(3);
+  assert.ok(await queued && !app.dirty);
+  assert.equal(dispatch('pending',[]),false);
+  assert.deepEqual(removals,['one']);
+});
+
+test('failed publication or cancelled Save As clears only the provisional undo warning', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const removed = [];
+  t.mock.method(PF,'recovery',async (op,data) => {
+    if (op === 'remove') removed.push(data.id);
+    return {id:'draft'};
+  });
+  PF.saveAs = PF.save;
+  t.after(() => { delete PF.saveAs; });
+  for (const code of ['permission','disk-full','busy',null]) {
+    const method = code ? 'save' : 'saveAs';
+    const app = await fixture(), saving = holdMethod(t,PF,method);
+    app.settings.recovery = app.settings.autoSave = true;
+    app.applyEdit(0,'A\n');
+    t.mock.timers.tick(1200);
+    const session = app._draft;
+    await session.tail;
+    assert.equal(session.id,'draft');
+    const result = app[method]();
+    assert.ok(app.undo() && app.dirty && app._draft);
+    saving.resolve(code ? {error:'refused',code} : null);
+    assert.equal(await result,false);
+    assert.equal(app.dirty,false);
+    assert.equal(app._draft,null);
+    await session.tail;
+    assert.deepEqual(removed.splice(0),['draft']);
+    assert.equal(app._autoSaveT,null);
+    assert.equal(app.doc.serialize(),original.text);
+    assert.ok(app.redo() && app.dirty);
+    assert.ok(app.undo() && !app.dirty);
+  }
+});
+
+test('a changed file or lost receipt cannot certify the old revision after undo', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const version = {digest:'old'};
+  for (const early of [true,false]) for (const outcome of [
+    new Error('lost'),{error:'race',recoveryPath:'old.bak'},
+    ...['save-race','missing','external-modified','io-error'].map(code=>({error:'failed',code}))
+  ]) {
+    const app = await fixture();
+    t.mock.method(PF,'save',async()=>({mtime:2,version}));
+    assert.ok(await app.save());
+    const last = app._lastWrite, saving = holdMethod(t,PF,'save');
+    app.settings.autoSave = true;
+    app.showDialog = async () => 'cancel';
+    app.applyEdit(0,'A\n');
+    const result = app.save();
+    if (early) assert.ok(app.undo());
+    if (outcome instanceof Error) saving.reject(outcome);
+    else saving.resolve(outcome);
+    assert.equal(await result,false);
+    if (!early) assert.ok(app.undo());
+    assert.equal(app.doc.serialize(),original.text);
+    assert.ok(app.dirty && app._savePause);
+    assert.equal(app._lastWrite,last);
+    assert.equal(app.fileMtime,2);
+    assert.equal(app.fileVersion,version);
+    assert.equal(await app.confirmWindowClose(),'cancel');
+    t.mock.timers.tick(2000);
+    assert.equal(await app.save({silent:true}),false);
+    const retry = holdMethod(t,PF,'save'), restored = app.save();
+    const [file,text,mtime,force,options] = await retry.entered;
+    assert.deepEqual([file,text,mtime,force,options.expectedVersion],[original.path,original.text,2,false,version]);
+    retry.resolve({mtime:3});
+    assert.ok(await restored && !app.dirty);
+  }
+});
+
+test('a failed independent copy preserves the original baseline and its autosave',async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  PF.saveAs = PF.save;
+  t.after(() => { delete PF.saveAs; });
+  for (const failure of [{code:'external-modified'},{code:'save-race',recoveryPath:'copy.bak'},{code:'io-error'}]) {
+    const app = await fixture(), save = holdMethod(t,PF,'save');
+    const dialogs = [];
+    app.showDialog = async dialog => { dialogs.push(dialog); return 'cancel'; };
+    app.settings.autoSave = true;
+    t.mock.method(PF,'saveAs',async()=>({path:next.path,copyTarget:true,error:'failed',...failure}));
+    app.applyEdit(0,'A\n');
+    assert.equal(await app.saveAs(),false);
+    assert.equal(app.filePath,original.path);
+    assert.ok(!app._savePause);
+    if (failure.recoveryPath) {
+      assert.equal(app._saveRecoveryPath,failure.recoveryPath);
+      assert.ok(dialogs[0].detail.includes(failure.recoveryPath));
+    }
+    assert.ok(app.undo() && !app.dirty);
+    assert.ok(app.redo() && app.dirty);
+    t.mock.timers.tick(1800);
+    assert.deepEqual((await save.entered).slice(0,4),[original.path,'A\n',1,false]);
+    save.resolve({mtime:2});
+    assert.ok(await app._savePromise && !app.dirty);
+  }
 });
 
 test('a committed edit remains dirty and undoable if the viewport fails', async () => {

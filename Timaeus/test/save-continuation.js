@@ -139,6 +139,63 @@ module.exports = async function ({run,rec,sendKey,sendChars,dir}) {
     oldDisk && later.dirty && later.raw === text.replace('轻舟','轻甲乙舟') &&
     matches(pending,text.replace('轻舟','轻甲乙中舟')),{oldDisk,later});
 
+  // Do not deliver the success receipt to the renderer until after a real
+  // edit or undo. In the meantime the disk already contains snapshot A.
+  const holdReceipt = operation => call(async operation=>{
+    const actual=PF[operation];
+    let ready;
+    const sent=new Promise(resolve=>{ready=resolve;});
+    PF[operation]=async(...args)=>{
+      PF[operation]=actual;
+      const result=await actual(...args);
+      return new Promise(resolve=>{
+        window.deliverReceipt=()=>resolve(result);
+        ready();
+      });
+    };
+    window.writingA=__app[operation]();
+    try { await Promise.race([sent,writingA.then(()=>{throw Error('save was not sent');})]); }
+    finally { PF[operation]=actual; }
+  },operation);
+
+  // The disk already contains A, but the renderer has not received its
+  // receipt. Undo now returns to the *previous* saved revision B.
+  for(const [name,B,queue] of [['正文',text,false],['围栏','~~~js\r\n轻舟\r\n~~~'+tail,true],['源码',text,true]]) {
+    const target=await start('撤销待确认'+name,B);
+    if(name==='源码') await key('/');
+    const A=B.replace('轻舟','轻春舟');
+    await sendChars('春');
+    await holdReceipt('save');
+    await key('Z');
+    const reverted=await read(), diskA=matches(target,A);
+    const guarded=await call(async queue=>{
+      const a=__app,dialog=a.showDialog,revisions=[a.doc.revision,a._savedRevision];
+      const prompts=[];
+      let enter=false;
+      a.showDialog=async o=>{prompts.push(o.title);return 'cancel';};
+      try {
+        const close=await a.confirmWindowClose();
+        const change=await a.replaceDocument(()=>{enter=true;return true;});
+        const next=queue && a.save();
+        deliverReceipt();
+        const accepted=await writingA, saved=queue && await next;
+        return {revisions,close,change,enter,prompts,accepted,saved};
+      } finally {
+        a.showDialog=dialog;
+        deliverReceipt();
+        delete window.deliverReceipt;
+        delete window.writingA;
+      }
+    },queue);
+    const result=await read(), disk=matches(target,queue?B:A);
+    rec('undo while a verified save awaits its receipt protects '+name,
+      diskA&&reverted.raw===B&&reverted.dirty&&guarded.revisions[0]===guarded.revisions[1]&&
+      guarded.close==='cancel'&&!guarded.change&&!guarded.enter&&guarded.prompts.length===2&&guarded.accepted&&
+      guarded.saved===queue&&disk&&result.dirty===!queue&&result.raw===B,
+      {diskA,reverted,guarded,result,disk});
+    if(!queue)await call(()=>__app.save());
+  }
+
   // Hold a real, already-verified Save As receipt across another edit.
   // No synthetic document mutations: type in the same focused control.
   const {dialog} = require('electron'), picker = dialog.showSaveDialog;
@@ -152,21 +209,7 @@ module.exports = async function ({run,rec,sendKey,sendChars,dir}) {
       if(name==='源码') await key('/');
       await sendChars('春');
       const A=raw.replace('轻舟','轻春舟'), B=raw.replace('轻舟','轻春中舟');
-      await call(async()=>{
-        const actual=PF.saveAs;
-        let ready;
-        const sent=new Promise(resolve=>{ready=resolve});
-        PF.saveAs=async(...args)=>{
-          PF.saveAs=actual;
-          const result=await actual(...args);
-          return new Promise(resolve=>{
-            window.deliverReceipt=()=>resolve(result);
-            ready();
-          });
-        };
-        window.writingA=__app.saveAs();
-        await Promise.race([sent,window.writingA.then(()=>{throw Error('save was not sent')})]);
-      });
+      await holdReceipt('saveAs');
       await sendChars('中');
       const ok=await call(async()=>{deliverReceipt();return writingA;});
       const second=await read(), verified=matches(to,A);

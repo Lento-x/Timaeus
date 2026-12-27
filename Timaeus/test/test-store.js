@@ -447,6 +447,18 @@ for (const phase of ['before replacement','after replacement']) {
   });
 }
 
+test('post-publication permission failure without a backup is an unconfirmed replacement',async t => {
+  const file = await fixture(t,'old');
+  const store = createDocumentStore({publisher:{
+    publish:(tmp,target)=>fs.rename(tmp,target),
+    holdPublished() { throw Object.assign(new Error('denied'),{code:'EACCES'}); }
+  }});
+  const result = await store.writeDestination(file,'new');
+  assert.equal(await fs.readFile(file,'utf8'),'new');
+  assert.equal(result.code,'save-race');
+  assert.equal(result.recoveryPath,undefined);
+});
+
 for (const failure of ['missing','unreadable','replaced backup']) {
   test('confirmation retains the previous file on '+failure,async t => {
     const file = await fixture(t,'approved');
