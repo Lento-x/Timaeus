@@ -91,7 +91,7 @@
   }
 
   function codeSpan(el) {
-    const literal = node => clean(node.textContent,node).replace(/\n/g,' ');
+    const literal = node => MF.editContent.sourceText(node.textContent,node).replace(/\n/g,' ');
     const body = el.firstElementChild ? Array.from(el.childNodes,
       n => restoreSpace(literal(n),n.dataset?.mfSpacing)).join('') : literal(el);
     const left = el.getAttribute('data-mf-open'), right = el.getAttribute('data-mf-close');
@@ -118,7 +118,7 @@
 
   function commentNodeText(node) {
     if (!node) return '';
-    if (node.nodeType === 3) return clean(node.nodeValue,node);
+    if (node.nodeType === 3) return MF.editContent.sourceText(node.nodeValue,node);
     if (node.nodeType !== 1) return '';
     if (node.classList && node.classList.contains('mf-comment-toggle')) return '';
     if (node.tagName === 'BR') return '\n';
@@ -171,7 +171,7 @@
     }
     if (el.classList.contains('mf-comment')) return tablePipes(commentNodeText(el), ctx);
     if (el.classList.contains('mf-raw-delim')) return clean(el.textContent);
-    if (el.classList.contains('mf-inline-html-raw')) return tablePipes(clean(el.textContent,el), ctx);
+    if (el.classList.contains('mf-inline-html-raw')) return tablePipes(MF.editContent.sourceText(el.textContent,el), ctx);
     if (el.classList.contains('katex') || el.classList.contains('mf-math') || el.classList.contains('mf-math-inline')) {
       const texBody = mathText(el);
       // Consume escape pairs before quoting a bare dollar. An authored

@@ -556,7 +556,7 @@
 
     if (group.kind === 'rawImg') {
       var riSp = group.spans.rawImg && group.spans.rawImg.isConnected ? group.spans.rawImg : null;
-      var riVal = riSp ? cleanDelimiterVal(riSp.textContent) : '';
+      var riVal = markerText(riSp);
       if (RAW_HTML_IMG_EXACT_RE.test(riVal)) {
         var fullTag = imageFieldSource(riVal,riSp);
         if (fullTag !== owner.getAttribute('data-mf-raw-html')) {
@@ -602,8 +602,8 @@
     if (group.kind === 'image') {
       var io = group.spans.open && group.spans.open.isConnected ? cleanDelimiterVal(group.spans.open.textContent) : '';
       var ia = markerText(group.spans.alt);
-      var isep = group.spans.sep?.isConnected ? group.spans.sep.textContent.replace(/\u200b/g,'') : '';
-      var ic = markerText(group.spans.close,true);
+      var isep = markerText(group.spans.sep);
+      var ic = markerText(group.spans.close);
       var iurl = group.isRef ? '' : (group.fullUrl || '');
       var iref = group.isRef && group.spans.ref?.isConnected ? markerText(group.spans.ref) : (owner.getAttribute('data-mf-ref') || '');
 

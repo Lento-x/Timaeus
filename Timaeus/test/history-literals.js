@@ -3,6 +3,7 @@
 module.exports = async function({run,rec}){
   const trial = async () => {
     const a=__app,e=a.editor,sel=getSelection(),z='\u200b',tick='\x60';
+    const gif='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
     const results=[];
     const open=async raw=>{
       await a.setMode('live');
@@ -15,6 +16,22 @@ module.exports = async function({run,rec}){
     };
     try {
       for(const [name,token,selector] of [
+        ['code-nbsp',tick+'水\u00a0尺'+tick,'code'],
+        ['code-nbsp-break',tick+tick+' 水\u00a0\n尺 '+tick+tick,'code'],
+        ['comment-nbsp','<!--水\u00a0尺-->','.mf-comment-body'],
+        ['mixed','<!--水'+z+'\u00a0尺-->', '.mf-comment-body'],
+        ['raw-nbsp','<custom title="水\u00a0尺">','.mf-inline-html-raw'],
+        ['pair-nbsp','<kbd title="水\u00a0尺">舟</kbd>','kbd'],
+        ['pair-break','<kbd title="水\n尺">舟</kbd>','kbd'],
+        ['pair-break-crlf','<kbd title="水\r\n尺">舟</kbd>','kbd'],
+        ['image-z','<img alt="水'+z+'尺" src="'+gif+'">','img'],
+        ['image-break','<img alt="水\n尺" src="'+gif+'">','img'],
+        ['image-nbsp','<img alt="水\u00a0尺" src="'+gif+'">','img'],
+        ['image-md-break','![水\n尺]('+gif+')','img'],
+        ['image-md-title','![水](<'+gif+'> "甲\n乙")','img'],
+        ['image-md-title-z','![水](<'+gif+'> "甲'+z+'乙")','img'],
+        ['md-url','[水](<./舟'+z+'.md>)','a'],
+        ['raw-spaces','<custom title="水  尺">','.mf-inline-html-raw'],
         ['code',tick+'水'+z+'尺'+tick,'code'],
         ['code-break',tick+tick+' 水'+z+'\r\n🚣尺 '+tick+tick,'code'],
         ['comment','<!--水'+z+'尺-->','.mf-comment-body'],
@@ -25,10 +42,11 @@ module.exports = async function({run,rec}){
           const raw='甲🚣'+token+'尾',changed='乙🚣'+token+'尾',v=await open(raw);
           const target=v.querySelector(selector);
           if(!target)throw Error('Missing literal target');
-          if(name==='pair'){
+          if(['kbd','a','img'].includes(selector)){
             e.updateInlineMarkers(v,[target]);
             e.updateInlineMarkers(v,[]);
           }
+          const before=a.readDraft()===raw;
           const first=v.querySelector('p').firstChild;
           sel.setBaseAndExtent(first,1,first,0);e.syncRichHistoryCaret(v);
           const typed=document.execCommand('insertText',false,'乙')&&a.readDraft()===changed;
@@ -36,7 +54,7 @@ module.exports = async function({run,rec}){
           const redo=a.redo()&&a.readDraft()===changed;
           await a.setMode('source');
           const source=a.readDraft()===changed;
-          results.push({name,typed,undo,redo,source});
+          results.push({name,before,typed,undo,redo,source});
         }catch(err){results.push({name,error:String(err)});}
       }
       for(const grapheme of ['🚣','𠮷','e\u0301','👩🏽‍🚀']){

@@ -10,7 +10,11 @@
   };
 
   function cleanDelimiterVal(str,owner) {
-    return sourceText(String(str ?? ''),owner).replace(/[\r\n]/g, '');
+    const text = sourceText(String(str ?? ''),owner);
+    // Raw tags, image descriptions and link titles may span source lines.
+    // Use the same spelling for caret offsets, reconciliation and undo.
+    return /^(?:open|close|sep|alt|rawImg)$/.test(owner?.dataset?.mfRole) ?
+      text : text.replace(/[\r\n]/g,'');
   }
 
   function isPairedInlineOwner(el) {
@@ -36,9 +40,8 @@
 
   // A removed marker counts as empty. An inactive marker has no span and
   // takes its value from the owner's source attributes or its defaults.
-  function markerText(span,retainLines=false) {
-    if (!span?.isConnected) return '';
-    return retainLines ? sourceText(span.textContent,span) : cleanDelimiterVal(span.textContent,span);
+  function markerText(span) {
+    return span?.isConnected ? cleanDelimiterVal(span.textContent,span) : '';
   }
 
   function pairedText(owner,group,role) {
@@ -355,7 +358,7 @@
     span.spellcheck = false;
     span.setAttribute('data-mf-for', owner.getAttribute('data-mf-inline-id'));
     span.setAttribute('data-mf-role', role);
-    if ((/^(?:ref|alt|url|close)$/.test(role) || (role === 'open' && owner.hasAttribute('data-mf-raw-open'))) &&
+    if ((/^(?:ref|alt|url|close|rawImg)$/.test(role) || (role === 'open' && owner.hasAttribute('data-mf-raw-open'))) &&
         text?.includes('\u200b')) span.dataset.mfSpacing = '\u200b';
     span.textContent = text;
     return span;
@@ -490,7 +493,7 @@
     for (const group of this._inlineMarkerGroups || []) {
       const {owner,kind,spans,defaults} = group;
       if (!owner.isConnected || kind === 'escape' || kind === 'heading') continue;
-      const value = role => markerText(spans[role],group.direct && (role === 'sep' || role === 'close'));
+      const value = role => markerText(spans[role]);
       if (kind === 'entity') {
         const raw = value('entity');
         if (ENTITY_EXACT_RE.test(raw) && !ENTITY_ZW_RE.test(raw) && raw !== owner.dataset.mfEntity) {
@@ -756,7 +759,7 @@
         continue;
       }
       const {spans,defaults} = group;
-      const open = markerText(spans.open), close = markerText(spans.close,group.direct);
+      const open = markerText(spans.open), close = markerText(spans.close);
       if (owner.classList.contains('mf-fnref')) {
         if (open === defaults.open && close === defaults.close) continue;
         if (!spill(this,view,group,open,close)) {
@@ -774,7 +777,7 @@
         else if (!spill(this,view,group,open,close)) this.unwrapInlineOwner(owner,null);
         mutated = true;
       } else if (owner.tagName === 'A') {
-        const sep = markerText(spans.sep,group.direct), url = markerText(spans.url);
+        const sep = markerText(spans.sep), url = markerText(spans.url);
         if (url !== this.linkUrl(owner)) {
           owner.dataset.mfUrl = url;
           owner.setAttribute('href',MF.inline.resolveUrl(url,this.ui.getRenderOpts()));
@@ -971,7 +974,7 @@
     }
     if (!span && group?.spans[role]?.isConnected) span = group.spans[role];
     if (!span && (arrow || htmlOwner)) return false;
-    const value = cleanDelimiterVal(span?.textContent ?? owner.getAttribute('data-mf-' + role) ??
+    const value = span ? markerText(span) : cleanDelimiterVal(owner.getAttribute('data-mf-' + role) ??
       inlineDefaultDelimiters(owner)[role]);
     if (!value && (!arrow || inside || htmlOwner)) return false;
     e.preventDefault();
