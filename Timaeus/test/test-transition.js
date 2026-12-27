@@ -446,6 +446,48 @@ test('a failed independent copy preserves the original baseline and its autosave
   }
 });
 
+test('undo to an over-limit original keeps the last readable backup through the receipt',async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const fs = require('node:fs/promises');
+  const root = await fs.mkdtemp(require('node:path').join(require('node:os').tmpdir(),'timaeus-undo-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const app = await fixture(), writer = {}, reader = {};
+  const recovery = require('../electron/recovery').createRecovery(root);
+  t.mock.method(PF,'recovery',(op,data)=>recovery(writer,op,data));
+  const large = '河'.repeat(Math.floor(PF.recoveryLimits.textBytes/3)+1);
+  assert.equal(Buffer.byteLength(large),PF.recoveryLimits.textBytes+1);
+  t.mock.method(PF,'save',async()=>({mtime:2}));
+  app.applyEdit(0,large);
+  assert.ok(await app.save());
+  app.settings.recovery = true;
+  app.applyEdit(0,'R');
+  const draft = app._draft;
+  const idle = async () => { t.mock.timers.tick(1200); await draft.tail; };
+  await idle();
+  const id = draft.id;
+  assert.equal((await recovery(writer,'read',{id})).text,'R');
+  const saving = holdMethod(t,PF,'save');
+  app.applyEdit(0,'A');
+  const result = app.save();
+  assert.ok(app.undo() && app.undo());
+  assert.equal(app.doc.serialize().length,large.length);
+  await idle();
+  assert.equal(app._draft,draft);
+  assert.match(draft.failure,/超过 8 MiB/);
+  saving.resolve({mtime:3});
+  assert.ok(await result && app.dirty && app._lastWrite.behind);
+  await idle();
+  assert.equal(app._draft,draft);
+  assert.match(draft.failure,/超过 8 MiB/);
+  let detail;
+  app.showDialog = async dialog => { detail = dialog.detail; return 'cancel'; };
+  assert.equal(await app.confirmWindowClose(),'cancel');
+  assert.match(detail,/本次未备份.*超过 8 MiB/);
+  await recovery(writer,'release');
+  assert.deepEqual((await recovery(reader,'list')).map(d=>d.id),[id]);
+  assert.equal((await recovery(reader,'read',{id})).text,'R');
+});
+
 test('a committed edit remains dirty and undoable if the viewport fails', async () => {
   for (const rebuildFails of [false, true]) {
     const app = await fixture();
