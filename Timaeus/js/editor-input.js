@@ -367,6 +367,9 @@
 
     // 1. Always-escaped syntax characters in the newly inserted slice
     for (var i = sStart; i < sEnd; i++) {
+      // A full paste scan also sees prose that was already in the view.
+      // Directly typed syntax still gets its own explicit escape.
+      if (opts.rescan && vis[i] === '_' && MF.inline.wordUnderscore(vis,i)) continue;
       if (isAlwaysEscapedChar(vis.charAt(i), settings, opts.inTable)) indices.push(i);
     }
 
@@ -597,6 +600,7 @@
           if (c.nodeType === 3 && c !== node) {
             var cv = c.nodeValue.replace(/\u200b/g, '');
             var cIdx = findEscapeIndicesInText(cv, 0, cv.length, settings, {
+              rescan: true,
               inTable: blkInTable,
               canBlockPrefix: blkCanPrefix,
               atLineStart: isLineStartTextNode(blk, c),
@@ -613,6 +617,7 @@
     }
 
     var indices = findEscapeIndicesInText(vis, insStart, insEnd, settings, {
+      rescan: typeof insertedData === 'string' && insertedData.includes('\n'),
       inTable: inTable,
       canBlockPrefix: canBlockPrefix,
       atLineStart: isLineStartTextNode(host, node),
@@ -689,6 +694,7 @@
       var inNonTaskLi = !!(liOwner && !liOwner.classList.contains('mf-li-task'));
       var vis = tn.nodeValue.replace(/\u200b/g, '');
       var indices = findEscapeIndicesInText(vis, 0, vis.length, settings, {
+        rescan: true,
         inTable: inTable,
         canBlockPrefix: canBlockPrefix,
         atLineStart: isTextAtBlockLineStart(blk, tn),

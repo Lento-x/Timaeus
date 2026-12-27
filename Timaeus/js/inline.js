@@ -806,6 +806,16 @@
       } }
   ];
 
+  // Single and double runs between ASCII letters or digits cannot open
+  // emphasis here. A triple run can, even inside a word. In an existing
+  // underscore style a run as wide as its delimiter can also close it.
+  function wordUnderscore(text,at,limit=3) {
+    const left = text[at-1] === '_' ? at-2 : at-1;
+    const right = text[at+1] === '_' ? at+2 : at+1;
+    return right-left-1 < limit && /[A-Za-z0-9]/.test(text.charAt(left)) &&
+      /[A-Za-z0-9]/.test(text.charAt(right));
+  }
+
   function matchUnclosedDelimiter(src, pos, opts) {
     var ch = src.charAt(pos);
     var end = pos + 1;
@@ -978,7 +988,7 @@
   }
 
   MF.inline = {
-    referenceId, referenceAlt, isReferencePair, linkParts, parseLinkTarget,
+    referenceId, referenceAlt, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,

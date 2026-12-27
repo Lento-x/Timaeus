@@ -28,7 +28,7 @@
       .replace(/\\/g, '\\\\')
       .replace(/`/g, '\\`')
       .replace(/\*/g, '\\*')
-      .replace(/_/g, '\\_')
+      .replace(/_/g,(ch,i,s) => node && MF.inline.wordUnderscore(s,i,ctx?.underscoreWidth) ? ch : '\\_')
       .replace(/</g, '\\<');
     if (!ctx || ctx.mark !== false) out = out.replace(/==/g, '\\==');
     if (!ctx || ctx.strike !== false) out = out.replace(/~+/g, function (run) {
@@ -321,7 +321,10 @@
     const spec = MF.inline.byTag[tag];
     if (spec) {
       if (ctx?.['in_'+spec.kind]) return inlineChildren(el,ctx);
-      const content = inlineChildren(el,{...ctx,['in_'+spec.kind]:true});
+      const nested = {...ctx,['in_'+spec.kind]:true};
+      const opening = el.getAttribute('data-mf-open');
+      if (/^_+$/.test(opening)) nested.underscoreWidth = Math.min(ctx?.underscoreWidth || 3,opening.length);
+      const content = inlineChildren(el,nested);
       return content && inlineDelimiters(el,content,spec.open,spec.close);
     }
     if (tag === 'SPAN' || tag === 'FONT') {

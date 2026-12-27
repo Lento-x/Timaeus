@@ -1759,6 +1759,29 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     getAttribute: () => null, hasAttribute: () => false, querySelector: () => null,
     childNodes: children
   });
+  {
+    const word = text => ({nodeType:3,nodeValue:text});
+    const write = (...children) => MF.inlineMarkdown(makeInlineP(children),{});
+    for (const name of ['foo_bar','a_b_12','A__2','a_b__c','𠮷 foo_bar 🚣']) {
+      eq('word retains literal source spelling '+name,write(word(name)),name);
+    }
+    const marker = cls => ({...makeInlineEl('SPAN','_'),classList:{contains:name => name === cls}});
+    eq('a deliberately escaped underscore stays escaped',
+      write(word('a'),marker('mf-escape'),word('b')),'a\\_b');
+    const literal = write(marker('mf-raw-delim'),word('foo_bar'),marker('mf-raw-delim'));
+    eq('editing a neighbour must not turn literal underscores into italic text',
+      MF.inline.render(literal),'_foo_bar_');
+    eq('a word edge still needs quoting',write(word('a_ b')),'a\\_ b');
+    eq('a triple underscore can open combined emphasis',write(word('a___b')),'a\\_\\_\\_b');
+    eq('a single underscore inside underscore emphasis is quoted',
+      write(makeInlineEl('EM','a_b',{'data-mf-open':'_','data-mf-close':'_'})),'_a\\_b_');
+    eq('a single underscore is safe inside double underscores',
+      write(makeInlineEl('STRONG','a_b',{'data-mf-open':'__','data-mf-close':'__'})),'__a_b__');
+    eq('a double underscore must not close bold text early',
+      write(makeInlineEl('STRONG','a__b',{'data-mf-open':'__','data-mf-close':'__'})),'__a\\_\\_b__');
+    eq('public literal quoting still protects every typed underscore',
+      MF.escapeMarkdownText('a_b _x_'),'a\\_b \\_x\\_');
+  }
   eq('serializer drops bold when custom delimiters are empty or zero-width spaces',
     MF.viewToMarkdown({ childNodes: [makeInlineP([makeInlineEl('STRONG', 'XXX', { 'data-mf-open': '\u200b', 'data-mf-close': '' })])] }, { hadNewline: true }),
     'XXX\n');
