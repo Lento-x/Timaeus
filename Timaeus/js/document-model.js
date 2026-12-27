@@ -401,10 +401,20 @@
         receipt.matchBlock = at => matchBlock(li,removed,nb,at,sectionEnd);
         const first = removed[0];
         if (count === nb.length && first.type === 'heading' && nb[0].type === 'heading' &&
-            first.level === nb[0].level && (!next || next.type === 'heading' && next.level <= first.level ||
-            next === this.blocks.at(-1) && endMarker(li,next))) {
-          receipt.headingMoves = needs => headingMoves(li,removed,nb,needs,!next);
-          if (nb.change) moveKeys.set(nb.change,receipt.headingMoves.key = {});
+            first.level === nb[0].level) {
+          const closes = b => b?.type === 'heading' && b.level <= first.level;
+          const complete = !next || closes(next) || next === this.blocks.at(-1) && endMarker(li,next);
+          const last = removed.at(-1);
+          let edge;
+          if (closes(last) && closes(nb.at(-1)) && (!complete || last.level < first.level)) edge = 'heading';
+          else if (!complete && next.type === 'blank' && closes(this.blocks[idx+nb.length+1])) edge = next;
+          if (complete || edge) {
+            receipt.headingMoves = needs => sectionMoves(li,removed,nb,needs,!next,false,edge);
+            if (nb.change) {
+              receipt.headingMoves.key = {};
+              moveKeys.set(nb.change,{key:receipt.headingMoves.key,edge});
+            }
+          }
         }
       }
       for (var b of nb) rememberEmpty(this._emptyStates, b);
@@ -432,10 +442,13 @@
     return this._replaceBlocks(idx, count, blocks, stage && opts.exact, opts && opts.beforeCommit, finish);
   };
 
-  function sameBlock(li, a, b) {
+  function sameBlockShape(a, b) {
     return a.type === b.type && !!a.empty === !!b.empty && !!a.ephemeral === !!b.ephemeral &&
-      !!a.hadNl === !!b.hadNl && !!a.isComment === !!b.isComment && a.end - a.start === b.end - b.start &&
-      MF.blockText(li, a) === MF.blockText(li, b);
+      !!a.hadNl === !!b.hadNl && !!a.isComment === !!b.isComment && a.end - a.start === b.end - b.start;
+  }
+
+  function sameBlock(li, a, b) {
+    return sameBlockShape(a,b) && MF.blockText(li, a) === MF.blockText(li, b);
   }
 
   // Replay identifies the same operation without exposing or modifying its
@@ -449,10 +462,22 @@
   // Only complete sibling sections, including descendants and separators.
   // A lead paragraph is a cheap candidate key. On a collision in the
   // original use a key for every block. Always compare complete sections.
-  function headingMoves(li,before,after,needs,eof,tokens) {
-    if (!before.some(b => b.type === 'heading' && needs(b.id))) return;
+  function sectionMoves(li,before,after,needs,eof,includeBody,edge,tokens) {
+    const wanted = b => (includeBody || b.type === 'heading') && needs(b.id);
+    if (!before.some(wanted) && !(edge?.type === 'blank' && wanted(edge))) return;
+    // A source selection ending at column zero includes the next heading.
+    // Ending at the previous paragraph leaves the separator outside the edit.
+    // Compare both spellings as complete sections without changing the splice.
+    if (edge?.type === 'blank' && !tokens) {
+      before = before.concat(edge);
+      after = after.concat(edge);
+    }
     const level = before[0].level, groups = new Map();
     let end = before.length;
+    if (edge === 'heading') {
+      end--;
+      if (before[end].level !== after[end].level || !sameBlock(li,before[end],after[end])) return;
+    }
     if (eof && endMarker(li,before[end-1]) && sameBlock(li,before[end-1],after[end-1])) end--;
     for (const blocks of [before,after]) {
       for (let start = 0, i = 0; i < end; i++) {
@@ -481,8 +506,11 @@
         } else {
           for (let k = 0; k < size; k++) {
             const a = before[group.from[0]+k], b = blocks[start+k];
-            if (size === group.size && a.level === b.level && sameBlock(li,a,b)) continue;
-            if (!tokens && blocks === before) return headingMoves(li,before,after,needs,eof,new Map());
+            // Each token names one exact source string. Equal comma-separated
+            // sequences already prove every block's text, including endings.
+            if (size === group.size && a.level === b.level &&
+                (tokens ? sameBlockShape(a,b) : sameBlock(li,a,b))) continue;
+            if (!tokens && blocks === before) return sectionMoves(li,before,after,needs,eof,includeBody,edge,new Map());
             return;
           }
         }
@@ -495,12 +523,33 @@
     for (const {from,to,size} of groups.values()) {
       if (from.length !== to.length) return;
       for (let i = 0; i < size; i++) {
-        if (before[from[0]+i].type !== 'heading' || !from.some(j => needs(before[j+i].id))) continue;
+        if (!includeBody && before[from[0]+i].type !== 'heading' || !from.some(j => needs(before[j+i].id))) continue;
         moves.push([from.map(j => before[j+i].id),to.map(j => after[j+i].id)]);
       }
     }
+    if (edge === 'heading' && needs(before[end].id)) moves.push([[before[end].id],[after[end].id]]);
     return moves;
   }
+
+  // Follow only the recorded path between two versions, on explicit return.
+  // A dropped history entry or a different branch cannot prove a move.
+  DocumentModel.prototype.readingId = function (id,revision) {
+    const undo = revision > this.revision;
+    let current = id;
+    for (const op of undo ? this.redoStack : this.undoStack) {
+      if (revision !== (undo ? op.afterRevision : op.beforeRevision)) continue;
+      revision = undo ? op.beforeRevision : op.afterRevision;
+      const move = moveKeys.get(op);
+      if (!move || op.sourceIndex !== this.li) continue;
+      const before = undo ? op.afterBlocks : op.beforeBlocks;
+      const after = undo ? op.beforeBlocks : op.afterBlocks;
+      const group = sectionMoves(this.li,before,after,key => key === current,op.nextId == null,true,move.edge)?.[0];
+      if (!group) continue;
+      if (group[0].length !== 1) return null;
+      current = group[1][0];
+    }
+    return revision === this.revision ? current : id;
+  };
 
   // Relexing a moved passage assigns fresh IDs. Only follow a source
   // fragment that occurs exactly once on both sides of this splice. The
@@ -1263,7 +1312,7 @@
       (undo ? this.undoStack : this.redoStack).pop();
       (undo ? this.redoStack : this.undoStack).push(op);
       receipt.revision = this.revision = undo ? op.beforeRevision : op.afterRevision;
-      if (receipt.headingMoves) receipt.headingMoves.key = moveKeys.get(op);
+      if (receipt.headingMoves) receipt.headingMoves.key = moveKeys.get(op)?.key;
       const caret = undo ? op.carets?.before : op.carets?.after;
       if (plan || caret?.source) receipt.caret = caret;
       if (plan && caret?.source) {

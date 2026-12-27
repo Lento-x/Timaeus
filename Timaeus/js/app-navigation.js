@@ -1,6 +1,6 @@
-/* Navigation is local to a document, independent of its undo history.
- * Page locations contain coordinates only. The temporary editing bookmark
- * is valid only while the same manuscript revision is still on screen. */
+/* Reading points belong to one document and never store its text.
+ * On return, a recorded move can relocate a section. An editing selection
+ * is valid only while the same revision is still on screen. */
 (function (global) {
   'use strict';
   const MF = global.MF, {App,editContent} = MF;
@@ -111,11 +111,26 @@
     return this.resumeReading(origin);
   };
 
+  function readingAt(head,y) {
+    return {source:[{anchor:head,head}],primary:0,reading:true,y};
+  }
+
   App.prototype.resumeReading = function (origin) {
     if (origin.docId !== this._docId) return false;
-    this.editor.clearDocSelection(false);
     const unchanged = origin.revision === this.doc.revision && origin.epoch === this.doc.partitionEpoch;
-    const {page,context,source,mark} = origin;
+    const {context,source} = origin;
+    let {page,mark} = origin;
+    const place = mark || page;
+    if (!unchanged && origin.epoch === this.doc.partitionEpoch && place?.id != null) {
+      const id = this.doc.readingId(place.id,origin.revision);
+      if (id == null) {
+        this.toast('有多个完全相同的章节，无法确定返回位置。');
+        return false;
+      }
+      if (mark) mark = {...mark,id};
+      else page = {...page,id};
+    }
+    this.editor.clearDocSelection(false);
     let moved;
     const i = !unchanged && mark ? this.indexOfId(mark.id) : -1;
     if (i >= 0) {
@@ -125,13 +140,17 @@
       const first = this.doc.sourceLineOf(i)-1;
       const last = this.doc.sourceLines.get(i) - (i+1 < this.doc.blockCount() ? 1 : 0);
       const head = {line:first+Math.max(0,Math.min(mark.offset,last)),ch:old.ch};
-      moved = {source:[{anchor:head,head}],primary:0,reading:true,y:source.y};
+      moved = readingAt(head,source.y);
     }
     if (this.sourcePane?.active) {
       const pane = this.sourcePane;
-      const position = unchanged ? source || this.editor.sourcePosition(context) : moved;
-      if (position) pane.restorePosition(position);
-      else pane.goto(page ? this.doc.sourceLineOf(pageIndex(this,page))-1 : source.source[source.primary || 0].head.line,true);
+      let position = unchanged ? source || this.editor.sourcePosition(context) : moved;
+      if (!position) {
+        const line = page ? this.doc.sourceLineOf(pageIndex(this,page))-1 : source.source[source.primary || 0].head.line;
+        const last = pane.bareCR ? pane.cm.lastLine() : this.doc.totalSourceLines()-1;
+        position = readingAt({line:Math.min(line,last),ch:0},0);
+      }
+      pane.restorePosition(position);
       pane.cm.focus();
     } else {
       this.dom.scroller.focus({preventScroll:true});

@@ -270,4 +270,7 @@ module.exports = async function ({run,rec}) {
   await require('./outline-moves')({run,rec});
   await require('./reading-return')({run,rec});
   await require('./outline-pending-jump')({run,rec});
+  await require('./reading-return-moves')({run,rec});
+  await require('./outline-source-span')({run,rec});
+  await require('./return-source-reader')({run,rec});
 };
