@@ -218,6 +218,10 @@
       }
       return id ? ('[^' + id + ']') : '';
     }
+    if (el.dataset?.mfRefLiteral != null && !el.firstElementChild) {
+      const text = MF.editContent.sourceText(el.textContent,el);
+      if (MF.inline.isReferencePair(text)) return text;
+    }
     var htmlSource = el.getAttribute('data-mf-html-source');
     if (htmlSource !== null) {
       // Text shown while the HTML switch is off can round-trip through a rich edit.

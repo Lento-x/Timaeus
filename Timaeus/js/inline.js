@@ -490,6 +490,16 @@
            content + '</a>';
   }
 
+  // A full or collapsed reference may precede its definition by many
+  // edits. Its brackets are source even when there is no target yet.
+  const refLabel = /\[((?:\\[\s\S]|[^\[\]\\])*)\](?:\[((?:\\[\s\S]|[^\[\]\\])*)\])?/y;
+  const refImage = new RegExp('!'+refLabel.source,'y');
+  function isReferencePair(raw) {
+    refLabel.lastIndex = raw.startsWith('!') ? 1 : 0;
+    const match = refLabel.exec(raw);
+    return match?.[2] !== undefined && refLabel.lastIndex === raw.length;
+  }
+
   function referenceAlt(label) {
     return label.replace(/\\([\\[\]])/g, '$1');
   }
@@ -502,7 +512,11 @@
     var def = refs && Object.prototype.hasOwnProperty.call(refs, key) ? refs[key] : null;
     // Consume both bracket pairs together, even if the first label could
     // resolve on its own or the second pair resembles another inline token.
-    if (!def) return style === 'shortcut' ? null : escapeHtml(m[0]);
+    if (!def) {
+      if (style === 'shortcut') return null;
+      const text = escapeHtml(m[0]);
+      return isLiveRich(opts) ? '<span data-mf-ref-literal'+literalSpacing(m[0])+'>'+text+'</span>' : text;
+    }
     var attrs = opts.forClipboard || opts.forPlainText || opts.forExport ? '' :
       ' data-mf-ref="' + escapeHtml(label) + '" data-mf-ref-style="' + style + '"';
     if (m[0].charAt(0) === '!') {
@@ -673,7 +687,7 @@
 
     { n: 'img', re: new RegExp(/!\[([^\]]*)\]/.source + linkTarget.source,'y'), fn: directLink },
 
-    { n: 'refImg', re: /!\[((?:\\[\s\S]|[^\[\]\\])*)\](?:\[((?:\\[\s\S]|[^\[\]\\])*)\])?/y, fn: reference },
+    { n: 'refImg', re: refImage, fn: reference },
 
     { n: 'fnref', re: /\[\^([^\]\s]+)\](?!:)/y,
       fn: function (m, src, at, opts) {
@@ -683,7 +697,7 @@
 
     { n: 'link', re: new RegExp(/\[([^\]]*)\]/.source + linkTarget.source,'y'), fn: directLink },
 
-    { n: 'refLink', re: /\[((?:\\[\s\S]|[^\[\]\\])*)\](?:\[((?:\\[\s\S]|[^\[\]\\])*)\])?/y, fn: reference },
+    { n: 'refLink', re: refLabel, fn: reference },
 
     { n: 'autolink', re: ANGLE_LINK,
       fn: function (m, src, at, opts) {
@@ -964,7 +978,7 @@
   }
 
   MF.inline = {
-    referenceId, referenceAlt, linkParts, parseLinkTarget,
+    referenceId, referenceAlt, isReferencePair, linkParts, parseLinkTarget,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,

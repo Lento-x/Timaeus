@@ -754,6 +754,15 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   for (const literal of ['[Read ME][missing]', '![Read ME][missing]', '[unknown][^n]', '![unknown][]', '[unknown]']) {
     eq('unresolved reference stays literal: ' + literal, I.render(literal, refOpts), literal);
   }
+  for (const token of ['[水][舟]','![水][]','[水\\]尺][舟]']) {
+    ok('literal pair keeps source punctuation in the live editor '+token,
+      I.isReferencePair(token) && I.render(token,{live:true}).includes('data-mf-ref-literal'));
+    for (const mode of ['forExport','forClipboard','forPlainText']) {
+      eq('unresolved reference is literal for '+mode,I.render(token,{live:true,[mode]:true}),token);
+    }
+  }
+  ok('a shortcut, extra prose and ordinary Markdown links are not deferred pairs',
+    ['[水]','岸[水][舟]','[水][舟]岸','[水](a)'].every(s=>!I.isReferencePair(s)));
   eq('unresolved reference suppresses formatting inside its bracket pairs',
     I.render('[*unknown*][**missing**]', refOpts), '[*unknown*][**missing**]');
   eq('inherited names in a caller map do not resolve', I.render('[toString]', { refs: {} }), '[toString]');
