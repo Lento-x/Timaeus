@@ -154,7 +154,7 @@
         clipboardSteps: (from,to,opts,edges) => MF.clipboardSteps(self.doc,from,to,opts,edges),
         preferredEol: idx => self.doc.preferredEol(idx),
         indexAtLine: function (line) { return self.doc.sourceLines.indexAt(Math.max(0,line-1)); },
-        applyEdit: function (idx, newRaw, history) { return self.applyEdit(idx, newRaw, history); },
+        applyEdit: (idx, newRaw, history, view) => self.applyEdit(idx, newRaw, history, view),
         replaceWithBlocks(first,last,parts,history) {
           return self._applyModelReceipt(self.doc.replaceWithBlocks(first,last,parts,history));
         },

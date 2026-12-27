@@ -658,6 +658,7 @@ async function runSmoke() {
   }
   async function saveCases() {
     await require('./save-continuation.js')({run,rec,sendKey,sendChars,dir:SHOTS});
+    await require('./save-paragraph.js')({run,rec,sendKey,sendChars,dir:SHOTS});
     await require('./save-transfer')({run,rec,sendChars});
     await require('./file-truth')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});
     await require('./conflict-choice')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});

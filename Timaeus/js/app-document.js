@@ -439,7 +439,7 @@
     // Restore synchronously. The user can already be elsewhere when I/O ends.
     if (keepEditing && !editor.hasUncommittedChanges()) return true;
     const caret = keepEditing && this.dom.content?.contains(document.activeElement) && editor.navigationCaret();
-    if (!editor.commit(false)) return false;
+    if (!editor.commit(false,undefined,!!caret)) return false;
     if (caret) restorePosition(this,{caret});
     return true;
   };
@@ -484,12 +484,12 @@
     }
   }
 
-  App.prototype._applyModelReceipt = function (receipt,{scrollTop,fromSource} = {}) {
+  App.prototype._applyModelReceipt = function (receipt,{scrollTop,fromSource,editingView} = {}) {
     if (!receipt?.ok) return null;
     // The renderer needs the result, never the model's live blocks or history.
     const {ok,changed,idx,removedCount,insertedCount,focusIndex,beforeRevision,revision} = receipt;
-    const result = Object.freeze({ok,changed,idx,removedCount,insertedCount,focusIndex,beforeRevision,revision});
-    if (!changed) return result;
+    const result = {ok,changed,idx,removedCount,insertedCount,focusIndex,beforeRevision,revision};
+    if (!changed) return Object.freeze(result);
     ++this._countsToken;
     // From here on the model is committed. A view error must not retry the edit.
     try { this.syncDirty(); }
@@ -500,7 +500,7 @@
     }
     try {
       if (this.editor && this.editor.hasDocSelection()) this.editor.clearDocSelection(false);
-      this._refreshEditedRange(receipt,scrollTop);
+      if (this._refreshEditedRange(receipt,scrollTop,editingView)) result.retained = true;
     } catch (error) {
       try {
         this.virt.setDocument(this.li, this.doc.blocks, true);
@@ -520,16 +520,47 @@
       console.error('Edit notification failed', error);
       editWarning(this,'修改已保留，状态栏更新失败。请手动保存。');
     }
-    return result;
+    return Object.freeze(result);
   };
 
-  App.prototype._refreshEditedRange = function (receipt,scrollTop) {
+  // The accepted Markdown decides what may stay on screen. Compare the
+  // current paragraph with a fresh, inert rendering before retaining focus.
+  // Widgets, open markers, references and structural edits remount as usual.
+  function matchingParagraph(app,idx,b,view) {
+    const el = view.parentElement, p = view.firstChild;
+    if (!el || app.virt.getMountedElement(idx) !== el ||
+        b.type !== 'paragraph' || b.empty || el.dataset.id !== String(b.id) ||
+        !el.classList.contains('mf-block-paragraph') ||
+        view.ownerDocument.activeElement !== view ||
+        p?.tagName !== 'P' || p.nextSibling || p.className !== 'mf-p' || p.attributes.length !== 1 ||
+        p.querySelector(':not(strong,em,del,mark),[data-mf-raw-open]')) return;
+    const template = view.ownerDocument.createElement('template');
+    template.innerHTML = MF.renderBlock(app.li,b,app.renderOpts(),0);
+    const fresh = template.content.firstChild;
+    if (!fresh || fresh.nextSibling) return;
+    if (fresh.isEqualNode(p)) return el;
+
+    // Chromium splits long plain text at internal size limits. Typing can
+    // move that boundary by a character. Join adjacent text only on copies,
+    // never in the author's selection or across a formatting boundary.
+    if (p.childElementCount || fresh.childElementCount) return;
+    const copy = p.cloneNode(true);
+    copy.normalize();
+    fresh.normalize();
+    if (fresh.isEqualNode(copy)) return el;
+  }
+
+  App.prototype._refreshEditedRange = function (receipt,scrollTop,editingView) {
     const {idx,removedCount:count} = receipt;
     if (receipt.sameBlockOrder && this.virt.refreshText) this.virt.refreshText(this.doc.blocks);
     else if (receipt.fullRefresh || receipt.touchesRefs || !this.virt.replaceRange) this.virt.setDocument(this.li, this.doc.blocks);
     else {
       const reading = receipt.matchBlock && !receipt.caret && this.mode === 'live' && !this.editor?.isEditing();
-      this.virt.replaceRange(this.doc.blocks,idx,count,receipt.inserted,reading && receipt.matchBlock);
+      const retained = editingView && count === 1 && receipt.inserted.length === 1 &&
+        matchingParagraph(this,idx,receipt.inserted[0],editingView);
+      this.virt.replaceRange(this.doc.blocks,idx,count,receipt.inserted,reading && receipt.matchBlock,retained);
+      if (retained && this.virt.getMountedElement(idx) === retained &&
+          editingView.ownerDocument.activeElement === editingView) return true;
     }
     if (receipt.fullRefresh && scrollTop != null && scrollTop !== this.virt.getScrollTop()) {
       this.virt.setScrollTop(scrollTop);
@@ -537,8 +568,8 @@
     }
   };
 
-  App.prototype.applyEdit = function (idx,newRaw,history) {
-    return this._applyModelReceipt(this.doc.applyEdit(idx,newRaw,{history}));
+  App.prototype.applyEdit = function (idx,newRaw,history,editingView) {
+    return this._applyModelReceipt(this.doc.applyEdit(idx,newRaw,{history}),{editingView});
   };
 
   App.prototype.splitBlockIntoTwo = function (idx, leftMd, rightMd, splitOpts) {

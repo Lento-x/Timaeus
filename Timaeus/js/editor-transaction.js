@@ -111,7 +111,7 @@
     let receipt;
     try {
       if (write) receipt = write(history);
-      else if (plan.apply) receipt = this.doc.applyEdit(first,raw,history);
+      else if (plan.apply) receipt = this.doc.applyEdit(first,raw,history,plan.editingView);
       else receipt = this.doc.mergeBlocks(first,last,raw,joinTypes,{history,focusEmpty});
     } catch (error) {
       console.error('Edit rejected',error);
@@ -134,7 +134,8 @@
 
   // An applied edit can already have recycled the old element. Only a
   // cancellation or a draft that did not change needs an explicit repaint.
-  function release(editor,target,applied,edit,cancel) {
+  function release(editor,target,receipt,edit,cancel) {
+    const applied = receipt?.changed;
     const {idx,b,el,view,ta} = target, rich = editor.rich;
     editor.endEditSession(() => {
       editor.ui.hideTip?.();
@@ -143,6 +144,13 @@
         editor.scheduleContext();
       }
       if (applied && (editor.viewport.getMountedElement(idx) !== el || !el.classList.contains('mf-editing'))) return;
+      if (receipt?.retained && view === view.ownerDocument.activeElement) {
+        // Start a fresh undo group without taking the text cursor away
+        // from the author. A failed snapshot still follows normal recovery.
+        editor.startRichHistory(idx,view);
+        editor.beginEditSession(idx,true);
+        return;
+      }
       editor.cleanupWidgets(el);
       if (rich && view) {
         editor.collapseAllComments?.(view);
@@ -159,7 +167,7 @@
     });
   }
 
-  Editor.prototype.commit = function (cancel,pointedIndex) {
+  Editor.prototype.commit = function (cancel,pointedIndex,keepEditing) {
     if (this.editing < 0) return true;
     const target = (cancel || !this.composing) && this.editTarget();
     if (!target) return false;
@@ -168,26 +176,25 @@
     // clicked block by identity even if the edit changed the block count.
     const pin = !this.rich && pointedIndex > idx && this.doc.getBlock(pointedIndex);
     const y = pin && this.viewport.blockY(pointedIndex);
-    let edit, applied;
+    let edit, receipt;
     try {
       edit = this.readEdit(idx,b,view,ta,cancel,false);
       if (!edit) return false;
       // A later local step can equal the saved block and still have a future.
       if (!cancel && edit.newRaw === edit.oldRaw) this.retainDraftRedo();
       if (edit.newRaw !== edit.oldRaw && !edit.emptyRich) {
-        const plan = {first:idx,raw:edit.newRaw,apply:true};
-        const receipt = this.writeEditPlan(plan,this.historyBeforeWrite(false),version);
+        const plan = {first:idx,raw:edit.newRaw,apply:true,editingView:keepEditing && this.rich && view};
+        receipt = this.writeEditPlan(plan,this.historyBeforeWrite(false),version);
         if (!receipt) {
           this.ui.toast('暂时无法回写此区块，请继续编辑或使用源码模式。');
           return false;
         }
-        applied = receipt.changed;
       }
     } catch (error) {
       this.ui.toast('暂时无法回写此区块，请继续编辑或使用源码模式。');
       return false;
     }
-    release(this,target,applied,edit,cancel);
+    release(this,target,receipt,edit,cancel);
     if (pin) {
       const next = this.doc.indexOfId(pin.id);
       if (next >= 0) this.viewport.scrollBy(this.viewport.blockY(next)-y);
@@ -223,7 +230,7 @@
       this.ui.toast(plan.rejection || '无法安全完成这次编辑，已保留原文和选区。');
       return false;
     }
-    if (active) release(this,active,receipt.changed);
+    if (active) release(this,active,receipt);
     try {
       if (bounds) this.clearDocSelection(false);
       if (focus) this.restoreAfterWrite(() => focus(receipt.focusIndex));

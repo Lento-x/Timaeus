@@ -73,6 +73,13 @@
   /* ====================================================================== *
    * Enter & Commit Block Lifecycle
    * ====================================================================== */
+  Editor.prototype.beginEditSession = function (idx,rich) {
+    this.editing = idx;
+    this._editSession++;
+    this.lastIndex = idx;
+    this.rich = rich;
+  };
+
   Editor.prototype.enter = function (idx, opts) {
     if (this.ui.getMode() === 'source') return;
     opts = opts || {};
@@ -101,10 +108,7 @@
     var b = this.doc.getBlock(idx);
     if (!el || !b) return;
 
-    this.editing = idx;
-    this._editSession++;
-    this.lastIndex = idx;
-    this.rich = !opts.blockSource && this.isRichBlock(b);
+    this.beginEditSession(idx,!opts.blockSource && this.isRichBlock(b));
 
     const view = this.rich && el.querySelector('.mf-view');
     if (this.rich) {

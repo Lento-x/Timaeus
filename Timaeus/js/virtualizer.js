@@ -125,7 +125,7 @@
     v._movedPassage = null;
   }
 
-  Virtualizer.prototype.replaceRange = function (blocks, idx, removedCount, inserted, matchBlock) {
+  Virtualizer.prototype.replaceRange = function (blocks, idx, removedCount, inserted, matchBlock, retained) {
     var delta = inserted.length - removedCount;
     if (blocks.length !== this.heights.size + delta) {
       this.setDocument(this.li, blocks);
@@ -157,7 +157,7 @@
     this.blocks = this.blockView(blocks);
     for (var i = idx; i < idx + removedCount; i++) {
       var el = this.nodes.get(i);
-      if (el) { this._recycle(el); this.nodes.delete(i); }
+      if (el && el !== retained) { this._recycle(el); this.nodes.delete(i); }
     }
     if (delta !== 0) {
       var shifted = [];
@@ -184,7 +184,8 @@
     // A replacement does not resize its scroll container. Reading geometry
     // between recycling the old nodes and inserting the new ones forces the
     // browser to lay out a temporary hole. Only a page change needs a reset.
-    this.render(true,true,{...view,boundary:idx+inserted.length});
+    // A retained paragraph stayed mounted. Include it in the measure pass.
+    this.render(true,true,{...view,boundary:retained ? idx : idx+inserted.length});
     var before = this._pageOffset;
     var want = savedSt;
     if (moved) {
