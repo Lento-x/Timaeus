@@ -1,0 +1,192 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const {pathToFileURL} = require('node:url');
+const {registerDocumentIPC} = require('../electron/document-ipc');
+const {createDocumentStore} = require('../electron/document-store');
+const {createManagedImages} = require('../electron/managed-images');
+const {createRecovery,limits} = require('../electron/recovery');
+
+const PF = globalThis.PF = {isElectron:true,recoveryLimits:limits,recovery(){},setTitle(){}};
+require('../js/lexer');
+require('../js/height-map');
+require('../js/inline');
+require('../js/highlighter');
+require('../js/render');
+require('../js/app');
+const {MF} = globalThis;
+const bytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="5" height="7"><rect width="5" height="7" fill="blue"/></svg>');
+const absent = file => assert.rejects(fs.stat(file),{code:'ENOENT'});
+
+// Use real model history, restore, metadata and save requests. No live window.
+async function fixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),'timaeus-restore-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const cache = path.join(root,'cache'), drafts = path.join(root,'drafts');
+  const images = createManagedImages(cache), recovery = createRecovery(drafts);
+  const handlers = new Map(), sender = {mainFrame:{},isDestroyed:()=>false,isCrashed:()=>false};
+  const owner = {webContents:sender,isDestroyed:()=>false};
+  const state = {epoch:1};
+  registerDocumentIPC({
+    handle:(key,fn)=>handlers.set(key,fn),senderWin:()=>owner,addRecent(){},
+    windowManager:{rendererEpoch:()=>state.epoch,setWindowFile:()=>true},
+    store:createDocumentStore(),images,dialog:{showSaveDialog:async()=>({filePath:state.target})},
+    async recovery(...args) {
+      const result = await recovery(...args);
+      if (args[1]==='read') await state.onRead?.(result);
+      return result;
+    }
+  });
+  const call = (key,arg) => handlers.get(key)(arg,{sender});
+  Object.assign(PF,{
+    recovery:(op,data)=>call('draft:request',{op,data}),
+    setWindowFile:info=>call('win:setFile',info),
+    saveAs:(_name,text,_defaultPath,options)=>call('doc:saveAs',{...options,text}),
+    save:(path,text,expectedMtime,force,options)=>call('doc:save',{...options,path,text,expectedMtime,force})
+  });
+  const app = new MF.App(), noop = ()=>{}, messages=[];
+  const classList = {contains:()=>true,add:noop};
+  app.dom = {findbar:{classList},welcome:{classList}};
+  app.virt = {setDocument:noop,setScrollTop:noop};
+  app.editor = {isEditing:()=>false,hasDocSelection:()=>false,clearDocSelection:noop,hideFloatingTableTools:noop};
+  app.showLoading = app.hideLoading = app.hideFloatingBar = app.buildOutline = app.refreshRecent = noop;
+  app.renderFilesList = app.updateStatus = app.updateChrome = app.scheduleCounts = app.scheduleOutline = noop;
+  app.updateFileStatus = app.loadFolderForPath = app.focusReader = noop;
+  app.toast = app.showDialog = message=>{messages.push(message);};
+  const backup = async (source,text,imageOrigins) => {
+    const session = {};
+    const {id} = await recovery(session,'write',{source,text,name:'岸.md',imageOrigins});
+    await recovery(session,'release');
+    return id;
+  };
+  const saveAs = async dir => {
+    state.target = path.join(root,dir,'岸.md');
+    await fs.mkdir(path.dirname(state.target),{recursive:true});
+    assert.ok(await app.saveAs(),JSON.stringify(messages));
+    assert.equal(app.filePath,state.target);
+    return state.target;
+  };
+  return {root,cache,images,backup,call,app,state,saveAs,messages};
+}
+
+for (const named of [true,false]) for (const reference of [true,false]) {
+  test('restore '+(named?'named':'untitled')+' draft, remove '+(reference?'reference only':'direct image')+
+    ', save in two folders and undo',async t=>{
+    const {root,cache,images,backup,app,saveAs,messages} = await fixture(t);
+    const source = named ? path.join(root,'原件','岸.md') : null;
+    const image = await images.paste(source,bytes,'svg');
+    const other = await images.paste(null,Buffer.from('example'),'png');
+    const intro = '轻舟  \r\n\r\n', example = '\n\n    ![]('+other.src+')';
+    const body = intro+(reference?'![岸][图]\r\n\r\n[图]: '+image.src:'![岸]('+image.src+')')+example;
+    const cut = intro+(reference?'[图]: '+image.src:'去图稿')+example;
+    if (source) await fs.writeFile(source,'校对者的原件');
+    const id = await backup(source,body);
+    assert.ok(await app.restoreDraft(id),JSON.stringify(messages));
+    assert.ok(app.dirty && !app.filePath);
+    const cached = path.join(cache,image.src);
+    assert.deepEqual(await fs.readFile(cached),bytes);
+    assert.ok(app.mergeBlocks(0,app.doc.blockCount()-1,cut).changed);
+    assert.equal(app.doc.serialize(),cut);
+    const first = await saveAs('初校 # %'), second = await saveAs('二校');
+    for (const file of [first,second]) {
+      await absent(path.join(path.dirname(file),'.assets'));
+      assert.equal(await fs.readFile(file,'utf8'),cut);
+    }
+    assert.ok(app.undo() && app.dirty);
+    assert.equal(app.doc.serialize(),body);
+    const opts = app.renderOpts();
+    const rendered = app.doc.blocks.map(b=>MF.renderBlock(app.doc.li,b,opts)).join('');
+    const before = rendered.includes('src="'+pathToFileURL(cached).href+'"');
+    assert.ok(await app.save());
+    assert.equal(app.dirty,false);
+    assert.equal((await createDocumentStore().readDoc(second)).text,body);
+    const delivered = path.join(path.dirname(second),image.src);
+    assert.deepEqual(await fs.readFile(delivered),bytes);
+    assert.ok(before,'undo must resolve to the recovered image until it is copied');
+    await absent(path.join(path.dirname(first),'.assets'));
+    await absent(path.join(path.dirname(second),other.src));
+    await fs.rename(cached,cached+'.away');
+    const third = await saveAs('终稿');
+    assert.deepEqual(await fs.readFile(path.join(path.dirname(third),image.src)),bytes);
+    assert.equal(await fs.readFile(first,'utf8'),cut);
+    if (source) assert.equal(await fs.readFile(source,'utf8'),'校对者的原件');
+  });
+}
+
+test('missing or damaged recovery images warn and cannot pass an ordinary save after undo',async t=>{
+  const {images,backup,app,saveAs,messages} = await fixture(t);
+  const image = await images.paste(null,bytes,'svg');
+  const body = '江心![舟]('+image.src+')', cut = '江心';
+  const id = await backup(null,body);
+  await fs.rename(image.path,image.path+'.away');
+  assert.ok(await app.restoreDraft(id));
+  assert.ok(messages.some(m=>typeof m==='string' && m.includes('图片')));
+  assert.ok(app.applyEdit(0,cut).changed);
+  const target = await saveAs('交稿');
+  assert.ok(app.undo());
+  for (const failure of ['missing','damaged']) {
+    if (failure==='damaged') await fs.writeFile(image.path,'错图');
+    assert.equal(await app.save(),false,failure);
+    assert.ok(app.dirty);
+    assert.equal(await fs.readFile(target,'utf8'),cut);
+  }
+  await fs.writeFile(image.path,bytes);
+  assert.ok(await app.save());
+  assert.equal(await fs.readFile(target,'utf8'),body);
+  assert.deepEqual(await fs.readFile(path.join(path.dirname(target),image.src)),bytes);
+});
+
+test('a cancelled, outdated or consumed read cannot lend its recovery images to a different draft',async t=>{
+  const {images,backup,app,saveAs,call,state} = await fixture(t);
+  const image = await images.paste(null,bytes,'svg');
+  const id = await backup(null,'![舟]('+image.src+')');
+  const read = () => call('draft:request',{op:'read',data:{id}});
+  const paused = Promise.withResolvers(), resume = Promise.withResolvers();
+  state.onRead = () => { paused.resolve(); return resume.promise; };
+  const stale = read();
+  await paused.promise;
+  state.onRead = null;
+  const selected = await read();
+  resume.resolve();
+  assert.equal((await stale).code,'window-expired');
+  assert.ok(await app.openText('无关短札','岸.md',null));
+  await saveAs('另稿');
+  assert.ok(!app._pendingImages?.size);
+  assert.ok(await app.openDoc({name:'旧回执',text:'换稿',restoreTicket:selected.restoreTicket}));
+  await saveAs('另稿二');
+  assert.ok(!app._pendingImages?.size);
+  const next = await read();
+  state.epoch++;
+  assert.ok(await app.openDoc({name:'另一窗口',text:'新文',restoreTicket:next.restoreTicket}));
+  await saveAs('第三稿');
+  assert.ok(!app._pendingImages?.size);
+});
+
+test('one missing original does not strand other images, including a paste still in the cache',async t=>{
+  const {root,cache,images,backup,app,saveAs,messages} = await fixture(t);
+  const source = path.join(root,'初稿','岸.md');
+  const missing = await images.paste(source,Buffer.from('lost'),'png');
+  const intact = await images.paste(source,bytes,'svg');
+  const late = await images.paste(null,Buffer.from('late'),'png');
+  const body = '![岸](<./'+intact.src+'>)\r\n\r\n![船]('+late.src+')';
+  const id = await backup(source,'![旧]('+missing.src+')\r\n\r\n'+body,[[path.basename(late.src),null]]);
+  await fs.rename(missing.path,missing.path+'.away');
+  assert.ok(await app.restoreDraft(id));
+  assert.ok(messages.some(m=>typeof m==='string' && m.includes('图片')));
+  assert.deepEqual(await fs.readFile(path.join(cache,intact.src)),bytes);
+  assert.equal(await fs.readFile(late.path,'utf8'),'late');
+  await absent(path.join(path.dirname(source),late.src));
+  assert.ok(app.mergeBlocks(0,app.doc.blockCount()-1,body).changed);
+  const target = await saveAs('校稿');
+  assert.equal(await fs.readFile(target,'utf8'),body);
+  assert.deepEqual(await fs.readFile(path.join(path.dirname(target),intact.src)),bytes);
+  assert.equal(await fs.readFile(path.join(path.dirname(target),late.src),'utf8'),'late');
+  await absent(path.join(path.dirname(target),missing.src));
+  assert.ok(app.undo());
+  assert.equal(await app.save(),false);
+  assert.ok(app.dirty);
+  assert.equal(await fs.readFile(target,'utf8'),body);
+});

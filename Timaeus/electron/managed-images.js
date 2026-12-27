@@ -10,6 +10,10 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const asset = /\.assets\/(timaeus-([a-f0-9]{64})\.(?:png|jpe?g|gif|bmp|webp|avif|svg|tiff|ico))/;
 const managed = new RegExp('^(?:\\./)?'+asset.source+'(?:[?#].*)?$');
 
+// A small sliced filename kept for Undo can retain an entire manuscript.
+// The managed filename pattern accepts ASCII only.
+const detachedName = name => Buffer.from(name,'ascii').toString('ascii');
+
 // A source may already contain assets before the first paste in this session.
 // Keep only possible names for undo across Save As. This grants no file read:
 // references() must still find a real image in the snapshot being published.
@@ -17,8 +21,7 @@ function originalNames(text) {
   if (!text?.includes('.assets/timaeus-')) return;
   const names = new Set();
   for (const [,name] of text.matchAll(new RegExp(asset.source,'g'))) {
-    // A small sliced string can keep the entire manuscript alive.
-    if (!names.has(name)) names.add(Buffer.from(name,'ascii').toString('ascii'));
+    if (!names.has(name)) names.add(detachedName(name));
   }
   if (names.size) return names;
 }
@@ -99,6 +102,20 @@ function createManagedImages(cache) {
     await publish(dir, name, bytes);
     return { src: '.assets/' + name, path: path.join(dir,name), assetBase: pathToFileURL(path.dirname(dir) + path.sep).href };
   }
+  async function copyImage(origin, to, name, hash) {
+    const file = path.join(origin, name);
+    let bytes;
+    try {
+      if ((await fs.lstat(origin)).isSymbolicLink()) throw new Error('原图片目录是链接，请核对图片后再另存。');
+      if (!(await fs.lstat(file)).isFile()) throw new Error('原图片不是普通文件，已取消保存。');
+      bytes = await fs.readFile(file);
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+      throw Object.assign(new Error('找不到随稿图片。请补回图片后重试，或先将源码复制到新文稿保留文字。\n'+file),{code:e.code});
+    }
+    if (digest(bytes) !== hash) throw new Error('原图片内容已改变，请核对后重新插入。\n'+file);
+    return origin !== to && publish(to, name, bytes);
+  }
   async function prepare(source, target, text, syntax, origins, onCopy) {
     const from = folder(source), to = folder(target);
     if (from === to && (!origins?.size || (origins.size < 5 &&
@@ -106,22 +123,23 @@ function createManagedImages(cache) {
     const files = await references(text,syntax);
     for (const [name,hash] of files) {
       const origin = origins?.has(name) ? folder(origins.get(name)) : from;
-      if (origin === to) continue;
-      const file = path.join(origin, name);
-      let bytes;
-      try {
-        if ((await fs.lstat(origin)).isSymbolicLink()) throw new Error('原图片目录是链接，请核对图片后再另存。');
-        if (!(await fs.lstat(file)).isFile()) throw new Error('原图片不是普通文件，已取消保存。');
-        bytes = await fs.readFile(file);
-      } catch (e) {
-        if (e.code !== 'ENOENT') throw e;
-        throw Object.assign(new Error('找不到随稿图片。请补回图片后重试，或先将源码复制到新文稿保留文字。\n'+file),{code:e.code});
-      }
-      if (digest(bytes) !== hash) throw new Error('原图片内容已改变，请核对后重新插入。\n'+file);
-      if (await publish(to, name, bytes)) onCopy?.(to);
+      if (origin !== to && await copyImage(origin,to,name,hash)) onCopy?.(to);
     }
     return files;
   }
-  return { paste, prepare, originsFor, originalNames, cacheBase: pathToFileURL(cache + path.sep).href };
+  async function restore(source, text, syntax, origins) {
+    const files = await references(text,syntax);
+    const to = folder(null);
+    let warning = false;
+    // Check cache-only images too. Keep missing references pending so an
+    // undo cannot silently publish a broken link. Recover the other images.
+    for (const [name,hash] of files) {
+      const origin = folder(origins.has(name) ? origins.get(name) : source);
+      try { await copyImage(origin,to,name,hash); }
+      catch { warning = true; }
+    }
+    return {names:Array.from(files.keys(),detachedName),warning};
+  }
+  return { paste, prepare, restore, originsFor, originalNames, cacheBase: pathToFileURL(cache + path.sep).href };
 }
 module.exports = { createManagedImages };

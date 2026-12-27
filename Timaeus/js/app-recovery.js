@@ -123,7 +123,8 @@
   App.prototype.restoreDraft = async function (id) {
     return this.replaceDocument(async () => {
       var data = await request('read', { id: id });
-      if (!await this.openDoc({ name: '恢复-' + data.name, text: data.text, assetBase: data.assetBase })) return false;
+      if (!await this.openDoc({ name: '恢复-' + data.name, text: data.text, assetBase: data.assetBase,
+        restoreTicket: data.restoreTicket })) return false;
       this._savedRevision = -1;
       this.reportDraft();
       var warnings = [];

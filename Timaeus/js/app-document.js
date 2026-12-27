@@ -172,6 +172,7 @@
       this._beforeSidebar = null;
       this.dom.back?.classList.add('hidden');
       this._docId++;
+      this._restoreTicket = doc.restoreTicket;
       this.setLastExport(null);
       this.resetSaveQueue();
       this.filePath = filePath; this.fileName = doc.name || '未命名.md'; this.fileMtime = doc.mtime == null ? null : doc.mtime;
@@ -310,6 +311,7 @@
     if (PF.setWindowFile) {
       PF.setWindowFile({
         documentId: this._docId,
+        restoreTicket: this._restoreTicket,
         path: this.filePath || null,
         name: this.fileName || '未命名.md',
         dirty: needsDecision(this),

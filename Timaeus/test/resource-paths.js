@@ -150,6 +150,53 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
       fs.readFileSync(historyTarget,'utf8')==='\ufeff'+withPlate&&fs.existsSync(path.join(historyDir,image))&&
       fs.readFileSync(path.join(historyDir,image)).equals(fs.readFileSync(srcImage)),committed);
 
+    // A restored note is a new, untitled copy. Its first Save As may not
+    // contain the image, even though a later Undo can bring that image back.
+    const recoveryDir=path.join(work,'复原 #51%');
+    fs.mkdirSync(recoveryDir);
+    const delivered=path.join(recoveryDir,'桥.md'),picture=path.join(recoveryDir,image);
+    const previousRecovery=await call(()=>__app.settings.recovery);
+    dialog.showSaveDialog=async()=>({filePath:delivered,canceled:false});
+    try {
+      const ready=await call(async()=>{
+        const a=__app;
+        a.settings.recovery=true;
+        await a.saveSettings();
+        const copy=await PF.recovery('write',{name:a.fileName,source:a.filePath,
+          version:a.fileVersion,text:a.readDraft(),syntax:MF.markdownSyntax(a.settings)});
+        if(!copy?.id)throw Error(copy?.error||'No recovery note');
+        try {return !!await a.restoreDraft(copy.id)&&!a.filePath&&a.dirty;}
+        finally {await PF.recovery('remove',{id:copy.id});}
+      });
+      const before=await read();
+      const savedCopy=await call(async()=>{
+        __app.applyEdit(0,'岸边。\r\n');
+        return __app.saveAs();
+      });
+      rec('a restored copy starts with a readable plate and omits deleted bytes on Save As',
+        ready&&before.raw===withPlate&&before.widths.includes(36)&&savedCopy&&
+        (await read()).raw===withoutPlate&&!fs.existsSync(picture),{ready,savedCopy,before});
+      await call(()=>{__app.undo()});
+      const undoCopy=await read();
+      rec('undo in a relocated recovery copy can still preview the correct plate before saving',
+        undoCopy.dirty&&undoCopy.raw===withPlate&&undoCopy.widths.includes(36)&&!fs.existsSync(picture),undoCopy);
+      const savedUndo=await call(()=>__app.save());
+      await call(async p=>{
+        await __app.openText('','空页.md',null);
+        await __app.openDoc(await PF.read(p));
+      },delivered);
+      const solo=await read();
+      rec('saving and reopening the undone recovery copy includes the exact original image bytes',
+        savedUndo&&!solo.dirty&&solo.raw===withPlate&&solo.widths.includes(36)&&
+        fs.existsSync(picture)&&fs.readFileSync(picture).equals(fs.readFileSync(srcImage)),{savedUndo,solo});
+    } finally {
+      await call(async previous=>{
+        __app.settings.recovery=previous;
+        await __app.saveSettings();
+        await __app.endRecovery();
+      },previousRecovery);
+    }
+
     const linked=path.join(folder,'引用.md'), other=path.join(work,'独立 #100%');
     fs.mkdirSync(other);
     const target=path.join(other,'引用.md');

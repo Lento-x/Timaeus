@@ -39,15 +39,22 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
         // Pending reads and cancelled copy dialogs must not grow without bound.
         if (state.targets.size > 8) state.targets.delete(state.targets.keys().next().value);
       },
-      activate(file,documentId) {
+      activate(file,documentId,restoreTicket) {
         const key = file && pathKey(file);
         const {purpose,names} = state.targets.get(key) || {};
         if (purpose === 'retry') return;
         if (documentId !== state.documentId || (names && state.active !== key)) {
+          const restore = state.restore;
+          state.restore = null;
           state.documentId = documentId;
           state.windowNotice = null;
           state.imageOrigins = new Map();
           if (names) for (const name of names) state.imageOrigins.set(name,file);
+          // A recovery copy starts untitled. Only its actual installation
+          // can retain the image names for undo after a later Save As.
+          if (!key && restore && restore.ticket === restoreTicket) {
+            for (const name of restore.names) state.imageOrigins.set(name,null);
+          }
         }
         if (state.active === key) return;
         state.active = purpose ? key : null;
@@ -144,7 +151,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     }
     return doc;
   });
-  documentHandle('draft:request', async (arg, request) => {
+  documentHandle('draft:request', async (arg, request, entry) => {
     const { op, data } = arg || {};
     if (!['write', 'read', 'remove', 'list'].includes(op)) return invalid;
     const session = request.session;
@@ -175,6 +182,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       if (!request.valid()) return expired;
       payload = {...data,imageOrigins};
     }
+    if (op === 'read') session.restore = {ticket:entry.id,names:[]};
     const result = await recovery(session, op, payload);
     if (op === 'read') {
       result.assetBase = images.cacheBase;
@@ -186,8 +194,18 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
               stat.mtime !== result.version.mtimeMs || (await readDoc(result.source)).version.digest !== result.version.digest;
           } catch { result.sourceChanged = true; }
         }
-        try { await images.prepare(result.source, null, result.text, result.syntax,new Map(result.imageOrigins)); }
-        catch { result.imageWarning = true; }
+      }
+      const current = () => request.valid() && session.restore?.ticket === entry.id;
+      if (!current()) return expired;
+      try {
+        const restored = await images.restore(result.source,result.text,result.syntax,new Map(result.imageOrigins));
+        if (!current()) return expired;
+        session.restore.names = restored.names;
+        result.restoreTicket = entry.id;
+        if (restored.warning) result.imageWarning = true;
+      } catch {
+        if (!current()) return expired;
+        result.imageWarning = true;
       }
       delete result.imageOrigins;
     }
@@ -330,7 +348,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
   handle('win:setFile', async (info, e) => {
     const request = documentRequest(e);
     if (!request || (info?.path && !validPath(info.path))) return false;
-    request.activate(info?.path || null,info?.documentId);
+    request.activate(info?.path || null,info?.documentId,info?.restoreTicket);
     const result = windowManager.setWindowFile(request.owner, info);
     if (result && info?.path) onReady?.(request.owner);
     return result;
