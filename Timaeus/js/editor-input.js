@@ -269,11 +269,12 @@
     return mutated;
   }
 
-  function isAlwaysEscapedChar(ch, settings, inTable) {
+  // A pipe inside a table is quoted once by the whole cell writer. An
+  // inline escape here would quote it again, even in an untouched cell.
+  function isAlwaysEscapedChar(ch, settings) {
     if (ch === '\\' || ch === '`' || ch === '*' || ch === '_' || ch === '<') return true;
     if (ch === '$' && (!settings || settings.math !== false)) return true;
     if (ch === '~' && (!settings || settings.strike !== false)) return true;
-    if (ch === '|' && inTable) return true;
     return false;
   }
 
@@ -370,7 +371,7 @@
       // A full paste scan also sees prose that was already in the view.
       // Directly typed syntax still gets its own explicit escape.
       if (opts.rescan && vis[i] === '_' && MF.inline.wordUnderscore(vis,i)) continue;
-      if (isAlwaysEscapedChar(vis.charAt(i), settings, opts.inTable)) indices.push(i);
+      if (isAlwaysEscapedChar(vis.charAt(i), settings)) indices.push(i);
     }
 
     // 2. '==' highlight pair (check any '==' touching the edited point)
@@ -650,7 +651,6 @@
             var cv = c.nodeValue.replace(/\u200b/g, '');
             var cIdx = findEscapeIndicesInText(cv, 0, cv.length, settings, {
               rescan: true,
-              inTable: blkInTable,
               canBlockPrefix: blkCanPrefix,
               atLineStart: isLineStartTextNode(blk, c),
               inNonTaskLi: blkNonTask,
@@ -667,7 +667,6 @@
 
     var indices = findEscapeIndicesInText(vis, insStart, insEnd, settings, {
       rescan: typeof insertedData === 'string' && insertedData.includes('\n'),
-      inTable: inTable,
       canBlockPrefix: canBlockPrefix,
       atLineStart: isLineStartTextNode(host, node),
       inNonTaskLi: inNonTaskLi,
@@ -744,7 +743,6 @@
       var vis = tn.nodeValue.replace(/\u200b/g, '');
       var indices = findEscapeIndicesInText(vis, 0, vis.length, settings, {
         rescan: true,
-        inTable: inTable,
         canBlockPrefix: canBlockPrefix,
         atLineStart: isTextAtBlockLineStart(blk, tn),
         inNonTaskLi: inNonTaskLi,

@@ -48,4 +48,39 @@ module.exports=async function({run,rec}){
   for(const r of await run('('+trial+')()')){
     rec('escaped table pipe '+r.name,r.exact&&r.undo&&r.redo&&r.source&&r.columns,r);
   }
+
+  // A newly typed pipe and the backslash for an existing table cell are
+  // different inputs. Plain paste also rescans the unselected second cell.
+  const raw='名 | 右列\r\n:---|---:\r\n前甲乙后 | 旧\\|稿 | 隐藏\r\n短行\r\n';
+  const edit=async(raw,mode,chars,written)=>{
+    const a=__app,e=a.editor;
+    await a.openText(raw,'竖线.md',null);
+    e.enter(0,{placeCaret(view){
+      const n=view.querySelector('td').firstChild;
+      getSelection().setBaseAndExtent(n,3,n,1);
+    }});
+    const selected=getSelection().toString()==='甲乙';
+    e.syncRichHistoryCaret(e.activeView());
+    const input=mode==='type'?document.execCommand('insertText',false,chars):
+      mode==='plain'?e.pastePlainText(chars):e.pasteMarkdownText(chars);
+    const next=raw.replace('甲乙',written);
+    const exact=a.readDraft()===next;
+    const undo=a.undo()&&a.readDraft()===raw;
+    const redo=a.redo()&&a.readDraft()===next;
+    const commit=a.commitActiveEdit()&&a.doc.serialize()===next;
+    await a.openText(a.doc.serialize(),'重开.md',null);
+    const cells=a.dom.content.querySelector('tbody tr')?.cells;
+    const shown=mode==='markdown'?chars.replace('\\|','|'):chars;
+    const reopen=cells?.length===2&&cells[0].textContent==='前'+shown+'后'&&cells[1].textContent==='旧|稿';
+    return {selected,input,exact,undo,redo,commit,reopen};
+  };
+  for(const mode of ['type','plain','markdown']){
+    // In Markdown input the supplied slash is syntax. In literal input
+    // the slash itself must remain visible in addition to the pipe.
+    const escaped=mode==='markdown'?'\\\\|':'\\\\\\|';
+    for(const [chars,written] of [['新|稿','新\\|稿'],['||','\\|\\|'],['\\|',escaped]]){
+      const r=await run('('+edit+')(...'+JSON.stringify([raw,mode,chars,written])+')');
+      rec('table cell '+mode+' '+chars+' keeps its neighbour and hidden column',Object.values(r).every(Boolean),r);
+    }
+  }
 };
