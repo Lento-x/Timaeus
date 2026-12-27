@@ -6,7 +6,7 @@
   const {cleanDelimiterVal,isPairedInlineOwner,ASCII_PUNCT,
     RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
     isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,
-    restoreRawImgTag,applySanitizedRawAttrs,makeEscapeSpan,restoreViewFocus,setCollapsedCaret,
+    imageFieldSource,applySanitizedRawAttrs,makeEscapeSpan,restoreViewFocus,setCollapsedCaret,
     caretOffsetInElement,mergeAdjacentRawDelims,cleanTextOnly,placeCaretAtLinearOffset} = MF.markers;
   const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE,PHRASING_HTML:RAW_HTML_PHRASING_RE,graphemeStep:step,cutEdge} = MF.inline;
 
@@ -558,7 +558,7 @@
       var riSp = group.spans.rawImg && group.spans.rawImg.isConnected ? group.spans.rawImg : null;
       var riVal = riSp ? cleanDelimiterVal(riSp.textContent) : '';
       if (RAW_HTML_IMG_EXACT_RE.test(riVal)) {
-        var fullTag = restoreRawImgTag(riVal, group);
+        var fullTag = imageFieldSource(riVal,riSp);
         if (fullTag !== owner.getAttribute('data-mf-raw-html')) {
           owner.setAttribute('data-mf-raw-html', fullTag);
           applySanitizedRawAttrs(owner, fullTag, this.ui.getRenderOpts());
@@ -568,7 +568,8 @@
       // Broken or deleted <img ...> delimiter -> unwrap to muted '<' + dark text!
       var selI = global.getSelection();
       var riOff = riSp && selI && selI.rangeCount && riSp.contains(selI.anchorNode) ? caretOffsetInElement(riSp, selI) : riVal.length;
-      var fullBroken = restoreRawImgTag(riVal, group);
+      var fullBroken = imageFieldSource(riVal,riSp);
+      if (riSp?._imageFold && riOff > riSp._imageFold.gap) riOff += fullBroken.length-riVal.length;
       var parentI = owner.parentNode;
       this.syncRichHistoryCaret(view);
       this.removeMarkerGroup(group);
@@ -879,6 +880,11 @@
       if (!remove || !(pair || html || heading || math || kind === 'angle' || kind === 'rawImg' ||
           (link && role !== 'url'))) return false;
       const next = step(text,pos,back), from = Math.min(pos,next);
+      if (delimiter._imageFold?.gap === from) {
+        e.preventDefault();
+        this.explainImageFold();
+        return true;
+      }
       handled = editMarker(this,view,group,delimiter,role,text.slice(0,from)+text.slice(Math.max(pos,next)),from);
     } else if (heading) {
       if (role === 'headingTail') {

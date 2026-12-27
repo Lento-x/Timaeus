@@ -175,20 +175,10 @@
     const entry = st?.entries[st.pos];
     if (entry) Object.assign(entry,selection(this,syntax));
     if (!entry?.image) return false;
-    st.inputSide = null;
-    const sel = global.getSelection();
-    range = range || (sel?.rangeCount && sel.getRangeAt(0));
-    if (!range || !syntax.contains(range.startContainer) ||
-        !syntax.contains(range.endContainer)) return false;
     const start = MF.editContent.visibleTextLength(entry.display.slice(0,entry.start));
-    const from = this.charOffsetAtPoint(syntax,range.startContainer,range.startOffset);
-    const to = this.charOffsetAtPoint(syntax,range.endContainer,range.endOffset);
     const gap = start + entry.image.short.indexOf('…');
-    // A pasted URL can contain a literal ellipsis or even equal the projection.
-    if (from <= start && to >= start+entry.image.short.length) st.inputSide = 'whole';
-    else if (to <= gap) st.inputSide = 'before';
-    else if (from <= gap) return true;
-    return false;
+    st.inputSide = MF.editContent.foldInput(syntax,range,start,gap,start+entry.image.short.length);
+    return st.inputSide === 'cross';
   };
 
   Editor.prototype.explainRefDefFold = function () {
@@ -204,9 +194,7 @@
     const pos = start + gap;
     // Backspace on the synthetic marker must not delete all hidden bytes.
     if (display === old.slice(0,pos)+old.slice(pos+1)) display = old;
-    const suffix = display.endsWith(old.slice(pos));
-    let i = display.startsWith(old.slice(0,pos+1)) && !(side === 'before' && suffix) ? pos :
-      suffix ? pos+display.length-old.length : -1;
+    let i = MF.editContent.foldOffset(old,display,pos,side);
     if (i < 0) {
       // Both delimiters can change at once. Only the parsed destination
       // can still identify the projection. Never search label or title.

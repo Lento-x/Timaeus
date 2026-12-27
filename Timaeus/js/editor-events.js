@@ -59,6 +59,7 @@
     const state = {target};
     if (this.rich) {
       const {view} = active, hist = this._draftHistory;
+      state.crossesFold = this.prepareImageInput(target);
       prepareRichInput(this,view);
       // Reuse what is already in history. Only an unrecorded DOM change
       // requires a private snapshot, never a second history entry.
@@ -96,7 +97,10 @@
     if (state.range && data && this.commitRange(state.range,{text:data})) return;
     // A refused replacement has the same rollback as cancelling a candidate.
     if (data === '' || state.range || state.crossesFold) {
-      if (state.crossesFold && data) this.explainRefDefFold();
+      if (state.crossesFold && data) {
+        if (state.entry) this.explainImageFold();
+        else this.explainRefDefFold();
+      }
       const focused = target === document.activeElement;
       if (state.entry) this.restoreRichEntry(active.view,state.entry,focused);
       else if (state.selection) {
@@ -339,6 +343,12 @@
       if (!self.rich) return;
       var view = self.activeView();
       if (!view || !view.contains(e.target)) return;
+      if (e.cancelable && e.target._imageFold && /^(insert|delete)/.test(e.inputType) &&
+          self.prepareImageInput(e.target,e.getTargetRanges?.()[0])) {
+        e.preventDefault();
+        self.explainImageFold();
+        return;
+      }
       if (e.cancelable && self.routeBeforeInput(e,view)) return;
       self._pendingInputType = e.inputType;
       self._pendingInputData = typeof e.data === 'string' ? e.data : null;

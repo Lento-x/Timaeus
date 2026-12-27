@@ -322,6 +322,28 @@
     return point;
   }
 
+  // A displayed ellipsis stands for one exact interval of source. Whole
+  // address replacement is literal, partial overlap must not erase the gap.
+  function foldInput(field,range,start,gap,end) {
+    if (!range) {
+      const s = global.getSelection();
+      range = s?.rangeCount && s.getRangeAt(0);
+    }
+    if (!range || !field.contains(range.startContainer) || !field.contains(range.endContainer)) return;
+    const from = charOffsetAtPoint(field,range.startContainer,range.startOffset);
+    const to = charOffsetAtPoint(field,range.endContainer,range.endOffset);
+    if (from <= start && to >= end) return 'whole';
+    if (to <= gap) return 'before';
+    if (from <= gap) return 'cross';
+  }
+
+  function foldOffset(old,text,gap,side) {
+    if (side === 'whole') return -1;
+    const suffix = text.endsWith(old.slice(gap));
+    if (text.startsWith(old.slice(0,gap+1)) && !(side === 'before' && suffix)) return gap;
+    return suffix ? gap + text.length - old.length : -1;
+  }
+
   function charOffsetAtPoint(view, node, offset) {
     if (!view || !node || !view.contains(node)) return 0;
     // Stop at the actual DOM boundary. Comparing a range to every
@@ -462,7 +484,7 @@
   }
 
   MF.editContent = Object.freeze({makeTask,charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,selectionTextNodes,textAffinity,besidePoint,
-    objectEdge,selectionPoint,proseElements,
+    objectEdge,selectionPoint,proseElements,foldInput,foldOffset,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,emptyMathExit,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,selectionReversed,linkCaretOffset,restoreSelectionPoints,wrapInlineRunsInParagraphs,
     visibleTextLength,clearEditingClasses,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});

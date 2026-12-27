@@ -115,12 +115,62 @@
       !(el.closest && el.closest('.mf-refdef, .mf-html')));
   }
 
-  function abbreviateDataUrl(url) {
-    if (!url) return '';
-    if (/^data:image\//i.test(url) && url.length > 96) {
-      return url.slice(0, 32) + '…';
+  // The field keeps the actual source. The visible prefix and ellipsis
+  // are not an address and may be repeated elsewhere in an HTML tag.
+  function imageFold(text,url,start=0) {
+    if (!url || url.length <= 96 || !/^data:image\//i.test(url) || url.includes('…')) return;
+    const gap = start + 32, end = gap + 1;
+    const display = text.slice(0,gap)+'…'+text.slice(start+url.length);
+    return {display,full:text,start,gap,end};
+  }
+
+  function rawImageFold(tag) {
+    // Skip quoted attributes as units (even an alt containing src="…").
+    // Only shorten an actual quoted src, never a data-src or another field.
+    for (const m of tag.matchAll(/"[^"]*"|'[^']*'|\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|[^\s>]+)/gi)) {
+      if (!/^\s/.test(m[0])) continue;
+      const url = m[1] ?? m[2];
+      if (url) return imageFold(tag,url,m.index+m[0].length-url.length-1);
+      return;
     }
-    return url;
+  }
+
+  Editor.prototype.prepareImageInput = function (field,range) {
+    const f = field?._imageFold;
+    if (!f) return false;
+    f.side = MF.editContent.foldInput(field,range,f.start,f.gap,f.end);
+    return f.side === 'cross';
+  };
+
+  Editor.prototype.explainImageFold = function () {
+    this.ui.toast('图片地址中间已折叠。请在源码模式修改完整地址，或选中整个地址替换。');
+  };
+
+  function imageFieldSource(display,field,accepted) {
+    const f = field?._imageFold;
+    if (!f) return display;
+    if (!accepted && display === f.display) return f.full;
+    const side = f.side;
+    f.side = null;
+    if (side !== 'whole' && display === f.display) return f.full;
+    const at = MF.editContent.foldOffset(f.display,display,f.gap,side);
+    if (at < 0) {
+      // A direct DOM edit may have no beforeinput (e.g. an editing command).
+      if (side !== 'whole' && display === f.display.slice(0,f.gap)+f.display.slice(f.gap+1)) {
+        field.textContent = f.display;
+        return f.full;
+      }
+      delete field._imageFold;
+      field.removeAttribute('data-mf-url-abbreviated');
+      return display;
+    }
+    const hidden = f.full.slice(f.gap,f.gap+f.full.length-f.display.length+1);
+    const full = display.slice(0,at)+hidden+display.slice(at+1);
+    const q = f.start ? f.display[f.start-1] : null;
+    const start = q ? display.lastIndexOf(q,at)+1 : 0;
+    const end = q ? display.indexOf(q,at+1) : display.length;
+    Object.assign(f,{display,full,start,gap:at,end:end<0?display.length:end});
+    return full;
   }
 
   function makeRawDelim(text) {
@@ -150,28 +200,6 @@
     }
     nodes.push(document.createTextNode(full));
     return nodes;
-  }
-
-  function abbreviateRawImgTag(rawTag) {
-    var savedUrl = null;
-    var abbrUrl = null;
-    var display = String(rawTag || '').replace(/(\bsrc\s*=\s*)(["'])(data:image\/[^"']{97,})\2/i, function (full, pre, q, url) {
-      savedUrl = url;
-      abbrUrl = abbreviateDataUrl(url);
-      return pre + q + abbrUrl + q;
-    });
-    return { display: display, savedUrl: savedUrl, abbrUrl: abbrUrl };
-  }
-
-  function restoreRawImgTag(edited, group) {
-    if (group && group.savedDataUrl && group.abbrDataUrl && edited.indexOf(group.abbrDataUrl) >= 0) {
-      return edited.replace(group.abbrDataUrl, group.savedDataUrl);
-    }
-    if (group) {
-      group.savedDataUrl = null;
-      group.abbrDataUrl = null;
-    }
-    return edited;
   }
 
   function applySanitizedRawAttrs(el, rawTag, opts) {
@@ -360,15 +388,15 @@
     if (isAngleAutolinkOwner(owner)) return {kind:'angle',defaults:{open:'<',close:'>'}};
     if (isRefLinkOwner(owner)) return {kind:'refLink',...reference(owner,{open:'['})};
     if (isRawHtmlImageOwner(owner)) {
-      const {display,savedUrl,abbrUrl} = abbreviateRawImgTag(owner.dataset.mfRawHtml || '<img src="">');
-      return {kind:'rawImg',defaults:{rawImg:display},savedDataUrl:savedUrl,abbrDataUrl:abbrUrl};
+      const raw = owner.dataset.mfRawHtml || '<img src="">', fold = rawImageFold(raw);
+      return {kind:'rawImg',defaults:{rawImg:fold?.display ?? raw},fold};
     }
     if (isImageOwner(owner)) {
       const head = {open:'![',alt:owner.getAttribute('alt') || ''};
       if (owner.hasAttribute('data-mf-ref')) return {kind:'image',isRef:true,...reference(owner,head)};
-      const fullUrl = editor.imageUrl(owner), url = abbreviateDataUrl(fullUrl);
-      return {kind:'image',isRef:false,direct:true,fullUrl,abbreviatedDisplay:url === fullUrl ? null : url,
-        defaults:{...head,...directTarget(owner,url)}};
+      const fullUrl = editor.imageUrl(owner), fold = imageFold(fullUrl,fullUrl);
+      return {kind:'image',isRef:false,direct:true,fullUrl,fold,
+        defaults:{...head,...directTarget(owner,fold?.display ?? fullUrl)}};
     }
     if (owner.tagName === 'A') {
       return {direct:true,defaults:{open:'[',...directTarget(owner,editor.linkUrl(owner))}};
@@ -382,7 +410,8 @@
   Editor.prototype.createInlineMarkers = function (owner) {
     if (!owner.parentNode) return;
     if (!owner.dataset.mfInlineId) owner.dataset.mfInlineId = String(this._inlineMarkerId++);
-    const group = {owner,spans:{},...describe(this,owner)};
+    const {fold,...info} = describe(this,owner);
+    const group = {owner,spans:{},...info};
     const {defaults,kind,spans} = group;
     const order = group.order = Object.keys(defaults);
     if (kind === 'image' || kind === 'rawImg') {
@@ -392,7 +421,11 @@
       bar.dataset.mfFor = owner.dataset.mfInlineId;
       for (const role of order) bar.append(spans[role] = this.makeDelimiter(owner,role,defaults[role]));
       if (kind === 'rawImg') spans.rawImg.classList.add('mf-delimiter-raw-img');
-      if (group.abbreviatedDisplay) spans.url.dataset.mfUrlAbbreviated = '1';
+      if (fold) {
+        const field = spans.rawImg || spans.url;
+        field._imageFold = fold;
+        field.dataset.mfUrlAbbreviated = '1';
+      }
       owner.before(bar);
     } else if (kind === 'heading') {
       owner.querySelectorAll(':scope > :is(.mf-delimiter-heading,.mf-delimiter-headingTail)').forEach(n => n.remove());
@@ -450,7 +483,7 @@
     }
   }
 
-  Editor.prototype.syncMarkerState = function () {
+  Editor.prototype.syncMarkerState = function (editedField) {
     for (const group of this._inlineMarkerGroups || []) {
       const {owner,kind,spans,defaults} = group;
       if (!owner.isConnected || kind === 'escape' || kind === 'heading') continue;
@@ -475,7 +508,7 @@
       } else if (kind === 'rawImg') {
         const raw = value('rawImg');
         if (!RAW_HTML_IMG_EXACT_RE.test(raw)) continue;
-        const full = restoreRawImgTag(raw,group);
+        const full = imageFieldSource(raw,spans.rawImg,editedField === spans.rawImg);
         if (full !== owner.dataset.mfRawHtml) {
           owner.dataset.mfRawHtml = full;
           applySanitizedRawAttrs(owner,full,this.ui.getRenderOpts());
@@ -484,11 +517,9 @@
         if (spans.alt?.isConnected && value('alt') !== owner.alt) owner.alt = value('alt');
         if (spans.ref?.isConnected && value('ref') !== owner.dataset.mfRef) owner.dataset.mfRef = value('ref');
         if (!spans.url?.isConnected) continue;
-        const url = value('url');
-        syncDirectTarget(this,group,value,url === group.abbreviatedDisplay ? group.fullUrl : url);
-        if (url === group.abbreviatedDisplay) continue;
-        group.abbreviatedDisplay = null;
-        spans.url.removeAttribute('data-mf-url-abbreviated');
+        const url = imageFieldSource(value('url'),spans.url,editedField === spans.url);
+        syncDirectTarget(this,group,value,url);
+        if (url === group.fullUrl && spans.url._imageFold) continue;
         group.fullUrl = url;
         if (url !== this.imageUrl(owner)) {
           owner.dataset.mfUrl = url;
@@ -960,7 +991,7 @@
     cleanDelimiterVal,isPairedInlineOwner,inlineDefaultDelimiters,
     ASCII_PUNCT,RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
     isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeEscapeSpan,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,
-    restoreRawImgTag,applySanitizedRawAttrs,restoreViewFocus,setCollapsedCaret,caretOffsetInElement,
+    imageFieldSource,applySanitizedRawAttrs,restoreViewFocus,setCollapsedCaret,caretOffsetInElement,
     mergeAdjacentRawDelims,cleanTextOnly,placeCaretAtLinearOffset,buildUnwrappedFootnoteNodes
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -233,8 +233,8 @@
         var delimPaste = plain || fallbackMd || '';
         delimPaste = isUrlDelim ? delimPaste.replace(/[\r\n]+/g, '') : delimPaste.replace(/[ \t]*\n[ \t\n]*/g, ' ');
         if (delimPaste) {
-          this.exec('insertText', delimPaste);
-          this.finishRichInput(view, STRUCTURAL_HISTORY, delimPaste);
+          if (this.prepareImageInput(sDelim,range)) this.explainImageFold();
+          else if (this.exec('insertText', delimPaste)) this.finishRichInput(view, STRUCTURAL_HISTORY, delimPaste);
         }
       }
       return { handled: true, range: range };

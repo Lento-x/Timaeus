@@ -270,7 +270,7 @@
       return node?.nodeType === 1 ? node : node?.parentElement;
     };
     const source = anchor()?.closest('.mf-delimiter,.mf-raw-delim,.mf-quote-marker,.mf-comment,.mf-inline-html-raw,.mf-fn-label');
-    this.syncMarkerState();
+    this.syncMarkerState(source);
     let reconciled = this.reconcileInlineMarkers(view) || comment.mutated || html.mutated || br;
     if (source?.matches('.mf-delimiter,.mf-raw-delim')) {
       this.repairRawDelimSpans(view);
