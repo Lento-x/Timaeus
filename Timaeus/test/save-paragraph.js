@@ -117,7 +117,8 @@ module.exports = async function ({run,rec,sendKey,sendChars,dir}) {
 // and the first snapshot of the continued session. Never retry acceptance.
 async function interruptedCommit(run,rec) {
   const attempt=async mode=>{
-    const a=__app, e=a.editor, raw='第一句，甲乙。\r\n\r\n第二段。\n';
+    const a=__app, e=a.editor;
+    const raw='第一句，甲乙。'+(mode==='remount'?'[落款](./稿.md)':'')+'\r\n\r\n第二段。\n';
     const current=raw.replace('甲乙','甲中乙'), next=raw.replace('甲乙','甲中文乙');
     await a.setMode('live');
     await a.openText(raw,'笔下.md',null);
@@ -130,7 +131,7 @@ async function interruptedCommit(run,rec) {
       verify:[MF,'renderBlock'], history:[e,'startRichHistory'],
       layout:[a.virt,'replaceRange'], late:[a.virt,'replaceRange'], report:[a,'reportEdit'],
       notice:[e.window,'onDirtyChange'], ui:[e.ui,'hideTip'],
-      focus:[e,'enterKeepingScroll'], close:[e,'scheduleContext']
+      focus:[e,'revealEditingCaret'], remount:[e,'enterKeepingScroll'], close:[e,'scheduleContext']
     };
     const cleanups=[];
     function replace(o,k,f){
@@ -183,7 +184,7 @@ async function interruptedCommit(run,rec) {
       state.retry&&state.once&&state.typed&&state.undo&&state.back&&state.forward;
     return {pass,...state};
   };
-  for(const mode of ['verify','history','layout','late','report','notice','ui','focus','close','composition','reject','throw']){
+  for(const mode of ['verify','history','layout','late','report','notice','ui','focus','remount','close','composition','reject','throw']){
     const r=await run('('+attempt+')('+JSON.stringify(mode)+')');
     rec('continue after '+mode,r.pass,r);
   }

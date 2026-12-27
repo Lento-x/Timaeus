@@ -673,6 +673,8 @@ async function runSmoke() {
     await require('./transaction-faults.js')({run,rec,sendKey,sendChars,wait});
     await require('./history-boundary')({run,rec,sendChars,sendKey});
     await require('./mount-after-write')({run,rec});
+    await require('./history-accepted')({run,rec});
+    await require('./history-transfer')({run,rec,sendChars});
     await draftCases();
   }
   if (process.env.TIMAEUS_SMOKE_TRANSACTIONS === '1') {

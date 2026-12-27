@@ -124,6 +124,10 @@
       if (this.viewport.scrollToIndex) this.viewport.scrollToIndex(idx, 'nearest');
     }
     this.enter(idx, opts);
+    this.revealEditingCaret();
+  };
+
+  Editor.prototype.revealEditingCaret = function () {
     if (this.ui && this.ui.getSettings && this.ui.getSettings().typewriter) {
       this.keepTypewriterScroll();
     } else {

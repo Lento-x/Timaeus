@@ -440,7 +440,9 @@
     if (keepEditing && !editor.hasUncommittedChanges()) return true;
     const caret = keepEditing && this.dom.content?.contains(document.activeElement) && editor.navigationCaret();
     if (!editor.commit(false,undefined,!!caret)) return false;
-    if (caret) restorePosition(this,{caret});
+    // A retained view already owns its caret. An intervening edit may
+    // also have taken focus elsewhere while the old draft was closing.
+    if (caret && !editor.isEditing() && !editor.hasDocSelection()) restorePosition(this,{caret});
     return true;
   };
 
@@ -500,7 +502,11 @@
     }
     try {
       if (this.editor && this.editor.hasDocSelection()) this.editor.clearDocSelection(false);
-      if (this._refreshEditedRange(receipt,scrollTop,editingView)) result.retained = true;
+      const replay = finishHistory && this.editor.rich && receipt.caret?.caret?.kind === 'range' &&
+        receipt.caret.id === receipt.inserted?.[0]?.id;
+      if (this._refreshEditedRange(receipt,scrollTop,replay ? this.editor.activeView() : editingView,replay)) {
+        result.retained = true;
+      }
     } catch (error) {
       try {
         this.virt.setDocument(this.li, this.doc.blocks, true);
@@ -510,7 +516,7 @@
       }
     }
     if (finishHistory) {
-      try { finishHistory(); }
+      try { finishHistory(result.retained); }
       catch (error) {
         console.error('History cleanup failed',error);
         editWarning(this,'内容已恢复，请重新选择输入位置。');
@@ -533,7 +539,7 @@
   // The accepted Markdown decides what may stay on screen. Compare the
   // current paragraph with a fresh, inert rendering before retaining focus.
   // Widgets, open markers, references and structural edits remount as usual.
-  function matchingParagraph(app,idx,b,view) {
+  function matchingParagraph(app,idx,b,view,replay) {
     const el = view.parentElement, p = view.firstChild;
     if (!el || app.virt.getMountedElement(idx) !== el ||
         b.type !== 'paragraph' || b.empty || el.dataset.id !== String(b.id) ||
@@ -546,6 +552,7 @@
     const fresh = template.content.firstChild;
     if (!fresh || fresh.nextSibling) return;
     if (fresh.isEqualNode(p)) return el;
+    if (replay) return replayParagraph(p,fresh) ? el : undefined;
 
     // Chromium splits long plain text at internal size limits. Typing can
     // move that boundary by a character. Join adjacent text only on copies,
@@ -557,14 +564,39 @@
     if (fresh.isEqualNode(copy)) return el;
   }
 
-  App.prototype._refreshEditedRange = function (receipt,scrollTop,editingView) {
+  // Undo already has a model revision and an explicit destination caret.
+  // A single differing text run can stay in place only if substituting it
+  // in the detached copy proves the rest of the rendering is identical.
+  function replayParagraph(p,fresh) {
+    if (!p.childElementCount && !fresh.childElementCount) {
+      // For split long text, use exactly the text nodes a remount would
+      // produce. Caret paths into the second node must remain valid.
+      if (!p.cloneNode(false).isEqualNode(fresh.cloneNode(false))) return false;
+      p.replaceChildren(...fresh.childNodes);
+      return true;
+    }
+    const walk = root => root.ownerDocument.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    const left = walk(p), right = walk(fresh);
+    while (left.nextNode() && right.nextNode()) {
+      const before = left.currentNode, after = right.currentNode;
+      const data = after.data;
+      if (before.data === data) continue;
+      after.data = before.data;
+      if (!p.isEqualNode(fresh)) return false;
+      before.data = data;
+      return true;
+    }
+    return false;
+  }
+
+  App.prototype._refreshEditedRange = function (receipt,scrollTop,editingView,replay) {
     const {idx,removedCount:count} = receipt;
     if (receipt.sameBlockOrder && this.virt.refreshText) this.virt.refreshText(this.doc.blocks);
     else if (receipt.fullRefresh || receipt.touchesRefs || !this.virt.replaceRange) this.virt.setDocument(this.li, this.doc.blocks);
     else {
       const reading = receipt.matchBlock && !receipt.caret && this.mode === 'live' && !this.editor?.isEditing();
       const retained = editingView && count === 1 && receipt.inserted.length === 1 &&
-        matchingParagraph(this,idx,receipt.inserted[0],editingView);
+        matchingParagraph(this,idx,receipt.inserted[0],editingView,replay);
       this.virt.replaceRange(this.doc.blocks,idx,count,receipt.inserted,reading && receipt.matchBlock,retained);
       if (retained && this.virt.getMountedElement(idx) === retained &&
           editingView.ownerDocument.activeElement === editingView) return true;

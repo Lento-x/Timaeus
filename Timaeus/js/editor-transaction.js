@@ -147,7 +147,7 @@
   // cancellation or a draft that did not change needs an explicit repaint.
   function release(editor,target,receipt,edit,cancel) {
     const applied = receipt?.changed;
-    const {idx,b,el,view,ta} = target, rich = editor.rich;
+    const {idx,b,el,view,ta} = target, rich = editor.rich, eol = editor._editEol;
     editor.endEditSession(() => {
       editor.ui.hideTip?.();
       if (edit) {
@@ -158,8 +158,20 @@
       if (receipt?.retained && view === view.ownerDocument.activeElement) {
         // Start a fresh undo group without taking the text cursor away
         // from the author. A failed snapshot still follows normal recovery.
-        editor.startRichHistory(idx,view);
         editor.beginEditSession(idx,true);
+        editor._editEol = eol;
+        const started = editor.editVersion();
+        try {
+          editor.startRichHistory(idx,view);
+          if (editor.isCurrentEdit(started)) editor.revealEditingCaret();
+        }
+        catch (error) {
+          if (!editor.changed && !editor.composing && !editor.hasDocSelection() && editor.isCurrentEdit(started)) {
+            editor.endEditSession();
+            throw error;
+          }
+          console.error('History interrupted by another edit',error);
+        }
         return;
       }
       editor.cleanupWidgets(el);
@@ -200,14 +212,28 @@
       this.ui.toast('未能读取这一步，当前编辑仍保留。','error');
       return false;
     }
-    return this.doc.replayHistory(undo,future,() => {
+    let reused;
+    const accepted = this.doc.replayHistory(undo,future,retained => {
+      reused = retained;
       // The viewport has applied the splice. Only a surviving view needs
       // repainting and measuring, at its current index, never its old one.
       const at = this.doc.indexOfId(b.id);
-      if (at >= 0 && this.viewport.getMountedElement(at) === target.el && view?.parentNode === target.el) {
+      if (!retained && at >= 0 && this.viewport.getMountedElement(at) === target.el && view?.parentNode === target.el) {
         release(this,{...target,idx:at,b:this.doc.getBlock(at)});
       } else this.endEditSession(() => this.ui.hideTip?.());
     });
+    // If even the retry could not enter the destination, do not leave a
+    // live contenteditable surface without a session to receive its edits.
+    if (reused && view.isConnected && (!this.rich || this.activeView() !== view)) {
+      try {
+        view.removeAttribute('contenteditable');
+        // A new source field can own this same block. Leave its controls
+        // and active styling in place, even after a failed redirect.
+        if (this.activeView() === view) target.el.classList.remove('mf-rich-editing');
+        else this.cleanupWidgets(target.el);
+      } catch (error) { console.error('History view cleanup failed',error); }
+    }
+    return accepted;
   };
 
   Editor.prototype.commit = function (cancel,pointedIndex,keepEditing) {
