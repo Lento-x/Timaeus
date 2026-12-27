@@ -372,7 +372,9 @@
   var PHRASING_HTML = /^(?:a|abbr|b|bdi|bdo|big|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|q|rp|rt|ruby|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var)$/i;
   var ENTITY_EXACT_RE = /^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});$/;
   var ENTITY_SPACE_RE = /^&(?:nbsp|ensp|emsp|thinsp|numsp|puncsp|hairsp|#0*160|#x0*a0|#0*8194|#0*8195|#0*8201|#x0*200[239]);$/i;
-  var ENTITY_ZW_RE = /^&(?:ZeroWidthSpace|zwnj|zwj|shy|lrm|rlm|#0*173|#x0*ad|#0*8203|#0*8204|#0*8205|#0*8206|#0*8207|#0*65279|#x0*200[b-f]|#x0*feff);$/i;
+  // U+200B is also our empty caret pad. Keep every spelling that produces
+  // it as editable source so removing a pad cannot erase authored text.
+  var ENTITY_ZW_RE = /^&(?:ZeroWidthSpace|Negative(?:Medium|Thick|Thin|VeryThin)Space|zwnj|zwj|shy|lrm|rlm|#0*173|#x0*ad|#0*8203|#0*8204|#0*8205|#0*8206|#0*8207|#0*65279|#x0*200[b-f]|#x0*feff);$/i;
   var ENTITY_FALLBACK_MAP = {
     '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&nbsp;': '\u00a0',
     '&ensp;': '\u2002', '&emsp;': '\u2003', '&thinsp;': '\u2009', '&copy;': '\u00a9',
@@ -380,7 +382,9 @@
     '&hellip;': '\u2026', '&middot;': '\u00b7', '&times;': '\u00d7', '&divide;': '\u00f7',
     '&laquo;': '\u00ab', '&raquo;': '\u00bb', '&lsquo;': '\u2018', '&rsquo;': '\u2019',
     '&ldquo;': '\u201c', '&rdquo;': '\u201d', '&shy;': '\u00ad', '&zwnj;': '\u200c',
-    '&zwj;': '\u200d', '&lrm;': '\u200e', '&rlm;': '\u200f', '&ZeroWidthSpace;': '\u200b'
+    '&zwj;': '\u200d', '&lrm;': '\u200e', '&rlm;': '\u200f', '&ZeroWidthSpace;': '\u200b',
+    '&NegativeMediumSpace;': '\u200b', '&NegativeThickSpace;': '\u200b',
+    '&NegativeThinSpace;': '\u200b', '&NegativeVeryThinSpace;': '\u200b'
   };
   var _entityDecoderEl = null;
 

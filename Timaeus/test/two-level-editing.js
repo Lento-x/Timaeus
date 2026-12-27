@@ -1626,6 +1626,28 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
 
   // 19m (#13): HTML entities (&nbsp;, &lt;, &amp;, &copy;, &#8203;) round-trip losslessly, reveal editable Level-2 source,
   //            survive standalone &nbsp; lines, clean copy, and cross-cell table formatting
+  // Four named aliases decode to the same U+200B used for a caret pad.
+  // A nearby edit must not erase any of the author's original spellings.
+  const zeroWidth = await call(async () => {
+    const a=__app,e=a.editor;
+    const names=['&NegativeMediumSpace;','&NegativeThinSpace;','&NegativeThickSpace;','&NegativeVeryThinSpace;'];
+    const raw='甲'+names.join('岸')+'江乙。\r\n', next=raw.replace('江乙','江中乙');
+    await a.openText(raw,'空格的名字.md',null);
+    e.enter(0,{placeCaret(view) {
+      const n=view.querySelector('p').lastChild;
+      getSelection().collapse(n,1);
+    }});
+    const source=Array.from(e.activeView().querySelectorAll('.mf-entity-zw'),n=>n.textContent);
+    const shown=names.every((name,i)=>source[i]===name);
+    const write=document.execCommand('insertText',false,'中')&&a.readDraft()===next;
+    const back=a.undo()&&a.readDraft()===raw;
+    const redo=a.redo()&&a.readDraft()===next;
+    const stored=a.commitActiveEdit()&&a.doc.serialize()===next;
+    return {shown,write,back,redo,stored};
+  });
+  rec('named zero-width spaces remain visible and editable after a nearby edit',
+    Object.values(zeroWidth).every(Boolean),zeroWidth);
+
   const entityRes = await call(async () => {
     const a = window.__app;
     // 1. Standalone &nbsp; spacer paragraph survives enter/commit/reopen and is NOT marked empty

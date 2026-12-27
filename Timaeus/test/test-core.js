@@ -2927,6 +2927,12 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       '<span class="mf-entity" data-mf-entity="&amp;amp;">&amp;</span> ' +
       '<span class="mf-entity mf-entity-zw" data-mf-entity="&amp;#8203;">&amp;#8203;</span>|' +
       'a &nbsp; &lt;div&gt; &amp; &#8203;|a &nbsp; &lt;div&gt; &amp; &#8203;');
+    for (const size of ['Medium','Thick','Thin','VeryThin']) {
+      const token = '&Negative'+size+'Space;';
+      eq('preserve the spelling of '+token+' while editing',
+        MF.inline.render(token,{live:true})+'|'+MF.inline.render(token,{forExport:true}),
+        '<span class="mf-entity mf-entity-zw" data-mf-entity="&amp;Negative'+size+'Space;">&amp;Negative'+size+'Space;</span>|'+token);
+    }
     eq('decodeEntity decodes named, decimal and hex entities accurately',
       MF.inline.decodeEntity('&nbsp;') + '|' + MF.inline.decodeEntity('&lt;') + '|' +
       MF.inline.decodeEntity('&copy;') + '|' + MF.inline.decodeEntity('&#65;') + '|' +
