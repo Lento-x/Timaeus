@@ -16,13 +16,13 @@ const units = {
   latin:['The reader at the ferry, late in the winter, passed through the door. ',715],
   anchor:['读[水尺](./舟.md)与[原稿](./河.md)，',220]
 };
+const rank = (a,p) => a.slice().sort((x,y)=>x-y)[Math.ceil(p*a.length)-1];
 for (const data of [first,next]) {
   console.log('intervening animation frames',data.waitFrames||0);
   assert.deepEqual(data.order,[0,1,0]);
   assert.equal(data.pairs,36);
   assert.equal(data.rounds.length,3);
   assert.deepEqual(Object.keys(data.docs),Object.keys(units));
-  const rank = (a,p) => a.slice().sort((x,y)=>x-y)[Math.ceil(p*a.length)-1];
   let n=0;
   for(const [name,[unit,times]] of Object.entries(units)){
     const raw = name==='short' ? unit+'甲乙'+times : [unit.repeat(times),unit.repeat(times)].join('甲乙');
@@ -55,4 +55,26 @@ for (const data of [first,next]) {
     }
   }
   console.log('PASS',n,'paragraph writes with next input and history replay');
+}
+
+
+const links = read('1227-O2-links.json');
+assert.equal(links.sha,first.sha);
+assert.deepEqual(links.order,[0,1,0]);
+assert.deepEqual(Object.keys(links.docs),['neither','compare','both']);
+for(const [name,meta] of Object.entries(links.docs)){
+  assert.deepEqual(meta,first.docs.anchor);
+  assert.equal(links.rounds.length,3);
+  for(const [i,r] of links.rounds.entries()){
+    const p95=r[name].map(group=>{
+      assert.equal(group.length,36);
+      for(const row of group){
+        assert.equal(row[6],0);
+        assert.ok(row.every(t=>Number.isFinite(t)&&t>=0));
+        assert.ok(row[2]>=row[1]&&Math.abs(row[0]+row[2]+row[7]-row[5])<.03);
+      }
+      return rank(group.map(row=>row[5]),.95);
+    });
+    console.log('links',name,i+1,...p95);
+  }
 }
