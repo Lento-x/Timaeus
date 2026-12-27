@@ -1,45 +1,79 @@
 /* Reading history travels with a jump, even if another window owns the
- * destination. All marks are source coordinates, separate from undo. */
+ * destination. Source positions and local carets stay separate from undo. */
 (function (global) {
   'use strict';
   const {MF,PF} = global;
   const links = MF.noteLinks, {same,element,problems} = MF.associations;
-  const clean = app => !MF.DocumentSession.needsDecision(app);
-  const composing = MF.DocumentSession.isComposing;
+  const session = MF.DocumentSession, composing = session.isComposing;
+  const clean = app => !session.needsDecision(app);
   function lineText(app,line) {
+    // The CodeMirror cursor already includes the latest uncommitted lines.
+    if (app.sourcePane?.active) return app.sourcePane.cm.getLine(line) || '';
     const i = app.doc.sourceLines.indexAt(line);
     const raw = app.doc.searchTextAt(i) || '';
     const part = new MF.LineIndex(raw), relative = line-app.doc.sourceLineOf(i)+1;
     if (relative<0 || relative>=part.count) return '';
     return raw.slice(part.lineStart(relative),part.lineEnd(relative));
   }
-  function mark(app) {
+
+  // Capture the visible endpoints before leaving. For an in-document jump
+  // resolve them against the accepted edit, just as a mode switch does.
+  // Going to a separate window never forces the draft out of the editor.
+  function departure(app,owner) {
     if (!app.filePath) return null;
     const source = app.sourcePane?.active;
-    const position = source ? app.sourcePane.livePosition() : app.editor.sourcePosition(app.editor.livePosition());
+    const point = source ? app.sourcePane.livePosition() : app.editor.livePosition();
     const {id,...page} = source ? {} : app.pageLocation();
-    const cursor = position?.source[position.primary||0]?.head;
-    const line = cursor?.line ?? (page.line||1)-1;
-    const ch = Math.max(0,(cursor?.ch||0)-38);
-    const context = lineText(app,line).slice(ch,ch+86);
-    return {path:app.filePath,mode:app.mode,digest:app.fileVersion?.digest,dirty:!clean(app),
-      position,page,line,ch,context};
+    // A newly typed entity may occupy six source characters but only
+    // one visible character after commit. Preserve its exact local path.
+    const caret = !source && !point?.reading && app.editor.isEditing() &&
+      (point?.input ? point : app.editor.navigationCaret());
+    return () => {
+      const position = source ? point : app.editor.sourcePosition(point);
+      // A view has its own alignment point. Do not take the context of
+      // a nearby cursor and then restore a different, unadjusted page.
+      const cursor = !source && (!position || position.reading) ? null :
+        position?.source[position.primary||0]?.head;
+      const line = cursor?.line ?? (page.line||1)-1;
+      const ch = Math.max(0,(cursor?.ch||0)-38);
+      const context = lineText(app,line).slice(ch,ch+86);
+      const version = !session.hasDraft(app) &&
+        {...session.sourceVersion(app),owner,epoch:app.doc.partitionEpoch,caret};
+      return {path:app.filePath,mode:app.mode,digest:app.fileVersion?.digest,dirty:!clean(app),
+        version,position,page,line,ch,context:Array.from(context).join('')};
+    };
   }
-  function restore(app,m) {
-    let position = m.position;
-    if (m.dirty || !clean(app) || app.fileVersion?.digest!==m.digest) {
-      if (!m.context || lineText(app,m.line).slice(m.ch,m.ch+m.context.length)!==m.context) {
-        const text = app.doc.serialize(), at = m.context ? text.indexOf(m.context) : -1;
-        if (at>=0 && at===text.lastIndexOf(m.context)) {
-          const line = new MF.LineIndex(text).position(at).line;
-          const shift = p => ({...p,line:p.line+line-m.line});
-          if (position) position = {...position,source:position.source.map(({anchor,head})=>({anchor:shift(anchor),head:shift(head)}))};
-          else m = {...m,page:{...m.page,line:line+1}};
-        } else {
-          app.toast('原句已变化，已返回原来行号附近。');
-          const head = {line:Math.min(m.line,app.doc.totalSourceLines()-1),ch:0};
-          position = {source:[{anchor:head,head}],primary:0,reading:true};
-        }
+
+  function relocate(app,m,offset) {
+    const {line,ch,context} = m;
+    const now = lineText(app,line);
+    if (context) {
+      if (now.slice(ch,ch+context.length)===context) return {line,ch:ch+offset};
+      const cm = app.sourcePane;
+      const text = cm?.active && cm.bareCR ? cm.cm.getValue('\n') : app.doc.serialize();
+      const at = text.indexOf(context);
+      if (at>=0 && at===text.lastIndexOf(context)) return new MF.LineIndex(text).position(at+offset);
+    }
+    app.toast('原句已变化，已返回原来行号附近。');
+    const last = app.sourcePane?.active ? app.sourcePane.cm.lastLine() : app.doc.totalSourceLines()-1;
+    const prefix = context.slice(0,offset);
+    return {line:Math.max(0,Math.min(line,last)),ch:prefix && now.startsWith(prefix,ch) ? ch+offset : 0};
+  }
+
+  function restore(app,m,owner) {
+    let {position,page} = m;
+    const readingPage = page.scroll!=null && (!position || position.reading);
+    const current = m.version?.owner===owner && m.version.epoch===app.doc.partitionEpoch &&
+      session.isSourceCurrent(app,m.version);
+    if (!current && (m.dirty || !clean(app) || !m.digest || app.fileVersion?.digest!==m.digest)) {
+      if (readingPage) {
+        if (page.line) page = {...page,line:relocate(app,m,0).line+1};
+      } else if (position) {
+        // One matching endpoint is not evidence for the intervening text.
+        // Keep the active end only, never a stale or secondary selection.
+        const old = position.source[position.primary||0].head;
+        const head = relocate(app,m,old.ch-m.ch);
+        position = {source:[{anchor:head,head}],primary:0,reading:true,y:position.y};
       }
     }
     if (app.sourcePane?.active) {
@@ -47,11 +81,19 @@
       else app.sourcePane.goto(m.line);
       app.sourcePane.cm.focus();
     } else {
+      clearSelection(app);
       app.focusReader();
-      if (position && !position.reading) app.editor.restoreSourcePosition(position);
-      else if (m.page.scroll!=null) app.restorePage(m.page);
+      const local = current && m.version.caret;
+      if (local && app.indexOfId(local.id)>=0) app.restorePage(page,local);
+      else if (readingPage) app.restorePage(page);
       else if (position) app.editor.restoreSourcePosition(position);
     }
+  }
+
+  function clearSelection(app) {
+    app.editor.clearDocSelection(false);
+    const selection = global.getSelection();
+    if (app.content.contains(selection.anchorNode)) selection.removeAllRanges();
   }
   function currentUse(app,row) {
     if (clean(app) && row.digest && row.digest===app.fileVersion?.digest) return row;
@@ -106,9 +148,7 @@
       const handle = pane.cm.addLineClass(line,'background','note-landed');
       setTimeout(()=>{ if (pane.active && handle) pane.cm.removeLineClass(handle,'background','note-landed'); },1250);
     } else {
-      app.editor.clearDocSelection(false);
-      const selection = global.getSelection();
-      if (app.content.contains(selection.anchorNode)) selection.removeAllRanges();
+      clearSelection(app);
       const container = app.virt.scrollToIndex(idx,row?'center':'start');
       let highlight = container;
       if (row && container) {
@@ -131,6 +171,9 @@
   MF.noteNavigation = notes => {
     const {app} = notes;
     const events = new AbortController();
+    // Revision numbers are local to one window. They can coincide when
+    // another window returns our reading history through the main process.
+    const owner = crypto.randomUUID();
     let history = {back:[],next:[]}, sequence = 0, opening, queued = Promise.resolve();
     let hover, hoverTimer, peek;
     function dismiss() {
@@ -152,7 +195,7 @@
       dismiss();
       install({back:[],next:[]});
     }
-    async function arrive(target,history,valid,opened) {
+    async function arrive(target,history,valid,opened,leave) {
       if (!valid() || composing(app)) return false;
       // An untitled draft has no cross-file mark. Its own reading trail
       // can still take the author back to the exact source selection.
@@ -161,14 +204,19 @@
         origin = app.beginNavigation(null);
         if (!origin) return false;
       } else if (!app.commitActiveEdit()) return false;
-      if (target.mark && app.mode!==target.mark.mode) await app.setMode(target.mark.mode);
+      const previous = leave?.();
+      if (target.mark && app.mode!==target.mark.mode) {
+        await app.setMode(target.mark.mode);
+        if (app.mode!==target.mark.mode) return false;
+      }
       if (!valid()) return false;
       if (app.finder?.isOpen()) app.finder.close(false);
       let located = true;
-      if (target.mark) restore(app,target.mark);
+      if (target.mark) restore(app,target.mark,owner);
       else located = locate(app,target);
       if (!located && !opened) {
-        if (origin?.context) app.editor.restoreStructuralCaret(origin.context);
+        if (previous) restore(app,previous,owner);
+        else if (origin?.context) app.editor.restoreStructuralCaret(origin.context);
         return false;
       }
       install(history);
@@ -180,18 +228,22 @@
       if (sequence!==ticket || app.notes!==notes || composing(app) || app._modalResolve || app._panel) return false;
       const file = target.path, local = same(file,app.filePath) || !file && target.fragment;
       if (!local && !file) return false;
-      const origin = mark(app);
+      const mark = departure(app,owner);
       const next = {back:history.back.slice(),next:history.next.slice()};
       if (direction<0) next.back.pop();
       else if (direction>0) next.next.pop();
       else next.next = [];
-      if (origin) {
+      function leave() {
+        if (!mark) return;
         const stack = direction<0 ? next.next : next.back;
-        stack.push(origin);
+        const previous = mark();
+        stack.push(previous);
         if (stack.length>32) stack.shift();
+        return previous;
       }
       const valid = () => app.notes===notes && ticket===sequence;
       if (!local) {
+        leave();
         const docId = app._docId;
         const result = await notes.request('route',{file,history:next,target,newWindow:target.newWindow || !clean(app)});
         if (!result || !valid() || docId!==app._docId) return false;
@@ -202,7 +254,7 @@
           if (!ok || !same(app.filePath,file)) return false;
         } finally { opening = null; }
       }
-      return arrive(target,next,valid,!local);
+      return arrive(target,next,valid,!local,local ? leave : null);
     }
     function go(target,direction=0) {
       const ticket = ++sequence;
