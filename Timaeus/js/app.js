@@ -719,7 +719,7 @@
   App.prototype.destroy = function () {
     this.cancelAutoSave();
     this.flushScrollPosition();
-    clearTimeout(this._olT); this._olT = null;
+    clearTimeout(this._olT?.timer); this._olT = null;
     clearTimeout(this._cntT); this._cntT = null;
     clearTimeout(this._toastT); this._toastT = null;
     if (this._unsubs) {

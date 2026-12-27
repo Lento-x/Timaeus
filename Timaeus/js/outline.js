@@ -116,11 +116,36 @@
       el.addEventListener('keydown',event => this.onKey(event));
       new ResizeObserver(() => this.paint()).observe(el);
     }
-    reset(out,query,folded,heading,keepScroll) {
+    // The first transaction ID can be both a destination and a source.
+    // Remove old choices before installing any of the new ones. For identical
+    // copies only unanimous folds travel. Restore a mixed choice only when
+    // undo brings the exact original IDs back in this same manuscript.
+    followMoves(moves,folded,focus) {
+      for (const match of moves) {
+        const saved = this.duplicates?.get(match.key);
+        if (!focus && !folded.size && !saved) continue;
+        const current = focus, incoming = [], hidden = new Set();
+        const groups = match(id => saved || id === current || folded.has(id));
+        if (!groups) continue;
+        for (const [from,to] of groups) {
+          if (from.includes(current)) focus = from.length === 1 ? to[0] : null;
+          const closed = from.every(id => folded.has(id));
+          for (const id of from) if (folded.delete(id) && !closed) hidden.add(id);
+          for (const id of to) if (closed || to.length > 1 && saved?.has(id)) incoming.push(id);
+        }
+        for (const id of incoming) folded.add(id);
+        if (hidden.size && match.key) (this.duplicates ??= new WeakMap()).set(match.key,hidden);
+        else if (saved) this.duplicates.delete(match.key);
+      }
+      return focus;
+    }
+    reset(out,query,folded,heading,keepScroll,moves) {
       // The keyboard can be browsing a different chapter from the one on
       // the page. Read focus now, not when the pending edit was scheduled.
       const focus = this.el.contains(document.activeElement) ? document.activeElement.closest('button[data-id]') : null;
-      const focusId = focus && +focus.dataset.id;
+      if (folded !== this.folded) this.duplicates = null;
+      let focusId = focus && +focus.dataset.id;
+      if (moves) focusId = this.followMoves(moves,folded,focusId);
       const oldRow = focus && +focus.parentElement.dataset.row;
       let target;
       const previous = this.rows;
@@ -154,7 +179,7 @@
       // the middle of a book should not first paint chapter one.
       this.select(heading,keepScroll || !!focus);
       if (focus) {
-        if (!this.rows.length) return this.filter.focus({preventScroll:true});
+        if (!this.rows.length || focusId == null) return this.filter.focus({preventScroll:true});
         if (!query && target?.hiddenBy) target = target.hiddenBy;
         this.focusRow(target?.row >= 0 ? target.row : oldRow,focus.classList.contains('ol-turn'));
       }

@@ -399,6 +399,13 @@
         const li = this.li, next = this.blocks[idx+nb.length];
         const sectionEnd = !next || next.type === 'heading';
         receipt.matchBlock = at => matchBlock(li,removed,nb,at,sectionEnd);
+        const first = removed[0];
+        if (count === nb.length && first.type === 'heading' && nb[0].type === 'heading' &&
+            first.level === nb[0].level && (!next || next.type === 'heading' && next.level <= first.level ||
+            next === this.blocks.at(-1) && endMarker(li,next))) {
+          receipt.headingMoves = needs => headingMoves(li,removed,nb,needs,!next);
+          if (nb.change) moveKeys.set(nb.change,receipt.headingMoves.key = {});
+        }
       }
       for (var b of nb) rememberEmpty(this._emptyStates, b);
       return finish ? finish(receipt) : receipt;
@@ -429,6 +436,70 @@
     return a.type === b.type && !!a.empty === !!b.empty && !!a.ephemeral === !!b.ephemeral &&
       !!a.hadNl === !!b.hadNl && !!a.isComment === !!b.isComment && a.end - a.start === b.end - b.start &&
       MF.blockText(li, a) === MF.blockText(li, b);
+  }
+
+  // Replay identifies the same operation without exposing or modifying its
+  // history entry. Dropping the entry also releases any ambiguous choices.
+  const moveKeys = new WeakMap();
+
+  function endMarker(li,b) {
+    return (b.type === 'blank' || b.empty && !b.ephemeral) && MF.blockCharLen(li,b) === 0;
+  }
+
+  // Only complete sibling sections, including descendants and separators.
+  // A lead paragraph is a cheap candidate key. On a collision in the
+  // original use a key for every block. Always compare complete sections.
+  function headingMoves(li,before,after,needs,eof,tokens) {
+    if (!before.some(b => b.type === 'heading' && needs(b.id))) return;
+    const level = before[0].level, groups = new Map();
+    let end = before.length;
+    if (eof && endMarker(li,before[end-1]) && sameBlock(li,before[end-1],after[end-1])) end--;
+    for (const blocks of [before,after]) {
+      for (let start = 0, i = 0; i < end; i++) {
+        const next = blocks[i+1];
+        if (i+1 < end && (next.type !== 'heading' || next.level > level)) continue;
+        if (blocks[start].level !== level) return;
+        const size = i-start+1;
+        let key;
+        if (tokens) {
+          const path = [];
+          for (let k = start; k <= i; k++) {
+            const raw = MF.blockText(li,blocks[k]);
+            if (!tokens.has(raw)) tokens.set(raw,tokens.size);
+            path.push(tokens.get(raw));
+          }
+          key = path.join();
+        } else {
+          let j = start+1;
+          while (j <= i && blocks[j].type === 'blank') j++;
+          key = j <= i && blocks[j].type === 'paragraph' ? MF.blockText(li,blocks[j]) : blocks[start].text;
+        }
+        let group = groups.get(key);
+        if (!group) {
+          if (blocks === after) return;
+          groups.set(key,group = {from:[],to:[],size});
+        } else {
+          for (let k = 0; k < size; k++) {
+            const a = before[group.from[0]+k], b = blocks[start+k];
+            if (size === group.size && a.level === b.level && sameBlock(li,a,b)) continue;
+            if (!tokens && blocks === before) return headingMoves(li,before,after,needs,eof,new Map());
+            return;
+          }
+        }
+        (blocks === before ? group.from : group.to).push(start);
+        start = i+1;
+      }
+    }
+    if (groups.size < 2) return;
+    const moves = [];
+    for (const {from,to,size} of groups.values()) {
+      if (from.length !== to.length) return;
+      for (let i = 0; i < size; i++) {
+        if (before[from[0]+i].type !== 'heading' || !from.some(j => needs(before[j+i].id))) continue;
+        moves.push([from.map(j => before[j+i].id),to.map(j => after[j+i].id)]);
+      }
+    }
+    return moves;
   }
 
   // Relexing a moved passage assigns fresh IDs. Only follow a source
@@ -1192,6 +1263,7 @@
       (undo ? this.undoStack : this.redoStack).pop();
       (undo ? this.redoStack : this.undoStack).push(op);
       receipt.revision = this.revision = undo ? op.beforeRevision : op.afterRevision;
+      if (receipt.headingMoves) receipt.headingMoves.key = moveKeys.get(op);
       const caret = undo ? op.carets?.before : op.carets?.after;
       if (plan || caret?.source) receipt.caret = caret;
       if (plan && caret?.source) {

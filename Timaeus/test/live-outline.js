@@ -267,4 +267,5 @@ module.exports = async function ({run,rec}) {
     (run.offset?'last paragraph among repeated headings':'heading')+' through undo',
     run.intact && run.moved && run.record[1].i!==run.record[0].i &&
     run.record.every(x=>x.same&&x.chapter&&Math.abs(x.y-run.record[0].y)<2),run);
+  await require('./outline-moves')({run,rec});
 };

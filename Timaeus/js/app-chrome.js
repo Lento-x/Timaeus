@@ -479,24 +479,28 @@
   };
 
   App.prototype.buildOutline = function (out = MF.outline.headings(this.doc)) {
-    clearTimeout(this._olT);
+    const pending = this._olT;
+    clearTimeout(pending?.timer);
     this._olT = null;
+    const moved = pending && pending.doc === this.doc && pending.li === this.doc.li &&
+      pending.partitionEpoch === this.doc.partitionEpoch && pending.outline === this.outline &&
+      pending.before !== this.doc.revision && pending.moves.length;
     // A parent can temporarily lose all children, or disappear until undo.
     // Remember explicit choices by ID until expand-all or a new manuscript.
     this.outline = out;
-    this.renderOutline();
+    this.renderOutline(false,moved && pending.moves);
   };
 
-  App.prototype.renderOutline = function (keepScroll) {
+  App.prototype.renderOutline = function (keepScroll,moves) {
     const el = this.dom.outlineList, fold = byId('outline-fold');
     this._outlineView ??= new MF.outline.OutlineList(el,H.labelEnds,byId('outline-caption'),this.dom.outlineFilter);
+    const heading = this.virt && this.syncChapter();
+    this._outlineView.reset(this.outline,this.outlineQuery,this._folded,heading,keepScroll,moves);
     const collapse = this.outline.some(o => o.branch && !this._folded.has(o.id));
     fold.disabled = !collapse && !this.outline.some(o => o.branch);
     fold.title = collapse ? '全部收起' : '全部展开';
     fold.setAttribute('aria-label',fold.title);
     fold.querySelector('use').setAttribute('href',collapse ? '#i-fold' : '#i-unfold');
-    const heading = this.virt && this.syncChapter();
-    this._outlineView.reset(this.outline,this.outlineQuery,this._folded,heading,keepScroll);
   };
 
   Object.defineProperty(App.prototype,'_activeOutlineBtn',{get() { return this._outlineView?.current || null; }});
@@ -516,12 +520,20 @@
   App.prototype.scheduleOutline = function (change) {
     // Coalesce structural changes without postponing the first refresh on
     // every keystroke. While one is pending the old tree is not authoritative.
-    if (this._olT) return;
+    if (this._olT) {
+      const {moves} = this._olT, move = change.headingMoves;
+      if (move?.key && moves.at(-1)?.key === move.key) moves.pop();
+      else if (move) moves.push(move);
+      return;
+    }
     if (this._outlineView?.rename(this.outline,this.doc,change)) return this.updateOutlineActive(null,true);
     const {doc,outline} = this;
     const {changeSeq,partitionEpoch} = doc;
-    this._olT = setTimeout(() => {
-      const single = doc === this.doc && outline === this.outline && doc.changeSeq === changeSeq &&
+    const pending = this._olT = {doc,li:doc.li,partitionEpoch,outline,before:change.beforeRevision,
+      moves:change.headingMoves ? [change.headingMoves] : []};
+    pending.timer = setTimeout(() => {
+      if (pending !== this._olT) return;
+      const single = doc === this.doc && pending.li === doc.li && outline === this.outline && doc.changeSeq === changeSeq &&
         doc.revision === change.revision && doc.partitionEpoch === partitionEpoch;
       this.buildOutline(single && MF.outline.update(outline,doc,change) ? outline : undefined);
     },40);
