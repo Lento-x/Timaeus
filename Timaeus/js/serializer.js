@@ -34,6 +34,9 @@
 
   // Pasted text has no Chromium caret pads. Only normalize text from a DOM draft.
   function escapeLiteral(text, ctx, node) {
+    // Most text nodes between marks have nothing to quote. Include the
+    // starts of block prefixes as well as both ends of a reference label.
+    if (!/[\\\x60*_<>~=#$\[\]0-9+-]/.test(text)) return text;
     var out = text
       // In authored prose the slash before a letter or number is literal,
       // as in a Windows path. Markdown escape pairs have their own node.
@@ -192,11 +195,7 @@
     return out;
   }
 
-  function inline(node, ctx) {
-    if (node.nodeType === 3) return escapeText(node.nodeValue, ctx, node);
-    if (node.nodeType !== 1) return '';
-    var el = node;
-    var tag = el.tagName;
+  function specialInline(el, ctx) {
     if (el.classList.contains('mf-quote-marker')) {
       var prefix = quoteMarkerPrefix(el);
       if (!el.firstElementChild && el.textContent === prefix) return '';
@@ -255,6 +254,17 @@
         id = el.getAttribute('data-fn-id') || ((el.id && el.id.indexOf('fnref-') === 0) ? el.id.slice(6) : '');
       }
       return id ? ('[^' + id + ']') : '';
+    }
+  }
+
+  function inline(node, ctx) {
+    if (node.nodeType === 3) return escapeText(node.nodeValue, ctx, node);
+    if (node.nodeType !== 1) return '';
+    var el = node;
+    var tag = el.tagName;
+    if (el.classList.length !== 0) {
+      const special = specialInline(el,ctx);
+      if (special !== undefined) return special;
     }
     if (el.dataset?.mfRefLiteral != null && !el.firstElementChild) {
       const text = MF.editContent.sourceText(el.textContent,el);
@@ -428,7 +438,7 @@
   function inlineChildren(node, ctx) {
     var out = [], words;
     var atStart = !(ctx && ctx.notLineStart);
-    var midCtx = null;
+    var midCtx = atStart ? null : ctx;
     for (var i = 0; i < node.childNodes.length; i++) {
       var child = node.childNodes[i];
       if (child.nodeType === 1 && child.tagName === 'BR') {
