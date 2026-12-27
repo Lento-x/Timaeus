@@ -5,10 +5,12 @@ const { createHash, randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-// Only the filename convention belongs here. The Markdown reader decides
-// which destinations are images, including those resolved through a label.
-const asset = /\.assets\/(timaeus-([a-f0-9]{64})\.(?:png|jpe?g|gif|bmp|webp|avif|svg|tiff|ico))/;
-const managed = new RegExp('^(?:\\./)?'+asset.source+'(?:[?#].*)?$');
+// Use the renderer's spelling, including ./ and a possible fragment.
+// Load the full inline grammar only when a manuscript mentions an asset.
+function imageGrammar() {
+  require('../js/inline');
+  return globalThis.MF.inline;
+}
 
 // A small sliced filename kept for Undo can retain an entire manuscript.
 // The managed filename pattern accepts ASCII only.
@@ -27,7 +29,7 @@ function checkSize(length,budget) {
 function originalNames(text) {
   if (!text?.includes('.assets/timaeus-')) return;
   const names = new Set();
-  for (const [,name] of text.matchAll(new RegExp(asset.source,'g'))) {
+  for (const [,name] of text.matchAll(new RegExp(imageGrammar().assetName.source,'g'))) {
     if (!names.has(name)) names.add(detachedName(name));
   }
   if (names.size) return names;
@@ -36,7 +38,7 @@ function originalNames(text) {
 async function references(text,syntax) {
   if (!text.includes('.assets/timaeus-')) return new Map();
   require('../js/lexer');
-  require('../js/inline');
+  const {managedImage} = imageGrammar();
   require('../js/containers');
   const {MF} = globalThis;
   const files = new Map(), opts = MF.markdownSyntax(syntax || {});
@@ -45,7 +47,7 @@ async function references(text,syntax) {
   opts.refs = MF.collectRefDefs(li,blocks);
   opts.forPlainText = true;
   opts.onImage = url => {
-    const match = managed.exec(url);
+    const match = managedImage.exec(url);
     if (match) files.set(match[1],match[2]);
   };
   function* visit() {
@@ -97,7 +99,10 @@ function createManagedImages(cache) {
   async function originsFor(text, syntax, pending) {
     if (!pending.size || typeof text !== 'string') return;
     const files = await references(text,syntax);
-    const used = [...pending].filter(([name])=>files.has(name));
+    const used = [];
+    for (const [name,source] of pending) {
+      if (files.has(name)) used.push([name,source ?? null]);
+    }
     return used.length ? used : undefined;
   }
   async function paste(file, bytes, extension) {
@@ -142,13 +147,14 @@ function createManagedImages(cache) {
     const prefix = 'timaeus-asset-'+key+'-';
     if (text.includes(prefix)) return;
     const files = await references(text,syntax);
+    const {managedImage} = imageGrammar();
     const pattern = new RegExp(prefix+'(0|[1-9]\\d*)/','g');
     const counts = new Map(), urls = [];
     for (const [,i] of html.matchAll(pattern)) counts.set(+i,(counts.get(+i)||0)+1);
     if (counts.size !== names.length) return;
     let budget = MAX_EMBEDDED;
     for (let i=0;i<names.length;i++) {
-      const match = managed.exec(names[i]), count = counts.get(i);
+      const match = managedImage.exec(names[i]), count = counts.get(i);
       if (!match || !count || !valid()) return;
       const [,name,hash] = match;
       if (names[i] !== '.assets/'+name || !origins.has(name) || files.get(name)!==hash) return;
@@ -174,6 +180,10 @@ function createManagedImages(cache) {
         ![...origins.keys()].some(name=>text.includes(name))))) return;
     const files = await references(text,syntax);
     for (const [name,hash] of files) {
+      // With no source folder the only usable pictures are the ones
+      // actually pasted into or recovered with this document.
+      if (!source && origins && !origins.has(name)) throw Object.assign(
+        new Error('这份文稿没有对应的随稿图片。请重新插入图片，或先复制源码保留文字。'),{code:'ENOENT'});
       const origin = origins?.has(name) ? folder(origins.get(name)) : from;
       if (sameFile && origin === to) continue;
       if (await copyImage(origin,to,name,hash)) onCopy?.(to);
@@ -183,15 +193,15 @@ function createManagedImages(cache) {
   async function restore(source, text, syntax, origins) {
     const files = await references(text,syntax);
     const to = folder(null);
-    let warning = false;
+    const unavailable = new Set();
     // Check cache-only images too. Keep missing references pending so an
     // undo cannot silently publish a broken link. Recover the other images.
     for (const [name,hash] of files) {
       const origin = folder(origins.has(name) ? origins.get(name) : source);
       try { await copyImage(origin,to,name,hash); }
-      catch { warning = true; }
+      catch { unavailable.add(detachedName(name)); }
     }
-    return {names:Array.from(files.keys(),detachedName),warning};
+    return {names:Array.from(files.keys(),detachedName),unavailable};
   }
   return { paste, prepare, restore, originsFor, originalNames, embed, cacheBase: pathToFileURL(cache + path.sep).href };
 }

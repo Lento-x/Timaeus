@@ -192,6 +192,29 @@
     }
   };
 
+  // Only an untitled document is gaining its first base. Ask the same
+  // renderer that resolves reference labels and HTML images. Never treat
+  // an example inside a code fence as a reason to interrupt a save.
+  function needsImageFolder(app,snapshot) {
+    const possible = /!\[|<(?:img|source)\b/i;
+    if (snapshot.path || !PF.isElectron || !possible.test(snapshot.text)) return false;
+    let found = false;
+    try {
+      const opts = {...app.renderOpts(),forExport:true,katex:false,
+        unbasedImage() { found = true; return ''; }};
+      for (const block of app.blocks) {
+        if (block.type === 'code' || !possible.test(MF.blockText(app.li,block))) continue;
+        MF.renderBlock(app.li,block,opts);
+        if (found) return true;
+      }
+      return false;
+    } catch (error) {
+      // A display failure must not prevent saving the Markdown.
+      console.warn('Image location check incomplete',error);
+      return true;
+    }
+  }
+
   App.prototype._writeSave = async function (request, queued) {
     if (request.docId !== this._docId || (queued && !this.commitActiveEdit({keepEditing:true}))) return false;
     if (request.silent && this._savePause) return false;
@@ -219,6 +242,7 @@
     var r, convertedCopy = false, retried = false;
     var options = { sourcePath: snapshot.path, format: snapshot.format, syntax: snapshot.syntax, expectedMtime: snapshot.mtime };
     if (snapshot.version) options.expectedVersion = snapshot.version;
+    if (needsImageFolder(this,snapshot)) options.checkImageFolder = true;
     function pickCopy(conflict = false) {
       retried = false;
       // A copy receives its own disk version when the selected destination is saved.

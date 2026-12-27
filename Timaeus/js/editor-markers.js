@@ -224,7 +224,7 @@
     for (const attr of parsed.attributes) el.setAttribute(attr.name,attr.value);
     if (el.tagName === 'IMG') {
       var srcVal = parsed.getAttribute('src');
-      el.classList.toggle('mf-img-empty', !srcVal || srcVal === '#');
+      el.classList.toggle('mf-img-empty', (!srcVal || srcVal === '#') && !parsed.getAttribute('srcset')?.trim());
     } else if (el.tagName === 'A' && el.hasAttribute('href')) {
       el.classList.add('mf-link');
     }
@@ -584,8 +584,9 @@
         group.fullUrl = url;
         if (url !== this.imageUrl(owner)) {
           owner.dataset.mfUrl = url;
-          owner.setAttribute('src',MF.inline.resolveUrl(url,this.ui.getRenderOpts(),true));
-          owner.classList.toggle('mf-img-empty',!url);
+          const target = MF.inline.resolveUrl(url,this.ui.getRenderOpts(),true);
+          owner.setAttribute('src',target);
+          owner.classList.toggle('mf-img-empty',!target || target === '#');
         }
       } else {
         if (group.direct) syncDirectTarget(this,group,value);

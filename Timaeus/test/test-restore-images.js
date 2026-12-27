@@ -29,11 +29,18 @@ async function fixture(t) {
   const images = createManagedImages(cache), recovery = createRecovery(drafts);
   const handlers = new Map(), sender = {mainFrame:{},isDestroyed:()=>false,isCrashed:()=>false};
   const owner = {webContents:sender,isDestroyed:()=>false};
-  const state = {epoch:1};
+  const state = {epoch:1,prompts:[],choice:0};
   const embedImages = registerDocumentIPC({
     handle:(key,fn)=>handlers.set(key,fn),senderWin:()=>owner,addRecent(){},
     windowManager:{rendererEpoch:()=>state.epoch,setWindowFile:()=>true},
-    store:createDocumentStore(),images,dialog:{showSaveDialog:async()=>({filePath:state.target})},
+    store:createDocumentStore(),images,dialog:{
+      showSaveDialog:async()=>({filePath:state.target}),
+      async showMessageBox(_owner,question) {
+        state.prompts.push(question);
+        await state.onQuestion?.();
+        return {response:state.choice};
+      }
+    },
     async recovery(...args) {
       const result = await recovery(...args);
       if (args[1]==='read') await state.onRead?.(result);
@@ -185,11 +192,13 @@ test('missing or damaged recovery images warn and cannot pass an ordinary save a
   await fs.rename(image.path,image.path+'.away');
   assert.ok(await app.restoreDraft(id));
   assert.ok(messages.some(m=>typeof m==='string' && m.includes('图片')));
+  assert.equal(MF.inline.resolveUrl(image.src,app.renderOpts(),true),'');
   assert.ok(app.applyEdit(0,cut).changed);
   const target = await saveAs('交稿');
   assert.ok(app.undo());
   for (const failure of ['missing','damaged']) {
     if (failure==='damaged') await fs.writeFile(image.path,'错图');
+    assert.equal(MF.inline.resolveUrl('./'+image.src,app.renderOpts(),true),'',failure);
     assert.equal(await app.save(),false,failure);
     assert.ok(app.dirty);
     assert.equal(await fs.readFile(target,'utf8'),cut);
@@ -237,6 +246,10 @@ test('one missing original does not strand other images, including a paste still
   await fs.rename(missing.path,missing.path+'.away');
   assert.ok(await app.restoreDraft(id));
   assert.ok(messages.some(m=>typeof m==='string' && m.includes('图片')));
+  const opts = app.renderOpts();
+  assert.equal(MF.inline.resolveUrl(missing.src,opts,true),'');
+  assert.equal(MF.inline.resolveUrl('./'+intact.src+'#1',opts,true),images.cacheBase+intact.src+'#1');
+  assert.equal(MF.inline.resolveUrl(late.src,opts,true),images.cacheBase+late.src);
   assert.deepEqual(await fs.readFile(path.join(cache,intact.src)),bytes);
   assert.equal(await fs.readFile(late.path,'utf8'),'late');
   await absent(path.join(path.dirname(source),late.src));
@@ -311,3 +324,74 @@ for (const back of [false,true]) {
     assert.equal(sameFileChecks,0,'a case alias is still the same file');
   });
 }
+
+
+test('first folder is an explicit choice for real relative pictures, before copying even a managed image',async t=>{
+  const {app,state,images,backup,root} = await fixture(t);
+  const src = path.join(root,'初稿','水上.md');
+  const plate = await images.paste(src,bytes,'svg');
+  const raw = '![原图]('+plate.src+')\r\n\r\n![新稿][船]\r\n\r\n[船]: ./图/江水.png';
+  assert.ok(await app.restoreDraft(await backup(src,raw)));
+  state.target = path.join(root,'复原','水上.md');
+  await fs.mkdir(path.dirname(state.target));
+  const image = path.join(path.dirname(state.target),plate.src);
+  assert.equal(await app.save(),false);
+  assert.equal(state.prompts.length,1);
+  assert.equal(state.prompts[0].defaultId,0);
+  assert.equal(state.prompts[0].cancelId,0);
+  assert.match(state.prompts[0].detail,/同名/);
+  await absent(state.target);
+  await absent(image);
+  assert.ok(app.dirty && !app.filePath);
+  assert.equal(app.readDraft(),raw);
+  state.choice = 1;
+  assert.ok(await app.save());
+  assert.deepEqual(await fs.readFile(image),bytes);
+  assert.equal(await fs.readFile(state.target,'utf8'),raw);
+  assert.ok(await app.save());
+  assert.equal(state.prompts.length,2);
+  assert.equal(await fs.readFile(state.target,'utf8'),raw);
+});
+
+test('a late folder confirmation cannot save another document',async t=>{
+  const {app,state,root} = await fixture(t);
+  assert.ok(await app.openText('<div><picture><source srcset="图.png 1x, 大图.png 2x"></picture></div>','稿.md',null));
+  state.target = path.join(root,'岸.md');
+  state.choice = 1;
+  state.onQuestion = ()=>{ state.epoch++; };
+  assert.equal(await app.save(),false);
+  assert.equal(state.prompts.length,1);
+  await absent(state.target);
+});
+
+test('examples, remote references, unused definitions and verified images need no folder warning',async t=>{
+  const {app,state,images,backup,saveAs} = await fixture(t);
+  const cached = await images.paste(null,bytes,'svg');
+  const text = ['![水]('+cached.src+')','![外](https://example.org/1.png)','[不用]: ./图.png',
+    '<!-- ![图](图.png) -->','~~~\n<img src="图.png">\n~~~','\x60![图](图.png)\x60','\\![图](图.png)'].join('\n\n');
+  assert.ok(await app.restoreDraft(await backup(null,text)));
+  const file = await saveAs('证据');
+  assert.equal(state.prompts.length,0);
+  assert.equal(await fs.readFile(file,'utf8'),text);
+  assert.deepEqual(await fs.readFile(path.join(path.dirname(file),cached.src)),bytes);
+});
+
+test('a generated name from another draft cannot read or copy that draft’s cache',async t=>{
+  const {app,state,images,root,call} = await fixture(t);
+  const other = await images.paste(null,bytes,'svg');
+  const raw = '文中 ![船](./'+other.src+')';
+  assert.ok(await app.openText(raw,'岛.md',null));
+  const own = await call('doc:saveImage',{docPath:null,dataBase64:Buffer.from('my picture').toString('base64'),ext:'png'});
+  app._imageBases.add(own.assetBase);
+  app._pendingImages = new Map([[own.src,own.assetBase]]);
+  assert.equal(MF.inline.resolveUrl(other.src,app.renderOpts(),true),'');
+  const read = t.mock.method(fs,'readFile');
+  state.target = path.join(root,'交付.md');
+  state.choice = 1;
+  assert.equal(await app.save(),false);
+  assert.ok(read.mock.calls.every(c=>c.arguments[0]!==other.path));
+  await absent(state.target);
+  await absent(path.join(root,other.src));
+  assert.equal(app.readDraft(),raw);
+  assert.ok(!app.filePath);
+});

@@ -53,7 +53,9 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
           // A recovery copy starts untitled. Only its actual installation
           // can retain the image names for undo after a later Save As.
           if (!key && restore && restore.ticket === restoreTicket) {
-            for (const name of restore.names) state.imageOrigins.set(name,null);
+            // null denotes verified cache bytes. Keep an unavailable
+            // image eligible for repair but never give its URL to Undo.
+            for (const name of restore.names) state.imageOrigins.set(name,restore.unavailable.has(name) ? undefined : null);
           }
         }
         if (state.active === key) return;
@@ -201,8 +203,13 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
         const restored = await images.restore(result.source,result.text,result.syntax,new Map(result.imageOrigins));
         if (!current()) return expired;
         session.restore.names = restored.names;
+        session.restore.unavailable = restored.unavailable;
         result.restoreTicket = entry.id;
-        if (restored.warning) result.imageWarning = true;
+        if (restored.unavailable.size) result.imageWarning = true;
+        // Only names in this manuscript have been checked. A failed
+        // verification must not fall back to a same-named cache entry.
+        result.pendingImages = restored.names.map(name =>
+          ['.assets/'+name,restored.unavailable.has(name) ? null : images.cacheBase]);
       } catch {
         if (!current()) return expired;
         result.imageWarning = true;
@@ -236,7 +243,8 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     entry.stage = 'images';
     request.imageTarget = target;
     request.references = await images.prepare(a.sourcePath, target, a.text, a.syntax,
-      outside(request.session,a.sourcePath),dir=>{request.copiedTo=dir;});
+      a.sourcePath ? outside(request.session,a.sourcePath) : request.session.imageOrigins,
+      dir=>{request.copiedTo=dir;});
     return request.valid() ? null : expired;
   }
   // A disk version identifies bytes, not a second author. Carry a single
@@ -284,7 +292,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
         for (const name of origins.keys()) if (request.references?.has(name)) origins.set(name,result.path);
         const pending = outside(request.session,result.path);
         if (pending.size) result.pendingImages = Array.from(pending,([name,file])=>[
-          '.assets/'+name,file ? pathToFileURL(path.dirname(file)+path.sep).href : images.cacheBase
+          '.assets/'+name,file ? pathToFileURL(path.dirname(file)+path.sep).href : file === null ? images.cacheBase : null
         ]);
       }
       return result;
@@ -325,6 +333,15 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     if (!request.valid()) return expired;
     const target = r.filePath;
     if (a.sourcePath && !request.mayWrite(a.sourcePath)) return invalid;
+    if (!a.sourcePath && a.checkImageFolder === true) {
+      const {response} = await dialog.showMessageBox(parent,{
+        type:'warning',title:'核对图片位置',message:'在这里保存并按这个位置读取图片？',
+        detail:target+'\n\n相对图片地址会保持原样，按新目录读取。同名文件可能是另一张图。请确认图片与文稿的相对位置。',
+        buttons:['取消','继续保存'],defaultId:0,cancelId:0,noLink:true
+      });
+      if (response !== 1) return null;
+      if (!request.valid()) return expired;
+    }
     const sameTarget = !!a.sourcePath && pathKey(a.sourcePath) === pathKey(target);
     const document = {
       metrics: entry, canPublish: () => request.valid() && (!a.sourcePath || request.mayWrite(a.sourcePath)),

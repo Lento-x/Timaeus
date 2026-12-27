@@ -59,3 +59,28 @@ test('separate Windows volumes cannot turn rebased local hyperlinks into private
     assert.ok(warnImage.some(w=>w.includes('绝对路径')));
     assert.equal(rebaseHtml(source,other,{...base,marker:'bad/'},[]),source);
   });
+
+
+test('unbased pictures never fall back to the application or a print folder, including srcset descriptors',()=>{
+  const relative = './assets/icon.png';
+  const set = relative+' 640w, data:image/gif;base64,R0lGODlh 1x, ../高.png 2x';
+  const tag = '<source srcset="'+set+'">';
+  const live = {live:true,baseUrl:''};
+  const filtered = MF.inline.sanitizeAttrs(tag,live);
+  assert.match(filtered,/srcset=" data:image\/gif;base64,R0lGODlh 1x, "/);
+  assert.ok(filtered.includes('data-mf-srcset="'+set+'"'));
+  const observed = [];
+  const pdf = {forExport:true,baseUrl:'',unbasedImage(src) { observed.push(src); return ''; }};
+  assert.equal(MF.inline.sanitizeAttrs(tag,pdf),'<source srcset=" data:image/gif;base64,R0lGODlh 1x, ">');
+  assert.deepEqual(observed,[relative,'../高.png']);
+  const raw = '![原文]('+relative+')';
+  const liveImage = MF.renderInline(raw,live);
+  assert.ok(liveImage.includes('data-mf-url="'+relative+'"') && liveImage.includes('src=""'));
+  assert.equal(MF.inline.resolveUrl(relative,live),relative);
+  assert.equal(MF.inline.resolveUrl(relative,live,true),'');
+  const own = {...live,pendingImages:new Map([[relative.slice(2),base.url]])};
+  assert.equal(MF.inline.resolveUrl(relative,own,true),base.url+relative.slice(2));
+  assert.equal(MF.inline.resolveUrl('./.assets/timaeus-label.png',own,true),'');
+  assert.equal(MF.inline.resolveUrl('data:image/png;base64,YWJj',own,true),'data:image/png;base64,YWJj');
+  assert.equal(MF.inline.resolveUrl('https://example.org/a.png',own,true),'https://example.org/a.png');
+});

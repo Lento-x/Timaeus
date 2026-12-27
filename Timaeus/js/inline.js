@@ -36,13 +36,16 @@
         if (offset < 2) return full;
         const sanitize = opts?.sanitize !== false;
         if (sanitize && /^on[a-z]/i.test(name)) return '';
-        const candidates = opts?.forExport && /^srcset$/i.test(name) && /^<(?:img|source)(?=[\s/>])/i.test(s);
+        const candidates = (opts?.forExport || (isLiveRich(opts) && opts.baseUrl != null)) &&
+          /^srcset$/i.test(name) && /^<(?:img|source)(?=[\s/>])/i.test(s);
         if (!candidates && !/^(?:href|src|xlink:href|formaction|action|background|poster)$/i.test(name)) return full;
         var val = dq !== undefined ? dq : sq !== undefined ? sq : bare;
         if (val === undefined) return full;
         if (candidates) {
-          const set = mapSrcset(decodeBasicEntities(val),url => resolveUrl(url,opts,true));
-          return ' srcset="'+escapeHtml(set)+'"';
+          const original = decodeBasicEntities(val);
+          const set = mapSrcset(original,url => resolveUrl(url,opts,true));
+          const spelling = isLiveRich(opts) && set !== original ? ' data-mf-srcset="'+escapeHtml(original)+'"' : '';
+          return ' srcset="'+escapeHtml(set)+'"'+spelling;
         }
         var decoded = val.replace(/&#x([0-9a-f]+);?/gi, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })
                          .replace(/&#([0-9]+);?/g, function (_, d) { return String.fromCharCode(parseInt(d, 10)); })
@@ -77,22 +80,30 @@
       while (i < value.length && !/[\t\n\f\r ]/.test(value[i])) i++;
       let end = i;
       while (end > start && value[end-1] === ',') end--;
-      if (end > start) {
-        parts.push(value.slice(last,start),map(value.slice(start,end)));
-        last = end;
+      if (end === i) {
+        let paren = false;
+        while (i < value.length) {
+          const ch = value[i++];
+          if (ch === '(') paren = true;
+          if (ch === ')') paren = false;
+          if (ch === ',' && !paren) break;
+        }
       }
-      if (end !== i) continue;
-      let paren = false;
-      while (i < value.length) {
-        const ch = value[i++];
-        if (ch === '(') paren = true;
-        if (ch === ')') paren = false;
-        if (ch === ',' && !paren) break;
+      if (end > start) {
+        const url = map(value.slice(start,end));
+        parts.push(value.slice(last,start),url);
+        // Removing just the URL would turn its 2x or 640w into a URL.
+        last = url === '' ? i : end;
       }
     }
     parts.push(value.slice(last));
     return parts.join('');
   }
+
+  // A spelling can request verification. Only the document owner can
+  // decide whether the image belongs to this manuscript.
+  const assetName = /\.assets\/(timaeus-([a-f0-9]{64})\.(?:png|jpe?g|gif|bmp|webp|avif|svg|tiff|ico))/;
+  const managedImage = new RegExp('^(?:\\./)?'+assetName.source+'(?:[?#].*)?$');
 
   function isRelative(url) {
     return !!url && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(url);
@@ -101,24 +112,26 @@
   /** Resolve a relative reference against the document folder when known. */
   function resolveUrl(u, opts, image = false) {
     var s = safeUrl(u);
-    if (image && opts?.pendingImages && isRelative(s)) {
+    if (s !== '#' && typeof u === 'string' && u.includes(' ')) s = safeUrl(u.replace(/ /g,'%20'));
+    if (s.startsWith('#') && opts?.anchorUrl) return opts.anchorUrl(s);
+    if (!isRelative(s)) return s;
+    if (image && opts?.pendingImages) {
       const relative = s.replace(/^\.\//,'');
       const pending = opts.pendingImages.get(relative.split(/[?#]/,1)[0]);
-      if (pending) return opts.portableImage?.(relative) ?? pending+relative;
+      if (pending !== undefined) return opts.portableImage?.(relative) ?? (pending ? pending+relative : '');
     }
-    if (s !== '#' && typeof u === 'string' && u.includes(' ')) s = safeUrl(u.replace(/ /g,'%20'));
-    if (!opts?.baseUrl && opts?.imageBases?.size) {
-      // An untitled recovery copy may spell the same cached asset with
-      // either relative prefix. Keep the author's spelling in sourceUrl.
-      const relative = s.replace(/^\.\//,'');
-      if (relative.startsWith('.assets/timaeus-')) {
-        const base = opts.imageBases.values().next().value;
-        if (opts.portableImage) return image ? opts.portableImage(relative) : s;
-        return base+relative;
+    if (!opts?.baseUrl) {
+      // A portable HTML export must obtain a proof even for a managed
+      // name typed by hand. Never give it a cache path or probe the folder.
+      if (image && opts?.portableImage && managedImage.test(s)) {
+        return opts.portableImage(s.replace(/^\.\//,''));
       }
+      // A relative picture must never come from the installed program
+      // or the temporary print folder.
+      if (image && opts?.unbasedImage) return opts.unbasedImage(s);
+      if (image && isLiveRich(opts) && opts.baseUrl === '') return '';
+      return s;
     }
-    if (s.startsWith('#') && opts?.anchorUrl) return opts.anchorUrl(s);
-    if (!opts?.baseUrl || !isRelative(s)) return s;
     return opts.baseUrl.replace(/\/$/, '') + '/' + s.replace(/^\.\//, '');
   }
 
@@ -182,7 +195,7 @@
     else el.removeAttribute('data-mf-relative');
     if (def?.title != null) el.setAttribute('title',def.title);
     else el.removeAttribute('title');
-    if (img) el.classList.toggle('mf-img-empty',!def?.url || target === '#');
+    if (img) el.classList.toggle('mf-img-empty',!target || target === '#');
   }
 
   function sourceUrl(el,opts) {
@@ -200,6 +213,11 @@
 
   const resource = ':is(a,img):is([data-mf-relative],[data-mf-url])';
   function refreshUrls(root,opts,unavailable) {
+    for (const el of root.querySelectorAll(':is(img,source)[data-mf-srcset]')) {
+      const set = mapSrcset(el.dataset.mfSrcset,url => resolveUrl(url,opts,true));
+      if (el.getAttribute('srcset') !== set) el.setAttribute('srcset',set);
+      if (el.tagName==='IMG' && !el.getAttribute('src')) el.classList.toggle('mf-img-empty',!set.trim());
+    }
     for (const el of root.querySelectorAll(resource)) {
       const name = el.tagName === 'IMG' ? 'src' : 'href';
       const written = sourceUrl(el,opts);
@@ -217,6 +235,8 @@
         el.addEventListener('error',finish);
       }
       el.setAttribute(name,resolved);
+      if (name === 'src') el.classList.toggle('mf-img-empty',
+        (!resolved || resolved === '#') && !el.getAttribute('srcset')?.trim());
     }
   }
 
@@ -428,7 +448,8 @@
     var body = selfClose ? safe.replace(/\/\s*>$/, '') : safe.slice(0, -1);
     const src = /\s+src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i.exec(body);
     const url = src && (src[1] ?? src[2] ?? src[3]);
-    if (!url || url === '#') {
+    const candidates = /\ssrcset="([^"]*)"/i.exec(body);
+    if ((!url || url === '#') && !candidates?.[1].trim()) {
       if (/\sclass\s*=\s*"([^"]*)"/i.test(body)) {
         body = body.replace(/(\sclass\s*=\s*")([^"]*)"/i, '$1$2 mf-img-empty"');
       } else if (/\sclass\s*=\s*'([^']*)'/i.test(body)) {
@@ -475,7 +496,7 @@
     if (opts && opts.forPlainText) return '<img alt="' + escapeHtml(alt) + '">';
     var resolved = resolveUrl(url, opts, true);
     var load = /^data:/i.test(resolved) ? '' : ' loading="lazy" decoding="async"';
-    var emptyCls = isLiveRich(opts) && (!url || resolved === '#') ? ' mf-img-empty' : '';
+    var emptyCls = isLiveRich(opts) && (!resolved || resolved === '#') ? ' mf-img-empty' : '';
     var urlAttr = isLiveRich(opts) && !refAttrs ? ' data-mf-url="' + escapeHtml(url) + '"' : '';
     const src = refAttrs ? urlAttribute('src',url,opts) : 'src="' + escapeHtml(resolved) + '"';
     return '<img class="mf-img' + emptyCls + '"' + load + ' ' + src + ' alt="' +
@@ -1234,7 +1255,7 @@
     plainText:inlineText, htmlToText, literalText,
     definition, setReference, literalBrackets, referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore, originalWordRun,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
-    render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
+    render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, assetName, managedImage, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,
     PHRASING_HTML: PHRASING_HTML, DANGEROUS: DANGEROUS, VOID_HTML: VOID_HTML,

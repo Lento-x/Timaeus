@@ -53,6 +53,7 @@ thead tr{background:var(--table-head-bg)}
 th{font-weight:650}
 tbody tr:nth-child(even){background:var(--table-stripe)}
 img,.mf-mermaid svg{max-width:100%;height:auto}
+.mf-image-missing{font-size:.9em;color:var(--muted);border:1px dashed currentColor;border-radius:.3em;padding:.1em .45em}
 .mf-mermaid{text-align:center;margin:1em 0}
 .mf-mermaid pre{text-align:left}
 .mf-math-raw{font-family:var(--mono-font);white-space:pre-wrap}
@@ -229,10 +230,14 @@ del{color:var(--ui-muted)}
       return src;
     };
     const template = document.createElement('template');
-    let failed = 0, formulas = 0, incomplete = 0;
+    let failed = 0, formulas = 0, incomplete = 0, unbased = false;
     let html = app.buildExportHtml({
       baseUrl:base?.marker || app.baseUrl,
       relativeExport:!!base,
+      unbasedImage(url) {
+        unbased = true;
+        return format === 'html' ? url : '';
+      },
       portableImage:format==='html' && PF.isElectron ? portableImage : null,
       isolateHtml(prefix) {
         incomplete++;
@@ -268,6 +273,9 @@ del{color:var(--ui-muted)}
       for (let i = 0; i < pending.length; i++) pending[i] = await pending[i]();
       html = html.replace(new RegExp('<!--'+key+':(\\d+)-->','g'),(_,i) => pending[i]);
     }
+    if (unbased) report.warnings.push(format === 'html'
+      ? '这份文稿还没有所在文件夹。网页将从导出位置读取相对路径的图片，同名文件可能是另一张图。请核对图片后再分享。'
+      : '这份文稿还没有所在文件夹。无法定位的图片将标注为“图片未载入”。可先保存文稿，核对图片后再试。');
     if (failed) report.warnings.push(failed+' 个图表无法绘制，保留源码。');
     if (formulas) report.warnings.push(formulas+' 处公式无法排版，保留源码。');
     if (incomplete) report.warnings.push(incomplete+' 个 HTML 区块有未闭合标记，将省略从该标记到区块末尾的内容。原稿不变。');

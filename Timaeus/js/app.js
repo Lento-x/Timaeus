@@ -211,7 +211,7 @@
             self._imageBases.add(saved.assetBase);
             // The path may have switched after this paste started, even
             // after the save receipt collected its list of pending images.
-            if (path !== self.filePath && self.baseUrl) {
+            if (!self.baseUrl || path !== self.filePath) {
               (self._pendingImages ||= new Map()).set(saved.src,saved.assetBase);
             }
           }

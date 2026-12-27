@@ -182,7 +182,7 @@
       this._saveRecoveryPath = null;
       this._setSavePause(this.fileFormat && this.fileFormat.lossy ? '编码无法无损保存，请另存副本' : '');
       this._imageBases = new Set(baseUrl ? [baseUrl] : []);
-      this._pendingImages = null;
+      this._pendingImages = doc.pendingImages?.length ? new Map(doc.pendingImages) : null;
       if (doc.assetBase) this._imageBases.add(doc.assetBase);
       this.baseUrl = baseUrl;
       this._savedRevision = this.doc.revision;

@@ -23,6 +23,15 @@ window.addEventListener('DOMContentLoaded', async () => {
   const images = Array.from(document.images);
   for (const image of images) image.loading = 'eager';
   await Promise.allSettled(images.map(image => image.decode()));
+  const missing = images.filter(image => !image.naturalWidth);
+  for (const image of missing) {
+    // A broken-image browser icon could be mistaken for part of the
+    // illustration. Keep the author's description, never the local URL.
+    const label = document.createElement('span');
+    label.className = 'mf-image-missing';
+    label.textContent = image.alt ? '图片未载入 · '+image.alt : '图片未载入';
+    image.replaceWith(label);
+  }
   await document.fonts.ready;
-  ipcRenderer.send('print:ready',images.filter(image => !image.naturalWidth).length);
+  ipcRenderer.send('print:ready',missing.length);
 }, { once: true });
