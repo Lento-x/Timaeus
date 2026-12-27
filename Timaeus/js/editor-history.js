@@ -9,7 +9,7 @@
   if (!Editor) return;
   const {STRUCTURAL_HISTORY,DRAFT_HISTORY_LIMIT,RICH_FIXED_CONTENT} = MF.editSession;
   const {cleanDelimiterVal,clearMarkerDefaults} = MF.markers;
-  const {restoreSelectionPoints,sourceText,visibleTextLength,RICH_HISTORY_SKIP} = MF.editContent;
+  const {restoreSelectionPoints,sourceText,visibleTextLength,typedSource,RICH_HISTORY_SKIP} = MF.editContent;
 
   // Each plain edit is one replacement relative to the initial text.
   // No chains to replay, so trimming or branching history cannot orphan it.
@@ -249,14 +249,6 @@
     return node.tagName === 'SPAN' && node.attributes.length === 1 &&
       /^[ \u00a0\u200b]$/.test(node.getAttribute('data-mf-spacing')) &&
       node.firstChild?.nodeType === 3 && node.firstChild === node.lastChild && node.firstChild;
-  }
-
-  // A freshly typed character reference or URL is ordinary text until
-  // the next render. Count the same spelling on both sides of that render.
-  // All other inline elements keep one slot and their own nested paths.
-  function typedSource(node) {
-    if (node.tagName === 'SPAN' && node.classList.contains('mf-entity')) return node.getAttribute('data-mf-entity');
-    if (node.tagName === 'A' && node.dataset.mfAutolink === 'bare') return node.textContent;
   }
 
   // HTML serialization joins adjacent text nodes and drops empty ones. Use the

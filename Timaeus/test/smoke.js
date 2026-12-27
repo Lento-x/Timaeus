@@ -696,6 +696,7 @@ async function runSmoke() {
     await transactionCases();
     await saveCases();
     await require('./mode-positions.js')({run,rec,sendKey,sendChars,win,wait});
+    await require('./mode-spellings.js')({run,rec,sendKey,sendChars,dir:SHOTS});
   }
   async function editingCases() {
     await articleCases();

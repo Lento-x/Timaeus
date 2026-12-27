@@ -78,6 +78,51 @@
     return body && {map,index,run,inline:body,pos:charOffset-run.span.start,affinity:point};
   };
 
+  // In a draft "&copy;" occupies six characters. After commit the glyph
+  // occupies one. Compare the two views in units of the written spelling.
+  // selectionSpans already ignores quote markers and other editor controls.
+  function spellings(root) {
+    const tokens = Array.from(root.querySelectorAll('.mf-entity[data-mf-entity],a[data-mf-autolink="bare"]'));
+    if (!tokens.length) return [];
+    const spans = selectionSpans(root,tokens), items = [];
+    let extra = 0;
+    for (let i=0; i<tokens.length; i++) {
+      if (!spans[i]) continue;
+      const {start,end} = spans[i], token = tokens[i];
+      const text = MF.editContent.typedSource(token);
+      if (!text) continue;
+      items.push({start,end,text,at:start+extra});
+      extra += text.length-(end-start);
+    }
+    return items;
+  }
+
+  function writtenOffset(spans,pos) {
+    let offset = pos;
+    for (const {start,end,text} of spans) {
+      if (pos<=start) break;
+      if (pos<end) return text.length===end-start ? offset : null;
+      offset += text.length-(end-start);
+    }
+    return offset;
+  }
+
+  function renderedPoint(map,point,written) {
+    const spans = map.spellings ??= spellings(map.root);
+    let charOffset = written;
+    for (const {start,end,text,at} of spans) {
+      if (written<at) break;
+      if (written===at || written===at+text.length) {
+        return {...point,charOffset:written===at ? start : end,bias:0};
+      }
+      if (written<at+text.length) {
+        return {...point,charOffset:start,bias:0,inside:written-at,written:text};
+      }
+      charOffset -= text.length-(end-start);
+    }
+    return charOffset===point.charOffset ? point : {...point,charOffset};
+  }
+
   function positions(editor) {
     const {doc} = editor, opts = {...editor.ui.getRenderOpts(),katex:false};
     let cachedIdx, cached;
@@ -88,9 +133,11 @@
       }
       return cached;
     }
-    function toSource(point) {
+    function toSource(point,written) {
       const idx = doc.indexOfId(point.blockId);
       const map = idx >= 0 && block(idx);
+      if (written===null) return null;
+      if (map && written!==undefined && !point.boundary) point = renderedPoint(map,point,written);
       if (map && point.boundary?.kind === 'cell') {
         const cell = MF.editContent.selectionPoint(map.root,point).node;
         const run = map.runs.find(r => r?.element === cell);
@@ -100,7 +147,13 @@
       if (!p) return null;
       if (p.boundary) return map.lines.position(p.run.toRaw(0),map.base);
       const depth = point.charOffset === Infinity || point.boundary ? 0 : point.depth;
-      const pos = p.run.toRaw(p.inline.toSource(p.pos,{bias:point.bias,depth}));
+      let offset = p.inline.toSource(p.pos,{bias:point.bias,depth});
+      if (offset==null) return null;
+      if (point.inside) {
+        if (!p.run.src.startsWith(point.written,offset)) return null;
+        offset += point.inside;
+      }
+      const pos = p.run.toRaw(offset);
       return pos == null ? null : map.lines.position(pos,map.base);
     }
     function toLive({line,ch},reading,selected) {
@@ -239,7 +292,18 @@
     }
     if (bounds && sel.rangeCount) {
       const y = topOf(sel.focusNode,sel.focusOffset) - box.top;
-      if (y >= 0 && y < box.height) return {selection:bounds,y};
+      if (y >= 0 && y < box.height) {
+        const result = {selection:bounds,y};
+        // Even a clean editor can still expose letters inside a token
+        // after a save. The current DOM, not the dirty flag, decides.
+        const view = this.rich && this.isEditing() && this.activeView();
+        if (view && view.contains(sel.anchorNode) && view.contains(sel.focusNode)) {
+          const spans = spellings(view);
+          result.written = {start:writtenOffset(spans,bounds.start.charOffset),
+            end:writtenOffset(spans,bounds.end.charOffset)};
+        }
+        return result;
+      }
     }
     if (bounds && this.hasDocSelection()) return {selection:bounds};
     const pt = this.resolveSelectionPoint(box.left + box.width/2,box.top+32);
@@ -268,7 +332,8 @@
     if (!selection) return null;
     const {start,end,reversed} = selection;
     const map = positions(this);
-    const a = map.toSource(start), b = start === end ? a : map.toSource(end);
+    const a = map.toSource(start,point.written?.start);
+    const b = start===end ? a : map.toSource(end,point.written?.end);
     return a && b && sourceRange(a,b,reversed,y,reading);
   };
 

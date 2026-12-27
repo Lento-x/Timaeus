@@ -10,6 +10,13 @@
   const selector = classes => '.' + classes.join(', .');
   const chrome = selector(chromeClasses);
   const RICH_HISTORY_SKIP = selector(transient);
+  // A freshly typed character reference or URL is ordinary text until
+  // the next render. Count the same spelling on both sides of that render.
+  // All other inline elements keep one slot and their own nested paths.
+  function typedSource(node) {
+    if (node.tagName === 'SPAN' && node.classList.contains('mf-entity')) return node.getAttribute('data-mf-entity');
+    if (node.tagName === 'A' && node.dataset.mfAutolink === 'bare') return node.textContent;
+  }
   // Keep the element itself when these classes only change its presentation.
   function clearEditingClasses(el,...extra) {
     el.classList.remove('mf-has-markers','mf-inline-context','mf-preedit',...extra);
@@ -500,5 +507,5 @@
     objectEdge,selectionPoint,proseElements,foldInput,foldOffset,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,emptyMathExit,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,selectionReversed,linkCaretOffset,restoreSelectionPoints,wrapInlineRunsInParagraphs,
-    sourceText,visibleTextLength,clearEditingClasses,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
+    sourceText,visibleTextLength,typedSource,clearEditingClasses,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
 })(typeof window !== 'undefined' ? window : globalThis);
