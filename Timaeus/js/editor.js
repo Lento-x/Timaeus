@@ -109,6 +109,7 @@
     if (!el || !b) return;
 
     this.beginEditSession(idx,!opts.blockSource && this.isRichBlock(b));
+    if (opts.mountAttempt) opts.mountAttempt.started = {idx,id:b.id,session:this._editSession};
 
     const view = this.rich && el.querySelector('.mf-view');
     if (this.rich) {

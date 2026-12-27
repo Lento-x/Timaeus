@@ -355,7 +355,7 @@
       this.doc.insertEmptyParagraphBefore(idx,undefined,history) :
       this.doc.appendEmptyParagraphAfter(idx,false,history)}, {carets});
     if (!receipt) return false;
-    this.restoreAfterWrite(() => this.enterKeepingScroll(receipt.focusIndex,{atStart:true}));
+    this.restoreAfterWrite(mountAttempt => this.enterKeepingScroll(receipt.focusIndex,{atStart:true,mountAttempt}));
     carets.after = this.structuralCaret();
     return true;
   };

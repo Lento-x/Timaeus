@@ -124,11 +124,22 @@
   // Both history replay and structural edits can lose the first mount.
   // Only retry the position itself, before any new session takes ownership.
   Editor.prototype.restoreAfterWrite = function (place) {
-    const version = this.editVersion();
-    try { place(); }
-    catch (error) {
-      if (this.isEditing() || this.hasDocSelection() || !this.isCurrentEdit(version)) throw error;
-      place();
+    for (let pass = 0; pass < 2; pass++) {
+      const version = this.editVersion(), mountAttempt = {};
+      try { place(mountAttempt); return; }
+      catch (error) {
+        // The requested mount can fail *after* enter took ownership but
+        // before its selection or local history was ready. Discard only
+        // that untouched view. Never cancel a redirected or newer edit.
+        const started = mountAttempt.started;
+        if (started && version.idx < 0 && started.session === version.session+1 &&
+            !this.changed && !this.composing && !this.hasDocSelection() &&
+            this.isCurrentEdit({...version,...started})) {
+          this.endEditSession(() => this.viewport.rebuild());
+          version.session = started.session;
+        }
+        if (pass || this.isEditing() || this.hasDocSelection() || !this.isCurrentEdit(version)) throw error;
+      }
     }
   };
 

@@ -54,7 +54,7 @@
     // Last block is heading, code, table, math, hr, list, or quote -> append an empty paragraph below!
     if (this.isEditing() && !this.commit(false)) return;
     const receipt = this.doc.appendEmptyParagraphAfter(lastIdx,true);
-    if (receipt) this.restoreAfterWrite(() => this.enterKeepingScroll(receipt.focusIndex,{atStart:true}));
+    if (receipt) this.restoreAfterWrite(mountAttempt => this.enterKeepingScroll(receipt.focusIndex,{atStart:true,mountAttempt}));
   };
 
   Editor.prototype.ensureCaretVisible = function () {
@@ -306,7 +306,7 @@
         if (!appendAtEnd || !this.commit(false)) return false;
         const receipt = this.doc.appendEmptyParagraphAfter(from);
         if (!receipt) return false;
-        this.restoreAfterWrite(() => this.enterKeepingScroll(receipt.focusIndex,{atStart:true}));
+        this.restoreAfterWrite(mountAttempt => this.enterKeepingScroll(receipt.focusIndex,{atStart:true,mountAttempt}));
         return true;
       }
       if (this.ui.getMode() === 'source' ? !(this.doc.getBlock(idx).empty && !this.doc.getBlock(idx).raw && this.doc.blockCount() > 1) : this.doc.getBlock(idx).type !== 'blank') break;

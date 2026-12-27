@@ -480,7 +480,7 @@
         catch (reloadError) { app._sourceFailed(reloadError,receipt.caret); }
       }
     } else if (receipt.caret) {
-      app.editor.restoreAfterWrite(() => app.editor.restoreStructuralCaret(receipt.caret));
+      app.editor.restoreAfterWrite(mount => app.editor.restoreStructuralCaret(receipt.caret,mount));
     }
   }
 
@@ -665,7 +665,7 @@
   function enterInsertedBlock(app,receipt,carets,options) {
     if (!receipt) return false;
     try {
-      app.editor.restoreAfterWrite(() => app.editor.enterKeepingScroll(receipt.focusIndex,options));
+      app.editor.restoreAfterWrite(mountAttempt => app.editor.enterKeepingScroll(receipt.focusIndex,{...options,mountAttempt}));
       carets.after = app.editor.structuralCaret();
     } catch (error) {
       console.error('Inserted block focus failed',error);

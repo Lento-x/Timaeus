@@ -786,7 +786,7 @@
     return {id:this.doc.getBlock(this.editing).id, caret:hist.entries[pos ?? hist.pos].caret, eol:this._editEol};
   };
 
-  Editor.prototype.restoreStructuralCaret = function (point) {
+  Editor.prototype.restoreStructuralCaret = function (point,mountAttempt) {
     if (point.source) return this.restoreSourcePosition(point);
     if (point.selection) return this.restoreSelectionBookmark(point.selection);
     const idx = this.doc.indexOfId(point.id);
@@ -801,13 +801,13 @@
       if (block?.type !== point.input || (!point.blockSource && this.isRichBlock(block)) || this.ui.getMode() === 'source') return;
       if (point.refdefInline && point.closed) return;
       if (point.refdefInline && block.isDataImg)
-        return this.enterKeepingScroll(idx,{refdefInline:true,caretOffset:point.offset,focusOffset:point.focusOffset});
-      this.enterKeepingScroll(idx,{atStart:true,blockSource:point.blockSource});
+        return this.enterKeepingScroll(idx,{mountAttempt,refdefInline:true,caretOffset:point.offset,focusOffset:point.focusOffset});
+      this.enterKeepingScroll(idx,{mountAttempt,atStart:true,blockSource:point.blockSource});
       this.restoreFieldCaret(this.viewport.getMountedElement(idx),point);
       return;
     }
     if (!this.isRichBlock(block)) return;
-    this.enterKeepingScroll(idx,{placeCaret:view => this.restoreRichCaret(view,point.caret)});
+    this.enterKeepingScroll(idx,{mountAttempt,placeCaret:view => this.restoreRichCaret(view,point.caret)});
     this._editEol = point.eol;
   };
 
