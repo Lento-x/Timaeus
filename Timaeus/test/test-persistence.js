@@ -151,14 +151,16 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
   await fsp.writeFile(first.path, 'original');
   await fsp.writeFile(recentFile, mixedRecent);
   const menuAttempts = [];
-  let applicationMenu;
+  // Creating/closing another window schedules a normal menu rebuild.
+  // Verify what was actually installed first, even if I/O took over 50 ms.
+  let startupMenu, applicationMenu;
   bootMain(profile, {
     buildFromTemplate(items) {
       menuAttempts.push(items);
       if (menuAttempts.length === 1) throw new Error('simulated native menu failure');
       return items;
     },
-    setApplicationMenu(items) { applicationMenu = items; }
+    setApplicationMenu(items) { startupMenu ??= items; applicationMenu = items; }
   });
   await tick();
   const manager = global.__markflowWindows;
@@ -234,7 +236,8 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
   await t.test('mixed recent data preserves healthy entries and a failed menu cannot block the first window', async () => {
     assert.ok(blank);
     assert.deepEqual(recentLabels(menuAttempts[0]), expectedRecent.map(entry => entry.name));
-    assert.deepEqual(applicationMenu[0].submenu.map(item => item.label), ['打开…', '保存', '退出']);
+    assert.equal(startupMenu,menuAttempts[1]);
+    assert.deepEqual(startupMenu[0].submenu.map(item => item.label), ['打开…', '保存', '退出']);
     assert.deepEqual(await invoke('recent:get'), expectedRecent);
     assert.equal(await fsp.readFile(recentFile, 'utf8'), mixedRecent);
 
