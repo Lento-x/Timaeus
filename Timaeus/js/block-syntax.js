@@ -2,8 +2,11 @@
 (function (global) {
   'use strict';
   const MF = global.MF || (global.MF = {});
-  function sanitizeFootnoteId(text) {
-    return String(text || '').replace(/[\u200b\u00a0\s\]]+/g, '');
+  function sanitizeFootnoteId(text,keepSpacing=false) {
+    // Exported references wrap the label in brackets. A leading '[' on
+    // its own, as in [^[图], belongs to the identifier.
+    return String(text || '').replace(/^\[([^\]]*)\]$/, '$1')
+      .replace(keepSpacing ? /[\s\]]+/g : /[\u200b\s\]]+/g,'');
   }
 
   function rawBody(raw) {

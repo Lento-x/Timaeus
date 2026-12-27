@@ -13,7 +13,7 @@
   function fragmentToPlainText(root) {
     const inlineOnly = tag => MF.inline.isWrapper(tag) || /^(SPAN|FONT|SMALL|ABBR|CITE|Q|IMG|BR)$/.test(tag);
     function walkInline(node) {
-      if (node.nodeType === 3) return (node.nodeValue || '').replace(/\u200b/g, '');
+      if (node.nodeType === 3) return node.nodeValue || '';
       if (node.nodeType !== 1 || isEditorChromeElement(node) || (node.classList && (node.classList.contains('mf-inline-html-raw') || node.classList.contains('mf-html-source') || node.classList.contains('mf-comment')))) return '';
       var tag = node.tagName;
       if (tag === 'BR') return '\n';
@@ -26,7 +26,7 @@
       return out;
     }
     function walkBlock(node) {
-      if (node.nodeType === 3) return (node.nodeValue || '').replace(/\u200b/g, '');
+      if (node.nodeType === 3) return node.nodeValue || '';
       if (node.nodeType !== 1 || isEditorChromeElement(node) || (node.classList && (node.classList.contains('mf-inline-html-raw') || node.classList.contains('mf-html-source') || node.classList.contains('mf-comment')))) return '';
       var tag = node.tagName;
       if (tag === 'BR') return '\n';
@@ -109,8 +109,12 @@
     var tNode;
     while ((tNode = walker.nextNode())) {
       if (tNode.nodeValue && tNode.nodeValue.indexOf('\u200b') >= 0) {
-        tNode.nodeValue = tNode.nodeValue.replace(/\u200b/g, '');
+        tNode.nodeValue = MF.editContent.sourceText(tNode.nodeValue,tNode);
       }
+    }
+
+    for (const space of div.querySelectorAll('span[data-mf-spacing]')) {
+      if (space.dataset.mfSpacing.startsWith('\u200b')) space.replaceWith(...space.childNodes);
     }
 
     var stripAttrs = ['data-mf-prefix','data-mf-indents','data-mf-box','data-mf-number','data-mf-gap','data-mf-list-gap','data-mf-before',

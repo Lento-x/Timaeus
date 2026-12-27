@@ -9,7 +9,7 @@
   if (!Editor) return;
   const {STRUCTURAL_HISTORY,DRAFT_HISTORY_LIMIT,RICH_FIXED_CONTENT} = MF.editSession;
   const {cleanDelimiterVal,clearMarkerDefaults} = MF.markers;
-  const {restoreSelectionPoints,visibleTextLength,RICH_HISTORY_SKIP} = MF.editContent;
+  const {restoreSelectionPoints,sourceText,visibleTextLength,RICH_HISTORY_SKIP} = MF.editContent;
 
   // Each plain edit is one replacement relative to the initial text.
   // No chains to replay, so trimming or branching history cannot orphan it.
@@ -91,13 +91,13 @@
     const last = hist.textRun;
     hist.textRun = null;
     if (!layout || !records?.length ||
-        records.some(r => r.type !== 'characterData' || !visibleTextLength(r.target.data))) return;
+        records.some(r => r.type !== 'characterData' || !visibleTextLength(r.target.data,r.target))) return;
     const target = records[0].target;
     const same = records.every(r => r.target === target);
     const run = same && last?.get(target);
     if (run) {
       hist.textRun = last;
-      return updateTextSlot(entry,run.slot,target.data.replace(/\u200b/g,''));
+      return updateTextSlot(entry,run.slot,sourceText(target.data,target));
     }
     // Checkbox state can change without enqueueing a mutation.
     if (view.querySelector('input.mf-task')) return;
@@ -111,7 +111,7 @@
     while (walker.nextNode()) {
       const node = walker.currentNode;
       if (node === target) slot = values.length;
-      const text = node.data.replace(/\u200b/g,'');
+      const text = sourceText(node.data,node);
       if (text) values.push(text);
     }
     if (values.length !== layout.base.length) return;
@@ -231,7 +231,7 @@
         }
         child.text.push({ node: node, index: i, start: child.length });
         child.end = i + 1;
-        child.length += visibleTextLength(node.nodeValue);
+        child.length += visibleTextLength(node.nodeValue,node);
       } else {
         children.push({ node: node, start: i, end: i + 1 });
       }
@@ -301,7 +301,7 @@
     var walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
     var node;
     while ((node = walker.nextNode())) {
-      if (node.nodeValue.indexOf('\u200b') >= 0) node.nodeValue = node.nodeValue.replace(/\u200b/g, '');
+      if (node.nodeValue.includes('\u200b')) node.nodeValue = sourceText(node.nodeValue,node);
     }
     clone.normalize();
     const layout = captureLayout(clone,previous);
@@ -329,17 +329,17 @@
           for (var j = 0; j < child.text.length; j++) {
             var part = child.text[j];
             if (part.index >= liveOffset) {
-              if (part.node === node) textOffset += visibleTextLength(node.nodeValue.slice(0, offset));
+              if (part.node === node) textOffset += visibleTextLength(node.nodeValue.slice(0, offset),node);
               break;
             }
-            textOffset += visibleTextLength(part.node.nodeValue);
+            textOffset += visibleTextLength(part.node.nodeValue,part.node);
           }
           return {path,child:i,offset:textOffset,charOffset,...MF.editContent.textAffinity(node,offset)};
         }
         if (child.start >= liveOffset) break;
       }
       return {path,offset:i,charOffset,...MF.editContent.textAffinity(node,offset),
-        placeholder: isText && !visibleTextLength(node.nodeValue) && node.nodeValue.length > 0 };
+        placeholder: isText && !visibleTextLength(node.nodeValue,node) && node.nodeValue.length > 0 };
     }
     var anchor = point(sel.anchorNode, sel.anchorOffset);
     var focus = sel.isCollapsed ? anchor : point(sel.focusNode, sel.focusOffset);
@@ -352,10 +352,10 @@
         var range = document.createRange();
         range.selectNodeContents(delimiter);
         range.setEnd(sel.anchorNode, sel.anchorOffset);
-        var offset = cleanDelimiterVal(range.toString()).length;
+        var offset = cleanDelimiterVal(range.toString(),delimiter).length;
         range.setEnd(sel.focusNode, sel.focusOffset);
         return { kind: 'delimiter', ownerPath: ownerPath, role: delimiter.getAttribute('data-mf-role'),
-          offset: offset, focusOffset: cleanDelimiterVal(range.toString()).length, anchor: anchor, focus: focus };
+          offset: offset, focusOffset: cleanDelimiterVal(range.toString(),delimiter).length, anchor: anchor, focus: focus };
       }
     }
     return { kind: 'range', anchor: anchor, focus: focus };
@@ -405,7 +405,9 @@
           for (var i = 0; i < child.text.length; i++) {
             var part = child.text[i], value = part.node.nodeValue;
             var remaining = point.offset - part.start;
-            if (remaining > visibleTextLength(value)) continue;
+            const length = visibleTextLength(value,part.node);
+            if (remaining > length) continue;
+            if (length === value.length) return {node:part.node,offset:remaining};
             var textOffset = 0;
             while (remaining > 0 && textOffset < value.length) {
               if (value.charAt(textOffset++) !== '\u200b') remaining--;

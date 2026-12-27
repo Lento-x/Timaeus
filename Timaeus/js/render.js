@@ -577,11 +577,11 @@
         return alt ? (alt[1] || alt[2] || alt[3] || '') : '';
       }
       return '';
-    })).replace(/\u200b/g, '');
+    }));
   }
 
   function inlineText(src, opts) {
-    if (!/[\x60\\!\[<~*_=$&\n\u200b]/.test(src)) return src;
+    if (!/[\x60\\!\[<~*_=$&\n]/.test(src)) return src;
     // Use the rendering grammar with literal math, then decode the output once.
     return htmlToText(inline.render(src, opts));
   }

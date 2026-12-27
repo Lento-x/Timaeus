@@ -1243,6 +1243,14 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   });
   eq('serializer reads live edited fnref text over stale id',
     MF.viewToMarkdown(makeFnMock('9', { id: 'fnref-6', 'data-fn-id': '6' }), { hadNewline: true }), '正文[^9]\n');
+  for (const id of ['[图','[[舟','水\u200b尺','\u200b']) {
+    eq('footnote identifier survives editing its neighbour '+JSON.stringify(id),
+      MF.viewToMarkdown(makeFnMock(id,{'data-fn-id':id}),{hadNewline:false}),'正文[^'+id+']');
+  }
+  eq('legacy bracketed footnote label retains a literal opening bracket',
+    MF.viewToMarkdown(makeFnMock('[[图]',{}),{hadNewline:false}),'正文[^[图]');
+  eq('an empty footnote caret is not part of a new label',
+    MF.viewToMarkdown(makeFnMock('\u200b舟',{'data-fn-id':''}),{hadNewline:false}),'正文[^舟]');
   eq('serializer respects edited open delimiter [^ -> [ verbatim',
     MF.viewToMarkdown(makeFnMock('6', { id: 'fnref-6', 'data-fn-id': '6', 'data-mf-open': '[', 'data-mf-close': ']' }), { hadNewline: true }), '正文[6]\n');
   eq('serializer respects deleted close delimiter verbatim',
@@ -1425,6 +1433,24 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('empty link remains source',paragraphSource(mkEl('A',{href:'https://e.com'},[])),'[](https://e.com)');
     eq('empty raw pair keeps HTML attributes',paragraphSource(mkEl('SPAN',{'data-mf-raw-open':'<span id="k">'},[])),'<span id="k"></span>');
     eq('caret anchors are not whitespace content',paragraphSource({nodeType:3,nodeValue:'\u200b'}),'');
+    {
+      const raw = '甲🚣[水\u200b尺](a.md)![舟\u200b影](a.png)';
+      const {li,blocks} = MF.lex(raw);
+      eq('plain copy counts each authored space',MF.blockToPlainText(li,blocks[0],{}),'甲🚣水\u200b尺舟\u200b影');
+      for (const mode of ['forClipboard','forExport','forPlainText']) {
+        eq(mode+' contains real characters without editing markup',
+          MF.inline.render('甲\u200b乙',{live:true,[mode]:true}),'甲\u200b乙');
+      }
+      const text = {nodeType:3,nodeValue:'\u200b\u200b'};
+      const space = mkEl('SPAN',{},[text]);
+      space.dataset = {mfSpacing:text.nodeValue};
+      text.parentElement = space;
+      eq('two authored spaces and two caret pads serialize as two spaces',
+        paragraphSource({nodeType:3,nodeValue:'\u200b甲'},space,{nodeType:3,nodeValue:'乙\u200b'}),'甲\u200b\u200b乙');
+      eq('authored spaces retain their UTF-16 offsets',MF.editContent.visibleTextLength(text.nodeValue,text),2);
+      eq('an image attribute has no caret pads',
+        paragraphSource(mkEl('IMG',{alt:'舟\u200b影',src:'a.png'},[])),'![舟\u200b影](a.png)');
+    }
     eq('user spaces are retained',paragraphSource({nodeType:3,nodeValue:'  '}),'  ');
     for (const mode of ['forClipboard','forExport']) {
       eq('hard break helpers excluded from '+mode,MF.inline.render('甲\\\n乙  \n丙',{live:true,[mode]:true}),'甲<br>乙<br>丙');

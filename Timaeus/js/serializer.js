@@ -6,7 +6,7 @@
   if (typeof module !== 'undefined' && module.exports) { require('./edit-content.js'); require('./block-syntax.js'); }
   var BLOCK_TAGS = { P: 1, DIV: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, BLOCKQUOTE: 1, UL: 1, OL: 1, PRE: 1, TABLE: 1, HR: 1, DETAILS: 1 };
 
-  function clean(text) { return String(text || '').replace(/[\u200b\u00a0]/g, function (c) { return c === '\u00a0' ? ' ' : ''; }); }
+  function clean(text,node) { return MF.editContent.sourceText(String(text || ''),node).replace(/\u00a0/g,' '); }
 
   var LS_PREFIX = /(^|\n)( {0,3})(#{1,6}|[-+*])(?=[ \t]|$)/g;
   var NL_PREFIX = /(\n)( {0,3})(#{1,6}|[-+*])(?=[ \t]|$)/g;
@@ -23,8 +23,8 @@
   var LS_REFDEF = /(^|\n)( {0,3})\[(?=[^\]\n]+\]:)/g;
   var NL_REFDEF = /(\n)( {0,3})\[(?=[^\]\n]+\]:)/g;
 
-  function escapeText(text, ctx) {
-    var out = clean(text)
+  function escapeText(text, ctx, node) {
+    var out = clean(text,node)
       .replace(/\\/g, '\\\\')
       .replace(/`/g, '\\`')
       .replace(/\*/g, '\\*')
@@ -128,7 +128,7 @@
   }
 
   function inline(node, ctx) {
-    if (node.nodeType === 3) return escapeText(node.nodeValue, ctx);
+    if (node.nodeType === 3) return escapeText(node.nodeValue, ctx, node);
     if (node.nodeType !== 1) return '';
     var el = node;
     var tag = el.tagName;
@@ -179,13 +179,13 @@
       return inlineDelimiters(el, texBody.replace(/\\[\s\S]|\$/g, s => s === '$' ? '\\$' : s), '$', '$');
     }
     if (el.classList.contains('mf-fnref')) {
-      var fnBody = clean(el.textContent);
+      var fnBody = clean(el.textContent,el);
       var customOpen = el.getAttribute('data-mf-open');
       var customClose = el.getAttribute('data-mf-close');
       if (customOpen !== null || customClose !== null) {
         return (customOpen === null ? '[^' : customOpen) + fnBody + (customClose === null ? ']' : customClose);
       }
-      var id = fnBody.replace(/^\[|\]$/g, '').replace(/[\s\]]+/g, '');
+      var id = MF.blockSyntax.sanitizeFootnoteId(fnBody,true);
       if (!id) {
         id = el.getAttribute('data-fn-id') || ((el.id && el.id.indexOf('fnref-') === 0) ? el.id.slice(6) : '');
       }
@@ -202,6 +202,7 @@
     if (el.dataset?.mfSpacing) {
       const raw = el.dataset.mfSpacing;
       if (tag === 'BR') return raw;
+      if (raw.startsWith('\u200b')) return inlineChildren(el,ctx);
       // Chromium may normalize a soft newline to a space when the author
       // changes an adjacent character. Keep any text typed into this span.
       return restoreSpace(inlineChildren(el,ctx),raw);
@@ -216,7 +217,7 @@
     if (tag === 'IMG') {
       var rawImgHtml = el.getAttribute('data-mf-raw-html');
       if (rawImgHtml !== null) return tablePipes(rawImgHtml, ctx);
-      var alt = clean(el.getAttribute('alt'));
+      var alt = el.getAttribute('alt') || '';
       var imageRef = referenceMarkdown(el, alt.replace(/[\\[\]]/g, '\\$&'), '!');
       if (imageRef !== null) return imageRef;
       const imgSrc = MF.inline.sourceUrl(el,ctx);

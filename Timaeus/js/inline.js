@@ -823,6 +823,14 @@
     return '<span data-mf-spacing="'+escapeHtml(raw)+'">'+visible+'</span>';
   }
 
+  // Leave the real characters in the DOM. Only the live editor also uses
+  // bare U+200B as a transient caret pad.
+  function prose(text,opts) {
+    const html = escapeHtml(text);
+    return isLiveRich(opts) && html.includes('\u200b') ?
+      html.replace(/\u200b+/g,raw => spaced(raw,raw)) : html;
+  }
+
   // A break owns both the trailing spaces and the next line's hidden
   // indent. Cloning a range brings them along through splits and joins.
   function lineBreak(src,at,end,name,opts) {
@@ -910,13 +918,13 @@
         const count = hit.start != null ? 1 : src.slice(pos,hit.end).match(/\n/g)?.length;
         if (count) opts = {...opts,row:(opts.row || 0)+count};
       }
-      if (seg) out.push(escapeHtml(seg));
+      if (seg) out.push(prose(seg,opts));
       if (onToken) onToken(hit.name || 'bare', pos, hit.end, hit.html,hit.match);
       out.push(hit.html);
       textStart = hit.end;
       candidates.lastIndex = hit.end;
     }
-    if (textStart < src.length) out.push(escapeHtml(src.slice(textStart)));
+    if (textStart < src.length) out.push(prose(src.slice(textStart),opts));
     return out.join('');
   }
 

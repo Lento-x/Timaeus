@@ -2,15 +2,15 @@
 (function (global) {
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
-  const {markerOwner,visibleTextLength} = MF.editContent;
+  const {markerOwner,sourceText,visibleTextLength} = MF.editContent;
   const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE} = MF.inline;
 
   Editor.prototype.linkUrl = Editor.prototype.imageUrl = function (el) {
     return el ? MF.inline.sourceUrl(el,this.ui.getRenderOpts()) : '';
   };
 
-  function cleanDelimiterVal(str) {
-    return String(str == null ? '' : str).replace(/[\u200b\r\n]/g, '');
+  function cleanDelimiterVal(str,owner) {
+    return sourceText(String(str ?? ''),owner).replace(/[\r\n]/g, '');
   }
 
   function isPairedInlineOwner(el) {
@@ -38,7 +38,7 @@
   // takes its value from the owner's source attributes or its defaults.
   function markerText(span,retainLines=false) {
     if (!span?.isConnected) return '';
-    return retainLines ? span.textContent.replace(/\u200b/g,'') : cleanDelimiterVal(span.textContent);
+    return retainLines ? sourceText(span.textContent,span) : cleanDelimiterVal(span.textContent,span);
   }
 
   function pairedText(owner,group,role) {
@@ -268,7 +268,7 @@
       var r = document.createRange();
       r.selectNodeContents(el);
       r.setEnd(sel.anchorNode, sel.anchorOffset);
-      return cleanDelimiterVal(r.toString()).length;
+      return cleanDelimiterVal(r.toString(),el).length;
     } catch (_) {
       return -1;
     }
@@ -354,6 +354,7 @@
     span.spellcheck = false;
     span.setAttribute('data-mf-for', owner.getAttribute('data-mf-inline-id'));
     span.setAttribute('data-mf-role', role);
+    if (/^(?:ref|alt|url|close)$/.test(role) && text?.includes('\u200b')) span.dataset.mfSpacing = '\u200b';
     span.textContent = text;
     return span;
   };
@@ -760,7 +761,7 @@
           const sel = global.getSelection();
           const start = sel?.isCollapsed ? caretOffsetInElement(spans.open,sel) : -1;
           const end = sel?.isCollapsed ? caretOffsetInElement(spans.close,sel) : -1;
-          const length = open.length + owner.textContent.replace(/\u200b/g,'').length;
+          const length = open.length + visibleTextLength(owner.textContent,owner);
           this.unwrapFootnoteRef(owner,start >= 0 ? start : length + Math.max(0,end));
         }
         mutated = true;
@@ -828,7 +829,7 @@
   function finishMarker(editor,owner) {
     if (owner.classList.contains('mf-fnref')) {
       const open = owner.dataset.mfOpen ?? '[^', close = owner.dataset.mfClose ?? ']';
-      const body = cleanTextOnly(owner.textContent);
+      const body = sourceText(owner.textContent,owner);
       if (open !== '[^' || close !== ']' || !body || /[\s\]]/.test(body)) {
         const parent = owner.parentNode;
         owner.replaceWith(...buildUnwrappedFootnoteNodes(open,body,close));
@@ -988,7 +989,7 @@
   };
 
   MF.markers = Object.freeze({clearMarkerDefaults,holdColumnWidths,
-    cleanDelimiterVal,isPairedInlineOwner,inlineDefaultDelimiters,
+    cleanDelimiterVal,markerText,isPairedInlineOwner,inlineDefaultDelimiters,
     ASCII_PUNCT,RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
     isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeEscapeSpan,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,
     imageFieldSource,applySanitizedRawAttrs,restoreViewFocus,setCollapsedCaret,caretOffsetInElement,

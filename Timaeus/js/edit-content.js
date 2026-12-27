@@ -26,7 +26,7 @@
   }
 
   function meaningful(node, taskOwner) {
-    if (node.nodeType === 3) return contentText.test(node.nodeValue);
+    if (node.nodeType === 3) return !!visibleTextLength(node.nodeValue,node);
     if (node.nodeType !== 1 || node.matches?.(chrome)) return false;
     if (node.tagName === 'BR') return explicitBreak(node) || !terminalBreak(node);
     // A task owns its checkbox. Only that item's body check may skip it.
@@ -77,7 +77,7 @@
     const next = backward ? 'previousSibling' : 'nextSibling';
     if (node.nodeType === 3) {
       const text = node.nodeValue;
-      if (contentText.test(backward ? text.slice(0,offset) : text.slice(offset))) return true;
+      if (visibleTextLength(backward ? text.slice(0,offset) : text.slice(offset),node)) return true;
     } else {
       for (let s = node.childNodes[backward ? offset-1 : offset]; s; s = s[next]) {
         if (meaningful(s,taskOwner)) return true;
@@ -109,6 +109,7 @@
   function linkCaretOffset(node,offset) {
     if (node.nodeType === 3 && offset === node.length && !node.nextSibling &&
         node.parentElement?.closest('a.mf-link')?.isContentEditable) {
+      if (node.parentElement.dataset?.mfSpacing?.startsWith('\u200b')) return offset;
       if (node.data === '\u200b') return 0;
       node.after(document.createTextNode('\u200b'));
     }
@@ -183,8 +184,19 @@
     return true;
   }
 
-  function visibleTextLength(text) {
-    return text.indexOf('\u200b') < 0 ? text.length : text.replace(/\u200b/g, '').length;
+  // Keep zero-width spaces with a source spelling. Unmarked ones are
+  // editing pads, including those that Chromium merged into adjacent text.
+  function sourceText(text,node) {
+    if (!text.includes('\u200b')) return text;
+    const el = node?.nodeType === 3 ? node.parentElement : node;
+    if (el?.dataset?.mfSpacing?.startsWith('\u200b') || el?.dataset?.mfFnHead != null) return text;
+    const ref = el?.tagName === 'A' ? el.parentElement : el;
+    if (ref?.getAttribute?.('data-fn-id')?.includes('\u200b')) return text;
+    return text.replace(/\u200b/g,'');
+  }
+
+  function visibleTextLength(text,node) {
+    return sourceText(text,node).length;
   }
 
   const EDITOR_CHROME_CLASSES = [...chromeClasses,'mf-quote-marker','mf-src-gutter'];
@@ -233,7 +245,8 @@
   // Chromium may leave the caret BR behind after filling an empty line.
   // It still locates the paragraph, but has no character in the source.
   function selectionLength(leaf,value,atom) {
-    if (!atom) return visibleTextLength(value);
+    if (!atom) return visibleTextLength(value,leaf);
+    if (leaf.tagName === 'IMG') return Math.max(1,value.length);
     if (leaf.tagName === 'BR' && !meaningful(leaf)) return hasContent(leaf.parentNode) ? 0 : 1;
     return Math.max(1,visibleTextLength(value));
   }
@@ -351,7 +364,7 @@
     var length = 0;
     walkSelectionText(view, function (leaf, value, index, atom) {
       if (!atom && leaf === node) {
-        length += visibleTextLength(value.slice(0, offset));
+        length += visibleTextLength(value.slice(0, offset),leaf);
         return true;
       }
       if (atom && leaf.contains(node)) {
@@ -398,7 +411,7 @@
   }
 
   function textAffinity(node, offset) {
-    if (node.nodeType === 3 && contentText.test(node.data)) {
+    if (node.nodeType === 3 && visibleTextLength(node.data,node)) {
       return {bias:offset === 0 ? 1 : offset === node.length ? -1 : 0};
     }
     let host = node.nodeType === 3 ? node.parentElement : node, depth = 0;
@@ -457,7 +470,7 @@
       if (cur.classList && (cur.classList.contains('mf-view') || cur.classList.contains('mf-block'))) break;
       if (isEditorChromeElement(cur)) break;
       var t = cur.tagName;
-      if (MF.inline.isWrapper(t) || cur.hasAttribute('data-mf-raw-open')) {
+      if (MF.inline.isWrapper(t) || cur.hasAttribute('data-mf-raw-open') || cur.dataset?.mfSpacing?.startsWith('\u200b')) {
         if (!(t === 'CODE' && cur.parentElement && cur.parentElement.tagName === 'PRE')) wrappers.push(cur);
       }
       cur = cur.parentElement;
@@ -487,5 +500,5 @@
     objectEdge,selectionPoint,proseElements,foldInput,foldOffset,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,emptyMathExit,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,selectionReversed,linkCaretOffset,restoreSelectionPoints,wrapInlineRunsInParagraphs,
-    visibleTextLength,clearEditingClasses,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
+    sourceText,visibleTextLength,clearEditingClasses,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});
 })(typeof window !== 'undefined' ? window : globalThis);

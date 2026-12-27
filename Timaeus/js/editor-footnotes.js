@@ -4,7 +4,7 @@
   const MF = global.MF, Editor = MF.Editor;
   const {sanitizeFootnoteId} = MF.blockSyntax;
   const {graphemeStep,cutEdge} = MF.inline;
-  const {visibleTextLength,markerOwner} = MF.editContent;
+  const {sourceText,visibleTextLength,markerOwner} = MF.editContent;
   const {restoreViewFocus,buildUnwrappedFootnoteNodes,cleanDelimiterVal,placeCaretAtLinearOffset,
     mergeAdjacentRawDelims,caretOffsetInElement} = MF.markers;
 
@@ -107,7 +107,7 @@
     if (!fnref) return null;
     var anchor = fnref.querySelector('a');
     if (!anchor) {
-      var txt = (fnref.textContent || '').replace(/^\[|\]$/g, '');
+      var txt = (fnref.textContent || '').replace(/^\[([^\]]*)\]$/, '$1');
       anchor = document.createElement('a');
       anchor.textContent = txt;
       fnref.innerHTML = '';
@@ -122,9 +122,9 @@
 
   Editor.prototype.getFootnoteId = function (fnref) {
     if (!fnref) return '';
-    var raw = sanitizeFootnoteId((fnref.textContent || '').replace(/^\[|\]$/g, ''));
+    var raw = sanitizeFootnoteId(sourceText(fnref.textContent || '',fnref),true);
     if (raw) return raw;
-    return sanitizeFootnoteId(fnref.getAttribute('data-fn-id') || (fnref.id && fnref.id.indexOf('fnref-') === 0 ? fnref.id.slice(6) : ''));
+    return sanitizeFootnoteId(fnref.getAttribute('data-fn-id') || (fnref.id && fnref.id.indexOf('fnref-') === 0 ? fnref.id.slice(6) : ''),true);
   };
 
   Editor.prototype.syncFootnoteRef = function (fnref, stripZwsp) {
@@ -136,7 +136,8 @@
         if (c !== anchor) { hasExtra = true; break; }
       }
       var rawAll = fnref.textContent || '';
-      var hasZwsp = stripZwsp && rawAll.indexOf('\u200b') >= 0 && rawAll.replace(/\u200b/g, '').length > 0;
+      var cleanAll = sourceText(rawAll,fnref);
+      var hasZwsp = stripZwsp && cleanAll && cleanAll !== rawAll;
       if (hasExtra || hasZwsp) {
         var sel = global.getSelection();
         var keepOff = null;
@@ -145,10 +146,9 @@
             var rKeep = document.createRange();
             rKeep.selectNodeContents(fnref);
             rKeep.setEnd(sel.anchorNode, sel.anchorOffset);
-            keepOff = rKeep.toString().replace(/\u200b/g, '').length;
+            keepOff = visibleTextLength(rKeep.toString(),fnref);
           } catch (_) {}
         }
-        var cleanAll = rawAll.replace(/\u200b/g, '');
         while (fnref.firstChild) fnref.firstChild.remove();
         anchor.textContent = cleanAll || '\u200b';
         fnref.appendChild(anchor);
@@ -160,7 +160,7 @@
         }
       }
     }
-    var id = sanitizeFootnoteId(anchor ? anchor.textContent : fnref.textContent);
+    var id = sanitizeFootnoteId(sourceText((anchor || fnref).textContent,fnref),true);
     fnref.setAttribute('data-fn-id', id);
     if (id) fnref.id = 'fnref-' + id;
     else fnref.removeAttribute('id');
@@ -215,7 +215,7 @@
     if (view) {
       try { view.focus({ preventScroll: true }); } catch (_) { view.focus(); }
     }
-    var rawText = (anchor.textContent || '').replace(/\u200b/g, '');
+    var rawText = sourceText(anchor.textContent || '',fnref);
     if (!anchor.firstChild || anchor.firstChild.nodeType !== 3) {
       anchor.textContent = rawText || '\u200b';
     }
@@ -306,9 +306,11 @@
   // Deleting towards the label from either bracket and deleting through
   // an already absent bracket use the same grapheme and focus rules.
   function deleteLabelEdge(editor,ref,spans,back,fromOutside) {
-    const label = editor.ensureFootnoteAnchor(ref), text = cleanDelimiterVal(label.textContent);
+    const label = editor.ensureFootnoteAnchor(ref), text = cleanDelimiterVal(label.textContent,ref);
     if (text) {
-      label.textContent = cutEdge(text,back) || '\u200b';
+      const value = cutEdge(text,back);
+      if (!value) ref.dataset.fnId = '';
+      label.textContent = value || '\u200b';
       editor.syncFootnoteRef(ref);
       editor.focusFootnoteRef(ref,{atStart:!back});
     } else {
@@ -345,7 +347,7 @@
     } else if (text) {
       span.textContent = cutEdge(text,back);
       if (span.textContent !== (back ? ']' : '[^')) {
-        this.unwrapFootnoteRef(ref,back ? (spans.open?.textContent.length || 0)+visibleTextLength(ref.textContent) : 0);
+        this.unwrapFootnoteRef(ref,back ? (spans.open?.textContent.length || 0)+visibleTextLength(ref.textContent,ref) : 0);
       } else {
         this.syncMarkerState();
         this.markChanged();
@@ -373,7 +375,7 @@
     if (!arrow && key !== 'Backspace' && key !== 'Delete' && key !== ']') return false;
     if ((arrow || delimiter) && (e.shiftKey || !sel.isCollapsed)) return false;
     const anchor = this.ensureFootnoteAnchor(ref), spans = this.fnrefMarkerSpans(ref);
-    const body = cleanDelimiterVal(anchor.textContent);
+    const body = cleanDelimiterVal(anchor.textContent,ref);
     const pos = caretOffsetInElement(delimiter || ref,sel);
     if (pos < 0) return false;
     if (key === ']') {
@@ -437,9 +439,10 @@
     }
     // Keep the editable <sup><a> when deleting its last visible character.
     if (arrow || !body) return false;
-    const clearsLabel = sel.isCollapsed ? !cutEdge(body,back) : cleanDelimiterVal(sel.toString()).length >= body.length;
+    const clearsLabel = sel.isCollapsed ? !cutEdge(body,back) : cleanDelimiterVal(sel.toString(),ref).length >= body.length;
     if (!clearsLabel) return false;
     e.preventDefault();
+    ref.dataset.fnId = '';
     anchor.textContent = '\u200b';
     sel.collapse(anchor.firstChild,1);
     this.syncFootnoteRef(ref);

@@ -3,7 +3,7 @@
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
   const {STRUCTURAL_HISTORY} = MF.editSession;
-  const {cleanDelimiterVal,isPairedInlineOwner,ASCII_PUNCT,
+  const {cleanDelimiterVal,markerText,isPairedInlineOwner,ASCII_PUNCT,
     RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
     isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,
     imageFieldSource,applySanitizedRawAttrs,makeEscapeSpan,restoreViewFocus,setCollapsedCaret,
@@ -368,7 +368,7 @@
       var ro = group.spans.open && group.spans.open.isConnected ? cleanDelimiterVal(group.spans.open.textContent) : '';
       var rc = group.spans.close && group.spans.close.isConnected ? cleanDelimiterVal(group.spans.close.textContent) : '';
       var rs = group.spans.sep && group.spans.sep.isConnected ? cleanDelimiterVal(group.spans.sep.textContent) : '';
-      var rr = group.spans.ref && group.spans.ref.isConnected ? cleanDelimiterVal(group.spans.ref.textContent) : '';
+      var rr = markerText(group.spans.ref);
       var style = group.style;
 
       // Support upgrading shortcut ']' -> '][]' or '][label]', and collapsed '][]' -> '][label]'!
@@ -601,11 +601,11 @@
 
     if (group.kind === 'image') {
       var io = group.spans.open && group.spans.open.isConnected ? cleanDelimiterVal(group.spans.open.textContent) : '';
-      var ia = group.spans.alt && group.spans.alt.isConnected ? cleanDelimiterVal(group.spans.alt.textContent) : '';
+      var ia = markerText(group.spans.alt);
       var isep = group.spans.sep?.isConnected ? group.spans.sep.textContent.replace(/\u200b/g,'') : '';
-      var ic = group.spans.close?.isConnected ? group.spans.close.textContent.replace(/\u200b/g,'') : '';
+      var ic = markerText(group.spans.close,true);
       var iurl = group.isRef ? '' : (group.fullUrl || '');
-      var iref = group.isRef && group.spans.ref && group.spans.ref.isConnected ? cleanDelimiterVal(group.spans.ref.textContent) : (owner.getAttribute('data-mf-ref') || '');
+      var iref = group.isRef && group.spans.ref?.isConnected ? markerText(group.spans.ref) : (owner.getAttribute('data-mf-ref') || '');
 
       owner.setAttribute('alt', ia);
       if (group.isRef && group.style === 'full') {
@@ -859,7 +859,7 @@
       return this.placeCaretInInlineOwner(owner,open);
     }
     if (!remove && !arrow) return false;
-    const text = cleanDelimiterVal(delimiter.textContent).replace(/\u00a0/g,' ');
+    const text = cleanDelimiterVal(delimiter.textContent,delimiter).replace(/\u00a0/g,' ');
     if (!sel.isCollapsed) {
       if (!remove || !(pair || html || heading)) return false;
       const range = sel.getRangeAt(0);
