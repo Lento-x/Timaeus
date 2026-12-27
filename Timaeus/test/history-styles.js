@@ -81,6 +81,33 @@ module.exports=async function({run,rec}){
           result.push({name,changed,...history,saved,active:!!a.formatContext[kind],one:again.querySelectorAll(tag).length===1});
         }catch(error){result.push({name,error:String(error)});}
       }
+      for(const [name,token,kind,selected,off,table=false] of [
+        ['inner-only','**__a__b**','bold','a','a**b**'],
+        ['untouched-inner','**__a__b**','bold','b','**__a__**b',true],
+        ['inner-middle','**前 __舟__ 后**','bold','舟','**前** 舟 **后**'],
+        ['inner-front','**前 __舟__ 后**','bold','前','前 **__舟__ 后**',true],
+        ['two-inner','**前__舟__与__船__后**','bold','与','**前__舟__**与**__船__后**'],
+        ['emoji','**__舟🚣乙__**','bold','🚣','**舟**🚣**乙**',true],
+        ['combined','**__舟e\u0301乙__**','bold','e\u0301','**舟**e\u0301**乙**'],
+        ['italic','*_舟乙_*','italic','舟','舟*乙*'],
+        ['strike','~~前 ~舟~ 后~~','strike','舟','~~前~~ 舟 ~~后~~',true],
+        ['retain-italic','***__舟__乙***','bold','舟','*舟__乙__*']
+      ])for(const reverse of [false,true]){
+        const key=name+(reverse?'-reverse':'-forward');
+        try{
+          const raw=doc(token,table),target=doc(off,table),v=await open(raw);
+          pick(v,selected,selected,reverse);e.updateContext();
+          const active=!!a.formatContext[kind];
+          const changed=e.applyFormat(kind)!==false&&a.readDraft()===target;
+          const range=sel.rangeCount&&sel.getRangeAt(0);
+          const piece=range&&range.cloneContents();
+          if(piece)for(const marker of piece.querySelectorAll('.mf-delimiter'))marker.remove();
+          const retained=piece?.textContent===selected;
+          const direction=!!range&&MF.editContent.selectionReversed(sel,range)===reverse;
+          const history=replay(raw,target),saved=await source(target),again=await open(a.readDraft());
+          result.push({name:key,active,changed,retained,direction,...history,saved,columns:columns(again,table)});
+        }catch(error){result.push({name:key,error:String(error)});}
+      }
       return result;
     }finally{await a.setMode('live');await a.openText('收尾。','验收收尾.md',null);}
   };

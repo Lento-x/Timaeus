@@ -1386,6 +1386,21 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
         ]
       }]
     }, { hadNewline: false }), '\\*a**');
+  for (const [kind,src,start,end,want] of [
+    ['bold','**__a__b**',0,1,'a**b**'],
+    ['bold','**__a__b**',1,2,'**__a__**b'],
+    ['bold','**前 __舟__ 后**',2,3,'**前** 舟 **后**'],
+    ['bold','**__舟\\_乙__**',1,2,'**舟**\\_**乙**'],
+    ['bold','**__舟🚣乙__**',1,3,'**舟**🚣**乙**'],
+    ['italic','*_舟乙_*',0,1,'舟*乙*'],
+    ['strike','~~前 ~舟~ 后~~',2,3,'~~前~~ 舟 ~~后~~'],
+    ['bold','**前 __[舟](x.md)__ 后**',2,3,null],
+    ['bold','**前 __甲_舟_乙__ 后**',0,1,null],
+    ['bold','**前 __==舟==__ 后**',0,1,null]
+  ]) {
+    eq('remove a repeated style on plain text only '+src+' at '+start,
+      MF.inlineStylePlan(src,kind,{},start,end).build(true),want);
+  }
   eq('inlineStylePlan splits bold containing escaped asterisk cleanly',
     MF.inlineStylePlan('**甲 \\*乙\\* 丙**', 'bold', {}, 1, 5).build(true),
     '**甲** \\*乙\\* **丙**');

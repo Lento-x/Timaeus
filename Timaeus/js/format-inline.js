@@ -183,9 +183,14 @@
           if (!remove) { out += n.raw; continue; }
           const retained = n.type === 'both' ? n.open.slice(kind === 'bold' ? 2 : 1) : '';
           // Removing part of one style requires splitting its wrapper.
-          if (n.children.some(child => child.type !== 'text' && child.type !== 'escape')) return null;
+          // A second wrapper for the same style can be removed across
+          // plain text. Leave siblings outside the selection verbatim.
+          const plain = ch => ch.type === 'text' || ch.type === 'escape';
+          if (n.children.some(ch => !plain(ch) && (ch.type !== kind || !ch.children?.every(plain)))) return null;
+          const pieces = n.children.flatMap(ch =>
+            ch.type === kind && ch.start < end && ch.end > start ? ch.children : [ch]);
           let pre = '', mid = '', post = '';
-          for (const ch of n.children) {
+          for (const ch of pieces) {
             if (ch.end <= start) pre += ch.raw;
             else if (ch.start >= end) post += ch.raw;
             else if (ch.type === 'escape') mid += ch.raw;
