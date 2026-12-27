@@ -8,15 +8,17 @@ module.exports=async function({run,rec,dir,sendKey,sendChars}){
   await formats(call,rec,sendChars);
   await edges(call,rec,sendChars);
   await withinSpace(call,rec,sendChars);
+  await terminalSpaces(call,rec,sendChars);
+  await terminalContainers(call,rec,sendChars);
 };
 
 async function savedFiles(call,rec,dir,sendKey,sendChars){
-  async function open(file,add){
+  async function open(file,split){
      const a=__app,e=a.editor;
      await a.setMode('live');await a.openDoc(await PF.read(file));
      e.enter(0,{placeCaret(v){
        const p=v.querySelector('p'),n=p.querySelector('[data-mf-spacing]')?.firstChild;
-       getSelection().collapse(add||!n?p.firstChild:n,add||n?1:2);
+       getSelection().collapse(split?n:p.firstChild,1);
      }});
   }
   async function select(kind,reverse){
@@ -33,22 +35,24 @@ async function savedFiles(call,rec,dir,sendKey,sendChars){
      return [s.toString(),s.anchorOffset>s.focusOffset];
   }
   const read=async()=>{
-     const a=__app,e=a.editor,s=getSelection();
+     const a=__app,s=getSelection();
      await a._savePromise;
      return {model:a.doc.serialize(),sel:s.toString(),reverse:s.anchorOffset>s.focusOffset,dirty:a.dirty};
   };
   const work=fs.mkdtempSync(path.join(dir,'保存后落点 '));
-  for(const kind of ['strong','label','url'])for(const add of [false,true])for(const reverse of [true,false]){
-     const name=[kind,add?'add':'split',reverse?'backward':'forward'].join(' ');
+  const edits=[['split','中'],['add','  '],['entity','&copy;'],['pair','&copy;&reg;'],['link',' https://a.org ']];
+  for(const kind of ['strong','label','url'])for(const [edit,typed] of edits)for(const reverse of [true,false]){
+     const split=edit==='split';
+     const name=[kind,edit,reverse?'backward':'forward'].join(' ');
      const file=path.join(work,name+'.md');
      const body=kind==='strong'?'**落款**丙*尾*丁**北岸**':'[落款](a.md)丙*尾*丁[北岸](a.md)';
-     const original=(add?'甲乙':'甲  乙')+body+'\r\n\r\n末段。';
-     const first=(add?'甲  乙':'甲 中 乙')+body+'\r\n\r\n末段。';
+     const original=(split?'甲  乙':'甲乙')+body+'\r\n\r\n末段。';
+     const first=(split?'甲 中 乙':'甲'+typed+'乙')+body+'\r\n\r\n末段。';
      const next=kind==='url'?first.replace('a.md','c.md'):first.replace('落款','文');
      const bytes=s=>Buffer.from('\ufeff'+s);
      fs.writeFileSync(file,bytes(original));
-     await call(open,file,add);
-     await sendChars(add?'  ':'中');
+     await call(open,file,split);
+     await sendChars(typed);
      const [old,direction]=await call(select,kind,reverse);
      await sendKey('S',['control']);
      const firstState=await call(read);
@@ -198,5 +202,62 @@ async function withinSpace(call,rec,sendChars){
     if(prep.skip){rec(label,false,prep);continue;}
     await sendChars('文');const end=await call(finish);
     rec(label,prep.ok&&prep.valid&&prep.clean&&end.actual===prep.want&&end.undo&&end.again===prep.one&&end.redo&&end.end===prep.want,{...prep,...end});
+  }
+}
+
+
+async function terminalSpaces(call,rec,sendChars) {
+  async function open(gap,suffix,side){
+    const a=__app,e=a.editor,raw='甲'+gap+suffix;
+    await a.setMode('live');await a.openText(raw,'尾字.md',null);
+    e.enter(0);
+    const v=e.activeView(),p=v.querySelector('p'),walker=document.createTreeWalker(p,NodeFilter.SHOW_TEXT);
+    let offset=side==='end'?1+gap.length:1,here,all=[];while(walker.nextNode()){
+       const n=walker.currentNode;all.push(n.data);
+       if(!here){if(n.length>=offset)here=[n,offset];else offset-=n.length;}
+    }
+    if(!here)return {skip:true,all,raw,html:p.innerHTML.slice(0,90)};
+    getSelection().collapse(...here);e.syncRichHistoryCaret(v);
+    const before=a.readDraft(),want=(side==='end'?'甲'+gap+'文':'甲文'+gap)+suffix;
+    return {before,want,raw,all,has:here[0].data,at:here[1]};
+  }
+  const check=()=>{
+     const a=__app,e=a.editor,v=e.activeView();
+     const html=v.querySelector('p')?.innerHTML.slice(0,120),sel=getSelection().focusOffset;
+     const text=a.readDraft(),saved=a.commitActiveEdit({keepEditing:true}),raw=a.doc.serialize();
+     const undo=a.undo(),back=a.readDraft(),redo=a.redo(),forward=a.readDraft();
+     return {text,raw,saved,undo,back,redo,forward,html,sel};
+  };
+  for(const gap of [' ','  ','   ','\t','\u00a0','\u200b'])for(const suffix of ['','\r\n','\n\n乙','乙'])for(const side of ['start','end']){
+    const name=JSON.stringify([gap,suffix,side]),o=await call(open,gap,suffix,side);
+    if(o.skip){rec("terminal gap "+name,false,o);continue;}
+    await sendChars('文');const r=await call(check);
+    rec("terminal gap "+name,o.before===o.raw&&r.saved&&r.text===o.want&&r.raw===o.want&&r.undo&&r.back===o.raw&&r.redo&&r.forward===o.want,{o,r});
+  }
+}
+
+async function terminalContainers(call,rec,sendChars) {
+  async function setup(lead,trail){
+    const a=__app,e=a.editor;
+    const raw=lead+' '+trail;
+    await a.setMode('live'); await a.openText(raw,'末字.md',null);e.enter(0);
+    const v=e.activeView();
+    const n=[...v.querySelectorAll('span[data-mf-spacing]')].find(t=>t.textContent===' ')?.firstChild;
+    if(!n)return {skip:true,content:v.innerHTML.slice(0,148)};
+    getSelection().collapse(n,1);
+    e.syncRichHistoryCaret(v);
+    const expected=lead+' 文'+trail;
+    return {raw,expected};
+  }
+  for(const [lead,rest] of [['> 甲',''],['- 甲',''],['- [ ] 甲',''],['[^路]: 甲',''],['**甲**',''],['[甲](a.md)',''],['[甲','](a.md)'],['甲&copy;',''],['## 甲',''],['注<!-- 已 -->',''],['<b>甲</b>','']]){
+    const r=await call(setup,lead,rest);
+    if(r.skip){rec('terminal gap after '+lead,false,r);continue;}
+    await sendChars('文');
+    const out=await call(()=>{
+      const a=__app,e=a.editor,text=a.readDraft(),saved=a.commitActiveEdit({keepEditing:true}),raw=a.doc.serialize();
+      const undo=a.undo(),back=a.readDraft(),redo=a.redo(),again=a.readDraft();
+      return {text,saved,raw,undo,back,redo,again};
+    });
+    rec('terminal gap after '+lead,r.expected===out.text&&out.saved&&out.raw===out.text&&out.undo&&out.back===r.raw&&out.redo&&out.again===r.expected,{...r,...out});
   }
 }

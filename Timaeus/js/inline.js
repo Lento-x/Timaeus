@@ -1167,7 +1167,14 @@
       textStart = hit.end;
       candidates.lastIndex = hit.end;
     }
-    if (textStart < src.length) out.push(prose(src.slice(textStart),opts));
+    if (textStart < src.length) {
+      // Chromium can remove even a single trailing space when typing on
+      // either side. Interior separators need no additional markup.
+      const tail = src.slice(textStart);
+      if (isLiveRich(opts) && /(?<![ \t]) $/.test(tail)) {
+        out.push(prose(tail.slice(0,-1),opts),spaced(' ',' '));
+      } else out.push(prose(tail,opts));
+    }
     return out.join('');
   }
 

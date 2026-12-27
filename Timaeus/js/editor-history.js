@@ -251,24 +251,36 @@
       node.firstChild?.nodeType === 3 && node.firstChild === node.lastChild && node.firstChild;
   }
 
+  // A freshly typed character reference or URL is ordinary text until
+  // the next render. Count the same spelling on both sides of that render.
+  // All other inline elements keep one slot and their own nested paths.
+  function typedSource(node) {
+    if (node.tagName === 'SPAN' && node.classList.contains('mf-entity')) return node.getAttribute('data-mf-entity');
+    if (node.tagName === 'A' && node.dataset.mfAutolink === 'bare') return node.textContent;
+  }
+
   // HTML serialization joins adjacent text nodes and drops empty ones. Use the
   // same logical children for caret paths, even when a live marker splits text.
   function richHistoryChildren(parent) {
-    var children = [];
+    var children = [], at = 0;
     for (var node = parent.firstChild, i = 0; node; node = node.nextSibling, i++) {
       if (node.nodeType === 1 && node.matches(RICH_HISTORY_SKIP)) continue;
       var child = children[children.length - 1];
       const text = node.nodeType === 3 ? node : spacingText(node);
       if (text) {
         if (!child || !child.text) {
-          child = { node: text, start: i, end: i + 1, text: [], length: 0 };
+          child = { node: text, at, start: i, end: i + 1, text: [], length: 0 };
           children.push(child);
         }
         child.text.push({ node: text, index: i, start: child.length });
         child.end = i + 1;
-        child.length += visibleTextLength(text.nodeValue,text);
+        const size = visibleTextLength(text.nodeValue,text);
+        child.length += size;
+        at += size;
       } else {
-        children.push({ node: node, start: i, end: i + 1 });
+        const written = typedSource(node);
+        children.push({ node, at, written, start:i, end:i+1 });
+        at += written?.length || 1;
       }
     }
     return children.filter(function (child) { return !child.text || child.length > 0; });
@@ -279,9 +291,9 @@
     while (node !== view) {
       var parent = node && node.parentNode;
       if (!parent) return null;
-      var index = richHistoryChildren(parent).findIndex(function (child) { return child.node === node; });
-      if (index < 0) return null;
-      path.unshift(index);
+      const item = richHistoryChildren(parent).find(child => child.node === node);
+      if (!item) return null;
+      path.unshift(item.at);
       node = parent;
     }
     return path;
@@ -290,7 +302,7 @@
   function richHistoryNode(view, path) {
     var node = view;
     for (var i = 0; path && i < path.length && node; i++) {
-      var child = richHistoryChildren(node)[path[i]];
+      var child = richHistoryChildren(node).find(item => item.at === path[i]);
       node = child && child.node;
     }
     return path && node;
@@ -375,11 +387,11 @@
             }
             textOffset += visibleTextLength(part.node.nodeValue,part.node);
           }
-          return {path,child:i,offset:textOffset,charOffset,...MF.editContent.textAffinity(node,offset)};
+          return {path,child:child.at,offset:textOffset,charOffset,...MF.editContent.textAffinity(node,offset)};
         }
         if (child.start >= liveOffset) break;
       }
-      return {path,offset:i,charOffset,...MF.editContent.textAffinity(node,offset),
+      return {path,offset:children[i]?.at ?? -1,charOffset,...MF.editContent.textAffinity(node,offset),
         placeholder: isText && !visibleTextLength(node.nodeValue,node) && node.nodeValue.length > 0 };
     }
     var anchor = point(sel.anchorNode, sel.anchorOffset);
@@ -401,6 +413,29 @@
     }
     return { kind: 'range', anchor: anchor, focus: focus };
   };
+
+  // A selection in freshly typed prose can cut through a glyph and its
+  // source, or a newly linked URL. Keep the selected spelling editable
+  // until this draft closes. Already rendered tokens have their own path.
+  function childrenForCaret(parent,point,other) {
+    const children = richHistoryChildren(parent);
+    if (point.child === undefined) return children;
+    const at = point.child+point.offset;
+    const same = point.child === other.child && sameArray(point.path,other.path);
+    const to = same ? other.child+other.offset : at;
+    const low = Math.min(at,to), high = Math.max(at,to);
+    let exposed = false;
+    for (const item of children) {
+      if (!item.written || item.at < point.child || item.at >= high || item.at+item.written.length <= low) continue;
+      item.node.replaceWith(item.written);
+      exposed = true;
+    }
+    if (!exposed) return children;
+    // Adjacent text nodes here came from one run. A selection split
+    // between them would be mistaken for a cross-format edit.
+    parent.normalize();
+    return richHistoryChildren(parent);
+  }
 
   Editor.prototype.restoreRichCaret = function (view, caret) {
     if (!caret) { this.placeCaret(view, false); return; }
@@ -427,12 +462,15 @@
         }
       }
     }
-    function resolve(point) {
+    const {anchor:start,focus:end} = caret;
+    function resolve(point,other) {
       var parent = richHistoryNode(view, point.path);
       if (parent) {
-        var children = richHistoryChildren(parent);
-        if (point.child === undefined && point.offset <= children.length) {
-          var offset = point.offset < children.length ? children[point.offset].start : parent.childNodes.length;
+        const children = childrenForCaret(parent,point,other);
+        const at = (point.child ?? 0) + point.offset;
+        const edge = point.child === undefined && children.find(item => item.at === at);
+        if (edge || at === -1) {
+          var offset = edge ? edge.start : parent.childNodes.length;
           if (point.placeholder && caret.anchor === caret.focus) {
             var placeholder = document.createTextNode('\u200b');
             parent.insertBefore(placeholder, parent.childNodes[offset] || null);
@@ -440,11 +478,11 @@
           }
           return { node: parent, offset: offset };
         }
-        var child = children[point.child];
-        if (child && child.text && point.offset <= child.length) {
+        var child = children.find(c => c.text && c.at <= at && at <= c.at+c.length);
+        if (child) {
           for (var i = 0; i < child.text.length; i++) {
             var part = child.text[i], value = part.node.nodeValue;
-            var remaining = point.offset - part.start;
+            var remaining = at - child.at - part.start;
             const length = visibleTextLength(value,part.node);
             if (remaining > length) continue;
             if (length === value.length) return {node:part.node,offset:remaining};
@@ -455,11 +493,13 @@
             return { node: part.node, offset: textOffset };
           }
         }
+        const token = children.find(c => c.written && (c.at === at || c.at+c.written.length === at));
+        if (token) return {node:parent,offset:token.at === at ? token.start : token.end};
       }
       return MF.editContent.selectionPoint(view,point);
     }
-    var anchor = resolve(caret.anchor);
-    var focus = caret.anchor === caret.focus ? anchor : resolve(caret.focus);
+    var anchor = resolve(start,end);
+    var focus = start === end ? anchor : resolve(end,start);
     if (this.expandComment) {
       var aEl = anchor.node && (anchor.node.nodeType === 1 ? anchor.node : anchor.node.parentElement);
       var fEl = focus.node && (focus.node.nodeType === 1 ? focus.node : focus.node.parentElement);
