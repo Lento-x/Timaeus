@@ -310,10 +310,7 @@
     var st = syntaxEl && syntaxEl._refdefState;
     if (!st) return false;
     var next = command === 'undo' ? st.pos - 1 : st.pos + 1;
-    if (next < 0 || next >= st.entries.length) {
-      if (this.changed || !(command === 'undo' ? this.doc.canUndo() : this.doc.canRedo()) || !this.commit(false)) return false;
-      return this.doc[command]();
-    }
+    if (next < 0 || next >= st.entries.length) return this.replayPastDraft(command);
     var entry = st.entries[next];
     try {
       try { syntaxEl.focus({ preventScroll: true }); } catch (_) { syntaxEl.focus(); }

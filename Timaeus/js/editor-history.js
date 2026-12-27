@@ -683,13 +683,7 @@
     if (el.classList.contains('mf-refdef-widget-editing')) return this.applyRefDefHistory(el,command);
     if (!hist || hist.idx !== idx) return false;
     var next = hist.pos + (command === 'undo' ? -1 : 1);
-    if (next < 0 || next >= hist.entries.length) {
-      if (this.changed || !(command === 'undo' ? this.doc.canUndo() : this.doc.canRedo())) return false;
-      if (hist.raw) {
-        if (!this.commit(false)) return false;
-      } else this.exitRichInPlace(el,view);
-      return this.doc[command]();
-    }
+    if (next < 0 || next >= hist.entries.length) return this.replayPastDraft(command);
 
     // Publish the new position and dirty state at the content write. A
     // failed preview, focus or scroll must not hide that content from Save.
@@ -848,12 +842,17 @@
     return redo ? steps : steps.reverse();
   }
 
-  Editor.prototype.retainDraftRedo = function () {
+  Editor.prototype.draftRedo = function () {
     const hist = this._draftHistory;
     if (!hist || hist.pos+1 >= hist.entries.length || hist.idx !== this.editing) return;
     const b = this.doc.getBlock(hist.idx);
     if (!b || b.empty) return;
-    this.doc.retainDraftRedo(hist.idx,b.id,this.structuralCaret(hist.pos),draftSteps(this,hist,b,true));
+    return {idx:hist.idx,id:b.id,initial:this.structuralCaret(hist.pos),steps:draftSteps(this,hist,b,true)};
+  };
+
+  Editor.prototype.retainDraftRedo = function () {
+    const future = this.draftRedo();
+    if (future) this.doc.retainDraftRedo(future.idx,future.id,future.initial,future.steps);
   };
 
   Editor.prototype.historyBeforeWrite = function (includeCurrent, draft) {

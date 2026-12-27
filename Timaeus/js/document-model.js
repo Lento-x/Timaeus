@@ -727,7 +727,9 @@
     return {...plan.blocks[0],id:original.id};
   };
 
-  DocumentModel.prototype.retainDraftRedo = function (idx,id,initial,steps) {
+  // Plan against the block as it stands before undo. Do not replace the
+  // existing redo branch or issue revisions until the undo is accepted.
+  DocumentModel.prototype._prepareDraftRedo = function (idx,id,initial,steps) {
     let previous = this.blocks[idx];
     if (!previous || previous.id !== id || previous.empty || !steps.length) return false;
     const pending = [];
@@ -745,11 +747,19 @@
     }
     if (!pending.length) return false;
     let revision = this.revision;
-    for (const op of pending) {
-      op.beforeRevision = revision;
-      op.afterRevision = revision = ++this.changeSeq;
-    }
-    this.redoStack = pending.reverse();
+    return () => {
+      for (const op of pending) {
+        op.beforeRevision = revision;
+        op.afterRevision = revision = ++this.changeSeq;
+      }
+      this.redoStack = pending.reverse();
+    };
+  };
+
+  DocumentModel.prototype.retainDraftRedo = function (idx,id,initial,steps) {
+    const publish = this._prepareDraftRedo(idx,id,initial,steps);
+    if (!publish) return false;
+    publish();
     return true;
   };
 
@@ -1321,7 +1331,10 @@
     } else if (op.sourceIndex === this.li) {
       plan = historyRange(this.li, this.blocks, this.idIndex, op, undo);
     }
+    const future = undo && opts?.future;
+    const publish = future && this._prepareDraftRedo(future.idx,future.id,future.initial,future.steps);
     var finish = receipt => {
+      if (publish) publish();
       (undo ? this.undoStack : this.redoStack).pop();
       (undo ? this.redoStack : this.undoStack).push(op);
       receipt.revision = this.revision = undo ? op.beforeRevision : op.afterRevision;

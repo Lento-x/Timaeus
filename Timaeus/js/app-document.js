@@ -484,7 +484,7 @@
     }
   }
 
-  App.prototype._applyModelReceipt = function (receipt,{scrollTop,fromSource,editingView} = {}) {
+  App.prototype._applyModelReceipt = function (receipt,{scrollTop,fromSource,editingView,finishHistory} = {}) {
     if (!receipt?.ok) return null;
     // The renderer needs the result, never the model's live blocks or history.
     const {ok,changed,idx,removedCount,insertedCount,focusIndex,beforeRevision,revision} = receipt;
@@ -507,6 +507,13 @@
         if (scrollTop != null) this.virt.setScrollTop(scrollTop);
       } catch (rebuildError) {
         editWarning(this,'修改已保留，但视图刷新失败。请另存副本后重新打开。');
+      }
+    }
+    if (finishHistory) {
+      try { finishHistory(); }
+      catch (error) {
+        console.error('History cleanup failed',error);
+        editWarning(this,'内容已恢复，请重新选择输入位置。');
       }
     }
     restorePosition(this,receipt,fromSource);
@@ -635,8 +642,22 @@
       if (this.doc.revision === revision) return true;
     }
     if (this.editor && this.editor.isEditing()) return this.editor.applyDraftHistory(undo ? 'undo' : 'redo');
-    var receipt = undo ? this.doc.undo() : this.doc.redo();
-    return !!this._applyModelReceipt(receipt);
+    return this._replayDocumentHistory(undo);
+  };
+
+  App.prototype._replayDocumentHistory = function (undo,future,finishHistory) {
+    let receipt;
+    try { receipt = undo ? this.doc.undo({future}) : this.doc.redo(); }
+    catch (error) {
+      console.error('History replay failed',error);
+      editWarning(this,'未能恢复这一步，原有编辑仍保留。');
+      return false;
+    }
+    if (!receipt?.ok) {
+      if (finishHistory) editWarning(this,'这一步与当前文稿不符，原有编辑仍保留。');
+      return false;
+    }
+    return !!this._applyModelReceipt(receipt,{finishHistory});
   };
 
   App.prototype.undo = function () { return this._replayHistory(true); };

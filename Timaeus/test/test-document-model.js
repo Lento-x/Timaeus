@@ -236,6 +236,38 @@ test('a partial draft crosses a normal commit without losing its future, even af
   assert.equal(doc.canRedo(),false);
 });
 
+test('undo publishes a local future only with the accepted document revision', t=>{
+  for(const partition of [false,true]){
+    const raw='上\r\n\r\n甲乙\r\n\r\n下',doc=load(raw);
+    doc.applyEdit(2,'甲中乙\r\n');
+    doc.applyEdit(2,'甲旧乙\r\n');
+    assert.ok(doc.undo());
+    if(partition)doc.setSyntax({tables:false});
+    const id=doc.getBlock(2).id, point=i=>({id,caret:{i}});
+    const future={idx:2,id,initial:point(1),steps:[{text:'甲中文乙\r\n',caret:point(2)}]};
+    const error=Error('stopped before accepting history');
+    assertEditFailure(doc,error,()=>doc.undo({future,beforeCommit(){throw error;}}));
+    const prepare=doc._prepareDraftRedo;
+    let published=false;
+    const mock=t.mock.method(doc,'_prepareDraftRedo',function(...args){
+      const publish=prepare.apply(this,args);
+      return ()=>{publish();published=true;throw error;};
+    });
+    assertEditFailure(doc,error,()=>doc.undo({future}));
+    assert.ok(published);
+    mock.mock.restore();
+    assert.ok(doc.undo({future}));
+    assert.equal(doc.serialize(),raw);
+    assert.equal(doc.redoStack.length,2);
+    for(const part of ['甲中乙','甲中文乙']){
+      assert.ok(doc.redo());
+      assert.equal(doc.serialize(),raw.replace('甲乙',part));
+      checkIndexes(doc);
+    }
+    assert.equal(doc.redo(),null);
+  }
+});
+
 test('a partial redo cannot enter a different owner or a split manuscript',()=>{
   for(const [value,stale] of [['甲\n\n乙',false],['## 甲乙',false],['甲乙',true]]){
     const doc=load('水尺'), id=doc.getBlock(0).id+(stale?1:0);

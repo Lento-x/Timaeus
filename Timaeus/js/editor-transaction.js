@@ -167,6 +167,38 @@
     });
   }
 
+  // A nonempty stack does not guarantee a replayable entry. Keep focus,
+  // selection and the draft's own redo chain until the model accepts it.
+  Editor.prototype.replayPastDraft = function (command) {
+    const undo = command === 'undo';
+    if (this.changed || this.composing || !(undo ? this.doc.canUndo() : this.doc.canRedo())) return false;
+    const target = this.editTarget();
+    if (!target) return false;
+    const {idx,b,view,ta} = target;
+    let future;
+    try {
+      if (!this.rich) {
+        const edit = ta && this.readEdit(idx,b,view,ta,false,true);
+        if (!edit || edit.newRaw !== edit.oldRaw) {
+          this.ui.toast('当前区块还有改动，已保留在编辑处。','error');
+          return false;
+        }
+      }
+      if (undo) future = this.draftRedo();
+    } catch (error) {
+      this.ui.toast('未能读取这一步，当前编辑仍保留。','error');
+      return false;
+    }
+    return this.doc.replayHistory(undo,future,() => {
+      // The viewport has applied the splice. Only a surviving view needs
+      // repainting and measuring, at its current index, never its old one.
+      const at = this.doc.indexOfId(b.id);
+      if (at >= 0 && this.viewport.getMountedElement(at) === target.el && view?.parentNode === target.el) {
+        release(this,{...target,idx:at,b:this.doc.getBlock(at)});
+      } else this.endEditSession(() => this.ui.hideTip?.());
+    });
+  };
+
   Editor.prototype.commit = function (cancel,pointedIndex,keepEditing) {
     if (this.editing < 0) return true;
     const target = (cancel || !this.composing) && this.editTarget();

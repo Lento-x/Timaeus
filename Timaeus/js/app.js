@@ -167,6 +167,7 @@
         mergeBlocks: function (firstIdx, lastIdx, mergedRaw, joinTypes, options) { return self.mergeBlocks(firstIdx, lastIdx, mergedRaw, joinTypes, options); },
         canUndo: function () { return self.doc.canUndo(); },
         canRedo: function () { return self.doc.canRedo(); },
+        replayHistory: (undo,future,finish) => self._replayDocumentHistory(undo,future,finish),
         undo: function () { return self.undo(); },
         redo: function () { return self.redo(); }
       },
