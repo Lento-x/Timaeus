@@ -675,6 +675,7 @@ async function runSmoke() {
     await require('./mount-after-write')({run,rec});
     await require('./history-accepted')({run,rec});
     await require('./history-transfer')({run,rec,sendChars});
+    await require('./history-space-caret')({run,rec,dir:SHOTS,sendKey,sendChars});
     await draftCases();
   }
   if (process.env.TIMAEUS_SMOKE_TRANSACTIONS === '1') {

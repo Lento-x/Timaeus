@@ -858,6 +858,9 @@
         var raw = m[0];
         if (opts?.forPlainText && !opts.headingAddress && ENTITY_ZW_RE.test(raw)) return escapeHtml(raw);
         if (!isLiveRich(opts)) return raw;
+        // A literal non-breaking space has no entity source to reveal.
+        // Give it the same editable slot it has when typed or pasted.
+        if (raw === '\u00a0') return spaced(raw,raw);
         if (ENTITY_ZW_RE.test(raw)) {
           return '<span class="mf-entity mf-entity-zw" data-mf-entity="' + escapeHtml(raw) + '">' + escapeHtml(raw) + '</span>';
         }

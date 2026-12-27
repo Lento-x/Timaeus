@@ -242,6 +242,15 @@
     entry.caret = caret;
   };
 
+  // A run of spaces can gain or lose its span on the next render. Count
+  // its text with the adjacent prose so later words and marker owners keep
+  // the same path. Never flatten a hard break, object or nested format.
+  function spacingText(node) {
+    return node.tagName === 'SPAN' && node.attributes.length === 1 &&
+      /^[ \u00a0\u200b]$/.test(node.getAttribute('data-mf-spacing')) &&
+      node.firstChild?.nodeType === 3 && node.firstChild === node.lastChild && node.firstChild;
+  }
+
   // HTML serialization joins adjacent text nodes and drops empty ones. Use the
   // same logical children for caret paths, even when a live marker splits text.
   function richHistoryChildren(parent) {
@@ -249,14 +258,15 @@
     for (var node = parent.firstChild, i = 0; node; node = node.nextSibling, i++) {
       if (node.nodeType === 1 && node.matches(RICH_HISTORY_SKIP)) continue;
       var child = children[children.length - 1];
-      if (node.nodeType === 3) {
+      const text = node.nodeType === 3 ? node : spacingText(node);
+      if (text) {
         if (!child || !child.text) {
-          child = { node: node, start: i, end: i + 1, text: [], length: 0 };
+          child = { node: text, start: i, end: i + 1, text: [], length: 0 };
           children.push(child);
         }
-        child.text.push({ node: node, index: i, start: child.length });
+        child.text.push({ node: text, index: i, start: child.length });
         child.end = i + 1;
-        child.length += visibleTextLength(node.nodeValue,node);
+        child.length += visibleTextLength(text.nodeValue,text);
       } else {
         children.push({ node: node, start: i, end: i + 1 });
       }
@@ -339,11 +349,17 @@
     var self = this;
     function point(node, offset) {
       var charOffset = self.charOffsetAtPoint(view, node, offset);
+      const inside = spacingText(node);
+      if (inside) {
+        node = inside;
+        offset = offset ? node.length : 0;
+      }
       var isText = node.nodeType === 3;
-      var parent = isText ? node.parentNode : node;
+      const slot = isText && spacingText(node.parentNode) ? node.parentNode : node;
+      var parent = isText ? slot.parentNode : slot;
       var path = richHistoryPath(view, parent);
-      if (!path) return { charOffset: charOffset };
-      var liveOffset = isText ? Array.prototype.indexOf.call(parent.childNodes, node) : offset;
+      if (!path) return {charOffset,...MF.editContent.textAffinity(node,offset)};
+      var liveOffset = isText ? Array.prototype.indexOf.call(parent.childNodes, slot) : offset;
       var children = richHistoryChildren(parent);
       var i = 0;
       for (; i < children.length; i++) {
@@ -411,7 +427,6 @@
         }
       }
     }
-    var self = this;
     function resolve(point) {
       var parent = richHistoryNode(view, point.path);
       if (parent) {
@@ -441,7 +456,7 @@
           }
         }
       }
-      return self.pointAtCharOffset(view, point.charOffset);
+      return MF.editContent.selectionPoint(view,point);
     }
     var anchor = resolve(caret.anchor);
     var focus = caret.anchor === caret.focus ? anchor : resolve(caret.focus);
