@@ -519,6 +519,24 @@ async function test() {
   await unsaved.run('await a.undo();await a.undo();await a.setMode("live")');
   assert.equal(await unsaved.run('return a.notes.draft()'),headings);
   console.log('PASS [[# in an unsaved source document works without a library and undoes cleanly');
+  const draft='# 甲\n\n# 甲\n\n# 甲', inserted='# 甲[甲](#甲)\n\n# 甲\n\n# 甲';
+  await unsaved.run('await a.openText('+encode(draft)+',"同名.md",null)');
+  for (const mode of ['live','source']) {
+    await unsaved.run('await a.setMode('+encode(mode)+');'+(mode==='source'
+      ? 'const cm=a.sourcePane.cm;cm.focus();cm.setCursor(0,3);'
+      : 'a.editor.enter(0);a.editor.selectText(a.editor.activeView(),"甲");getSelection().collapseToEnd();')+'a.fmt("link")');
+    await unsaved.until('!!document.querySelector("#modal-actions [data-choice=note]")');
+    await unsaved.run(pickLocal);
+    await unsaved.until('$("note-options")?.innerText.includes("本篇小节")');
+    await unsaved.run('[...$("note-options").querySelectorAll(".note-option")].find(n=>n.innerText.includes("本篇小节")).click()');
+    await unsaved.until('$("note-options")?.innerText.includes("甲-1")');
+    await unsaved.run('$("note-options").querySelectorAll(".note-option")[1].click()');
+    await unsaved.until('a.notes.draft()==='+encode(inserted));
+    await unsaved.run('await a.undo()');
+    assert.equal(await unsaved.run('return a.notes.draft()'),draft);
+  }
+  await unsaved.run('await a.setMode("live")');
+  console.log('PASS selecting the second namesake while editing the first heading keeps the intended target');
   const dirtyText = await run('return a.notes.draft()');
   assert.ok(await run('return await a.notes.navigation.go({path:'+encode(file(excerpt))+'})'));
   const extra = manager.lastWindow;

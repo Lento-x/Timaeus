@@ -184,17 +184,48 @@
     return app._docId===slot.docId && app.filePath===slot.path && app.mode===slot.mode &&
       !app.editor.composing && !app.sourcePane?.composing && slot.valid();
   }
-  function apply(app,slot,url,name) {
+  // Inserting text in an earlier heading can renumber a later namesake.
+  // Resolve the chosen line after this edit without touching existing URLs.
+  function localPlan(slot,name,edit,{section,headings}) {
+    const {base,opts,run} = slot;
+    const target = headings?.findIndex(h=>h.line===section.line) ?? -1;
+    if (target<0 || headings[target].text!==section.text || headings[target].slug!==section.slug) return null;
+    if (!run?.heading || run.owner || base>section.line) return edit;
+    const at = headings.findIndex(h=>h.line===base);
+    if (at<0) return null;
+    const label = next => {
+      const blocks = MF.relex(MF.blockSyntax.body(next),base,true,opts);
+      return blocks.length===1 && blocks[0].type==='heading' ? MF.headingText(blocks[0],opts.refs,opts) : null;
+    };
+    const text = label(edit.next);
+    if (text==null) return null;
+    if (text===headings[at].text) return edit;
+    const prefix = headings.slice(0,target+1);
+    prefix[at] = {...prefix[at],text};
+    const slug = links.headingTable(prefix)[target].slug;
+    if (!slug) return null;
+    if (slug===section.slug) return edit;
+    const adjusted = plan(slot,links.address(slot.path,slot.path,slug),name);
+    return adjusted && label(adjusted.next)===text ? adjusted : null;
+  }
+  function apply(app,slot,url,name,local) {
     if (!valid(app,slot)) {
       app.toast('文稿或选区已变化，未插入链接。');
       return false;
     }
-    const result = plan(slot,url,name);
+    let result = plan(slot,url,name);
     if (!result) {
       app.toast(slot.from===slot.to || slot.query!=null
         ? '这里的 Markdown 会让链接失效。请换个位置，或手写链接。'
         : '无法完整保留这段文字，请缩小选区或在源码中编辑。');
       return false;
+    }
+    if (local) {
+      result = localPlan(slot,name,result,local);
+      if (!result) {
+        app.toast('小节地址已变化，未插入链接。请按当前文稿重新选择。');
+        return false;
+      }
     }
     const {insert,next,caret} = result;
     const {source,raw,base,from,to,first,draft} = slot;

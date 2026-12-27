@@ -89,6 +89,8 @@
       if (!file) return [];
       const rows = [];
       const target = {path:file.path,here:file.here,picked:file.picked,digest:file.digest};
+      // Keep the local headings used by this list until the choice is applied.
+      if (file.here) target.localHeadings = file.headings;
       if (whole && !q && !file.here) rows.push({...target,name:links.basename(file.path),detail:'整篇笔记'});
       for (const h of file.headings || []) {
         if (!h.slug || !matches(h.text+' '+h.slug+' '+h.parent,q)) continue;
@@ -218,7 +220,9 @@
         return false;
       }
       if (!await verify(item)) return false;
-      return insert.apply(app,slot,url,section?.text || item.name || links.basename(path));
+      const local = section && url.startsWith('#')
+        ? {section,headings:item.localHeadings || current()?.headings} : null;
+      return insert.apply(app,slot,url,section?.text || item.name || links.basename(path),local);
     }
     async function convert(slot) {
       const use = slot.existing;
