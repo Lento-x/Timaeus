@@ -77,7 +77,7 @@
     const used = new Set(), next = new Map(), ancestors = [];
     return Array.from(items, item => {
       const name = (item.text || '').trim();
-      const base = name.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{S}_\s-]/gu,'')
+      const base = (item.anchorText ?? name).toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{S}_\s-]/gu,'')
         .replace(/[+<=>~^|`$\u200b]/g,'').replace(/\s/g,'-');
       let slug = base;
       if (base) {
@@ -89,7 +89,9 @@
       while (ancestors.length && ancestors.at(-1).level>=item.level) ancestors.pop();
       const parent = ancestors.map(h=>h.text).join(' › ');
       ancestors.push(item);
-      return {text:name,level:item.level,line:item.line,idx:item.idx,slug,parent};
+      const h = {text:name,level:item.level,line:item.line,idx:item.idx,slug,parent};
+      if (item.anchorText!=null) h.anchorText = item.anchorText;
+      return h;
     });
   }
 
@@ -212,7 +214,7 @@
     for (const b of blocks) {
       if (b.type==='heading') {
         if (b.refHeading) refs ??= MF.collectRefDefs(li,blocks);
-        items.push({text:MF.headingText(b,refs),level:b.level,line:b.start});
+        items.push({...MF.headingLabel(b,refs,syntax),level:b.level,line:b.start});
       }
       if (onlyHeadings || (!b.commentTrailing && !/^(paragraph|heading|list|quote|table|footnote)$/.test(b.type))) continue;
       const raw = MF.blockText(li,b);

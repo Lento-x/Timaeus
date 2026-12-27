@@ -109,7 +109,7 @@ del{color:var(--ui-muted)}
         } else {
           const ids = new Map();
           for (const h of headings) {
-            const key = MF.headingSlug(h.text || '');
+            const key = MF.headingSlug(h.anchorText ?? h.text ?? '');
             if (!ids.has(key)) ids.set(key,h);
           }
           lookup = fragment => ids.get(MF.headingSlug(fragment));

@@ -195,13 +195,13 @@
     if (at<0) return null;
     const label = next => {
       const blocks = MF.relex(MF.blockSyntax.body(next),base,true,opts);
-      return blocks.length===1 && blocks[0].type==='heading' ? MF.headingText(blocks[0],opts.refs,opts) : null;
+      return blocks.length===1 && blocks[0].type==='heading' ? MF.headingText(blocks[0],opts.refs) : null;
     };
     const text = label(edit.next);
     if (text==null) return null;
-    if (text===headings[at].text) return edit;
+    if (text===(headings[at].anchorText ?? headings[at].text)) return edit;
     const prefix = headings.slice(0,target+1);
-    prefix[at] = {...prefix[at],text};
+    prefix[at] = {...prefix[at],anchorText:text};
     const slug = links.headingTable(prefix)[target].slug;
     if (!slug) return null;
     if (slug===section.slug) return edit;

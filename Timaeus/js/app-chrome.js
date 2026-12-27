@@ -36,6 +36,7 @@
     this.editor.clearDocSelection(false);
     var oldTop = this.virt.visibleRange().first;
     var anchor = this.doc.sourceLineOf(Math.max(0, oldTop));
+    const previousSyntax = this.doc.syntax;
     var repartitioned = this.doc.setSyntax(this.settings);
     this.virt.setDocument(this.li, this.doc.blocks, true);
     if (repartitioned) {
@@ -49,7 +50,7 @@
       // still loading. Invalidate it only after translating the return point.
       this.hideReadingTip?.();
       if (this.dom.noteReader) this.closePanel(this.dom.noteReader);
-    }
+    } else if (previousSyntax!==this.doc.syntax) this.buildOutline();
     if (source && !previous) this.editor.restoreSourcePosition(source);
     return true;
   };

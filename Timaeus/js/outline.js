@@ -4,11 +4,12 @@
   'use strict';
   const MF = global.MF;
   class Heading {
-    constructor(lookup,block,idx,text) {
+    constructor(lookup,block,idx,label) {
       this.lookup = lookup;
       this.id = block.id;
       this.level = block.level || 1;
-      this.text = text;
+      this.text = label.text;
+      if (label.anchorText!=null) this.anchorText = label.anchorText;
       this.usesRefs = !!block.refHeading;
       this.initial = idx;
       this.branch = false;
@@ -21,8 +22,9 @@
     }
   }
 
-  function headingText(doc,block) {
-    return MF.headingText(block,doc.refs) ?? MF.stripInline(MF.blockText(doc.li,block));
+  function headingLabel(doc,block) {
+    return block.text==null ? {text:MF.stripInline(MF.blockText(doc.li,block))}
+      : MF.headingLabel(block,doc.refs,doc.syntax);
   }
 
   function at(out,index) {
@@ -51,7 +53,7 @@
     for (let i = 0; i < doc.blockCount(); i++) {
       const b = doc.getBlock(i);
       if (b.type !== 'heading') continue;
-      const item = new Heading(lookup,b,i,headingText(doc,b));
+      const item = new Heading(lookup,b,i,headingLabel(doc,b));
       link(out[out.length-1],item);
       out.push(item);
     }
@@ -80,7 +82,7 @@
     for (let i = 0; i < inserted.length; i++) {
       const b = inserted[i];
       if (b.type !== 'heading') continue;
-      const heading = new Heading(lookup,b,idx+i,headingText(doc,b));
+      const heading = new Heading(lookup,b,idx+i,headingLabel(doc,b));
       shallowest = Math.min(shallowest,heading.level);
       added.push(heading);
     }
@@ -211,9 +213,10 @@
       if (change.fullRefresh || change.touchesRefs || change.removedCount !== 1 || change.insertedCount !== 1) return false;
       const block = change.inserted[0], item = at(out,change.idx);
       if (block.type !== 'heading' || item?.id !== block.id || item.level !== block.level) return false;
-      const text = headingText(doc,block);
+      const {text,anchorText} = headingLabel(doc,block);
       if (this.query && text.toLowerCase().includes(this.query) !== (item.row >= 0)) return false;
       item.text = text;
+      item.anchorText = anchorText;
       item.usesRefs = !!block.refHeading;
       const button = this.buttons.get(item.id);
       if (button) this.label(button,item);

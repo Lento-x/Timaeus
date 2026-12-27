@@ -285,7 +285,7 @@
       }
       return -1;
     }
-    return app.outline.find(h=>matches(h.text))?.idx ?? -1;
+    return app.outline.find(h=>matches(h.anchorText ?? h.text))?.idx ?? -1;
   }
 
   App.prototype.scrollToAnchor = function (anchor,fromLink=false) {

@@ -5,9 +5,10 @@
   var MF = global.MF || (global.MF = {});
 
   var STRUCTURAL_EXTENSIONS = ['tables', 'footnotes'];
+  const INLINE_EXTENSIONS = ['mark','strike','math','html','autolink'];
   function syntaxOptions(opts) {
     var syntax = {};
-    STRUCTURAL_EXTENSIONS.forEach(function (key) { syntax[key] = !opts || opts[key] !== false; });
+    for (const key of [...STRUCTURAL_EXTENSIONS,...INLINE_EXTENSIONS]) syntax[key] = opts?.[key] !== false;
     return syntax;
   }
 
@@ -150,7 +151,10 @@
 
   DocumentModel.prototype.setSyntax = function (opts) {
     var syntax = syntaxOptions(opts);
-    if (sameSyntax(syntax, this.syntax)) return false;
+    if (sameSyntax(syntax, this.syntax)) {
+      if (INLINE_EXTENSIONS.some(key=>syntax[key]!==this.syntax[key])) this.syntax = syntax;
+      return false;
+    }
     if (!this.blocks.length) { this.syntax = syntax; return false; }
     // Repartition builds fresh blocks and indexes. Publish them only after
     // parsing and matching surviving IDs both succeed.
