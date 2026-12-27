@@ -19,9 +19,36 @@
       target => this.enterKeepingScroll(target, {atStart:true}));
   };
 
+  // A selection inside the label may span formatting, but must not
+  // include an explicit source field or the outside of the link.
+  function labelLink(range) {
+    const element = n => n.nodeType === 1 ? n : n.parentElement;
+    const first = element(range.startContainer), last = element(range.endContainer);
+    const link = first?.closest('a.mf-link');
+    return link && link.contains(last) && !first.closest('.mf-delimiter') &&
+      !last.closest('.mf-delimiter') ? link : null;
+  }
+
   function side(host, point, left) {
     const range = document.createRange();
     range.selectNodeContents(host);
+    // A partial Range clones an empty anchor at an edge. Keep its target
+    // once, on the right if the selection removed the whole label.
+    const link = labelLink(point);
+    if (link && host.contains(link)) {
+      const before = MF.editContent.hasSide(link,point.startContainer,point.startOffset,true);
+      if (!before && (left || point.collapsed)) {
+        if (left) range.setEndBefore(link);
+        else range.setStartBefore(link);
+        return range;
+      }
+      if (before && (!left || point.collapsed) &&
+          !MF.editContent.hasSide(link,point.endContainer,point.endOffset,false)) {
+        if (left) range.setEndAfter(link);
+        else range.setStartAfter(link);
+        return range;
+      }
+    }
     if (left) range.setEnd(point.startContainer,point.startOffset);
     else range.setStart(point.endContainer,point.endOffset);
     return range;
@@ -683,5 +710,5 @@
     this.updateContext();
     return true;
   };
-  MF.structure = Object.freeze({splitParts,liftChild,isEmptyDirectParagraph});
+  MF.structure = Object.freeze({labelLink,splitParts,liftChild,isEmptyDirectParagraph});
 })(typeof window !== 'undefined' ? window : globalThis);

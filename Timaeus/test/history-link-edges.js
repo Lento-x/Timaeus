@@ -1,7 +1,7 @@
 'use strict';
 // The visual position can be reported on either the label or a marker.
 // Native input followed by one undo must agree for both representations.
-module.exports=async function({run,rec,sendChars}) {
+module.exports=async function({run,rec,sendChars,sendKey}) {
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
   const open=async(raw,where)=>{
     const a=__app,e=a.editor;
@@ -10,6 +10,18 @@ module.exports=async function({run,rec,sendChars}) {
     const v=e.activeView();v.focus({preventScroll:true});
     const link=v.querySelector('a.mf-link');
     e.updateInlineMarkers(v,[link]);
+    if (where==='label' || where==='object') {
+      const sel=getSelection();
+      if(where==='object'){
+        const range=document.createRange();
+        range.selectNode(link);sel.removeAllRanges();sel.addRange(range);
+      }else{
+        const [start,end]=link.querySelectorAll('strong');
+        sel.setBaseAndExtent(end.firstChild,1,start.firstChild,0);
+      }
+      e.syncRichHistoryCaret(v);
+      return;
+    }
     const {spans}=e.inlineMarkerGroupFor(link);
     const node=where==='outside-left'?spans.open.previousSibling:
       where==='outside-right'?spans.close.nextSibling:
@@ -49,6 +61,27 @@ module.exports=async function({run,rec,sendChars}) {
         await sendChars('中');
         const r=await call(inspect,raw,sample(next));
         rec('native link edge '+token+' '+where,r.exact&&r.owner&&r.steps===1&&r.undo&&r.redo&&r.saved,r);
+      }
+    }
+    for(const [prefix,gap] of [['','\n\n'],['> ','\n>\n> '],['- ','\n- '],['[^尺]: ','\n\n    ']]){
+      for(const [where,left,right,label='点我'] of [['start','','[点我](x)'],['end','[点我](x)',''],
+          ['reverse','','[我](x)'],['label','','[](x)','**甲**乙**丙**'],['object','','','**甲**乙**丙**']]){
+        const raw=prefix+'前['+label+'](x)后[](z)';
+        const want=prefix+'前'+left+gap+right+'后[](z)';
+        await call(open,raw,where);
+        if(where==='reverse')await call(()=>{
+          const e=__app.editor,v=e.activeView(),n=v.querySelector('a.mf-link').firstChild;
+          getSelection().setBaseAndExtent(n,1,n,0);e.syncRichHistoryCaret(v);
+        });
+        await sendKey('Enter');
+        await sendChars('中');
+        const r=await call((raw,want,typed)=>{
+          const a=__app,next=a.readDraft()===typed&&a.undo(),got=a.readDraft();
+          const undo=!!a.undo()&&a.readDraft()===raw,redo=!!a.redo()&&a.readDraft()===want;
+          const saved=!!a.commitActiveEdit()&&a.doc.serialize()===want;
+          return {got,next,undo,redo,saved};
+        },raw,want,prefix+'前'+left+gap+'中'+right+'后[](z)');
+        rec('link split '+JSON.stringify(prefix)+' '+where,r.next&&r.got===want&&r.undo&&r.redo&&r.saved,{...r,want});
       }
     }
   }finally{await call(async()=>{await __app.setMode('live');await __app.openText('收尾。','验收收尾.md',null);});}

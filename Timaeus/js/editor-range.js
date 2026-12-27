@@ -370,6 +370,9 @@
       if (!inline) {
         if (kind || info.cell || info.literal) return false;
         const parent = range.commonAncestorContainer;
+        // Enter within a label owns its text, even across nested styles.
+        // Keep the target in the same split as a single text node.
+        if (action.enter && MF.structure.labelLink(range)) return false;
         if (parent !== sameLine && !MF.inline.isWrapper(parent.tagName) &&
             !(action.markdown && MF.inline.isWrapper(parent.parentElement?.tagName))) return false;
       }
