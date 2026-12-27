@@ -849,7 +849,13 @@
           source.body.slice(previous.end, start).every(function (line) { return !line.trim(); })) {
         lines = lines.concat(source.lines.slice(previous.end, start));
       } else if (previous || start > 0) {
-        lines.push('');
+        // Splitting or joining a paragraph can invalidate the previous
+        // source end. The gap immediately before this surviving part is
+        // still anchored. Copy only physical blank lines, never the head.
+        let gap = start;
+        if (previous) while (gap > 0 && /^[ \t]*$/.test(source.lines[gap-1])) gap--;
+        if (gap < start) lines = lines.concat(source.lines.slice(gap,start));
+        else lines.push('');
       } else {
         lines.length = 0;
       }

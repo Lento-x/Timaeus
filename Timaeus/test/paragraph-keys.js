@@ -37,6 +37,8 @@ module.exports = async function ({run,sendKey,rec}) {
     ['>   甲乙\n>    续行','Enter','>   甲\n>\n> 中乙\n>    续行'],
     ['-  甲乙\n     续行','Enter','-  甲\n-  中乙\n     续行'],
     ['[^一]: 甲乙\n      续行','Enter','[^一]: 甲\n\n    中乙\n      续行'],
+    ['[^水]: 甲乙\r\n \t\r\n    丙','Enter','[^水]: 甲\r\n\r\n    中乙\r\n \t\r\n    丙'],
+    ['[^水]: 甲\n\n    乙\n    \n\n    丙','Delete','[^水]: 甲中乙\n    \n\n    丙'],
     ['  甲乙\n  续行','Shift+Enter','  甲  \n中乙\n  续行'],
     ['第一行\n  甲乙','Backspace','第一行\n  中乙'],
     ['甲乙\n丙丁','Delete','甲中\n丙丁'],

@@ -1520,6 +1520,23 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('standalone NBSP entity remains source even without another visible glyph',
       paragraphSource(mkEl('SPAN',{class:'mf-entity','data-mf-entity':'&nbsp;'},[{nodeType:3,nodeValue:'\u00a0'}])),'&nbsp;');
     eq('empty link remains source',paragraphSource(mkEl('A',{href:'https://e.com'},[])),'[](https://e.com)');
+    {
+      const part = (range,value) => mkEl('P',range ? {'data-mf-fn-part':range} : {},
+        [{nodeType:3,nodeValue:value}]);
+      const note = (raw,...childNodes) => {
+        const box = mkEl('DIV',{'data-mf-fn-source':JSON.stringify(raw)},[]);
+        box.querySelector = sel => sel === ':scope > .mf-fn-body' ? {childNodes} : null;
+        return MF.viewToMarkdown({childNodes:[box],firstElementChild:box},{hadNewline:false});
+      };
+      const joined = '[^水]: 甲乙', split = '[^水]: 甲\n\n    乙';
+      for (const blank of ['    ',' \t','\n']) {
+        const gap = '\n'+blank+'\n    丙', row = blank.includes('\n') ? 3 : 2;
+        eq('note split preserves the next gap '+JSON.stringify(blank),
+          note(joined+gap,part('0:1','甲'),part(null,'乙'),part(row+':'+(row+1),'丙')),split+gap);
+        eq('note join preserves the next gap '+JSON.stringify(blank),
+          note(split+gap,part('0:1','甲乙'),part((row+2)+':'+(row+3),'丙')),joined+gap);
+      }
+    }
     eq('empty raw pair keeps HTML attributes',paragraphSource(mkEl('SPAN',{'data-mf-raw-open':'<span id="k">'},[])),'<span id="k"></span>');
     eq('plain input owns all three kinds of space',
       MF.escapeMarkdownText('甲\t中\u200b\u00a0  *乙'),'甲\t中\u200b\u00a0  \\*乙');
