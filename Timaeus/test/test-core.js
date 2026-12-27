@@ -1451,6 +1451,32 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       eq('an image attribute has no caret pads',
         paragraphSource(mkEl('IMG',{alt:'舟\u200b影',src:'a.png'},[])),'![舟\u200b影](a.png)');
     }
+    {
+      const z = '\u200b', label = '水'+z+'尺';
+      function field(cls,value) {
+        const text = {nodeType:3,nodeValue:value,textContent:value};
+        const span = mkEl('SPAN',{class:cls},[text]);
+        span.dataset = {mfSpacing:z};
+        text.parentElement = span;
+        return span;
+      }
+      const code = mkEl('CODE',{class:'mf-code'},[field('',z)]);
+      code.firstElementChild = code.childNodes[0];
+      eq('code containing only an authored zero-width space stays valid',paragraphSource(code),BT+z+BT);
+      const comment = mkEl('SPAN',{class:'mf-comment'},[
+        {nodeType:3,nodeValue:'<!--'},field('mf-comment-body',label),{nodeType:3,nodeValue:'-->'}
+      ]);
+      eq('comment text keeps its own spaces',paragraphSource(comment),'<!--'+label+'-->');
+      const raw = '<custom title="'+label+'">';
+      eq('a literal tag keeps authored characters in its attributes',
+        paragraphSource(field('mf-inline-html-raw',raw)),raw);
+      for (const source of [BT+label+BT,'<!--'+label+'-->',raw]) {
+        ok('a live literal carries the source of a zero-width space '+source,
+          MF.inline.render(source,{live:true}).includes('data-mf-spacing="'+z+'"'));
+        ok('literal source metadata stays out of HTML export '+source,
+          !MF.inline.render(source,{live:true,forExport:true}).includes('data-mf-spacing'));
+      }
+    }
     eq('user spaces are retained',paragraphSource({nodeType:3,nodeValue:'  '}),'  ');
     for (const mode of ['forClipboard','forExport']) {
       eq('hard break helpers excluded from '+mode,MF.inline.render('甲\\\n乙  \n丙',{live:true,[mode]:true}),'甲<br>乙<br>丙');

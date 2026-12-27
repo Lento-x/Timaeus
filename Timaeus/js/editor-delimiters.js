@@ -437,8 +437,8 @@
     if (group.kind === 'rawHtml') {
       var oSp = group.spans.open && group.spans.open.isConnected ? group.spans.open : null;
       var cSp = group.spans.close && group.spans.close.isConnected ? group.spans.close : null;
-      var oVal = oSp ? cleanDelimiterVal(oSp.textContent) : '';
-      var cVal = cSp ? cleanDelimiterVal(cSp.textContent) : '';
+      var oVal = markerText(oSp);
+      var cVal = markerText(cSp);
       var curTagLow = owner.tagName.toLowerCase();
       var om = RAW_HTML_OPEN_EXACT_RE.exec(oVal);
       var cm = RAW_HTML_CLOSE_EXACT_RE.exec(cVal);

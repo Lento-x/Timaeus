@@ -183,6 +183,7 @@
   function makeInlineHtmlRaw(text, kind) {
     var span = document.createElement('span');
     span.className = 'mf-inline-html-raw';
+    if (text?.includes('\u200b')) span.dataset.mfSpacing = '\u200b';
     if (kind) span.setAttribute('data-mf-html-kind', kind);
     span.textContent = text;
     return span;
@@ -354,7 +355,8 @@
     span.spellcheck = false;
     span.setAttribute('data-mf-for', owner.getAttribute('data-mf-inline-id'));
     span.setAttribute('data-mf-role', role);
-    if (/^(?:ref|alt|url|close)$/.test(role) && text?.includes('\u200b')) span.dataset.mfSpacing = '\u200b';
+    if ((/^(?:ref|alt|url|close)$/.test(role) || (role === 'open' && owner.hasAttribute('data-mf-raw-open'))) &&
+        text?.includes('\u200b')) span.dataset.mfSpacing = '\u200b';
     span.textContent = text;
     return span;
   };

@@ -274,6 +274,17 @@
       'data-mf-preview':preview, 'aria-label':label};
   }
 
+  // These editable fields have a single text node. Preserve its spelling
+  // without introducing nested spans that would break their caret model.
+  function literalSpacing(raw) {
+    return raw.includes('\u200b') ? ' data-mf-spacing="\u200b"' : '';
+  }
+
+  function literalTag(raw,sanitized=false) {
+    const kind = sanitized ? ' data-mf-html-kind="sanitized"' : '';
+    return '<span class="mf-inline-html-raw"'+kind+literalSpacing(raw)+'>'+escapeHtml(raw)+'</span>';
+  }
+
   function renderCommentSpan(raw) {
     raw = String(raw ?? '');
     const open = raw.slice(0,Math.min(4,raw.length-3)), body = raw.slice(4,-3);
@@ -282,7 +293,7 @@
       if (value) attrs += ' '+name+'="'+escapeHtml(value)+'"';
     }
     return '<span class="mf-comment" contenteditable="false"'+attrs+'><span class="mf-comment-delim mf-comment-open">'+
-      escapeHtml(open)+'</span><span class="mf-comment-body">'+escapeHtml(body)+'</span>'+
+      escapeHtml(open)+'</span><span class="mf-comment-body"'+literalSpacing(body)+'>'+escapeHtml(body)+'</span>'+
       '<span class="mf-comment-delim mf-comment-close">--&gt;</span></span>';
   }
 
@@ -644,9 +655,9 @@
           const gap = c => c === '\n' ? c+(opts.indents?.[++row] || '') : c;
           const left = gap(before);
           const inner = m[2].slice(before.length,m[2].length-after.length);
-          html = escapeHtml(inner).replace(/\n/g,c => spaced(gap(c),' '));
+          html = prose(inner,opts).replace(/\n/g,c => spaced(gap(c),' '));
           if (before) attrs += ' data-mf-code-before="'+escapeHtml(left)+'" data-mf-code-after="'+escapeHtml(gap(after))+'"';
-        } else html = escapeHtml(value);
+        } else html = prose(value,opts);
         return '<code class="mf-code"'+attrs+'>'+html+'</code>';
       } },
 
@@ -705,7 +716,7 @@
         return isLiveRich(opts) && (!opts || opts.html !== false) && !VOID_HTML.test(m[1]) && !DANGEROUS.test(m[1]);
       },
       fn: function (m) {
-        return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+        return literalTag(m[0]);
       } },
 
     { n: 'html', re: /<!--[\s\S]*?-->|<\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s>]|\/>)(?:"[^"]*"|'[^']*'|[^>"'])*>/y,
@@ -713,7 +724,7 @@
         if (opts && opts.html === false) {
           var literal = escapeHtml(m[0]);
           if (opts.forClipboard || opts.forExport || opts.forPlainText) return literal;
-          return '<span data-mf-html-source="' + escapeHtml(JSON.stringify(m[0])) + '">' + literal + '</span>';
+          return '<span data-mf-html-source="' + escapeHtml(JSON.stringify(m[0])) + '"'+literalSpacing(m[0])+'>' + literal + '</span>';
         }
         if (opts && opts.forClipboard && m[0].slice(0, 4) === '<!--') return '';
         if (isLiveRich(opts)) {
@@ -728,26 +739,26 @@
             var selfClosing = /\/\s*>$/.test(m[0]);
             if (DANGEROUS.test(tagName)) {
               if (opts.sanitize === false) return m[0];
-              return '<span class="mf-inline-html-raw" data-mf-html-kind="sanitized">' + escapeHtml(m[0]) + '</span>';
+              return literalTag(m[0],true);
             }
             if (VOID_HTML.test(tagName)) {
-              if (isClose) return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
-              if (tagLower === 'wbr') return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+              if (isClose) return literalTag(m[0]);
+              if (tagLower === 'wbr') return literalTag(m[0]);
               if (tagLower === 'br') {
                 var afterBr = src.slice(at + m[0].length).replace(/<br\s*\/?>/gi, '').trim();
-                if (!afterBr) return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+                if (!afterBr) return literalTag(m[0]);
                 return '<br data-mf-raw-br="' + escapeHtml(m[0]) + '">';
               }
               if (tagLower === 'img') return renderRawHtmlImg(m[0], opts);
               return opts.sanitize === false ? m[0] : sanitizeFragment(m[0]);
             }
             if (!PHRASING_HTML.test(tagName) || selfClosing) {
-              return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+              return literalTag(m[0]);
             }
             if (!isClose) {
               var matchClose = findMatchingCloseTag(src, at + m[0].length, tagName);
               if (!matchClose) {
-                return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+                return literalTag(m[0]);
               }
               if (htmlStack) htmlStack.push(tagLower);
               if (/^<u>$/i.test(m[0])) return m[0];
@@ -761,12 +772,12 @@
             } else {
               if (htmlStack) {
                 var stackIdx = htmlStack.lastIndexOf(tagLower);
-                if (stackIdx < 0) return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+                if (stackIdx < 0) return literalTag(m[0]);
                 htmlStack.splice(stackIdx, 1);
               } else {
                 var openRe = new RegExp('<' + tagName + '(?:[\\s>])', 'i');
                 if (!openRe.test(src.slice(0, at))) {
-                  return '<span class="mf-inline-html-raw">' + escapeHtml(m[0]) + '</span>';
+                  return literalTag(m[0]);
                 }
               }
             }

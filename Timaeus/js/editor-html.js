@@ -27,14 +27,14 @@
     c.removeAttribute('title');
   }
 
-  function commentFullText(node) {
+  function commentFullText(node,field) {
     if (!node) return '';
-    if (node.nodeType === 3) return (node.nodeValue || '').replace(/\u200b/g, '');
+    if (node.nodeType === 3) return MF.editContent.sourceText(node.nodeValue || '',field || node);
     if (node.nodeType !== 1 && node.nodeType !== 11) return '';
     if (node.nodeType === 1 && node.classList && node.classList.contains('mf-comment-toggle')) return '';
     if (node.nodeType === 1 && node.tagName === 'BR') return '\n';
     var out = '';
-    for (var i = 0; i < node.childNodes.length; i++) out += commentFullText(node.childNodes[i]);
+    for (var i = 0; i < node.childNodes.length; i++) out += commentFullText(node.childNodes[i],field);
     return out;
   }
 
@@ -43,7 +43,7 @@
     var r = document.createRange();
     r.selectNodeContents(root);
     try { r.setEnd(point.anchorNode, point.anchorOffset); } catch (_) { return -1; }
-    return commentFullText(r.cloneContents()).length;
+    return commentFullText(r.cloneContents(),root.dataset?.mfSpacing ? root : null).length;
   }
 
   function isOnlyMeaningfulChild(container, target) {
@@ -64,6 +64,7 @@
   function makeCommentPart(cls, text) {
     var sp = document.createElement('span');
     sp.className = cls;
+    if (text?.includes('\u200b')) sp.dataset.mfSpacing = '\u200b';
     if (text) sp.textContent = text;
     return sp;
   }
@@ -480,7 +481,7 @@
         e.preventDefault();
         this.syncRichHistoryCaret(view);
         var bTxt = commentFullText(bodyEl);
-        var nextBTxt = bTxt.slice(0, -1);
+        var nextBTxt = MF.inline.cutEdge(bTxt,true);
         bodyEl.textContent = nextBTxt;
         syncCommentMeta(inComment, nextBTxt);
         if (bodyEl.firstChild) setCollapsedCaret(bodyEl.firstChild, bodyEl.firstChild.nodeValue.length);
@@ -535,7 +536,7 @@
     if (!edge) return false;
     e.preventDefault();
     this.syncRichHistoryCaret(view);
-    const text = cleanTextOnly(edge.textContent);
+    const text = MF.editContent.sourceText(edge.textContent,edge);
     edge.textContent = backward ? text.slice(0,-1) : text.slice(1);
     setCollapsedCaret(edge.firstChild || edge,backward ? edge.textContent.length : 0);
     if (comment) this.reconcileComments(view);

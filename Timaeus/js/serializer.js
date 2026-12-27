@@ -87,11 +87,11 @@
   }
 
   function restoreSpace(value,raw) {
-    return raw ? value.replace(value.includes('\n') ? '\n' : ' ',() => raw) : value;
+    return raw && !raw.startsWith('\u200b') ? value.replace(value.includes('\n') ? '\n' : ' ',() => raw) : value;
   }
 
   function codeSpan(el) {
-    const literal = node => clean(node.textContent).replace(/\n/g,' ');
+    const literal = node => clean(node.textContent,node).replace(/\n/g,' ');
     const body = el.firstElementChild ? Array.from(el.childNodes,
       n => restoreSpace(literal(n),n.dataset?.mfSpacing)).join('') : literal(el);
     const left = el.getAttribute('data-mf-open'), right = el.getAttribute('data-mf-close');
@@ -118,7 +118,7 @@
 
   function commentNodeText(node) {
     if (!node) return '';
-    if (node.nodeType === 3) return clean(node.nodeValue);
+    if (node.nodeType === 3) return clean(node.nodeValue,node);
     if (node.nodeType !== 1) return '';
     if (node.classList && node.classList.contains('mf-comment-toggle')) return '';
     if (node.tagName === 'BR') return '\n';
@@ -171,7 +171,7 @@
     }
     if (el.classList.contains('mf-comment')) return tablePipes(commentNodeText(el), ctx);
     if (el.classList.contains('mf-raw-delim')) return clean(el.textContent);
-    if (el.classList.contains('mf-inline-html-raw')) return tablePipes(clean(el.textContent), ctx);
+    if (el.classList.contains('mf-inline-html-raw')) return tablePipes(clean(el.textContent,el), ctx);
     if (el.classList.contains('katex') || el.classList.contains('mf-math') || el.classList.contains('mf-math-inline')) {
       const texBody = mathText(el);
       // Consume escape pairs before quoting a bare dollar. An authored
@@ -202,7 +202,6 @@
     if (el.dataset?.mfSpacing) {
       const raw = el.dataset.mfSpacing;
       if (tag === 'BR') return raw;
-      if (raw.startsWith('\u200b')) return inlineChildren(el,ctx);
       // Chromium may normalize a soft newline to a space when the author
       // changes an adjacent character. Keep any text typed into this span.
       return restoreSpace(inlineChildren(el,ctx),raw);
