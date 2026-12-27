@@ -299,7 +299,8 @@
         if (n.type === 'text') {
           spans.push({raw,start:n.start,end:n.end,depth,parent});
         } else {
-          spans.push({raw,start:n.start,end:n.start,depth,edge:1,parent});
+          spans.push({raw,start:n.start,end:n.start,depth,edge:1,parent,
+            atom:n.type==='atom' && !n.open && n.raw});
           const inner = raw + n.open.length;
           const owner = {node:n,parent,from:inner,to:end-n.close.length,literal:n.type === 'code'};
           if (n.children) visit(n.children,inner,depth + (n.type === 'both' ? 2 : 1),owner);
@@ -389,8 +390,14 @@
         const span = locate(pos,affinity);
         return span ? span.raw + pos - span.start : null;
       },
-      toVisible(pos) {
+      toVisible(pos,withSpelling=false) {
         const s = spans.find(s => s.raw <= pos && pos <= s.raw + s.end - s.start);
+        if (!s && withSpelling) {
+          // No visible edge at this point. An editor may still display the
+          // literal spelling if it can verify the exact token in its view.
+          const t = spans.find(t => t.atom && t.raw<pos && pos<t.raw+t.atom.length);
+          if (t) return {offset:t.start,inside:pos-t.raw,written:t.atom};
+        }
         if (!s) return null;
         const offset = s.start + pos - s.raw;
         return s.start === s.end ? {offset,depth:s.depth,edge:s.edge} :

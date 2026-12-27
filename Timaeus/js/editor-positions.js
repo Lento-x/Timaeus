@@ -91,7 +91,7 @@
       const {start,end} = spans[i], token = tokens[i];
       const text = MF.editContent.typedSource(token);
       if (!text) continue;
-      items.push({start,end,text,at:start+extra});
+      items.push({start,end,text,at:start+extra,node:token});
       extra += text.length-(end-start);
     }
     return items;
@@ -185,12 +185,18 @@
       }
       const inner = run?.toInline(pos,limit);
       if (inner == null) return null;
-      const point = inline(run,opts)?.toVisible(inner);
+      const point = inline(run,opts)?.toVisible(inner,!reading);
       if (!point) return null;
       const {offset,bias,depth,edge} = point;
       const logical = {blockIdx:idx,blockId:doc.getBlock(idx).id,charOffset:run.span.start+offset,
         bias,depth,atStart:!offset};
-      return {logical,dom:caret => {
+      if (point.inside) {
+        const tokens = map.spellings ??= spellings(map.root);
+        const token = tokens.find(t => t.start===logical.charOffset && t.text===point.written);
+        if (!token || !run.element.contains(token.node)) return null;
+        return {logical,run,token,tokens,inside:point.inside};
+      }
+      return {logical,run,dom:caret => {
         const p = pointAtCharOffset(run.element,offset,edge || bias);
         if (!edge) return p;
         // For an image or formula the DOM point is already in its parent.
@@ -357,6 +363,33 @@
     }
   }
 
+  // Source endpoints can cut through an entity or a bare URL. If the
+  // renderer confirmed the identical spelling, expose just those tokens
+  // as text for this edit. Include intervening spellings too, so a
+  // replacement never cuts through a partially decoded selection.
+  function placeWritten(a,f) {
+    const exposed = new Map();
+    const left = Math.min(a.logical.charOffset,f.logical.charOffset);
+    const right = Math.max(a.logical.charOffset,f.logical.charOffset);
+    for (const t of a.tokens || f.tokens) {
+      if (t===a.token || t===f.token || (left<=t.start && t.end<=right && a.run.element.contains(t.node))) {
+        exposed.set(t.node,document.createTextNode(t.text));
+      }
+    }
+    function endpoint(p) {
+      if (!p.token) return p.dom(false);
+      return {node:exposed.get(p.token.node),offset:p.inside};
+    }
+    const start = endpoint(a), end = a===f ? start : endpoint(f);
+    const parents = new Set();
+    for (const [node,literal] of exposed) {
+      parents.add(node.parentNode);
+      node.replaceWith(literal);
+    }
+    restoreSelectionPoints(global.getSelection(),start.node,start.offset,end.node,end.offset);
+    for (const parent of parents) parent.normalize();
+  }
+
   Editor.prototype.restoreSourcePosition = function ({source,primary,y,reading}) {
     const {anchor,head} = source[primary] || source[0];
     const idx = this.doc.indexAtLine(head.line+1);
@@ -381,8 +414,12 @@
     const map = positions(this);
     const collapsed = anchor.line === head.line && anchor.ch === head.ch;
     const f = map.toLive(head,reading,!collapsed), a = collapsed ? f : map.toLive(anchor,false,true);
-    if (!f || !a || source.length !== 1 || (!collapsed && a.logical.blockIdx === idx &&
-        a.logical.charOffset === f.logical.charOffset)) {
+    const spelling = a?.token || f?.token;
+    // A virtual cross-block selection cannot carry a partially exposed
+    // token. Leave it unarmed, like any other unrepresentable source range.
+    if (!f || !a || source.length!==1 ||
+        (spelling && (reading || a.run!==f.run || !this.isRichBlock(this.doc.getBlock(idx)))) ||
+        (!spelling && !collapsed && a.logical.blockIdx===idx && a.logical.charOffset===f.logical.charOffset)) {
       this.viewport.scrollToIndex(idx,'start');
       if (!reading) this.ui.toast('此源码位置无法在正文中完整表示，已定位到所在区块。');
       return;
@@ -393,11 +430,13 @@
         this.showSelection(reverse ? f.logical : a.logical,reverse ? a.logical : f.logical,reverse);
       } else {
         this.enter(idx,{placeCaret() {
+          if (spelling) return placeWritten(a,f);
           const start = a.dom(collapsed), end = collapsed ? start : f.dom();
           restoreSelectionPoints(global.getSelection(),start.node,start.offset,end.node,end.offset);
         }});
       }
     }
+    if (spelling && this.editing!==idx) return;
     const sel = global.getSelection();
     this.alignPoint(this.editing === idx ? {node:sel.focusNode,offset:sel.focusOffset} : f.dom(),y);
   };
