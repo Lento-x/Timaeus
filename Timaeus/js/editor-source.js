@@ -96,7 +96,12 @@
     this.ui.hideTip?.();
     var idx = this.blockIndexFrom(card);
     if (idx >= 0 && this.editing === idx) {
-      if (!this.commit(false)) return false;
+      // Undo edits the definition. It needn't reopen a card the author
+      // deliberately folded. A refused commit must leave it editable.
+      const hist = this._draftHistory;
+      if (hist?.raw?.refdef) hist.closing = true;
+      try { if (!this.commit(false)) return false; }
+      finally { if (hist?.closing) delete hist.closing; }
       var freshEl = this.viewport.getMountedElement(idx);
       var freshCard = freshEl && freshEl.querySelector('.mf-refdef-data');
       if (freshCard) {
@@ -124,53 +129,98 @@
     return short === parts.url ? null : {url:parts.url, short};
   }
 
-  // A literal copy of the shortened URL can also appear in the label
-  // or title. Prefer the address field whenever the definition parses.
-  function refDefImageStart(display, image) {
-    const p = MF.parseRefDefParts?.(display);
-    if (!p) return display.indexOf(image.short);
-    return p.url === image.short ? p.open.length+p.label.length+p.sep.length : -1;
+  // Keep the exact position of the projection, even while a delimiter is
+  // missing. A label or title can contain the very same shortened URL.
+  function refDefImageStart(parts) {
+    return parts.open.length + parts.label.length + parts.sep.length;
   }
 
-  Editor.prototype.crossesRefDefFold = function (syntax, range) {
+  function refDefEntry(display,offset,image,start) {
+    return {display,offset,image,start,structural:true,
+      size:display.length + (image ? image.url.length-image.short.length : 0)};
+  }
+
+  function selection(editor,syntax) {
+    const s = global.getSelection();
+    if (!s?.rangeCount || !syntax.contains(s.anchorNode) || !syntax.contains(s.focusNode)) return;
+    const offset = editor.charOffsetAtPoint(syntax,s.anchorNode,s.anchorOffset);
+    return {offset,focusOffset:s.isCollapsed ? offset : editor.charOffsetAtPoint(syntax,s.focusNode,s.focusOffset)};
+  }
+
+  function restoreSelection(editor,syntax,{offset,focusOffset = offset}) {
+    if (offset === focusOffset) return editor.placeCaretAtTextOffset(syntax,offset,true);
+    const a = editor.pointAtCharOffset(syntax,offset), f = editor.pointAtCharOffset(syntax,focusOffset);
+    MF.editContent.restoreSelectionPoints(global.getSelection(),a.node,a.offset,f.node,f.offset);
+  }
+
+  // Only translate to full source positions for a view change or a model
+  // history entry. No DOM nodes, image data or shortened text escape here.
+  Editor.prototype.refDefFieldCaret = function (syntax,pos) {
+    const hist = this._draftHistory, entry = hist.entries[pos ?? hist.pos];
+    const {offset,focusOffset = offset} = (pos == null && selection(this,syntax)) || entry;
+    const raw = n => {
+      let at = n;
+      for (let i = 0; i < at && i < entry.display.length; i++) {
+        if (entry.display[i] === '\u200b') at++;
+      }
+      if (entry.image && at > entry.start+entry.image.short.indexOf('…')) at += entry.size-entry.display.length;
+      return at;
+    };
+    return {refdefInline:true,closed:hist.closing,offset,focusOffset,start:raw(Math.min(offset,focusOffset)),
+      end:raw(Math.max(offset,focusOffset)),direction:offset > focusOffset ? 'backward' : 'forward'};
+  };
+
+  Editor.prototype.prepareRefDefInput = function (syntax, range) {
     const st = syntax?._refdefState;
-    const entry = st?.history[st.pos];
+    const entry = st?.entries[st.pos];
+    if (entry) Object.assign(entry,selection(this,syntax));
     if (!entry?.image) return false;
+    st.inputSide = null;
     const sel = global.getSelection();
     range = range || (sel?.rangeCount && sel.getRangeAt(0));
-    if (!range || range.collapsed || !syntax.contains(range.startContainer) ||
+    if (!range || !syntax.contains(range.startContainer) ||
         !syntax.contains(range.endContainer)) return false;
-    const start = refDefImageStart(entry.display,entry.image);
-    if (start < 0) return false;
+    const start = MF.editContent.visibleTextLength(entry.display.slice(0,entry.start));
     const from = this.charOffsetAtPoint(syntax,range.startContainer,range.startOffset);
     const to = this.charOffsetAtPoint(syntax,range.endContainer,range.endOffset);
     const gap = start + entry.image.short.indexOf('…');
-    return from <= gap && to > gap && (from > start || to < start+entry.image.short.length);
+    // A pasted URL can contain a literal ellipsis or even equal the projection.
+    if (from <= start && to >= start+entry.image.short.length) st.inputSide = 'whole';
+    else if (to <= gap) st.inputSide = 'before';
+    else if (from <= gap) return true;
+    return false;
   };
 
   Editor.prototype.explainRefDefFold = function () {
     this.ui.toast('这段图片地址已折叠，原文已保留。请点「编辑完整源码」修改中间内容。');
   };
 
-  function refDefSource(display, entry) {
-    const image = entry.image;
-    if (!image) return display;
-    const at = refDefImageStart(display,image);
-    if (at >= 0) return display.slice(0,at) + image.url + display.slice(at+image.short.length);
+  function refDefSource(display, entry, side) {
+    const {image,display:old,start} = entry;
+    if (!image || side === 'whole') return {full:display};
     // A change to one visible end of the address can leave the other
     // end and the folded middle intact. Expand only that original marker.
-    const gap = image.short.indexOf('…'), old = entry.display;
-    const start = refDefImageStart(old,image);
-    if (start < 0 || gap < 0) return display;
+    const gap = image.short.indexOf('…');
     const pos = start + gap;
     // Backspace on the synthetic marker must not delete all hidden bytes.
-    if (display === old.slice(0,pos)+old.slice(pos+1))
-      return old.slice(0,start)+image.url+old.slice(start+image.short.length);
-    const i = display.startsWith(old.slice(0,pos+1)) ? pos :
-      display.endsWith(old.slice(pos)) ? pos+display.length-old.length : -1;
-    if (i < 0 || display[i] !== '…') return display;
-    return display.slice(0,i) + image.url.slice(gap,gap+image.url.length-image.short.length+1) + display.slice(i+1);
+    if (display === old.slice(0,pos)+old.slice(pos+1)) display = old;
+    const suffix = display.endsWith(old.slice(pos));
+    let i = display.startsWith(old.slice(0,pos+1)) && !(side === 'before' && suffix) ? pos :
+      suffix ? pos+display.length-old.length : -1;
+    if (i < 0) {
+      // Both delimiters can change at once. Only the parsed destination
+      // can still identify the projection. Never search label or title.
+      const parts = MF.parseRefDefParts?.(display);
+      if (parts?.url !== image.short) return {full:display};
+      i = refDefImageStart(parts) + gap;
+    }
+    const full = display.slice(0,i) + image.url.slice(gap,gap+image.url.length-image.short.length+1) + display.slice(i+1);
+    return {full,display,start:i >= gap && display.startsWith(image.short,i-gap) ? i-gap : undefined};
   }
+
+  Editor.prototype.refDefHistorySource = function (entry) {
+    return refDefSource(entry.display,entry).full;
+  };
 
   Editor.prototype.mountRefDefWidget = function (el, _b, raw, opts) {
     var card = el.querySelector('.mf-refdef-data');
@@ -199,17 +249,17 @@
       ? clickedOffset
       : (opts && opts.caretOffset != null
           ? opts.caretOffset
-          : (parts ? (parts.open.length + parts.label.length) : syntaxEl.textContent.length));
+          : (parts ? MF.editContent.visibleTextLength(parts.open+parts.label) : syntaxEl.textContent.length));
     initOffset = Math.max(0, Math.min(initOffset, syntaxEl.textContent.length));
-    syntaxEl._refdefState = {
-      initialSource: body,
-      history: [{ display: syntaxEl.textContent, offset: initOffset, image }],
-      pos: 0
+    const first = refDefEntry(syntaxEl.textContent,initOffset,image,image ? refDefImageStart(parts) : undefined);
+    first.focusOffset = opts?.focusOffset;
+    this._draftHistory = syntaxEl._refdefState = {
+      idx:this.editing, initialSource:body, entries:[first], raw:{refdef:true}, pos:0
     };
 
     if (!opts || opts.focus !== false) {
       try { syntaxEl.focus({ preventScroll: true }); } catch (_) { syntaxEl.focus(); }
-      this.placeCaretAtTextOffset(syntaxEl,initOffset,true);
+      restoreSelection(this,syntaxEl,first);
     }
     return true;
   };
@@ -219,29 +269,35 @@
     var ta = el && el.querySelector('.mf-src');
     if (!st || !ta) return false;
     const replay = replayPos != null;
-    const current = st.history[st.pos], origin = replay ? st.history[replayPos] : current;
-    const cleanDisplay = replay ? origin.display : String(displayText || '').replace(/[\u200b\r]/g, '');
-    const full = refDefSource(cleanDisplay,origin);
+    const current = st.entries[st.pos], origin = replay ? st.entries[replayPos] : current;
+    const cleanDisplay = replay ? origin.display : String(displayText || '').replace(/\r/g, '');
+    const {full,start,display} = refDefSource(cleanDisplay,origin,!replay && st.inputSide);
+    st.inputSide = null;
     var parts = MF.parseRefDefParts ? MF.parseRefDefParts(full) : null;
     const image = parts ? refDefImage(parts,origin.image) :
-      origin.image && cleanDisplay.includes(origin.image.short) ? origin.image : null;
+      start != null ? origin.image : null;
     syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml
-      ? MF.renderRefDefSyntaxHtml(parts, image?.short || parts?.url, parts || image ? cleanDisplay : full)
+      ? MF.renderRefDefSyntaxHtml(parts, image?.short || parts?.url, image ? display : full)
       : MF.escapeHtml(full);
     var finalDisplay = syntaxEl.textContent;
-    var clampedCaret = Math.max(0, Math.min(caretOffset == null ? finalDisplay.length : caretOffset, finalDisplay.length));
+    if (!replay && image && parts && cleanDisplay === full && caretOffset != null) {
+      const gap = MF.editContent.visibleTextLength(full.slice(0,refDefImageStart(parts)))+image.short.indexOf('…');
+      if (caretOffset > gap) caretOffset = Math.max(gap+1,caretOffset-image.url.length+image.short.length);
+    }
+    const length = MF.editContent.visibleTextLength(finalDisplay);
+    var clampedCaret = Math.max(0, Math.min(caretOffset ?? length,length));
     ta.value = full;
     if (replay) st.pos = replayPos;
     else if (current.display !== finalDisplay || current.image !== image) {
-      st.history.length = st.pos + 1;
-      st.history.push({ display: finalDisplay, offset: clampedCaret, image });
-      if (st.history.length > 120) st.history.shift();
-      st.pos = st.history.length - 1;
+      st.entries.length = st.pos + 1;
+      st.entries.push(refDefEntry(finalDisplay,clampedCaret,image,image && parts ? refDefImageStart(parts) : start));
+      if (st.entries.length > 120) st.entries.splice(1,1);
+      st.pos = st.entries.length - 1;
     }
     this._draftRevision++;
     try {
       this.reportDraftChange(ta.value !== st.initialSource);
-      this.placeCaretAtTextOffset(syntaxEl,clampedCaret,true);
+      restoreSelection(this,syntaxEl,replay ? origin : {offset:clampedCaret});
       updateRefDefCardPreview(el.querySelector('.mf-refdef-data'), full, parts, this.ui.getRenderOpts());
       this.viewport.invalidate(this.editing);
     } catch (error) {
@@ -266,11 +322,11 @@
     var st = syntaxEl && syntaxEl._refdefState;
     if (!st) return false;
     var next = command === 'undo' ? st.pos - 1 : st.pos + 1;
-    if (next < 0 || next >= st.history.length) {
+    if (next < 0 || next >= st.entries.length) {
       if (this.changed || !(command === 'undo' ? this.doc.canUndo() : this.doc.canRedo()) || !this.commit(false)) return false;
       return this.doc[command]();
     }
-    var entry = st.history[next];
+    var entry = st.entries[next];
     try {
       try { syntaxEl.focus({ preventScroll: true }); } catch (_) { syntaxEl.focus(); }
       return this._applyRefDefSyntaxDisplay(el,syntaxEl,entry.display,entry.offset,next);

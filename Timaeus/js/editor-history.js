@@ -757,6 +757,7 @@
       const active = this.editTarget();
       if (!active) return;
       const {el,b} = active;
+      if (hist.raw.refdef) return {id:b.id,input:b.type,...this.refDefFieldCaret(el.querySelector('.mf-refdef-syntax'),pos)};
       const current = el.contains(document.activeElement) && document.activeElement.matches('textarea,.mf-lang-input');
       const caret = pos != null ? hist.entries[pos].caret : fieldCaret(current ? document.activeElement : this.rawHistoryInput(el));
       return {id:b.id,input:b.type,blockSource:hist.raw.blockSource,...caret};
@@ -777,6 +778,9 @@
     const block = this.doc.getBlock(idx);
     if (point.input) {
       if (block?.type !== point.input || (!point.blockSource && this.isRichBlock(block)) || this.ui.getMode() === 'source') return;
+      if (point.refdefInline && point.closed) return;
+      if (point.refdefInline && block.isDataImg)
+        return this.enterKeepingScroll(idx,{refdefInline:true,caretOffset:point.offset,focusOffset:point.focusOffset});
       this.enterKeepingScroll(idx,{atStart:true,blockSource:point.blockSource});
       this.restoreFieldCaret(this.viewport.getMountedElement(idx),point);
       return;
@@ -798,7 +802,7 @@
       if (budget < 0) break;
       let newRaw;
       if (hist.raw) {
-        const value = editor.fieldSource(hist.raw,...fieldValues(entry));
+        const value = hist.raw.refdef ? editor.refDefHistorySource(entry) : editor.fieldSource(hist.raw,...fieldValues(entry));
         newRaw = editor.readEdit(hist.idx,b,null,{value,_mfBlockSource:hist.raw.blockSource,_mfHadTrailingSameLine:entry.trailing},false,true).newRaw;
       } else {
         const template = document.createElement('template');

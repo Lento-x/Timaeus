@@ -445,13 +445,18 @@
         var synEl = rawEl.querySelector('.mf-refdef-syntax[contenteditable="true"]');
         if (synEl && this.onRefDefSyntaxInput) {
           e.preventDefault();
-          if (this.crossesRefDefFold(synEl)) {
+          if (this.prepareRefDefInput(synEl)) {
             this.explainRefDefFold();
             return;
           }
           var synText = (mfMd || mfInlineMd || plain).replace(/\r?\n/g, ' ');
-          document.execCommand('insertText', false, synText);
-          this.onRefDefSyntaxInput(synEl);
+          const revision = this._draftRevision;
+          try {
+            if (document.execCommand('insertText', false, synText) && this._draftRevision === revision)
+              this.onRefDefSyntaxInput(synEl);
+          } finally {
+            if (synEl._refdefState) synEl._refdefState.inputSide = null;
+          }
           return;
         }
       }

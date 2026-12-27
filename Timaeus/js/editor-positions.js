@@ -198,6 +198,13 @@
     if (!this.rich) {
       const field = this.structuralCaret();
       if (!field) return;
+      if (field.refdefInline) {
+        const sel = global.getSelection();
+        if (!this.editTarget().el.querySelector('.mf-refdef-syntax')?.contains(sel?.focusNode)) return;
+        const y = topOf(sel.focusNode,sel.focusOffset)-box.top;
+        if (y >= 0 && y < box.height) return {...field,y};
+        return;
+      }
       const input = this.fieldInput(this.editTarget().el,field);
       if (!input?.clientHeight) return;
       const top = input.getBoundingClientRect().top, dy = fieldLine(input)-input.scrollTop;

@@ -71,7 +71,7 @@
       state.value = target.value;
       state.selection = [target.selectionStart,target.selectionEnd,target.selectionDirection];
     } else if (target.matches('.mf-refdef-syntax')) {
-      state.crossesFold = this.crossesRefDefFold(target);
+      state.crossesFold = this.prepareRefDefInput(target);
       state.html = target.innerHTML;
       state.caret = this.captureRichCaret(target);
     } else return;
@@ -103,6 +103,7 @@
         if (target.value !== state.value) target.value = state.value;
         target.setSelectionRange(...state.selection);
       } else {
+        if (target._refdefState) target._refdefState.inputSide = null;
         target.innerHTML = state.html;
         if (focused) this.restoreRichCaret(target,state.caret);
       }
@@ -326,7 +327,7 @@
         return;
       }
       if (!self.rich && e.cancelable && /^(insert|delete)/.test(e.inputType) &&
-          e.target?._refdefState && self.crossesRefDefFold(e.target,e.getTargetRanges?.()[0])) {
+          e.target?._refdefState && self.prepareRefDefInput(e.target,e.getTargetRanges?.()[0])) {
         e.preventDefault();
         self.explainRefDefFold();
         return;
