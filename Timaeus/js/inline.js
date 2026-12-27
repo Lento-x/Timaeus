@@ -527,6 +527,11 @@
     return {name,match,html,end:at+match[0].length};
   }
 
+  function completeCaption(raw,opts) {
+    const src = '['+raw+']';
+    return pairedLabels(src,0,opts).get(0) === src.length-1;
+  }
+
   function isReferencePair(raw) {
     if (!raw.startsWith('[') && !raw.startsWith('![')) return false;
     const match = matchLink(raw,0,null,{});
@@ -1078,7 +1083,7 @@
   }
 
   MF.inline = {
-    referenceId, referenceAlt, directAlt, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
+    referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,

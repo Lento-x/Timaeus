@@ -30,6 +30,15 @@
         }
         const owner = node.nodeType === 1 ? node : node.parentElement;
         if (MF.inline.isWrapper(owner.tagName) && !owner.classList.contains('mf-has-markers')) editor.updateContext();
+        // The same caret can be reported before the separator or at the
+        // end of the label. Native insertion must stay inside in both cases.
+        if (owner.matches('.mf-delimiter-sep,.mf-delimiter-close')) {
+          const link = owner.previousSibling;
+          if (link?.matches?.('a.mf-link') && link.dataset.mfInlineId === owner.dataset.mfFor) {
+            const last = editor.inlineEdge(link,false);
+            if (last) sel.collapse(last,MF.editContent.linkCaretOffset(last,last.length));
+          }
+        }
       } else {
         const offset = MF.editContent.linkCaretOffset(node,sel.focusOffset);
         if (offset !== sel.focusOffset) sel.collapse(node,offset);

@@ -16,6 +16,10 @@ module.exports = async function({run,rec}){
     };
     try {
       for(const [name,token,selector] of [
+        ['path','D:\\Timaeus\\试读\\两岸.md','p'],
+        ['path-letter','目录\\𠮷\\甲\\1','p'],
+        ['slash-pair','水\\\\舟与水\\舟','p'],
+        ['slash-escape','水\\*尺\\_签','p'],
         ['code-nbsp',tick+'水\u00a0尺'+tick,'code'],
         ['code-nbsp-break',tick+tick+' 水\u00a0\n尺 '+tick+tick,'code'],
         ['comment-nbsp','<!--水\u00a0尺-->','.mf-comment-body'],

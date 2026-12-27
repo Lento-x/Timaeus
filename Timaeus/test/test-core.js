@@ -1511,6 +1511,11 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       eq('two authored spaces and two caret pads serialize as two spaces',
         paragraphSource({nodeType:3,nodeValue:'\u200b甲'},space,{nodeType:3,nodeValue:'乙\u200b'}),'甲\u200b\u200b乙');
       eq('authored spaces retain their UTF-16 offsets',MF.editContent.visibleTextLength(text.nodeValue,text),2);
+      for(const path of ['D:\\文\\图\\1.png','目录\\𠮷\\甲','D:\\Timaeus\\article.md']){
+        eq('a slash before a letter or digit is literal '+path,paragraphSource({nodeType:3,nodeValue:path}),path);
+      }
+      eq('a final literal slash cannot quote the adjacent closing marker',
+        paragraphSource({nodeType:3,nodeValue:'末字\\'}),'末字\\\\');
       eq('an image attribute has no caret pads',
         paragraphSource(mkEl('IMG',{alt:'舟\u200b影',src:'a.png'},[])),'![舟\u200b影](a.png)');
     }

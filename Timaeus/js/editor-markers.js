@@ -398,7 +398,7 @@
       return {kind:'rawImg',defaults:{rawImg:fold?.display ?? raw},fold};
     }
     if (isImageOwner(owner)) {
-      const head = {open:'![',alt:owner.getAttribute('alt') || ''};
+      const head = {open:'![',alt:MF.imageCaption(owner)};
       if (owner.hasAttribute('data-mf-ref')) return {kind:'image',isRef:true,...reference(owner,head)};
       const fullUrl = editor.imageUrl(owner), fold = imageFold(fullUrl,fullUrl);
       return {kind:'image',isRef:false,direct:true,fullUrl,fold,
@@ -489,6 +489,17 @@
     }
   }
 
+  Editor.prototype.syncImageCaption = function (group,raw) {
+    const {owner,defaults,isRef} = group;
+    if (raw === MF.imageCaption(owner)) return;
+    // Keep the escape characters in an existing label and let the author
+    // edit them. A newly typed unmatched ']' must not redirect the image.
+    const spelled = /[\[\]]|\\\\/.test(defaults.alt);
+    const decode = isRef ? MF.inline.referenceAlt : MF.inline.directAlt;
+    if (spelled && MF.inline.completeCaption(raw,this.ui.getRenderOpts())) owner.dataset.mfAltSource = raw;
+    owner.alt = spelled ? decode(raw) : raw;
+  };
+
   Editor.prototype.syncMarkerState = function (editedField) {
     for (const group of this._inlineMarkerGroups || []) {
       const {owner,kind,spans,defaults} = group;
@@ -520,7 +531,7 @@
           applySanitizedRawAttrs(owner,full,this.ui.getRenderOpts());
         }
       } else if (kind === 'image') {
-        if (spans.alt?.isConnected && value('alt') !== owner.alt) owner.alt = value('alt');
+        if (spans.alt?.isConnected) this.syncImageCaption(group,value('alt'));
         if (spans.ref?.isConnected && value('ref') !== owner.dataset.mfRef) owner.dataset.mfRef = value('ref');
         if (!spans.url?.isConnected) continue;
         const url = imageFieldSource(value('url'),spans.url,editedField === spans.url);
@@ -716,7 +727,8 @@
     const text = after ? value.slice(expected.length) : value.slice(0,-expected.length);
     if (!note && (expected.includes('<') ? /[<>/]/.test(text) : text.includes(expected[0]))) return false;
     const inside = opening === after;
-    if (inside && !paired && !link) return false;
+    const label = group.kind === 'refLink' && (opening || !spans.ref);
+    if (inside && !paired && !link && !label) return false;
     span.textContent = expected;
     if (paired) owner.setAttribute('data-mf-'+role,expected);
     else owner.removeAttribute('data-mf-'+role);
@@ -754,11 +766,34 @@
         mutated = true;
         continue;
       }
+      const {spans,defaults} = group;
+      if (owner.tagName === 'A' && (group.direct || group.kind === 'refLink')) {
+        const open = markerText(spans.open), close = markerText(spans.close);
+        const sep = markerText(spans.sep);
+        // Blink can append the first address character to the separator.
+        // Keep the delimiter intact and put the caret beside the new text.
+        if (spans.sep && open === defaults.open && close === defaults.close &&
+            sep !== defaults.sep && sep.startsWith(defaults.sep)) {
+          const extra = sep.slice(defaults.sep.length), field = spans.url || spans.ref;
+          if (field?.isConnected && !/[\[\]()<>\s]/.test(extra)) {
+            spans.sep.textContent = defaults.sep;
+            owner.removeAttribute('data-mf-sep');
+            field.textContent = extra + markerText(field);
+            this.syncMarkerState(field);
+            this.placeCaretInSpan(field,extra.length);
+            mutated = true;
+          }
+        }
+        if (group.kind === 'refLink' && (open !== defaults.open || close !== defaults.close) &&
+            (!spans.sep || sep === defaults.sep) && spill(this,view,group,open,close)) {
+          mutated = true;
+          continue;
+        }
+      }
       if (group.kind && this.reconcileExtendedMarkers) {
         if (this.reconcileExtendedMarkers(view, group)) mutated = true;
         continue;
       }
-      const {spans,defaults} = group;
       const open = markerText(spans.open), close = markerText(spans.close);
       if (owner.classList.contains('mf-fnref')) {
         if (open === defaults.open && close === defaults.close) continue;

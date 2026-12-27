@@ -25,7 +25,9 @@
 
   function escapeText(text, ctx, node) {
     var out = clean(text,node)
-      .replace(/\\/g, '\\\\')
+      // In authored prose the slash before a letter or number is literal,
+      // as in a Windows path. Markdown escape pairs have their own node.
+      .replace(node ? /\\(?![\p{L}\p{N}])/gu : /\\/g, '\\\\')
       .replace(/`/g, '\\`')
       .replace(/\*/g, '\\*')
       .replace(/_/g,(ch,i,s) => node && MF.inline.wordUnderscore(s,i,ctx?.underscoreWidth) ? ch : '\\_')
@@ -103,6 +105,16 @@
       literal.has(i) && i+1 < alt.length && !/[\\[\]]/.test(alt[i+1]) ? ch : '\\'+ch);
   }
 
+  // Both the marker bar and the writer show the author's spelling.
+  // An alt attribute alone cannot distinguish a typed slash from an escape.
+  MF.imageCaption = function (el) {
+    const alt = el.getAttribute('alt') || '', ref = el.hasAttribute('data-mf-ref');
+    const raw = el.getAttribute('data-mf-alt-source');
+    if (raw != null && (ref ? MF.inline.referenceAlt(raw) : MF.inline.directAlt(raw)) === alt) return raw;
+    if (ref) return referenceImageText(el,alt);
+    return /[\[\]]/.test(alt) ? alt.replace(/[\\[\]]/g,'\\$&') : alt;
+  };
+
   function referenceMarkdown(el, text, prefix) {
     var label = el.getAttribute('data-mf-ref');
     if (label === null) return null;
@@ -113,6 +125,17 @@
     if (style === 'collapsed') return prefix + '[' + label + '][]';
     return prefix + '[' + text + '][' + label + ']';
   }
+
+  MF.imageMarkdown = function (el,ctx) {
+    const html = el.getAttribute('data-mf-raw-html');
+    if (html !== null) return html;
+    const label = MF.imageCaption(el);
+    if (el.hasAttribute('data-mf-ref')) return referenceMarkdown(el,label,'!');
+    const src = MF.inline.sourceUrl(el,ctx), target = MF.inline.originalLink(el);
+    const dest = target && target.title === (el.getAttribute('title') || '') ?
+      target.target(src) : '('+src+titleSuffix(el)+')';
+    return '![' + label + ']' + dest;
+  };
 
   function restoreSpace(value,raw) {
     return raw && !raw.startsWith('\u200b') ? value.replace(value.includes('\n') ? '\n' : ' ',() => raw) : value;
@@ -245,22 +268,7 @@
       if (hard === 'slash') return '\\\n';
       return hard === 'space' || !MF.editContent.terminalBreak(el) ? '  \n' : '';
     }
-    if (tag === 'IMG') {
-      var rawImgHtml = el.getAttribute('data-mf-raw-html');
-      if (rawImgHtml !== null) return rawImgHtml;
-      var alt = el.getAttribute('alt') || '';
-      if (el.hasAttribute('data-mf-ref')) {
-        return referenceMarkdown(el,referenceImageText(el,alt),'!');
-      }
-      const imgSrc = MF.inline.sourceUrl(el,ctx);
-      const target = MF.inline.originalLink(el);
-      const dest = target && target.title === (el.getAttribute('title') || '') ?
-        target.target(imgSrc) : '('+imgSrc+titleSuffix(el)+')';
-      const spelling = el.getAttribute('data-mf-alt-source');
-      const label = spelling != null && MF.inline.directAlt(spelling) === alt ? spelling :
-        /[\[\]]/.test(alt) ? alt.replace(/[\\[\]]/g,'\\$&') : alt;
-      return '![' + label + ']' + dest;
-    }
+    if (tag === 'IMG') return MF.imageMarkdown(el,ctx);
     var rawOpen = el.getAttribute && el.getAttribute('data-mf-raw-open');
     if (rawOpen !== null) {
       var rawClose = el.getAttribute('data-mf-raw-close');

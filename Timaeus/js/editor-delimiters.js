@@ -607,47 +607,37 @@
       var iurl = group.isRef ? '' : (group.fullUrl || '');
       var iref = group.isRef && group.spans.ref?.isConnected ? markerText(group.spans.ref) : (owner.getAttribute('data-mf-ref') || '');
 
-      owner.setAttribute('alt', ia);
+      this.syncImageCaption(group,ia);
       if (group.isRef && group.style === 'full') {
         var rDef = lookupRefDef(this, iref);
         if (rDef) owner.setAttribute('src', MF.inline.resolveUrl(rDef.url, this.ui.getRenderOpts(), true));
       }
 
-      // Deleting '!' from '![' converts Image into Link!
-      if (io === '[' && ((!group.isRef && isep === group.defaults.sep && ic === group.defaults.close) ||
-          (group.isRef && ((group.style === 'full' && isep === '][' && ic === ']') ||
-            (group.style === 'collapsed' && ic === '][]') || (group.style === 'shortcut' && ic === ']'))))) {
-        this.removeMarkerGroup(group);
-        var aEl = document.createElement('a');
-        aEl.className = 'mf-link';
-        aEl.target = '_blank';
-        aEl.rel = 'noopener noreferrer';
-        if (group.isRef) {
-          aEl.setAttribute('data-mf-ref', iref);
-          aEl.setAttribute('data-mf-ref-style', group.style);
-          var lDef = lookupRefDef(this, iref);
-          aEl.setAttribute('href', lDef ? MF.inline.resolveUrl(lDef.url, this.ui.getRenderOpts()) : '#');
-          aEl.textContent = ia || iref;
+      const intact = isep === (group.defaults.sep ?? '') && ic === group.defaults.close;
+      if (io === '[' && intact) {
+        // Delete just the exclamation mark. Reuse normal Markdown
+        // rendering for escapes, formatting, references and an empty label.
+        const opts = this.ui.getRenderOpts();
+        const source = MF.imageMarkdown(owner,opts).slice(1);
+        const template = document.createElement('template');
+        template.innerHTML = MF.inline.render(source,opts);
+        const content = template.content;
+        const aEl = content.firstElementChild;
+        if (aEl?.matches('a.mf-link') && content.childNodes.length === 1) {
+          MF.snapshotReferences(content,opts);
+          this.removeMarkerGroup(group);
+          owner.replaceWith(aEl);
         } else {
-          aEl.setAttribute('href', MF.inline.resolveUrl(iurl, this.ui.getRenderOpts()));
-          aEl.setAttribute('data-mf-url', iurl);
-          for (const attr of ['title','data-mf-link-source']) {
-            if (owner.hasAttribute(attr)) aEl.setAttribute(attr,owner.getAttribute(attr));
-          }
-          aEl.textContent = ia;
+          this.unwrapOwnerToRawTokens(owner,[{text:source,raw:true}],0,0);
+          return true;
         }
-        owner.parentNode.replaceChild(aEl, owner);
         restoreViewFocus(view);
         this.placeCaretInInlineOwner(aEl, true);
         this.markChanged(STRUCTURAL_HISTORY);
         return true;
       }
 
-      var validImg = group.isRef
-        ? (io === '![' && ((group.style === 'full' && isep === '][' && ic === ']') ||
-            (group.style === 'collapsed' && ic === '][]') || (group.style === 'shortcut' && ic === ']')))
-        : (io === '![' && isep === group.defaults.sep && ic === group.defaults.close);
-      if (validImg) return false;
+      if (io === '![' && intact) return false;
 
       // Broken image delimiters -> unwrap to raw text!
       var imgPieces = group.isRef
