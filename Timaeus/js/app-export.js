@@ -99,24 +99,27 @@ del{color:var(--ui-muted)}
   // Resolve internal links in the same order as a click in the editor.
   // A heading change may still be waiting for the sidebar to refresh.
   function anchors(app) {
-    let ids;
+    let lookup;
     return url => {
-      if (/^#(?:h-\d+$|fn(?:ref)?-)/.test(url)) return url;
-      if (!ids) {
-        ids = new Map();
+      if (url === '#') return url;
+      if (!lookup) {
         const headings = app._olT ? MF.outline.headings(app.doc) : app.outline;
         if (app.settings?.noteLinks && MF.noteLinks) {
-          for (const h of MF.noteLinks.headingTable(headings)) {
-            if (h.slug) ids.set(h.slug,'#h-'+app.doc.getBlock(h.idx).id);
+          lookup = MF.noteLinks.headingLookup(MF.noteLinks.headingTable(headings));
+        } else {
+          const ids = new Map();
+          for (const h of headings) {
+            const key = MF.headingSlug(h.text || '');
+            if (!ids.has(key)) ids.set(key,h);
           }
-        }
-        for (const h of headings) {
-          const key = MF.headingSlug(h.text || '');
-          if (!ids.has(key)) ids.set(key,'#h-'+h.id);
+          lookup = fragment => ids.get(MF.headingSlug(fragment));
         }
       }
-      try { return ids.get(MF.headingSlug(decodeURIComponent(url.slice(1)))) || url; }
+      let fragment;
+      try { fragment = decodeURIComponent(url.slice(1)); }
       catch (_) { return url; }
+      const h = lookup(fragment);
+      return h ? '#h-'+app.doc.getBlock(h.idx).id : url;
     };
   }
 

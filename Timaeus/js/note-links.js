@@ -93,12 +93,29 @@
     });
   }
 
+  const headingKey = text => text.toLowerCase().replace(/\s+/g,'-');
+
+  // An export may have thousands of links. Resolve exact slugs first and
+  // only use a legacy spelling if it identifies one chapter unambiguously.
+  function headingLookup(headings) {
+    const exact = new Map(), legacy = new Map();
+    for (const h of headings) {
+      if (h.slug) exact.set(h.slug,h);
+      for (const key of [h.slug,headingKey(h.text)]) {
+        if (!key) continue;
+        if (!legacy.has(key)) legacy.set(key,h);
+        else if (legacy.get(key)!==h) legacy.set(key,null);
+      }
+    }
+    return fragment => fragment ? exact.get(fragment) || legacy.get(headingKey(fragment)) || null : null;
+  }
+
   function heading(headings,fragment) {
     if (!fragment) return null;
     const exact = headings.find(h=>h.slug===fragment);
     if (exact) return exact;
-    const legacy = fragment.toLowerCase().replace(/\s+/g,'-');
-    const matches = headings.filter(h=>h.text.toLowerCase().replace(/\s+/g,'-')===legacy || h.slug===legacy);
+    const legacy = headingKey(fragment);
+    const matches = headings.filter(h=>headingKey(h.text)===legacy || h.slug===legacy);
     return matches.length===1 ? matches[0] : null;
   }
 
@@ -228,6 +245,6 @@
     return {headings:headingTable(items),uses};
   }
 
-  MF.noteLinks = {address,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,chapter,sameTitle,analyze};
+  MF.noteLinks = {address,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,headingLookup,chapter,sameTitle,analyze};
   if (typeof module !== 'undefined' && module.exports) module.exports = MF.noteLinks;
 })(typeof window !== 'undefined' ? window : globalThis);

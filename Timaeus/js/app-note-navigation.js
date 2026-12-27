@@ -68,7 +68,9 @@
       return use?.kind==='wiki' ? use : null;
     }
     const url = MF.inline.sourceUrl(node,app.renderOpts());
-    if (!links.isNoteUrl(url) || /^#(?:fn(?:ref)?-|h-\d+$)/.test(url)) return null;
+    // The real footnote controls are excluded above. A written fragment can
+    // be the name of a chapter even when it looks like an internal ID.
+    if (!links.isNoteUrl(url)) return null;
     const target = links.resolve(app.filePath,url);
     return target ? {target,url} : null;
   }
@@ -92,11 +94,11 @@
       ch = row.ch;
     } else if (fragment) {
       const h = links.heading(links.headingTable(MF.outline.headings(app.doc)),fragment);
-      if (!h) {
+      idx = h ? h.idx : target.localAnchor ? MF.elementAnchorIndex(app,fragment) : -1;
+      if (idx < 0) {
         app.toast('已打开《'+links.basename(app.fileName)+'》，未找到小节“'+fragment+'”。');
         return false;
       }
-      idx = h.idx;
     }
     if (app.sourcePane?.active) {
       const pane = app.sourcePane, line = row?.line ?? app.doc.sourceLineOf(idx)-1;
@@ -151,15 +153,26 @@
       install({back:[],next:[]});
     }
     async function arrive(target,history,valid,opened) {
-      if (!valid() || composing(app) || !app.commitActiveEdit()) return false;
+      if (!valid() || composing(app)) return false;
+      // An untitled draft has no cross-file mark. Its own reading trail
+      // can still take the author back to the exact source selection.
+      let origin;
+      if (!app.filePath && !target.path && target.fragment) {
+        origin = app.beginNavigation(null);
+        if (!origin) return false;
+      } else if (!app.commitActiveEdit()) return false;
       if (target.mark && app.mode!==target.mark.mode) await app.setMode(target.mark.mode);
       if (!valid()) return false;
       if (app.finder?.isOpen()) app.finder.close(false);
       let located = true;
       if (target.mark) restore(app,target.mark);
       else located = locate(app,target);
-      if (!located && !opened) return false;
+      if (!located && !opened) {
+        if (origin?.context) app.editor.restoreStructuralCaret(origin.context);
+        return false;
+      }
       install(history);
+      if (origin) app.rememberOrigin(origin);
       return true;
     }
     async function jump(target,direction,ticket) {
@@ -233,6 +246,7 @@
         app.toast((problems[target.problem]||'无法定位')+' · '+use.url);
         return false;
       }
+      if (use.url?.startsWith('#')) return go({...target,newWindow,localAnchor:true});
       return go({...target,newWindow});
     }
     async function preview(node,use,token) {

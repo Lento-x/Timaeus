@@ -528,6 +528,7 @@ async function runSmoke() {
     await require('./live-outline')({run,rec});
     await require('./outline-book')({run,rec,sendKey,wait});
     await require('./outline-reference')({run,rec});
+    await require('./reading-anchor-links')({run,rec,win,wait});
     await require('./chapter-location')({run,rec,sendKey,wait,win,shot});
     return finishSmoke();
   }
@@ -628,6 +629,7 @@ async function runSmoke() {
     await loadProgressCases();
     await require('./outline-book')({run,rec,sendKey,wait});
     await require('./outline-reference')({run,rec});
+    await require('./reading-anchor-links')({run,rec,win,wait});
     await require('./title-layout')({run,rec,sendKey,sendChars,wait,win,shot});
     await toolbarCases();
     await statusCases();

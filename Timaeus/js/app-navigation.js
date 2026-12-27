@@ -249,10 +249,10 @@
 
   // Only a real definition/reference is a target. A matching string in a
   // code example or in a disabled extension must never steal a jump.
-  function anchorIndex(app,anchor) {
+  MF.elementAnchorIndex = function (app,anchor) {
     if (/^h-\d+$/.test(anchor)) {
       const idx = app.indexOfId(Number(anchor.slice(2)));
-      if (idx >= 0) return idx;
+      if (idx >= 0 && app.doc.getBlock(idx).type==='heading') return idx;
     }
     const note = /^(fn|fnref)-(.+)$/.exec(anchor);
     if (note && app.settings.footnotes !== false) {
@@ -269,6 +269,10 @@
         }
       }
     }
+    return -1;
+  };
+
+  function headingIndex(app,anchor) {
     let name;
     try { name = MF.headingSlug(decodeURIComponent(anchor)); } catch (_) { return -1; }
     const matches = text => MF.headingSlug(text || '') === name;
@@ -284,21 +288,27 @@
     return app.outline.find(h=>matches(h.text))?.idx ?? -1;
   }
 
-  App.prototype.scrollToAnchor = function (anchor) {
+  App.prototype.scrollToAnchor = function (anchor,fromLink=false) {
     if (!anchor) return false;
-    if (anchor.startsWith('fnref-')) {
+    if (!fromLink && anchor.startsWith('fnref-')) {
       const at = this._trail.findLastIndex(p => p.target === 'fn-'+anchor.slice(6));
       if (at >= 0) return this.returnToReading(at);
     }
     const origin = this.beginNavigation(anchor);
     if (!origin) return false;
-    const idx = anchorIndex(this,anchor);
+    // A typed link names a heading first. Footnote controls already
+    // identify their target, even beside a chapter with the same name.
+    let idx = fromLink ? headingIndex(this,anchor) : -1;
+    const named = idx >= 0;
+    if (!named) idx = MF.elementAnchorIndex(this,anchor);
+    const note = !named && /^fn(ref)?-/.test(anchor);
+    if (idx < 0 && !fromLink && !note) idx = headingIndex(this,anchor);
     if (idx < 0) {
       if (origin?.context) this.editor.restoreStructuralCaret(origin.context);
       return false;
     }
+    if (named) origin.target = null;
     this.rememberOrigin(origin);
-    const note = /^fn(ref)?-/.test(anchor);
     const block = this.virt.scrollToIndex(idx,note ? 'center' : 'start');
     if (note) block?.querySelector('#'+CSS.escape(anchor))?.scrollIntoView({block:'nearest'});
     this.dom.scroller.focus({preventScroll:true});

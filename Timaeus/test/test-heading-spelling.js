@@ -189,3 +189,97 @@ test('adding, losing and undoing a definition relabels only dependent chapters',
   verify(d.undo(),displayed,1);
   assert.equal(d.serialize(),referenced);
 });
+
+
+function textLink(url){
+  return {tagName:'A',getAttribute:k=>k==='href'?url:null,closest:()=>null,classList:{contains:()=>false}};
+}
+const hrefs = html=>Array.from(html.matchAll(/<a class="mf-link" [^>]*href="([^"]*)"/g),m=>m[1]);
+for(const [title,slug,slot] of [['fn-x','fn-x',0],['fnref-x','fnref-x',0],['fn-x!','fn-x',0],
+    ['fn-x','fn-x-1',1],['H-99999!','h-99999',0],['fn-甲👁','fn-甲👁',0]]){
+  test('ordinary Markdown link to '+slug+' chooses its authored heading '+title,async t=>{
+    t.mock.timers.enable({apis:['setTimeout']});
+    const raw='# '+title+'\n\n# '+title+'\n\n# fn-x-1\n\n正文[^x]。\n\n[^x]: 注。\n\n[看](#'+slug+')\n';
+    const a=appFor(raw);
+    a.settings.noteLinks=true;
+    const notes=a.notes={app:a},nav=MF.noteNavigation(notes);
+    const idx=a.outline[slot].idx;
+    const use=nav.linkFor(textLink('#'+slug));
+    assert.ok(use,'should use note navigation');
+    assert.equal(await nav.follow(use),true);
+    assert.equal(a.landed,idx);
+    assert.deepEqual(hrefs(a.buildExportHtml()),['#h-'+a.doc.getBlock(idx).id]);
+    a.mode='source';
+    a.sourcePane={active:true,commit:()=>true,cm:{addLineClass:()=>null},
+      goto(line){a.landed=a.doc.sourceLines.indexAt(line);}};
+    a.landed=-1;
+    assert.equal(await nav.follow(use),true);
+    assert.equal(a.landed,idx);
+    assert.equal(a.doc.serialize(),raw);
+    assert.equal(a.doc.undoStack.length,0);
+    nav.dispose();
+  });
+}
+test('a local authored heading takes priority over a generated ID even outside note mode',()=>{
+  const a=appFor('# 第一章\n\n# 旧号\n');
+  const anchor='h-'+a.outline[0].id;
+  const other=a.outline[1].idx;
+  a.doc.applyEdit(other,'# '+anchor+'\n');
+  a.outline=MF.outline.headings(a.doc);
+  a.settings.noteLinks=false;
+  assert.ok(a.scrollToAnchor(anchor,true));
+  assert.equal(a.landed,other);
+});
+test('plain links distinguish authored headings and generated footnotes',()=>{
+  const a=appFor('# fn-x\n\n# fnref-x\n\n正文[^x]。\n\n[^x]: 注。\n\n[章](#fn-x) [行](#fnref-x)\n');
+  a.settings.noteLinks=false;
+  a.settings.footnotes=true;
+  for(const [i,name] of ['fn-x','fnref-x'].entries()){
+    assert.ok(a.scrollToAnchor(name,true));
+    assert.equal(a.landed,a.outline[i].idx);
+    assert.ok(a.scrollToAnchor(name));
+    assert.equal(a.doc.getBlock(a.landed).type,i?'paragraph':'footnote');
+  }
+  const html=a.buildExportHtml();
+  assert.deepEqual(hrefs(html),a.outline.map(h=>'#h-'+h.id));
+  assert.ok(html.includes('href="#fn-x"') && html.includes('id="fnref-x"') && html.includes('id="fn-x"'));
+});
+test('an explicitly named footnote without a matching heading is still reachable',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const a=appFor('正文[^x]。\n\n[^x]: 注。\n\n[说明](#fn-x)\n');
+  a.settings.noteLinks=true;
+  a.settings.footnotes=true;
+  const nav=MF.noteNavigation(a.notes={app:a});
+  assert.ok(await nav.follow(nav.linkFor(textLink('#fn-x'))));
+  assert.equal(a.doc.getBlock(a.landed).type,'footnote');
+  assert.deepEqual(hrefs(a.buildExportHtml()),['#fn-x']);
+  nav.dispose();
+});
+test('export and note navigation agree even when two legacy spellings match',()=>{
+  const a=appFor('# A\n\n# A\n\n[exact](#a) [legacy](#A) [later](#a-1)\n');
+  a.settings.noteLinks=true;
+  const exact=links.heading(links.headingTable(a.outline),'A');
+  assert.equal(exact,null);
+  assert.deepEqual(hrefs(a.buildExportHtml()),['#h-'+a.outline[0].id,'#A','#h-'+a.outline[1].id]);
+});
+
+
+test('an unresolved footnote control cannot steal a same-named heading',()=>{
+  const a=appFor('# fn-x\n\n正文[^x]。\n');
+  a.settings.footnotes=true;
+  assert.equal(a.scrollToAnchor('fn-x'),false);
+  assert.ok(a.scrollToAnchor('fn-x',true));
+  assert.equal(a.landed,a.outline[0].idx);
+});
+test('an arbitrary paragraph ID is not a Markdown heading anchor',()=>{
+  const a=appFor('前段。\n\n# 标题\n');
+  assert.equal(a.scrollToAnchor('h-'+a.doc.getBlock(0).id,true),false);
+});
+test('the batch lookup agrees with one-at-a-time note navigation',()=>{
+  const names=['foo','Foo','foo-1','foo  bar','foo bar','foo-bar','甲!','甲','甲','甲-1','^','🚣','a_b','H-1','fn-x','fn-x','fn-x-1'];
+  const table=links.headingTable(names.map((text,idx)=>({text,idx,level:1})));
+  const lookup=links.headingLookup(table);
+  for(const value of ['','unknown',...names,...table.map(h=>h.slug)])
+    for(const key of [value,value.toLowerCase(),value.toUpperCase(),value+'-1',value+'-2'])
+      assert.equal(lookup(key),links.heading(table,key),key);
+});

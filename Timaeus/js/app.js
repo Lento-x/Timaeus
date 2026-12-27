@@ -702,7 +702,7 @@
       if (!href) return;
       e.preventDefault();
       if (href.charAt(0) === '#') {
-        self.scrollToAnchor(href.slice(1));
+        self.scrollToAnchor(href.slice(1),true);
         return;
       }
       var local = self.resolveLocalPath(href);
