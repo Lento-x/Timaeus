@@ -212,17 +212,21 @@
   }
 
   const resource = ':is(a,img):is([data-mf-relative],[data-mf-url])';
-  function refreshUrls(root,opts,unavailable) {
+  function refreshUrls(root,opts,unavailable,repasted) {
     for (const el of root.querySelectorAll(':is(img,source)[data-mf-srcset]')) {
+      if (repasted && !el.dataset.mfSrcset.includes(repasted)) continue;
       const set = mapSrcset(el.dataset.mfSrcset,url => resolveUrl(url,opts,true));
       if (el.getAttribute('srcset') !== set) el.setAttribute('srcset',set);
       if (el.tagName==='IMG' && !el.getAttribute('src')) el.classList.toggle('mf-img-empty',!set.trim());
     }
     for (const el of root.querySelectorAll(resource)) {
       const name = el.tagName === 'IMG' ? 'src' : 'href';
+      if (repasted && name!=='src') continue;
       const written = sourceUrl(el,opts);
+      if (repasted && written.replace(/^\.\//,'').split(/[?#]/,1)[0]!==repasted) continue;
       const resolved = resolveUrl(written,opts,name==='src');
-      if (el.getAttribute(name) === resolved) continue;
+      // A failed local image can become readable at the very same URL.
+      if (el.getAttribute(name)===resolved && !(repasted && el.complete && !el.naturalWidth)) continue;
       // Only explain a local picture which was visible before Save As.
       // Do not read other files, trigger lazy loads or alter the author's alt/title.
       if (unavailable && name==='src' && el.naturalWidth && isRelative(written) && resolved.startsWith('file:')) {

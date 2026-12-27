@@ -207,14 +207,7 @@
       window: {
         saveImage: async function (path, data, ext) {
           var id = self._docId, saved = await PF.saveImage(path, data, ext);
-          if (id === self._docId && saved?.assetBase) {
-            self._imageBases.add(saved.assetBase);
-            // The path may have switched after this paste started, even
-            // after the save receipt collected its list of pending images.
-            if (!self.baseUrl || path !== self.filePath) {
-              (self._pendingImages ||= new Map()).set(saved.src,saved.assetBase);
-            }
-          }
+          if (id === self._docId && saved?.assetBase) self.acceptPastedImage(path,saved);
           return saved;
         },
         getFilePath: function () { return self.filePath; },

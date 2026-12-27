@@ -669,6 +669,7 @@ async function runSmoke() {
     await saveCases();
     await require('./resource-paths.js')({run,rec,sendChars,dialog,dir:SHOTS});
     await require('./recovery-picture.js')({run,rec,dir:SHOTS});
+    await require('./recovery-repaste.js')({run,rec,dir:SHOTS});
     return finishSmoke();
   }
   async function transactionCases() {
@@ -842,6 +843,7 @@ async function runSmoke() {
   const ioTests = {run,rec,sendChars,dialog,dir:SHOTS};
   await require('./resource-paths.js')(ioTests);
   await require('./recovery-picture.js')(ioTests);
+  await require('./recovery-repaste.js')(ioTests);
   await clipboardCases();
   await require('./export.js')(ioTests);
   await require('./export-links.js')(ioTests);

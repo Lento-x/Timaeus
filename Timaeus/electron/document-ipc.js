@@ -223,7 +223,11 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
     const origins = request.session.imageOrigins;
     const result = await images.paste(a.docPath, Buffer.from(a.dataBase64, 'base64'), a.ext || 'png');
     origins.set(path.basename(result.src),a.docPath || null);
-    return result;
+    // Order completed pastes, not the times at which the two IPC calls
+    // began. Save As may wait in a file picker while new images arrive.
+    const pasteVersion = (request.session.pasteVersion || 0)+1;
+    request.session.pasteVersion = pasteVersion;
+    return {...result,pasteVersion};
   });
 
   // Only the activated file and pastes in this manuscript supply origins.
@@ -289,6 +293,7 @@ function registerDocumentIPC({ recovery, recoveryEnabled, images, handle, sender
       }
       if (result?.path && !result.error && request.valid() && request.session.imageOrigins.size) {
         const origins = request.session.imageOrigins;
+        result.pasteVersion = request.session.pasteVersion || 0;
         for (const name of origins.keys()) if (request.references?.has(name)) origins.set(name,result.path);
         const pending = outside(request.session,result.path);
         if (pending.size) result.pendingImages = Array.from(pending,([name,file])=>[

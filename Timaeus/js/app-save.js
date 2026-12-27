@@ -378,6 +378,29 @@
     };
   }
 
+  function rememberImage(app,{path,src,assetBase}) {
+    if (!path || path!==app.filePath) {
+      (app._pendingImages ||= new Map()).set(src,assetBase);
+    } else if (app._pendingImages?.delete(src) && !app._pendingImages.size) {
+      app._pendingImages = null;
+    }
+  }
+
+  App.prototype.acceptPastedImage = function (path,{src,assetBase,pasteVersion}) {
+    this._imageBases.add(assetBase);
+    // A late bitmap can repair an earlier occurrence of the same plate.
+    // Keep only receipts which overlap the active save, never image bytes.
+    if (pasteVersion>(this._lastWrite?.pasteVersion || 0)) {
+      const image = {path,src,assetBase,pasteVersion};
+      if (this._activeSave) (this._activeSave.pastes ||= new Map()).set(src,image);
+      rememberImage(this,image);
+    }
+    if (this.dom?.content) {
+      try { MF.inline.refreshUrls(this.dom.content,this.renderOpts(),null,src); }
+      catch (error) { console.error('Pasted image could not refresh',error); }
+    }
+  };
+
   function acceptSave(app,snapshot,result,saveAs,silent) {
     const previousBase = app.baseUrl || '';
     const previousImages = app._pendingImages;
@@ -390,10 +413,14 @@
     app.fileVersion = result.version || (saveAs ? null : snapshot.version);
     app.fileFormat = result.format || (saveAs ? null : snapshot.format);
     app._pendingImages = result.pendingImages ? new Map(result.pendingImages) : null;
+    const pasteVersion = result.pasteVersion || 0;
+    for (const image of app._activeSave?.pastes?.values() || []) {
+      if (image.pasteVersion>pasteVersion) rememberImage(app,image);
+    }
     app._savedRevision = snapshot.revision;
     app.syncDirty();
     scheduleBackup(app);
-    app._lastWrite = {time:Date.now(),behind:app.dirty};
+    app._lastWrite = {time:Date.now(),behind:app.dirty,pasteVersion};
 
     const message = app.dirty ? '已保存，后续修改仍未保存' : '已保存 '+app.fileName;
     let resourceError = false;
