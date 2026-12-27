@@ -354,6 +354,13 @@
     });
   }
 
+  function pendingOutlineMoves(app) {
+    const pending = app._olT;
+    if (pending && pending.doc === app.doc && pending.li === app.doc.li &&
+        pending.partitionEpoch === app.doc.partitionEpoch && pending.outline === app.outline &&
+        pending.before !== app.doc.revision && pending.moves.length) return pending.moves;
+  }
+
   App.prototype.focusOutlineHeading = function (id) {
     if (this.dom.outline.contains(document.activeElement) && this._beforeSidebar?.caret) {
       this.restoreChromeFocus(this._beforeSidebar);
@@ -362,6 +369,14 @@
     // Committing a draft can move the target. Resolve its stable ID afterwards.
     const origin = this.beginNavigation('outline');
     if (!origin) return false;
+    // The visible button still belongs to the previous outline. The first
+    // block ID can already name a different section before the 40 ms redraw.
+    for (const match of pendingOutlineMoves(this) || []) {
+      const group = match(old => old === id)?.[0];
+      if (!group) continue;
+      if (group[0].length !== 1) { id = null; break; }
+      id = group[1][0];
+    }
     const idx = this.indexOfId(id);
     if (idx < 0 || this.doc.getBlock(idx).type !== 'heading') {
       this.resumeReading(origin);
@@ -479,16 +494,13 @@
   };
 
   App.prototype.buildOutline = function (out = MF.outline.headings(this.doc)) {
-    const pending = this._olT;
-    clearTimeout(pending?.timer);
+    const moves = pendingOutlineMoves(this);
+    clearTimeout(this._olT?.timer);
     this._olT = null;
-    const moved = pending && pending.doc === this.doc && pending.li === this.doc.li &&
-      pending.partitionEpoch === this.doc.partitionEpoch && pending.outline === this.outline &&
-      pending.before !== this.doc.revision && pending.moves.length;
     // A parent can temporarily lose all children, or disappear until undo.
     // Remember explicit choices by ID until expand-all or a new manuscript.
     this.outline = out;
-    this.renderOutline(false,moved && pending.moves);
+    this.renderOutline(false,moves);
   };
 
   App.prototype.renderOutline = function (keepScroll,moves) {

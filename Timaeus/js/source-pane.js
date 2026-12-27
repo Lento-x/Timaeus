@@ -374,12 +374,14 @@
       const pos = this.cm.getCursor();
       this.app.dom.stPosition.textContent = '行 ' + (pos.line+1) + '，列 ' + (pos.ch+1);
     }
-    restorePosition({source,primary,y}) {
+    restorePosition({source,primary,y,reading}) {
       const cm = this.cm;
-      this.reading = false;
       cm.setSelections(source,primary,{scroll:false});
       cm.scrollIntoView(cm.getCursor(),60);
       if (y != null) this.align(cm.getCursor(),y);
+      // setSelections fires cursorActivity, which normally starts editing.
+      // Explicitly returning to a reading point must stay in reading mode.
+      this.reading = !!reading;
     }
     livePosition() {
       const cm = this.cm, {top,height,clientHeight} = cm.getScrollInfo();

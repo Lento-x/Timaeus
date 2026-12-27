@@ -7,7 +7,8 @@
 
   App.prototype.pageLocation = function () {
     const v = this.virt, scroll = v.getScrollTop();
-    if (!scroll || !v.count() || scroll === v.maxScrollTop()) return {scroll};
+    // Even at the bottom, an earlier insertion can move the visible passage.
+    if (!scroll || !v.count()) return {scroll};
     const line = v.currentLine(scroll);
     const point = line && this.editor.docPointFromDom(line.node,line.offset);
     const idx = point?.blockIdx ?? v.visibleRange().first;
@@ -23,7 +24,7 @@
   }
 
   // Store no manuscript fragments or in-memory block IDs. Older installations
-  // recorded a number; it is also sufficient at the document edges.
+  // recorded a number, still sufficient at the document start.
   App.prototype.saveScrollPosition = function () {
     if (!this.filePath || this.sourcePane?.active) return;
     clearTimeout(this._scrollSaveT);
@@ -79,6 +80,13 @@
     const place = this.sourcePane?.active ? {source:this.sourcePane.livePosition()} :
       {page:this.pageLocation(),context:this.editor.navigationCaret()};
     if (!this.commitActiveEdit()) return false;
+    // The source cursor includes the draft. Resolve its owner only after
+    // those lines have been accepted by the model.
+    if (place.source && !this.sourcePane.bareCR) {
+      const line = place.source.source[place.source.primary || 0].head.line;
+      const i = this.doc.sourceLines.indexAt(line);
+      place.mark = {id:this.doc.getBlock(i).id,offset:line+1-this.doc.sourceLineOf(i)};
+    }
     return {...place,target,docId:this._docId,revision:this.doc.revision,epoch:this.doc.partitionEpoch};
   };
 
@@ -107,16 +115,27 @@
     if (origin.docId !== this._docId) return false;
     this.editor.clearDocSelection(false);
     const unchanged = origin.revision === this.doc.revision && origin.epoch === this.doc.partitionEpoch;
-    const {page,source,context} = origin;
+    const {page,context,source,mark} = origin;
+    let moved;
+    const i = !unchanged && mark ? this.indexOfId(mark.id) : -1;
+    if (i >= 0) {
+      // Never revive a stale selection. Keep its active end on the same
+      // source line within the surviving block, clamped if it got shorter.
+      const old = source.source[source.primary || 0].head;
+      const first = this.doc.sourceLineOf(i)-1;
+      const last = this.doc.sourceLines.get(i) - (i+1 < this.doc.blockCount() ? 1 : 0);
+      const head = {line:first+Math.max(0,Math.min(mark.offset,last)),ch:old.ch};
+      moved = {source:[{anchor:head,head}],primary:0,reading:true,y:source.y};
+    }
     if (this.sourcePane?.active) {
       const pane = this.sourcePane;
-      const position = unchanged && (source || this.editor.sourcePosition(context));
+      const position = unchanged ? source || this.editor.sourcePosition(context) : moved;
       if (position) pane.restorePosition(position);
       else pane.goto(page ? this.doc.sourceLineOf(pageIndex(this,page))-1 : source.source[source.primary || 0].head.line,true);
       pane.cm.focus();
     } else {
       this.dom.scroller.focus({preventScroll:true});
-      if (source) this.editor.restoreSourcePosition({...source,reading:!unchanged || source.reading});
+      if (source) this.editor.restoreSourcePosition(moved || {...source,reading:!unchanged || source.reading});
       else this.restorePage(page,unchanged && context);
     }
     return true;
