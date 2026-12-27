@@ -1339,6 +1339,19 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('single-pass bracket escaping never double-escapes defined refs or [^1](url)',
     MF.escapeMarkdownText('[a](https://e.com) 与 [^1](https://e.com) 与 [a]', { refs: { a: { url: 'https://r.com' } } }),
     '\\[a](https://e.com) 与 \\[^1](https://e.com) 与 \\[a]');
+  eq('an ordinary closing bracket separates literal prose from the next link',
+    MF.escapeMarkdownText('见[甲] [乙[丙](图) [丁][注]'), '见[甲] \\[乙\\[丙](图) \\[丁][注]');
+  eq('a space rules out the enclosing footnote but leaves the inner footnote',
+    MF.escapeMarkdownText('水[^甲 [^舟] 与[^无 空] [^]'), '水[^甲 \\[^舟] 与[^无 空] [^]');
+  eq('disabled footnotes and an inline definition colon remain literal',
+    MF.escapeMarkdownText('水[^舟]',{footnotes:false})+MF.escapeMarkdownText('水[^舟]:'),'水[^舟]水[^舟]:');
+  eq('only an innermost single-line label can name a shortcut',
+    MF.escapeMarkdownText('见[[A\tB] 与 [A\nB]',{refs:{'a b':1}}), '见[\\[A\tB] 与 [A\nB]');
+  const pendingOpens = '【草稿】'+'[舟'.repeat(36000);
+  eq('unclosed labels before a single footnote do not borrow its closing bracket',
+    MF.escapeMarkdownText(pendingOpens+' [^水]'),pendingOpens+' \\[^水]');
+  eq('plain unmatched brackets outside a code sample retain their literal spelling',
+    MF.escapeMarkdownText(pendingOpens),pendingOpens);
   eq('headings and table cells do not apply spurious line-start block escaping',
     MF.viewToMarkdown({
       childNodes: [{

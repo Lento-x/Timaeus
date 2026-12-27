@@ -135,6 +135,35 @@
     return name+'="'+escapeHtml(resolveUrl(url,opts,name==='src'))+'"'+origin;
   }
 
+  // Plain typing must remain literal if the next ']' completes a link,
+  // a note or a defined shortcut. Work backwards so all preceding '['
+  // share that decision without repeatedly scanning to the end of the line.
+  // Offsets are returned rightmost first for edits spanning several nodes.
+  function literalBrackets(text,opts,refs) {
+    const hits = [], first = text.indexOf('[');
+    if (first < 0) return hits;
+    let close, link, note, shortcut;
+    for (let i=text.lastIndexOf(']');i>=first;i--) {
+      const c = text[i];
+      if (c === ']') {
+        close = i;
+        link = text[i+1] === '(' || text[i+1] === '[';
+        note = !link && opts?.footnotes !== false && text[i+1] !== ':';
+        shortcut = !!refs;
+      } else if (c === '[') {
+        if (link || (note && text[i+1]==='^' && i+2<close) ||
+            (shortcut && i+1<close && Object.hasOwn(refs,MF.normalizeRefLabel(text.slice(i+1,close))))) {
+          hits.push(i);
+        }
+        shortcut = false;
+      } else {
+        if (note && /\s/.test(c)) note = false;
+        if (c === '\n') shortcut = false;
+      }
+    }
+    return hits;
+  }
+
   function definition(label,opts) {
     const refs = opts?.refs, key = MF.normalizeRefLabel(label);
     return refs && Object.prototype.hasOwnProperty.call(refs,key) ? refs[key] : null;
@@ -1196,7 +1225,7 @@
 
   MF.inline = {
     plainText:inlineText, htmlToText, literalText,
-    definition, setReference, referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore, originalWordRun,
+    definition, setReference, literalBrackets, referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore, originalWordRun,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,

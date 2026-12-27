@@ -149,7 +149,7 @@
     if (!url || !label || /[\r\n]/.test(label+url)) return null;
     // Don't enclose a possible reference label in a second link. Its
     // definition can still be added later, after this selection is gone.
-    if (!existing && slot.label && /\[[^\]]*\]/.test(label.replace(/\\./g,''))) return null;
+    if (!existing && slot.label && /\[[^\[\]]*\]/.test(label.replace(/\\./g,''))) return null;
     let insert = '['+label+']('+url+')';
     if (existing?.kind==='reference') {
       // A definition may also serve other links or images. Change only the

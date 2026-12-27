@@ -361,7 +361,7 @@
   }
 
   function findEscapeIndicesInText(vis, insStart, insEnd, settings, opts) {
-    var indices = [];
+    var indices = MF.inline.literalBrackets(vis,settings,opts.refs);
     var sStart = Math.max(0, insStart);
     var sEnd = Math.min(vis.length, insEnd);
 
@@ -384,24 +384,7 @@
       }
     }
 
-    // 3. Footnote [^id], inline link/image [text](url), ref link [text][ref], defined shortcut [ref], refdef [id]:
-    if (!settings || settings.footnotes !== false) {
-      var fnRe = /\[(?=\^[^\]\s]+\](?!:))/g, fm;
-      while ((fm = fnRe.exec(vis)) !== null) indices.push(fm.index);
-    }
-    var linkRe = /\[(?=[^\]]*\]\()/g, lm;
-    while ((lm = linkRe.exec(vis)) !== null) indices.push(lm.index);
-    var refPairRe = /\[(?=[^\]]*\]\[)/g, rm;
-    while ((rm = refPairRe.exec(vis)) !== null) indices.push(rm.index);
-    if (opts.refs) {
-      var shortRe = /\[([^\[\]\n]+)\]/g, sm;
-      while ((sm = shortRe.exec(vis)) !== null) {
-        var key = MF.normalizeRefLabel ? MF.normalizeRefLabel(sm[1]) : sm[1].trim().toLowerCase().replace(/\s+/g, ' ');
-        if (Object.prototype.hasOwnProperty.call(opts.refs, key)) indices.push(sm.index);
-      }
-    }
-
-    // 4. Line-start block triggers inside <p> / <li> (never inside <h1>-<h6>)
+    // 3. Line-start block triggers inside <p> / <li> (never inside <h1>-<h6>)
     if (opts.canBlockPrefix) {
       var lineStarts = [];
       if (opts.atLineStart) lineStarts.push(0);
@@ -488,40 +471,32 @@
     }
   }
 
-  function escapeCrossNodeBrackets(host, settings, refs) {
+  function escapeCrossNodeBrackets(host, settings) {
+    // A paragraph with thousands of styled spans often has no brackets.
+    // Check once before allocating a map of all the visible text nodes.
+    if (!host.textContent.includes('[')) return false;
     // Handle literal "[**bold**](url)" or "[^6]" when '[' and '](url)' are separated by inline nodes.
     var textNodes = [];
     var buf = '';
     for (var ch = host.firstChild; ch; ch = ch.nextSibling) {
       if (ch.nodeType === 3) {
         var v = ch.nodeValue.replace(/\u200b/g, '');
-        if (v) { textNodes.push({ node: ch, start: buf.length, end: buf.length + v.length }); buf += v; }
+        if (v) { textNodes.push({ node: ch, start: buf.length }); buf += v; }
       } else if (ch.nodeType === 1 && !ch.classList.contains('mf-delimiter') && !ch.classList.contains('mf-quote-marker') && !ch.classList.contains('mf-escape') && !ch.classList.contains('mf-raw-delim')) {
         buf += '\uE050';
       }
     }
-    if (buf.indexOf('[') < 0) return false;
-    var hits = [];
-    var re1 = /\[(?=[^\]]*\]\()/g, m;
-    while ((m = re1.exec(buf)) !== null) hits.push(m.index);
-    var re2 = /\[(?=[^\]]*\]\[)/g;
-    while ((m = re2.exec(buf)) !== null) hits.push(m.index);
-    if (!settings || settings.footnotes !== false) {
-      var re3 = /\[(?=\^[^\]\s]+\](?!:))/g;
-      while ((m = re3.exec(buf)) !== null) hits.push(m.index);
-    }
+    var hits = MF.inline.literalBrackets(buf,settings);
     if (!hits.length) return false;
 
     var sel = global.getSelection();
     var ancNode = sel && sel.rangeCount ? sel.anchorNode : null;
     var ancVis = ancNode && ancNode.nodeType === 3 ? visibleIndexInNode(ancNode.nodeValue, sel.anchorOffset) : null;
     var mutated = false;
-    for (var t = textNodes.length - 1; t >= 0; t--) {
+    for (var t = textNodes.length - 1, h = 0; t >= 0 && h < hits.length; t--) {
       var seg = textNodes[t];
       var local = [];
-      for (var h = 0; h < hits.length; h++) {
-        if (hits[h] >= seg.start && hits[h] < seg.end) local.push(hits[h] - seg.start);
-      }
+      while (h < hits.length && hits[h] >= seg.start) local.push(hits[h++] - seg.start);
       if (!local.length) continue;
       var careted = wrapCharsInTextNode(seg.node, local, seg.node === ancNode ? ancVis : null);
       if (careted) setCollapsedCaret(careted.node, careted.offset);
@@ -705,7 +680,7 @@
       mutated = true;
     }
 
-    if (escapeCrossNodeBrackets(host, settings, renderOpts && renderOpts.refs)) mutated = true;
+    if (escapeCrossNodeBrackets(host, settings)) mutated = true;
     relaxRedundantLeadingEscape(host);
     return mutated;
   };
@@ -783,7 +758,7 @@
       }
     }
     for (var hi = 0; hi < hosts.length; hi++) {
-      if (escapeCrossNodeBrackets(hosts[hi], settings, refs)) mutated = true;
+      if (escapeCrossNodeBrackets(hosts[hi], settings)) mutated = true;
       relaxRedundantLeadingEscape(hosts[hi]);
     }
     return mutated;

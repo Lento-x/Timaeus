@@ -3,7 +3,12 @@
   'use strict';
 
   var MF = global.MF || (global.MF = {});
-  if (typeof module !== 'undefined' && module.exports) { require('./edit-content.js'); require('./block-syntax.js'); }
+  if (typeof module !== 'undefined' && module.exports) {
+    require('./edit-content.js');
+    require('./block-syntax.js');
+    require('./lexer.js');
+    require('./inline.js');
+  }
   var BLOCK_TAGS = { P: 1, DIV: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, BLOCKQUOTE: 1, UL: 1, OL: 1, PRE: 1, TABLE: 1, HR: 1, DETAILS: 1 };
 
   function clean(text,node) { return MF.editContent.sourceText(String(text || ''),node).replace(/\u00a0/g,' '); }
@@ -45,20 +50,12 @@
     var mid = !!(ctx && ctx.notLineStart);
     if (ctx && ctx.referenceText) {
       out = out.replace(/[\[\]]/g, '\\$&');
-    } else {
-      out = out.replace(/\[/g, function (m, offset, str) {
-        var rest = str.slice(offset + 1);
-        if ((!ctx || ctx.footnotes !== false) && /^\^[^\]\s]+\](?!:)/.test(rest)) return '\\[';
-        if (/^[^\]]*\]\(/.test(rest)) return '\\[';
-        if (/^[^\]]*\]\[/.test(rest)) return '\\[';
-        if (ctx && ctx.refs) {
-          var sm = /^([^\[\]\n]+)\]/.exec(rest);
-          if (sm) {
-            var key = MF.normalizeRefLabel ? MF.normalizeRefLabel(sm[1]) : sm[1].trim().toLowerCase().replace(/\s+/g, ' ');
-            if (Object.prototype.hasOwnProperty.call(ctx.refs, key)) return '\\[';
-          }
-        }
-        return m;
+    } else if (out.includes('[')) {
+      const hits = MF.inline.literalBrackets(out,ctx,ctx?.refs);
+      if (hits.length) out = out.replace(/\[/g, (mark,offset) => {
+        if (offset !== hits[hits.length-1]) return mark;
+        hits.pop();
+        return '\\[';
       });
       out = out.replace(mid ? NL_REFDEF : LS_REFDEF, '$1$2\\[');
     }
