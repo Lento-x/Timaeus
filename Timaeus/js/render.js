@@ -589,7 +589,7 @@
   function plainLines(fragment, opts, depth, separator) {
     if (depth > MAX_DEPTH) return fragment.lines.join('\n');
     return fragment.blocks.filter(function (b) { return b.type !== 'blank' && b.type !== 'refdef'; })
-      .map(function (b) { return plainBlock(fragment.li, b, opts, depth); }).join(separator);
+      .map(function (b) { return plainBlock(fragment.li, b, opts, depth + 1); }).join(separator);
   }
 
   function plainBlock(li, b, opts, depth) {
@@ -607,11 +607,11 @@
       }
       case 'footnote':
       case 'quote':
-        return plainLines(parseContainer(b,MF.blockLinesT(li,b),opts),opts,depth+1,'\n\n');
+        return plainLines(parseContainer(b,MF.blockLinesT(li,b),opts),opts,depth,'\n\n');
       case 'list': {
         const source = MF.blockLinesT(li,b);
         return b.items.filter(item => item.end > item.start)
-          .map(item => plainLines(parseContainer(b,source,opts,item),opts,depth+1,'\n')).join('\n');
+          .map(item => plainLines(parseContainer(b,source,opts,item),opts,depth,'\n')).join('\n');
       }
       case 'table': {
         var lines = MF.blockLinesT(li, b);

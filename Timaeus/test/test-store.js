@@ -660,3 +660,50 @@ test('only Markdown images in the saved syntax travel with a copy',async t=>{
   await images.prepare(source,null,ref+'\n\n'+def);
   assert.deepEqual(await fs.readFile(path.join(root,'cache',src)),bytes);
 });
+
+test('the last rendered quote agrees with plain text, search spans and the image inventory',async t=>{
+  require('../js/lexer'); require('../js/inline'); require('../js/highlighter');
+  require('../js/render'); require('../js/find-replace');
+  const {MF} = globalThis, {findInText,compileMatcher} = MF.FindReplace;
+  assert.equal(MF.containers.MAX_DEPTH,16);
+  const source = await fixture(t,'原件'), root = path.dirname(source);
+  const images = require('../electron/managed-images').createManagedImages(path.join(root,'cache'));
+  const bytes = Buffer.from('image bytes');
+  const {src} = await images.paste(source,bytes,'png');
+  const direct = '![水尺]('+src+')', def = '\r\n\r\n[图]: <./'+src+'>';
+  const cases = [
+    ['direct','渡口 '+direct,true],
+    ['reference','渡口 ![水尺][图]',true],
+    ['heading','## 渡口 '+direct,true],
+    ['table','| 渡口 | 岸 |\n|---|---|\n| 甲 | ![水尺][图] |',true],
+    ['inline code','渡口 ' + '\x60'+direct+'\x60',false],
+    ['fence','~~~md\n渡口 '+direct+'\n~~~',false],
+    ['prose','渡口 **轻舟**',false]
+  ];
+  for (const depth of [16,17,18]) for (const [kind,body,picture] of cases) {
+    const prefix = '> '.repeat(depth), label = kind+'-'+depth;
+    const quoted = body.split('\n').map(line=>prefix+line).join('\r\n');
+    const text = quoted+def, syntax = {noteLinks:true};
+    const {li,blocks} = MF.lex(text,syntax);
+    const opts = {...syntax,live:true,refs:MF.collectRefDefs(li,blocks)};
+    const html = MF.renderBlock(li,blocks[0],opts);
+    const visible = picture && depth<=17;
+    assert.equal(html.includes('class="mf-img"'),visible,label);
+    const [hit] = findInText(quoted,compileMatcher('渡口'));
+    assert.equal(hit.offset,quoted.indexOf('渡口'),label);
+    const {runs} = MF.containers.textMap(blocks[0],quoted,opts);
+    if (depth<=17 && kind!=='fence') {
+      const run = runs.find(r=>r?.src.includes('渡口'));
+      assert.equal(run.toRaw(run.src.indexOf('渡口')),hit.offset,label);
+    } else assert.equal(runs.length,0,label);
+    if (kind==='prose') {
+      assert.equal(html.includes('class="mf-pre"'),depth===18,label);
+      assert.equal(MF.blockToPlainText(li,blocks[0],opts),depth<=17?'渡口 轻舟':body,label);
+    }
+    const dest = path.join(root,label,'副本.md');
+    await images.prepare(source,dest,text,syntax);
+    const image = path.join(path.dirname(dest),src);
+    if (visible) assert.deepEqual(await fs.readFile(image),bytes,label);
+    else await assert.rejects(fs.stat(image),{code:'ENOENT'},label);
+  }
+});

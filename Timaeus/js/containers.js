@@ -264,9 +264,11 @@
   function textMap(block, raw, opts, onQuote) {
     const index = new MF.LineIndex(raw), runs = [], objects = [];
     function walk(b, lines, base, depth, owner, parent) {
-      if (depth > MAX_DEPTH) return;
       const lineStart = row => index.lineEnd(base+row) - lines[row].length;
       if (b.type === 'quote' || b.type === 'list' || b.type === 'footnote') {
+        // Match renderLines. Stop before opening another container, while
+        // retaining the last rendered paragraph for selection, find and images.
+        if (depth > MAX_DEPTH) return;
         if (b.type === 'quote' && owner?.type !== 'quote') onQuote?.(lines);
         for (const item of b.type === 'list' ? b.items : [null]) {
           const fragment = parse(b,lines,opts,item);
