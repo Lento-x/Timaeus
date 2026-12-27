@@ -344,9 +344,12 @@
 
     const spec = MF.inline.byTag[tag];
     if (spec) {
-      if (ctx?.['in_'+spec.kind]) return inlineChildren(el,ctx);
-      const nested = {...ctx,['in_'+spec.kind]:true};
-      const opening = el.getAttribute('data-mf-open');
+      const parent = ctx?.['in_'+spec.kind];
+      const opening = el.getAttribute('data-mf-open') ?? spec.open;
+      if (parent && el.getAttribute('data-mf-style-parent') !== parent+' '+opening) {
+        return inlineChildren(el,ctx);
+      }
+      const nested = {...ctx,['in_'+spec.kind]:opening};
       if (/^_+$/.test(opening)) nested.underscoreWidth = Math.min(ctx?.underscoreWidth || 3,opening.length);
       const content = inlineChildren(el,nested);
       return content && inlineDelimiters(el,content,spec.open,spec.close);

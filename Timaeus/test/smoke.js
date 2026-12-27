@@ -514,6 +514,7 @@ async function runSmoke() {
     await require('./history-literals')({run,rec});
     await require('./history-reference-pairs')({run,rec});
     await require('./history-words')({run,rec});
+    await require('./history-styles')({run,rec});
     await require('./history-partial')({run,rec});
   }
   if (process.env.TIMAEUS_SMOKE_SLOTS === '1') {

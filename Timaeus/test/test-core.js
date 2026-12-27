@@ -1982,6 +1982,49 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       ]
     }, { hadNewline: false }),
     '**加粗部分**，普通正文');
+  {
+    const text = nodeValue => ({nodeType:3,nodeValue});
+    for (const [kind,tag,normal,other] of [
+      ['bold','STRONG','**','__'],['italic','EM','*','_'],['strike','DEL','~~','~']
+    ]) {
+      const attrs = mark => mark === normal ? {} : {'data-mf-open':mark,'data-mf-close':mark};
+      for (const [outer,inner] of [[normal,other],[other,normal]]) {
+        const prefix = kind === 'strike' ? '前 ' : '', suffix = prefix ? ' 后' : '';
+        const raw = outer+prefix+inner+'舟'+inner+suffix+outer;
+        ok('live rendering identifies the authored inner '+raw,
+          MF.inline.render(raw,{live:true}).includes('data-mf-style-parent="'+outer+' '+inner+'"'));
+        ok('the style parent stays out of exports and copies '+raw,
+          ['forClipboard','forExport','forPlainText'].every(mode =>
+            !MF.inline.render(raw,{live:true,[mode]:true}).includes('data-mf-style-parent')));
+        const wrap = extra => ({...makeInlineEl(tag,prefix+'舟'+suffix,attrs(outer)),childNodes:[
+          text(prefix),makeInlineEl(tag,'舟',{...attrs(inner),...extra}),text(suffix)
+        ]});
+        eq('authored alternate markers survive '+raw,
+          serializeInline(wrap({'data-mf-style-parent':outer+' '+inner})),raw);
+        eq('a newly added duplicate semantic tag still collapses '+raw,
+          serializeInline(wrap({})),outer+prefix+'舟'+suffix+outer);
+        const plan = MF.inlineStylePlan(raw,kind,{});
+        eq('forcing the active style keeps source '+raw,plan.build(false),raw);
+        eq('removing the whole style strips both layers '+raw,plan.build(true),prefix+'舟'+suffix);
+      }
+    }
+    for (const [triple,tag,inner] of [
+      ['***','STRONG','**'],['***','EM','*'],['___','STRONG','__'],['___','EM','_']
+    ]) {
+      const raw = triple+'前 '+inner+'舟'+inner+' 后'+triple;
+      const attrs = mark => ({'data-mf-open':mark,'data-mf-close':mark});
+      const child = makeInlineEl(tag,'舟',{...attrs(inner),'data-mf-style-parent':inner+' '+inner});
+      const italic = {...makeInlineEl('EM','前 舟 后',attrs(triple[0])),
+        childNodes:[text('前 '),child,text(' 后')]};
+      const both = {...makeInlineEl('STRONG','前 舟 后',attrs(triple.slice(1))),childNodes:[italic]};
+      ok('a triple marker may enclose the same style '+raw,
+        MF.inline.render(raw,{live:true}).includes('data-mf-style-parent="'+inner+' '+inner+'"'));
+      eq('identical source markers can nest inside a combined style '+raw,
+        serializeInline(both),raw);
+    }
+    eq('forcing bold over a mixed selection makes only one wrapper',
+      MF.inlineStylePlan('甲**__乙__**丙','bold',{}).build(false),'**甲乙丙**');
+  }
   eq('nested strong tags collapse to single ** delimiters instead of ****',
     MF.viewToMarkdown({
       childNodes: [makeInlineP([{

@@ -259,10 +259,20 @@
       {open:fence,close:fence};
   }
 
+  // Track the source spellings of nested styles in the live editor.
+  // New wrappers created by the browser carry no source marker.
+  function styleBody(src,opts,parents,stack) {
+    if (isLiveRich(opts) && /[*_~]/.test(src)) opts = {...opts,styleParents:{...opts.styleParents,...parents}};
+    return render(src,opts,null,stack);
+  }
+
   function styled(kind,body,marker,opts,preserve = isLiveRich(opts)) {
     const {tag,open} = formats[kind];
-    const attrs = marker !== open && preserve ?
+    let attrs = marker !== open && preserve ?
       ' data-mf-open="'+marker+'" data-mf-close="'+marker+'"' : '';
+    const parent = opts?.styleParents?.[kind];
+    // Triple markers can also enclose their own bold or italic spelling.
+    if (parent && isLiveRich(opts)) attrs += ' data-mf-style-parent="'+escapeHtml(parent+' '+marker)+'"';
     return '<'+tag+attrs+'>'+body+'</'+tag+'>';
   }
 
@@ -817,23 +827,24 @@
 
     { n: 'strongEm', re: paired(/\*\*\*|___/),
       fn: function (m, src, at, opts) {
-        const inner = styled('italic',render(m[2],opts),m[1][0],opts);
+        const body = styleBody(m[2],opts,{bold:m[1].slice(1),italic:m[1][0]});
+        const inner = styled('italic',body,m[1][0],opts);
         return styled('bold',inner,m[1].slice(1),opts);
       } },
 
     { n: 'strong', re: paired(/\*\*/),
-      fn: (m,src,at,opts) => styled('bold',render(m[2],opts),m[1],opts) },
+      fn: (m,src,at,opts) => styled('bold',styleBody(m[2],opts,{bold:m[1]}),m[1],opts) },
 
     { n: 'strongU', re: paired(/__/),
       guard: function (src, at) { return !/\w/.test(src.charAt(at - 1)); },
-      fn: (m,src,at,opts) => styled('bold',render(m[2],opts),m[1],opts) },
+      fn: (m,src,at,opts) => styled('bold',styleBody(m[2],opts,{bold:m[1]}),m[1],opts) },
 
     { n: 'em', re: paired(/\*/),
-      fn: (m,src,at,opts) => styled('italic',render(m[2],opts),m[1],opts) },
+      fn: (m,src,at,opts) => styled('italic',styleBody(m[2],opts,{italic:m[1]}),m[1],opts) },
 
     { n: 'emU', re: paired(/_/),
       guard: function (src, at, m) { return !/\w/.test(src.charAt(at - 1)) && !/\w/.test(src.charAt(at + m[0].length)); },
-      fn: (m,src,at,opts) => styled('italic',render(m[2],opts),m[1],opts) },
+      fn: (m,src,at,opts) => styled('italic',styleBody(m[2],opts,{italic:m[1]}),m[1],opts) },
 
     { n: 'mark', re: paired(/==/),
       fn: (m,src,at,opts) => styled('mark',render(m[2],opts),m[1],opts) },
@@ -1041,7 +1052,7 @@
         var strike = strikes.get(pos);
         if (strike) {
           var delim = '~'.repeat(strike.size);
-          const body = render(src.slice(pos+strike.size,strike.end-strike.size),opts,null,htmlStack);
+          const body = styleBody(src.slice(pos+strike.size,strike.end-strike.size),opts,{strike:delim},htmlStack);
           hit = {name:'strike',html:styled('strike',body,delim,opts,!opts?.forClipboard && !opts?.forExport),end:strike.end};
         }
       }
