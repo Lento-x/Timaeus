@@ -57,9 +57,8 @@ async function references(text,syntax) {
       if (!b.commentTrailing && !/^(paragraph|heading|list|quote|table|footnote|math)$/.test(b.type)) continue;
       const raw = MF.blockText(li,b);
       if (!raw.includes('![')) continue;
-      const {runs,objects} = MF.containers.inlineMap(b,raw.replace(/\r?\n$/,''),opts);
+      const {runs} = MF.containers.inlineMap(b,raw.replace(/\r?\n$/,''),opts);
       for (const run of runs) if (run?.src.includes('![')) MF.inline.render(run.src,opts);
-      for (const object of objects) if (object.inline) MF.inline.render(object.inline,opts);
     }
     return files;
   }

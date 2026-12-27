@@ -215,3 +215,38 @@ test('note label and nearby prose omit real comments, including nested and multi
   assert.match(links.analyze(example).uses[0].before,/原样/);
   assert.match(links.analyze(raw,{html:false}).uses[0].label,/私甲/);
 });
+
+
+test('inactive display math exposes the same inline links, words and raw offsets as the page',()=>{
+  const {MF} = globalThis;
+  const dest = './乙.md#渡口';
+  const body = '岸边 [启航]('+dest+')、[水位][甲]，\x60[例](例.md)\x60 <!-- [隐](隐.md) -->';
+  for (const [head,rest] of [['',''],['> ','> '],['- ','  '],['[^x]: ','    '],['> - ','>   ']]) {
+    for (const eol of ['\n','\r\n']) for (const math of [true,false]) {
+      const raw = head+'$$'+eol+rest+body+eol+rest+'$$'+eol+eol+'[甲]: '+dest;
+      const opts = {math,html:true}, {li,blocks} = MF.lex(raw,opts);
+      opts.refs = MF.collectRefDefs(li,blocks);
+      const view = MF.renderBlock(li,blocks[0],opts,0);
+      const {uses} = links.analyze(raw,opts);
+      assert.equal((view.match(/class="mf-link"/g)||[]).length,math ? 0 : 2);
+      assert.deepEqual(uses.map(u=>u.label),math ? [] : ['启航','水位']);
+      assert.deepEqual(uses.map(u=>u.ordinal),math ? [] : [0,1]);
+      for (const u of uses) {
+        assert.equal(raw.slice(u.addressStart,u.addressEnd),dest);
+        assert.equal(u.from,raw.indexOf('['+u.label+']'));
+        assert.deepEqual([u.line,u.ch],[1,u.from-raw.indexOf('\n')-1]);
+        assert.ok(!u.after.includes('隐'));
+      }
+      const block = blocks[0], src = MF.blockSyntax.body(MF.blockText(li,block));
+      const edit = MF.containers.textMap(block,src,opts);
+      assert.ok(edit.objects.some(o=>o.kind==='math'));
+      assert.ok(!edit.runs.some(r=>r?.src.includes('启航')));
+      if (!head&&!math) {
+        assert.doesNotMatch(view,/\r/);
+        const words = MF.blockToPlainText(li,block,opts);
+        assert.ok(words.startsWith('$$\n岸边 启航、水位')&&words.endsWith('\n$$'));
+        assert.doesNotMatch(words,/乙\.md|隐\.md/);
+      }
+    }
+  }
+});

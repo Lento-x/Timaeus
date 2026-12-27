@@ -427,6 +427,7 @@
     }
 
     var view = el.querySelector('.mf-view');
+    const fromSource = () => proseHits(block,rawSrc,blockMatches,view,{...getRenderOpts?.(),katex:false});
 
     // Code blocks in live mode (supports both read view .mf-pre code & live .mf-code-mirror code)
     if (block.type === 'code') {
@@ -458,6 +459,7 @@
     // 3. Math blocks in live mode
     if (block.type === 'math') {
       var mathRaw = el.querySelector('.mf-math-raw');
+      if (!mathRaw && view?.querySelector('p.mf-p')) return fromSource();
       if (mathRaw) {
         var mrMap = collectTextMap(mathRaw, null);
         const {open} = MF.blockSyntax.parseMathRaw(MF.blockSyntax.rawBody(rawSrc));
@@ -496,7 +498,6 @@
       const element = view?.querySelector('.mf-refdef') || view || el;
       return blockMatches.map(match => ({match,element}));
     }
-    const fromSource = () => proseHits(block,rawSrc,blockMatches,view,{...getRenderOpts?.(),katex:false});
     if (view?.querySelector('a.mf-link,img.mf-img,.katex,.mf-math-inline')) return fromSource();
 
     const map = collectTextMap(view,LIVE_SKIP);

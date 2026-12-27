@@ -563,7 +563,8 @@
       case 'quote':       return renderQuote(li, b, opts, depth, offsets);
       case 'list':        return renderList(li, b, opts, depth, offsets);
       case 'table':       return renderTable(li, b, opts);
-      case 'math':        return (opts && opts.math === false) ? '<p class="mf-p">' + inline.render(MF.blockText(li, b), opts) + '</p>' : renderMath(li, b, opts);
+      case 'math': return opts?.math === false ?
+        '<p class="mf-p">'+inline.render(MF.blockSyntax.rawBody(MF.blockText(li,b)),opts)+'</p>' : renderMath(li,b,opts);
       case 'html':        return renderHtml(li, b, opts);
       case 'frontmatter': return (opts && opts.frontmatter === false) ? '<pre class="mf-frontmatter-raw">' + MF.escapeHtml(MF.blockText(li, b)) + '</pre>' : renderFrontmatter(li, b, opts);
       case 'hr':          return '<hr class="mf-hr">';
@@ -585,7 +586,8 @@
       case 'refdef': return '';
       case 'hr': return '---';
       case 'code': return codeBody(li, b);
-      case 'math': return mathBody(li, b);
+      case 'math': return opts?.math === false ?
+        inlineText(MF.blockSyntax.rawBody(MF.blockText(li,b)),opts) : mathBody(li,b);
       case 'frontmatter': return frontmatterBody(li, b);
       case 'heading': return inlineText(prose(li,b).text, opts);
       case 'paragraph': {

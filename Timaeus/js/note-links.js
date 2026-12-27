@@ -228,7 +228,7 @@
         if (b.refHeading) refs ??= MF.collectRefDefs(li,blocks);
         items.push({...MF.headingLabel(b,refs,syntax),level:b.level,line:b.start});
       }
-      if (onlyHeadings || (!b.commentTrailing && !/^(paragraph|heading|list|quote|table|footnote)$/.test(b.type))) continue;
+      if (onlyHeadings || (!b.commentTrailing && !/^(paragraph|heading|list|quote|table|footnote|math)$/.test(b.type))) continue;
       const raw = MF.blockText(li,b);
       if (!raw.includes('[')) continue;
       const blockText = raw.replace(/\r?\n$/,'');

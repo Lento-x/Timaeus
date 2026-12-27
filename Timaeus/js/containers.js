@@ -281,7 +281,7 @@
 
   // Runs address text. Objects describe the structure around it, including
   // objects with no editable text. Both use the same source coordinates.
-  function textMap(block, raw, opts, onQuote, readComments = false) {
+  function textMap(block, raw, opts, onQuote, readInline = false) {
     const index = new MF.LineIndex(raw), runs = [], objects = [];
     function walk(b, lines, base, depth, owner, parent) {
       const lineStart = row => index.lineEnd(base+row) - lines[row].length;
@@ -358,8 +358,13 @@
         const object = {kind:b.type,from:lineStart(0),to:index.lineEnd(base+lines.length-1)};
         // With math switched off the renderer reads this body as inline
         // Markdown, while range editing must still protect the whole object.
-        if (b.type === 'math' && opts?.math === false) object.inline = lines.join('\n');
-        if (readComments && b.isComment && opts?.html !== false) {
+        if (readInline && b.type === 'math' && opts?.math === false) {
+          runs.push(textRun(raw,lines.map((line,n)=>{
+            const start = lineStart(n);
+            return {start,end:start+line.length};
+          })));
+        }
+        if (readInline && b.isComment && opts?.html !== false) {
           // A comment without prose still occupies a p.mf-p slot. Never
           // shift a following link onto the wrong paragraph in Find.
           const parts = b.commentTrailing && commentParts(lines.join('\n'),b);

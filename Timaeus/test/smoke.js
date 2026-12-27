@@ -643,6 +643,7 @@ async function runSmoke() {
   async function searchCases() {
     await require('./search-layout')({run,rec,sendKey,sendChars,wait,win,shot});
     await require('./find-heavy')({run,rec,win});
+    await require('./math-prose')({run,rec});
   }
   if (process.env.TIMAEUS_SMOKE_SEARCH === '1') {
     await searchCases();
