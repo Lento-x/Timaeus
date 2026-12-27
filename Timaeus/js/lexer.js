@@ -739,17 +739,13 @@
    * Text helpers
    * ====================================================================== */
 
-  /** Cheap Markdown-to-plain-text for outlines, search hits and word counts. */
+  // One label per heading block, shared by the outline, navigation and note index.
+  const headingOptions = {katex:false,forPlainText:true};
   function stripInline(md) {
-    return String(md)
-      .replace(/\x60+([^\x60]*)\x60+/g, '$1')
-      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/<[^>]+>/g, '')
-      .replace(/[*_~]{1,3}/g, '')
-      .replace(/\\([\\\x60*_{}\[\]()#+\-.!>~|$=^])/g, '$1')
-      .replace(/\s+/g, ' ')
-      .trim();
+    let text = String(md);
+    if (!MF.inline && typeof module !== 'undefined' && module.exports) require('./inline.js');
+    if (MF.inline) text = MF.inline.plainText(text,headingOptions);
+    return text.replace(/\s+/g, ' ').trim();
   }
 
   var CJK = '\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF';

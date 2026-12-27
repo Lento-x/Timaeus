@@ -1101,7 +1101,41 @@
     return 'mailto:' + src;
   }
 
+  var ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+  var HTML_TAG = /<!--[\s\S]*?-->|<\/?[a-z][\w-]*(?:"[^"]*"|'[^']*'|[^>"'])*>/gi;
+
+  function decodeEntities(text) {
+    return text.replace(/&(#(?:x[\da-f]+|\d+)|amp|lt|gt|quot|apos|nbsp);/gi, function (whole, value) {
+      value = value.toLowerCase();
+      if (value.charAt(0) !== '#') return ENTITIES[value];
+      var cp = value.charAt(1) === 'x' ? parseInt(value.slice(2), 16) : Number(value.slice(1));
+      return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
+    });
+  }
+
+  function htmlToText(html) {
+    return decodeEntities(html.replace(HTML_TAG, function (tag) {
+      if (/^<br[\s/>]/i.test(tag)) return '\n';
+      if (/^<img[\s/>]/i.test(tag)) {
+        var alt = /\salt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+        return alt ? (alt[1] || alt[2] || alt[3] || '') : '';
+      }
+      return '';
+    }));
+  }
+
+  function inlineText(src, opts) {
+    if (!/[\x60\\!\[<~*=$&\n]/.test(src)) {
+      let at = src.indexOf('_');
+      while (at >= 0 && wordUnderscore(src,at)) at = src.indexOf('_',at+1);
+      if (at < 0) return src;
+    }
+    // Use the rendering grammar with literal math, then decode the output once.
+    return htmlToText(MF.inline.render(src, opts));
+  }
+
   MF.inline = {
+    plainText:inlineText, htmlToText,
     definition, setReference, referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,

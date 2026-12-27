@@ -21,7 +21,7 @@
   }
 
   function headingText(doc,block) {
-    return block.text || MF.stripInline(MF.blockText(doc.li,block));
+    return block.text ?? MF.stripInline(MF.blockText(doc.li,block));
   }
 
   function at(out,index) {

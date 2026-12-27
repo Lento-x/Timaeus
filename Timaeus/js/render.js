@@ -557,34 +557,7 @@
     }
   }
 
-  var ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
-  var HTML_TAG = /<!--[\s\S]*?-->|<\/?[a-z][\w-]*(?:"[^"]*"|'[^']*'|[^>"'])*>/gi;
-
-  function decodeEntities(text) {
-    return text.replace(/&(#(?:x[\da-f]+|\d+)|amp|lt|gt|quot|apos|nbsp);/gi, function (whole, value) {
-      value = value.toLowerCase();
-      if (value.charAt(0) !== '#') return ENTITIES[value];
-      var cp = value.charAt(1) === 'x' ? parseInt(value.slice(2), 16) : Number(value.slice(1));
-      return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
-    });
-  }
-
-  function htmlToText(html) {
-    return decodeEntities(html.replace(HTML_TAG, function (tag) {
-      if (/^<br[\s/>]/i.test(tag)) return '\n';
-      if (/^<img[\s/>]/i.test(tag)) {
-        var alt = /\salt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
-        return alt ? (alt[1] || alt[2] || alt[3] || '') : '';
-      }
-      return '';
-    }));
-  }
-
-  function inlineText(src, opts) {
-    if (!/[\x60\\!\[<~*_=$&\n]/.test(src)) return src;
-    // Use the rendering grammar with literal math, then decode the output once.
-    return htmlToText(inline.render(src, opts));
-  }
+  const {plainText:inlineText,htmlToText} = inline;
 
   function plainLines(fragment, opts, depth, separator) {
     if (depth > MAX_DEPTH) return fragment.lines.join('\n');
