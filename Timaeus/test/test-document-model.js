@@ -199,6 +199,55 @@ test('redo across a rich session keeps the current text, revision, logical point
   assert.equal(doc.canRedo(),false);
 });
 
+test('a partial draft crosses a normal commit without losing its future, even after a failed transfer', t => {
+  const doc=load('前\r\n\r\n甲乙\r\n\r\n后');
+  const raw=doc.serialize(), id=doc.getBlock(2).id;
+  const point=n=>({id,caret:{n}}), current='甲一乙\r\n';
+  const history={id,initial:point(0),steps:[],last:point(1),
+    future:[{text:'甲二乙\r\n',caret:point(2)},{text:'甲三乙\r\n',caret:point(3)}]};
+  // A failure constructing the second future entry must roll back the
+  // document, its revision and the existing redo path as one operation.
+  doc.applyEdit(2,'旧路\r\n');
+  doc.undo();
+  const prior=doc.redoStack.slice(), rev=doc.revision, seq=doc.changeSeq;
+  const parse=doc._isolatedDraft;
+  const mock=t.mock.method(doc,'_isolatedDraft',function(idx,b,text){
+    if(text==='甲三乙\r\n')throw Error('injected redo parse');
+    return parse.call(this,idx,b,text);
+  });
+  assert.throws(()=>doc.applyEdit(2,current,{history}),/injected redo parse/);
+  mock.mock.restore();
+  assert.equal(doc.serialize(),raw);
+  assert.equal(doc.revision,rev);
+  assert.equal(doc.changeSeq,seq);
+  assert.equal(doc.undoStack.length,0);
+  assert.deepEqual(doc.redoStack,prior);
+  checkIndexes(doc);
+  const receipt=doc.applyEdit(2,current,{history});
+  assert.equal(receipt.revision,doc.revision);
+  assert.equal(doc.redoStack.length,2);
+  for(const i of [2,3,2,1,0,1,2]){
+    const step=doc.undoStack.length>i?doc.undo():doc.redo();
+    assert.deepEqual(step.caret,point(i));
+    assert.equal(doc.serialize(),raw.replace('甲乙',['甲乙','甲一乙','甲二乙','甲三乙'][i]));
+    checkIndexes(doc);
+  }
+  doc.applyEdit(2,'新路\r\n');
+  assert.equal(doc.canRedo(),false);
+});
+
+test('a partial redo cannot enter a different owner or a split manuscript',()=>{
+  for(const [value,stale] of [['甲\n\n乙',false],['## 甲乙',false],['甲乙',true]]){
+    const doc=load('水尺'), id=doc.getBlock(0).id+(stale?1:0);
+    const history={id,initial:{id},steps:[],last:{id},future:[{text:'下一步',caret:{id}}]};
+    assert.ok(doc.applyEdit(0,value,{history}));
+    assert.equal(doc.canRedo(),false);
+    assert.ok(doc.undo());
+    assert.equal(doc.serialize(),'水尺');
+    checkIndexes(doc);
+  }
+});
+
 test('pasted blocks keep existing line endings and focus the last real block', () => {
   const source='原稿\n\n甲删乙\r\n\r\n## 下篇';
   const content='新段  \r\n换行\n\n尾声。';

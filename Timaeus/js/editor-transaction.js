@@ -172,7 +172,8 @@
     try {
       edit = this.readEdit(idx,b,view,ta,cancel,false);
       if (!edit) return false;
-      if (!cancel && !this.changed) this.retainDraftRedo();
+      // A later local step can equal the saved block and still have a future.
+      if (!cancel && edit.newRaw === edit.oldRaw) this.retainDraftRedo();
       if (edit.newRaw !== edit.oldRaw && !edit.emptyRich) {
         const plan = {first:idx,raw:edit.newRaw,apply:true};
         const receipt = this.writeEditPlan(plan,this.historyBeforeWrite(false),version);

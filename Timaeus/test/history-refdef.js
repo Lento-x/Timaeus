@@ -153,10 +153,16 @@ module.exports = async function({run,rec}) {
         await a.setMode('source');
         const steps=a.doc.undoStack.length===2&&a.readDraft()===second&&a.undo()&&a.readDraft()===first&&source(true)&&
           a.undo()&&a.readDraft()===raw&&source(false)&&a.redo()&&a.readDraft()===first&&a.redo()&&a.readDraft()===second;
+        s=await open();
+        replace(s,'label','舟');
+        replace(s,'title','江水');
+        const partial=a.undo()&&a.readDraft()===first&&e.canRedo();
+        await a.setMode('source');
+        const future=source(true)&&a.doc.canRedo()&&a.redo()&&a.readDraft()===second;
         const branch=a.undo()&&source(true);
         a.sourcePane.cm.replaceSelection('新','end','paste');
         const next=a.readDraft()===first.replace('雨声','新')&&!a.redo()&&a.commitActiveEdit()&&!a.doc.canRedo();
-        return {clean,local,retained,steps,branch,next};
+        return {clean,local,retained,steps,partial,future,branch,next};
       } finally {await a.setMode('live');}
     });
     rec('folded image undo survives a source switch with distinct label and title steps, reverse selection and new branch',

@@ -172,6 +172,12 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
     const h=e._draftHistory;
     const history=e.historyBeforeWrite(false);
     const covered=history.steps.every((entry,j)=>entry.text===code(j+2));
+    const earlier=a.undo()&&a.undo()&&a.undo()&&a.readDraft()===code(31);
+    const partial=e.historyBeforeWrite(false);
+    const limited=earlier&&partial.steps.length===30&&partial.future?.length===2&&
+      partial.future.every((entry,j)=>entry.text===code(j+32))&&
+      !e.historyBeforeWrite(true,{text:code(31)}).future;
+    const restored=a.redo()&&a.redo()&&a.redo()&&a.readDraft()===code(34);
     const stored=e.commit(false)&&a.doc.serialize()===code(34);
     const stack=a.doc.undoStack.length;
     let replay=true;
@@ -180,11 +186,13 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
     }
     const start=a.undo()&&a.readDraft()===code(0);
     const redo=a.redo()&&a.readDraft()===code(2);
-    return {stored,covered,count:history.steps.length,active:h.pos,stack,replay,start,redo};
+    return {stored,covered,count:history.steps.length,active:h.pos,stack,replay,start,redo,limited,restored};
   });
   rec('cross-session history preserves the clean baseline and all 32 in-budget fields',
     capacity.stored&&capacity.active===34&&capacity.count===32&&capacity.covered&&
     capacity.replay&&capacity.start&&capacity.redo,capacity);
+  rec('partial redo shares the cross-session allowance without reducing undo',
+    capacity.limited&&capacity.restored,capacity);
 
   // A redo from the clean baseline is easy to lose. If the new characters
   // are already visible, Save must read them even when the view fails.

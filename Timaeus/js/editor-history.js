@@ -794,14 +794,19 @@
 
   // Translate snapshots only when crossing a session boundary. Both
   // directions use the same serializer and keep DOM nodes out of history.
-  function draftSteps(editor,hist,b,redo) {
+  function draftBudget() {
+    return {remaining:1024*1024};
+  }
+
+  function draftSteps(editor,hist,b,redo,budget = draftBudget()) {
     const steps = [];
-    let budget = 1024 * 1024;
-    for (let i = redo ? 1 : hist.pos-1; i > 0 && i < hist.entries.length; i += redo ? 1 : -1) {
+    const step = redo ? 1 : -1;
+    for (let i = hist.pos+step; i > 0 && i < hist.entries.length; i += step) {
       const entry = hist.entries[i];
       if (!redo && !entry.structural && !hist.entries[i+1].structural) continue;
-      budget -= entry.size ?? (entry.plain ? textOf(hist,entry).length : entry.html.length);
-      if (budget < 0) break;
+      const size = entry.size ?? (entry.plain ? textOf(hist,entry).length : entry.html.length);
+      if (size > budget.remaining) break;
+      budget.remaining -= size;
       let newRaw;
       if (hist.raw) {
         const value = hist.raw.refdef ? editor.refDefHistorySource(entry) : editor.fieldSource(hist.raw,...fieldValues(entry));
@@ -820,21 +825,27 @@
 
   Editor.prototype.retainDraftRedo = function () {
     const hist = this._draftHistory;
-    if (this.changed || !hist || hist.pos || hist.entries.length < 2 || hist.idx !== this.editing) return;
+    if (!hist || hist.pos+1 >= hist.entries.length || hist.idx !== this.editing) return;
     const b = this.doc.getBlock(hist.idx);
     if (!b || b.empty) return;
-    this.doc.retainDraftRedo(hist.idx,b.id,this.structuralCaret(0),draftSteps(this,hist,b,true));
+    this.doc.retainDraftRedo(hist.idx,b.id,this.structuralCaret(hist.pos),draftSteps(this,hist,b,true));
   };
 
   Editor.prototype.historyBeforeWrite = function (includeCurrent, draft) {
     const hist = this._draftHistory, idx = this.editing, b = this.doc.getBlock(idx);
     if (!this.changed || !hist?.pos || hist.idx !== idx || !b || b.empty) return;
-    const steps = draftSteps(this,hist,b,false);
+    // A mode switch accepts the current step without branching. A new
+    // structural operation replaces the future. Give the two directions
+    // a single allowance, keeping the existing undo range first.
+    const budget = draftBudget();
+    const steps = draftSteps(this,hist,b,false,budget);
+    const future = !includeCurrent && hist.pos+1 < hist.entries.length ?
+      draftSteps(this,hist,b,true,budget) : null;
     if (includeCurrent) {
       const text = (draft || this.snapshotEdit())?.text;
       if (text) steps.push({text,caret:this.structuralCaret()});
     }
-    return {id:b.id,steps,initial:this.structuralCaret(0),last:includeCurrent ? null : this.structuralCaret()};
+    return {id:b.id,steps,future,initial:this.structuralCaret(0),last:includeCurrent ? null : this.structuralCaret()};
   };
 
 

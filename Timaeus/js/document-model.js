@@ -825,7 +825,16 @@
     const beforeRevision = this.revision;
     receipt.revision = this.revision = ++this.changeSeq;
     if (focusIndex !== undefined) receipt.focusIndex = focusIndex;
-    if (record) this._record(receipt.inserted.change, {beforeRevision,revision:receipt.revision});
+    if (record) {
+      const change = receipt.inserted.change;
+      this._record(change, {beforeRevision,revision:receipt.revision});
+      // _recordDrafts attaches the final caret only if the same owner
+      // survived. Never replay an unrelated draft into a split or join.
+      if (history?.future?.length && history.last && change.carets?.after &&
+          change.beforeCount === 1 && change.afterCount === 1) {
+        this.retainDraftRedo(receipt.idx,history.id,change.carets.after,history.future);
+      }
+    }
     return receipt;
   };
 
