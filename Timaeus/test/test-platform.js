@@ -269,7 +269,7 @@ test('cleaning up an abandoned candidate leaves the installed handle alone', asy
 });
 
 test('picker cancellation and a download request do not mark the document as saved', async () => {
-  const downloads = [];
+  const downloads = [], cancelled = [];
   const cancelPicker = async () => { throw new DOMException('Cancelled', 'AbortError'); };
   const { PF, context } = browser({
     showOpenFilePicker: cancelPicker,
@@ -279,17 +279,22 @@ test('picker cancellation and a download request do not mark the document as sav
       body: { appendChild() {} }
     },
     URL: { createObjectURL: () => 'blob:mock', revokeObjectURL() {} },
-    setTimeout: (fn) => fn()
+    setTimeout: (fn) => fn(),
+    clearTimeout: id => cancelled.push(id)
   });
   assert.equal(await PF.open(), null);
   assert.equal(await PF.saveAs('draft.md', 'draft'), null);
   context.showSaveFilePicker = undefined;
   const app = appFor(context);
-  Object.assign(app, { text: 'draft', fileName: 'draft.md', dirty: true });
+  Object.assign(app, { text: 'draft', fileName: 'draft.md', dirty: true, _autoSaveT: 41, _autoSavePending: true });
   assert.equal(await app.save(), false);
   assert.equal(app.dirty, true);
   assert.equal(app.filePath, undefined);
   assert.deepEqual(downloads, ['draft.md']);
+  assert.deepEqual(cancelled, [41]);
+  assert.equal(app._autoSaveT, null);
+  assert.equal(app._autoSavePending, false);
+  assert.ok(app._savePause);
 });
 
 test('browser settings use one independent store and surface write failures', async () => {
