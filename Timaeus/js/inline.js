@@ -763,8 +763,55 @@
 
   // Consume a backslash and its following character together. A literal
   // star just before the closing pair must not become part of that pair.
-  function paired(delimiters) {
-    return new RegExp(String.raw`(${delimiters.source})(?=\S)((?:[^\\]|\\[\s\S])+?)(?<!\s)\1`,'y');
+  function paired(n,marker,fn) {
+    const literal = marker.replace(/\*/g,'\\*');
+    const re = new RegExp(String.raw`(${literal})(?=\S)((?:[^\\]|\\[\s\S])+?)(?<!\s)\1`,'y');
+    return {n,marker,re,fn};
+  }
+
+  function strongEm(m,opts) {
+    const body = styleBody(m[2],opts,{bold:m[1].slice(1),italic:m[1][0]});
+    return styled('bold',styled('italic',body,m[1][0],opts),m[1].slice(1),opts);
+  }
+
+  function bold(m,opts) {
+    return styled('bold',styleBody(m[2],opts,{bold:m[1]}),m[1],opts);
+  }
+
+  function italic(m,opts) {
+    return styled('italic',styleBody(m[2],opts,{italic:m[1]}),m[1],opts);
+  }
+
+  const PAIRS = {
+    '*': [paired('strongEm','***',strongEm), paired('strong','**',bold), paired('em','*',italic)],
+    '_': [paired('strongEm','___',strongEm), paired('strongU','__',bold), paired('emU','_',italic)],
+    '=': [paired('mark','==',(m,opts) => styled('mark',render(m[2],opts),m[1],opts))]
+  };
+
+  function pairedToken(src,at,opts,rules,skipUntil) {
+    for (const {n,marker,re,fn} of rules) {
+      if (at < skipUntil[marker] || !src.startsWith(marker,at)) continue;
+      if (n === 'mark' && opts?.mark === false) continue;
+      if ((n === 'emU' || n === 'strongU') && /\w/.test(src.charAt(at-1))) continue;
+      re.lastIndex = at;
+      const m = re.exec(src);
+      if (!m) {
+        // A complete opener before non-space searched the entire suffix.
+        // A later closer for the same marker would have closed this one
+        // too. Escapes cannot span a later opener ending in *, _ or =.
+        if (/\S/.test(src.charAt(at+marker.length))) skipUntil[marker] = src.length;
+        continue;
+      }
+      const end = at+m[0].length;
+      if (n === 'emU' && /\w/.test(src.charAt(end))) {
+        // Earlier openers would all find the same rejected closer. The
+        // preceding character can start a new pair with a nonempty body.
+        skipUntil[marker] = end-2;
+        continue;
+      }
+      return {html:fn(m,opts),end,name:n,match:m};
+    }
+    return null;
   }
 
   const inlineMath = /\$(?!\s)((?:\\.|[^$\\\r\n])+)(?<!\s)\$(?!\d)/y;
@@ -824,30 +871,6 @@
         if (isBlockedUrl(m[1]) || /^data:/i.test(m[1])) return escapeHtml(m[0]);
         return autolink(m[1], m[1].includes(':') ? m[1] : 'mailto:' + m[1], 'angle', opts);
       } },
-
-    { n: 'strongEm', re: paired(/\*\*\*|___/),
-      fn: function (m, src, at, opts) {
-        const body = styleBody(m[2],opts,{bold:m[1].slice(1),italic:m[1][0]});
-        const inner = styled('italic',body,m[1][0],opts);
-        return styled('bold',inner,m[1].slice(1),opts);
-      } },
-
-    { n: 'strong', re: paired(/\*\*/),
-      fn: (m,src,at,opts) => styled('bold',styleBody(m[2],opts,{bold:m[1]}),m[1],opts) },
-
-    { n: 'strongU', re: paired(/__/),
-      guard: function (src, at) { return !/\w/.test(src.charAt(at - 1)); },
-      fn: (m,src,at,opts) => styled('bold',styleBody(m[2],opts,{bold:m[1]}),m[1],opts) },
-
-    { n: 'em', re: paired(/\*/),
-      fn: (m,src,at,opts) => styled('italic',styleBody(m[2],opts,{italic:m[1]}),m[1],opts) },
-
-    { n: 'emU', re: paired(/_/),
-      guard: function (src, at, m) { return !/\w/.test(src.charAt(at - 1)) && !/\w/.test(src.charAt(at + m[0].length)); },
-      fn: (m,src,at,opts) => styled('italic',styleBody(m[2],opts,{italic:m[1]}),m[1],opts) },
-
-    { n: 'mark', re: paired(/==/),
-      fn: (m,src,at,opts) => styled('mark',render(m[2],opts),m[1],opts) },
 
     { n: 'br', re: /\n/y, break: true },
 
@@ -1034,7 +1057,6 @@
     for (var i = 0; i < RULES.length; i++) {
       var r = RULES[i];
       if (opts) {
-        if (opts.mark === false && r.n === 'mark') continue;
         if (opts.footnotes === false && r.n === 'fnref') continue;
         if (opts.math === false && r.n === 'math') continue;
         if (opts.inLink && (r.n === 'autolink' || r.n === 'fnref')) continue;
@@ -1059,7 +1081,7 @@
     var textStart = 0;
     var allowLinks = !opts || (opts.autolink !== false && !opts.inLink);
     var candidates = allowLinks ? SPECIAL_LINKS : SPECIAL;
-    let labels;
+    let labels,skipUntil;
     var htmlStack = (isLiveRich(opts) && !onToken) ? (_htmlStack || []) : null;
     var strikes;
     var m;
@@ -1077,7 +1099,10 @@
         }
       }
       if (!hit && allowLinks && (m[0].length > 1 || src.charAt(pos + 1) === '@')) hit = bareLink(src, pos, opts);
-      if (!hit) hit = tryRules(src, pos, opts, htmlStack);
+      if (!hit) {
+        const pairs = PAIRS[src.charAt(pos)];
+        hit = pairs ? pairedToken(src,pos,opts,pairs,skipUntil ??= {}) : tryRules(src,pos,opts,htmlStack);
+      }
       if (!hit && ((m[0] === '[' && !opts?.inLink) || (m[0] === '!' && src[pos+1] === '['))) {
         hit = linkToken(src,pos,opts,labels ??= {});
       }

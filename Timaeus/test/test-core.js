@@ -583,6 +583,17 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('strong+em', I.render('***x***'), '<strong><em>x</em></strong>');
   eq('em', I.render('*x*'), '<em>x</em>');
   eq('intra-word underscore literal', I.render('snake_case_name'), 'snake_case_name');
+  eq('an opener before space must not suppress later italics', I.render('* a *b*'), '* a <em>b</em>');
+  eq('an opener before space must not suppress a later highlight', I.render('== a ==b=='), '== a <mark>b</mark>');
+  eq('a guarded underscore must not hide later emphasis', I.render('_a x_y _z_'), '_a x_y <em>z</em>');
+  eq('the character before a rejected closer may start a pair', I.render('_a __b_'), '_a <em>_b</em>');
+  eq('a partial underscore pair leaves the other marker widths alone',
+    I.render('__a ***b***'), '__a <strong><em>b</em></strong>');
+  eq('a failed outer search does not suppress a nested pair',
+    I.render(' _a _b ***_x_***'), ' _a _b <strong><em><em>x</em></em></strong>');
+  eq('a long run of unmatched openers must leave a later valid pair intact',
+    I.render(' _a'.repeat(4000)+' _zZ_Z _c_'), ' _a'.repeat(4000)+' _zZ_Z <em>c</em>');
+  eq('escaped closers do not complete openers', I.render('_a\\_ '.repeat(2000)), '_a_ '.repeat(2000));
   eq('del', I.render('~~x~~'), '<del>x</del>');
   eq('mark', I.render('==x=='), '<mark>x</mark>');
   eq('code beats emphasis', I.render(BT + '*not em*' + BT), '<code class="mf-code">*not em*</code>');
