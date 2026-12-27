@@ -885,6 +885,9 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   /* ============ 7. Word counting incl. CJK ============ */
   eq('cjk + latin words', MF.countWords('你好世界 hello world'), 6);
   eq('empty word count', MF.countWords(''), 0);
+  eq('a CJK run separates Latin words without spaces', MF.countWords("l'été漢字a_b-c"), 4);
+  eq('kana and Hangul runs count individual letters', MF.countWords('小舟かなカナ한글'), 8);
+  eq('long paragraphs keep both Latin edges', MF.countWords('A'+'渡'.repeat(100000)+'B'), 100002);
 
   /* ============ 7b. Block rendering (DOM-free) ============ */
   const R = (src, opts) => {

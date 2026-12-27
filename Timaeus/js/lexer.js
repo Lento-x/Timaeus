@@ -843,16 +843,17 @@
     return text===anchorText ? {text} : {text,anchorText};
   };
 
-  var CJK = '\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF';
-  var CJK_RE = new RegExp('[' + CJK + ']', 'g');
-  var LATIN_RE = new RegExp("[A-Za-z0-9_$\\u00C0-\\u024F'-]+", 'g');
+  var CJK_RUNS = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]+/g;
+  var LATIN_RE = /[A-Za-z0-9_$\u00C0-\u024F'-]+/g;
 
-  /** Words counted the way CJK readers expect: Latin word runs + each Han/kana character. */
+  /** Each counted CJK character is one UTF-16 unit. Remove whole runs to
+   * measure them without allocating an array entry per character. Latin
+   * runs must still use the original text, so "a中b" counts as three. */
   function countWords(text) {
     if (!text) return 0;
-    var cjk = text.match(CJK_RE);
-    var latin = text.replace(CJK_RE, ' ').match(LATIN_RE);
-    return (cjk ? cjk.length : 0) + (latin ? latin.length : 0);
+    var cjk = text.length - text.replace(CJK_RUNS,'').length;
+    var latin = text.match(LATIN_RE);
+    return cjk + (latin ? latin.length : 0);
   }
 
   /* ====================================================================== *
