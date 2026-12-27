@@ -75,6 +75,33 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
   });
   const disconnect = require('./debug-session')(debug);
   try {
+    for (const kind of ['p','strong','code-inline']) {
+      const token = kind==='p' ? '甲乙' : kind==='strong' ? '**甲乙**' : '\x60甲乙\x60';
+      const raw = token+tail, text = '中\u200b文\u00a0';
+      await start(raw,'p');
+      await call(kind=>{
+        const e=window.__app.editor,v=e.activeView();
+        v.focus({preventScroll:true});
+        const n=v.querySelector(kind==='code-inline'?'code':kind).firstChild;
+        getSelection().collapse(n,1);e.syncRichHistoryCaret(v);
+      },kind);
+      await compose('zhong');
+      const pre=await state();
+      await compose('');
+      const cancelled=await state();
+      await compose('zhong');
+      await debug.sendCommand('Input.insertText',{text});
+      const accepted=await state();
+      await sendChars('舟');
+      const after=await state();
+      await undo();const prior=await state();
+      await undo();const original=await state();
+      await redo();await redo();const redone=await state();
+      rec('IME spaces are literal after confirmation and cancel restores the prior spelling '+kind,
+        pre.raw===raw&&!pre.dirty&&cancelled.raw===raw&&!cancelled.dirty&&accepted.raw===raw.replace('乙',text+'乙')&&
+        after.raw===raw.replace('乙',text+'舟乙')&&prior.raw===accepted.raw&&original.raw===raw&&redone.raw===after.raw,
+        {pre,cancelled,accepted,after,prior,original,redone});
+    }
     for (const [kind,body] of cases) {
       const raw = body + tail, result = raw.replace('轻舟','中');
       await start(raw,kind);

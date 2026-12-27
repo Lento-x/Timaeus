@@ -263,6 +263,7 @@
    * Two-Level Rich Input Dispatch
    * ====================================================================== */
   Editor.prototype.finishRichInput = function (view,historyOpts,insertedData) {
+    if (insertedData) this.preserveInputSpaces(view,insertedData);
     const comment = this.reconcileComments(view), html = this.reconcileInlineHtmlRaw(view);
     const br = this.reconcileTrailingRawBr(view);
     const anchor = () => {

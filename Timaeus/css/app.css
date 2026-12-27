@@ -384,6 +384,7 @@ body.focus-mode #write .mf-block:hover{opacity:1}
 .mf-delimiter-img-bar .mf-delimiter{font-size:1em}
 .mf-delimiter:focus{outline:none;color:var(--ui-accent)}
 .mf-raw-delim{font-family:var(--mono-font);font-size:.92em;font-weight:400;font-style:normal;color:var(--syntax-ink);text-decoration:none}
+.mf-view[contenteditable="true"] span[data-mf-spacing=" "]{white-space:break-spaces}
 .mf-inline-html-raw{font-family:var(--mono-font);font-size:.86em;font-weight:400;font-style:normal;color:var(--syntax-ink);background:none;border:0;padding:0;text-decoration:none}
 .mf-comment-block{margin:.42em 0}
 .mf-comment{

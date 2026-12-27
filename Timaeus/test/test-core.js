@@ -1510,6 +1510,9 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       paragraphSource(mkEl('SPAN',{class:'mf-entity','data-mf-entity':'&nbsp;'},[{nodeType:3,nodeValue:'\u00a0'}])),'&nbsp;');
     eq('empty link remains source',paragraphSource(mkEl('A',{href:'https://e.com'},[])),'[](https://e.com)');
     eq('empty raw pair keeps HTML attributes',paragraphSource(mkEl('SPAN',{'data-mf-raw-open':'<span id="k">'},[])),'<span id="k"></span>');
+    eq('plain input owns all three kinds of space',
+      MF.escapeMarkdownText('甲\t中\u200b\u00a0  *乙'),'甲\t中\u200b\u00a0  \\*乙');
+    eq('clipboard has no spacing markup',MF.inline.render('甲  乙\t\u200b',{live:true,forClipboard:true}),'甲  乙\t\u200b');
     eq('caret anchors are not whitespace content',paragraphSource({nodeType:3,nodeValue:'\u200b'}),'');
     {
       const raw = '甲🚣[水\u200b尺](a.md)![舟\u200b影](a.png)';

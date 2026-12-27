@@ -104,7 +104,7 @@
     // insertText at the edge of a style can edit its live closing marker.
     // Insert an actual text node at the same DOM boundary as an HTML paste.
     if (!normalized.includes('\n') && range && !adj.inCode) {
-      return insertInline(this,view,range,MF.escapeHtml(normalized),adj,false,true);
+      return insertInline(this,view,range,MF.inline.literalText(normalized),adj,false,true);
     }
     const pad = pasteSpaces(this,adj,normalized,normalized.includes('\n'));
     var inserted = pad.before + normalized + pad.after;
@@ -543,19 +543,44 @@
     }
   };
 
+  // If both clipboard channels spell the same text, use the plain one
+  // to locate invisible characters precisely, keeping HTML's formatting.
+  function matchClipboardSpaces(body,plain) {
+    if (!/[\u200b\u00a0]/.test(plain)) return;
+    const visible = s => s.replace(/\u200b/g,'').replace(/\u00a0/g,' ');
+    const rich = body.textContent;
+    if (rich===plain || visible(rich)!==visible(plain)) return;
+    const walker = document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
+    let pos = 0;
+    for (let node; (node=walker.nextNode());) {
+      const start = pos;
+      for (const letter of node.data) {
+        if (letter==='\u200b') continue;
+        while (plain[pos]==='\u200b') pos++;
+        pos += letter.length;
+      }
+      while (plain[pos]==='\u200b') pos++;
+      node.data = plain.slice(start,pos);
+    }
+  }
+
   Editor.prototype.cleanPastedHtml = function (html, fallbackPlain, inlineContext, inTableCell) {
     try {
       var fragment = extractHtmlFragment(html);
       var doc = new DOMParser().parseFromString(MF.sanitizeFragment(fragment), 'text/html');
       const blockTags = /^(P|H[1-6]|UL|OL|LI|BLOCKQUOTE|PRE|TABLE|THEAD|TBODY|TR|TH|TD)$/;
+      var plainStr = String(fallbackPlain || '');
+      matchClipboardSpaces(doc.body,plainStr);
+      const keepZero = plainStr.includes('\u200b'), keepNbsp = plainStr.includes('\u00a0');
       function scrub(root, active) {
         var out = '';
         for (var i = 0; i < root.childNodes.length; i++) {
           var n = root.childNodes[i];
           if (n.nodeType === 3) {
-            var tv = n.nodeValue.replace(/\u200b/g, '');
+            var tv = keepZero ? n.nodeValue : n.nodeValue.replace(/\u200b/g, '');
             if (inTableCell) tv = tv.replace(/[ \t]*\r?\n[ \t\r\n]*/g, ' ');
-            out += MF.escapeHtml(tv);
+            if (!keepNbsp) tv = tv.replace(/\u00a0/g,' ');
+            out += MF.inline.literalText(tv);
             continue;
           }
           if (n.nodeType !== 1) continue;
@@ -599,13 +624,12 @@
         var singleP = /^<p>([\s\S]*)<\/p>$/i.exec(res);
         if (singleP && !/<p\b|<\/p>/i.test(singleP[1])) res = singleP[1];
       }
-      var plainStr = String(fallbackPlain || '').replace(/\u200b/g, '');
       if (inTableCell) plainStr = plainStr.replace(/[ \t]*\r?\n[ \t\r\n]*/g, ' ');
       if (!/^[ \t\u00a0]/.test(plainStr)) res = res.replace(/^(?:[ \t\u00a0]|&nbsp;)+/, '');
       if (!/[ \t\u00a0]$/.test(plainStr)) res = res.replace(/(?:[ \t\u00a0]|&nbsp;)+$/, '');
-      return res || MF.escapeHtml(plainStr);
+      return res || MF.inline.literalText(plainStr);
     } catch (e) {
-      return MF.escapeHtml(fallbackPlain);
+      return MF.inline.literalText(fallbackPlain || '');
     }
   };
 
@@ -627,7 +651,8 @@
         p.className = 'mf-p';
         str.split('\n').forEach((s,i) => {
           if (i) p.append(document.createElement('br'));
-          p.append(document.createTextNode(s));
+          if (/[\u200b\u00a0\t]|  /.test(s)) p.insertAdjacentHTML('beforeend',MF.inline.literalText(s));
+          else p.append(document.createTextNode(s));
         });
         fragment.append(p);
       }

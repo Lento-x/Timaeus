@@ -31,7 +31,7 @@
       var tag = node.tagName;
       if (tag === 'BR') return '\n';
       if (tag === 'HR') return '---';
-      if (tag === 'PRE') return (node.textContent || '').replace(/\u200b/g, '');
+      if (tag === 'PRE') return node.textContent || '';
       if (node.classList && node.classList.contains('mf-math-block')) return extractMathTex(node);
       if (tag === 'TABLE') {
         var rows = [];
@@ -86,6 +86,20 @@
     var drop = div.querySelectorAll(DOC_SELECTION_SKIP + ', .mf-block-blank, .mf-refdef, .mf-inline-html-raw, .mf-html-source, .mf-comment');
     for (var i = 0; i < drop.length; i++) drop[i].remove();
 
+    // Discard editing pads before decoding an authored zero-width entity.
+    var walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT, null);
+    var tNode;
+    while ((tNode = walker.nextNode())) {
+      if (!/[\u200b\u00a0]/.test(tNode.data)) continue;
+      const field = tNode.parentElement;
+      let value = MF.editContent.sourceText(tNode.data,tNode);
+      if (value.includes('\u00a0') && field.dataset.mfSpacing !== '\u00a0' &&
+          !field.closest('pre,code,.mf-entity,.mf-fnref,.mf-math,.mf-math-inline,.katex')) {
+        value = value.replace(/\u00a0/g,' ');
+      }
+      tNode.data = value;
+    }
+
     var zwEntities = div.querySelectorAll('.mf-entity-zw');
     for (var ze = zwEntities.length - 1; ze >= 0; ze--) {
       var zEl = zwEntities[ze];
@@ -105,16 +119,8 @@
       wrap.remove();
     }
 
-    var walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT, null);
-    var tNode;
-    while ((tNode = walker.nextNode())) {
-      if (tNode.nodeValue && tNode.nodeValue.indexOf('\u200b') >= 0) {
-        tNode.nodeValue = MF.editContent.sourceText(tNode.nodeValue,tNode);
-      }
-    }
-
     for (const space of div.querySelectorAll('span[data-mf-spacing]')) {
-      if (space.dataset.mfSpacing.startsWith('\u200b')) space.replaceWith(...space.childNodes);
+      if (!space.dataset.mfSpacing.includes('\n')) space.replaceWith(...space.childNodes);
     }
 
     var stripAttrs = ['data-mf-prefix','data-mf-indents','data-mf-box','data-mf-number','data-mf-gap','data-mf-list-gap','data-mf-before',

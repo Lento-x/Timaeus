@@ -530,6 +530,80 @@
     return mutated;
   }
 
+  // Match committed characters to the new text only. Chromium can change
+  // a non-breaking space into a regular one, or borrow the preceding
+  // inline span for the next letter. Never mark a caret pad as user text.
+  const explicitSpace = /[\u200b\u00a0\t]/;
+  function markInput(editor,node,end,data,sel) {
+    const start = end-data.length, el = node.parentElement;
+    const comparable = s => s.replace(/[\t\u00a0]/g,' ');
+    if (start<0 || comparable(node.data.slice(start,end))!==comparable(data)) return false;
+    if (el.closest('.mf-delimiter,.mf-comment,.mf-inline-html-raw,.mf-raw-delim,[data-mf-ref-literal],[data-mf-html-source]')) {
+      if (data.includes('\u200b')) el.dataset.mfSpacing = '\u200b';
+      node.replaceData(start,data.length,data);
+      sel?.collapse(node,end);
+      return true;
+    }
+    if (el.closest('.mf-fn-label,.mf-quote-marker,.katex,.mf-math-inline')) return false;
+
+    const space = el.dataset.mfSpacing;
+    const token = el.matches('.mf-entity,.mf-escape');
+    if (token && start && end!==node.length) return false;
+    const field = token || (space && !space.includes('\n') && el.tagName==='SPAN' && !el.className && el.childNodes.length===1);
+    if (field && space?.startsWith('\u200b') && /^\u200b+$/.test(data)) return true;
+    const t = document.createElement('template');
+    t.innerHTML = MF.inline.literalText(data);
+    const last = t.content.lastChild;
+    node.deleteData(start,data.length);
+    if (field && (!start || start===node.length)) {
+      const group = token && editor.inlineMarkerGroupFor(el);
+      if (start) (group?.spans?.entity || el).after(t.content);
+      else (group?.spans?.escape || el).before(t.content);
+      if (!node.length) {
+        if (group) editor.removeMarkerGroup(group);
+        el.remove();
+      }
+    } else if (field) {
+      // A word was inserted between two runs of original spaces.
+      const rest = el.cloneNode(false);
+      rest.append(node.splitText(start));
+      el.after(t.content,rest);
+    } else {
+      node.splitText(start).before(t.content);
+    }
+    const at = last.nodeType===3 ? last : last.lastChild;
+    if (sel && at) sel.collapse(at,at.length);
+    return true;
+  }
+
+  Editor.prototype.preserveInputSpaces = function (view,data) {
+    const sel = global.getSelection(), node = sel?.anchorNode;
+    if (!explicitSpace.test(data) && !node?.parentElement?.dataset.mfSpacing) return;
+    if (this.composing || !sel?.isCollapsed || !view.contains(node)) return;
+    if (!data.includes('\n')) {
+      if (node.nodeType===3) markInput(this,node,sel.anchorOffset,data,sel);
+      return;
+    }
+    // Native multiline paste preserves the surrounding styles and may
+    // split them across paragraphs. Verify each inserted line from the caret.
+    const walker = document.createTreeWalker(view,NodeFilter.SHOW_TEXT);
+    walker.currentNode = node;
+    let current = node, end = node.nodeType===3 ? sel.anchorOffset : 0;
+    for (const line of data.split('\n').reverse()) {
+      if (!line) continue;
+      while (!end) {
+        current = walker.previousNode();
+        if (!current) return;
+        end = current.length;
+      }
+      if (line.length>end) return;
+      if (explicitSpace.test(line)) {
+        if (!markInput(this,current,end,line,current===node?sel:null)) return;
+      } else if (!current.data.slice(0,end).endsWith(line)) return;
+      end = 0;
+    }
+  };
+
   Editor.prototype.normalizeLevel1Input = function (view, insertedData) {
     if (!view || view.contentEditable !== 'true') return false;
     var sel = global.getSelection();

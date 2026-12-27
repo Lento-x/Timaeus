@@ -24,7 +24,12 @@
   var NL_REFDEF = /(\n)( {0,3})\[(?=[^\]\n]+\]:)/g;
 
   function escapeText(text, ctx, node) {
-    var out = clean(text,node)
+    return escapeLiteral(clean(text,node),ctx,node);
+  }
+
+  // Pasted text has no Chromium caret pads. Only normalize text from a DOM draft.
+  function escapeLiteral(text, ctx, node) {
+    var out = text
       // In authored prose the slash before a letter or number is literal,
       // as in a Windows path. Markdown escape pairs have their own node.
       .replace(node ? /\\(?![\p{L}\p{N}])/gu : /\\/g, '\\\\')
@@ -932,5 +937,5 @@
   };
   MF.snapshotFootnotes = snapshotFootnotes;
   MF.viewToMarkdown = viewToMarkdown;
-  MF.escapeMarkdownText = (text,ctx) => tablePipes(escapeText(text,ctx),ctx);
+  MF.escapeMarkdownText = (text,ctx) => tablePipes(escapeLiteral(String(text ?? ''),ctx),ctx);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -987,9 +987,14 @@
   // Leave the real characters in the DOM. Only the live editor also uses
   // bare U+200B as a transient caret pad.
   function prose(text,opts) {
-    const html = escapeHtml(text);
-    return isLiveRich(opts) && html.includes('\u200b') ?
-      html.replace(/\u200b+/g,raw => spaced(raw,raw)) : html;
+    return isLiveRich(opts) && /[\u200b\t]|  /.test(text) ? literalText(text) : escapeHtml(text);
+  }
+
+  // Preserve explicit spacing. In particular, a run of ordinary spaces
+  // must survive Chromium collapsing it on the very next keystroke.
+  function literalText(text) {
+    return escapeHtml(text).replace(/\u200b+|\u00a0|[ \t]{2,}|\t/g,
+      raw => spaced(/^[ \t]/.test(raw) ? ' ' : raw[0],raw));
   }
 
   // A break owns both the trailing spaces and the next line's hidden
@@ -1146,7 +1151,7 @@
   }
 
   MF.inline = {
-    plainText:inlineText, htmlToText,
+    plainText:inlineText, htmlToText, literalText,
     definition, setReference, referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
