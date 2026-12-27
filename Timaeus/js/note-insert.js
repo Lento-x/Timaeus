@@ -11,14 +11,27 @@
     const a = cm.getCursor('from'), b = cm.getCursor('to');
     if (a.line!==b.line) return null;
     if (completion && (a.ch!==b.ch || !cm.getLine(a.line).slice(Math.max(0,a.ch-242),a.ch).includes('[['))) return null;
-    const opts = app.renderOpts();
+    const syntax = app.renderOpts();
     const rawText = cm.getValue('\n');
-    const {li,blocks} = MF.lex(rawText,opts);
-    const block = blocks.find(b=>b.start<=a.line && b.end>a.line);
+    const {li,blocks} = MF.lex(rawText,syntax);
+    const index = blocks.findIndex(b=>b.start<=a.line && b.end>a.line);
+    const block = blocks[index];
+    // The source editor can already contain a new or edited definition.
+    const opts = {...syntax,refs:MF.collectRefDefs(li,blocks)};
     const valid = pane.selectionCheck();
     if (!block || block.type==='blank') {
-      if (cm.getLine(a.line).trim()) return null;
-      return {raw:cm.getLine(a.line),from:a.ch,to:b.ch,base:a.line,opts,valid};
+      const raw = cm.getLine(a.line);
+      if (raw.trim()) return null;
+      const prefix = raw.slice(0,a.ch);
+      if (MF.RE.indent4.test(prefix)) {
+        // Four spaces can start code or continue the preceding paragraph,
+        // list or footnote. Ask the block reader before offering a link.
+        const previous = blocks[index-1];
+        if (!previous || !liveTypes.test(previous.type)) return null;
+        const before = rawText.slice(li.lineStart(previous.start),li.lineStart(a.line)+a.ch);
+        if (!links.analyze(before+'[x](#x)',opts).uses.some(u=>u.from===before.length)) return null;
+      }
+      return {raw,from:a.ch,to:b.ch,base:a.line,opts,valid};
     }
     if (!liveTypes.test(block.type)) return null;
     const raw = MF.blockText(li,block), left = li.lineStart(a.line)-li.lineStart(block.start);
@@ -114,9 +127,25 @@
     if (!slot) return null;
     return inspect({...slot,source,path:app.filePath,docId:app._docId,mode:app.mode},completion);
   }
+  // A preceding escape or reference label can consume the opening bracket.
+  // Verify this occurrence, including links inside an emphasis span.
+  function linkAt(nodes,offset,insert,url) {
+    for (const node of nodes) {
+      if (offset < node.raw.length) {
+        if (node.type==='link') return offset===0 && node.raw===insert && node.destination?.url===url;
+        return node.children && node.type!=='rawHtml' && linkAt(node.children,offset-node.open.length,insert,url);
+      }
+      offset -= node.raw.length;
+    }
+    return false;
+  }
   function plan(slot,url,name) {
-    const {raw,from,to,existing,alias,opts} = slot;
-    const label = existing?.kind==='wiki' ? links.literal(existing.label) : slot.label || links.literal(alias || name);
+    const {raw,from,to,existing,alias,opts,run} = slot;
+    const src = run ? run.src : raw;
+    const start = run ? run.toInline(from) : from, end = run ? run.toInline(to) : to;
+    if (start==null || end==null) return null;
+    const selected = run?.cell && !existing && slot.label ? src.slice(start,end) : slot.label;
+    const label = existing?.kind==='wiki' ? links.literal(existing.label) : selected || links.literal(alias || name);
     if (!url || !label || /[\r\n]/.test(label+url)) return null;
     // Don't enclose a possible reference label in a second link. Its
     // definition can still be added later, after this selection is gone.
@@ -133,15 +162,20 @@
       }
     }
     if (existing?.kind==='inline') {
-      const {at} = existing;
-      if (raw.slice(at,at+existing.url.length)!==existing.url) return null;
-      insert = raw.slice(from,at)+url+raw.slice(at+existing.url.length,to);
+      const at = run ? run.toInline(existing.at) : existing.at;
+      if (at==null || src.slice(at,at+existing.url.length)!==existing.url) return null;
+      insert = src.slice(start,at)+url+src.slice(at+existing.url.length,end);
     }
-    // New links must also be readable by the standard reader with all
-    // note-specific parsing turned off.
-    for (const noteLinks of [true,false]) {
-      const parsed = MF.inlineTree(insert,{...opts,noteTokens:true,noteLinks,live:false,katex:false});
-      if (parsed.length!==1 || parsed[0].type!=='link' || parsed[0].destination?.url!==url) return null;
+    // Require a Markdown link in context with note extensions off.
+    const candidate = src.slice(0,start)+insert+src.slice(end);
+    const parsed = MF.inlineTree(candidate,{...opts,noteTokens:true,noteLinks:false,live:false,katex:false});
+    if (!linkAt(parsed,start,insert,url)) return null;
+    // The inline parser sees literal pipes and LF. Restore only the changed
+    // range with the table escapes, original newlines and container prefixes.
+    if (run && (run.cell || insert.includes('\n'))) {
+      const mapped = run.replace(candidate);
+      if (mapped==null) return null;
+      insert = mapped.slice(from-run.at,mapped.length-(run.end-to));
     }
     const next = raw.slice(0,from)+insert+raw.slice(to);
     return {insert,next,caret:from+insert.length};
@@ -157,7 +191,9 @@
     }
     const result = plan(slot,url,name);
     if (!result) {
-      app.toast('无法完整保留这段文字，请缩小选区或在源码中编辑。');
+      app.toast(slot.from===slot.to || slot.query!=null
+        ? '这里的 Markdown 会让链接失效。请换个位置，或手写链接。'
+        : '无法完整保留这段文字，请缩小选区或在源码中编辑。');
       return false;
     }
     const {insert,next,caret} = result;

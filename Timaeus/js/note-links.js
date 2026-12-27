@@ -14,7 +14,7 @@
   const segment = s => s.replace(/[\s\x00-\x1f\x7f%#&+?()[\]<>"'`\\|{}^!]/gu,
     c => encodeURIComponent(c).replace(/[()'!]/g,v => '%'+v.charCodeAt(0).toString(16)));
   const literal = s => s.replace(/&(?=(?:#\d{1,7}|#[xX][a-fA-F0-9]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});)/g,'&amp;')
-    .replace(/([\\*_`~$<>])/g,'\\$1').replace(/\[/g,'&#91;').replace(/\]/g,'&#93;');
+    .replace(/([\\*_`~$<>]|^\^(?=\S+$)|=(?==))/g,'\\$1').replace(/\[/g,'&#91;').replace(/\]/g,'&#93;');
 
   function isNoteUrl(url) {
     if (!url || /^(?!file:|[a-z]:[\\/])[a-z][a-z0-9+.-]*:/i.test(url)) return false;
