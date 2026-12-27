@@ -130,6 +130,7 @@
       // The live href/src already points to the actual resource. A relative
       // spelling belongs in the Markdown payload only.
       el.removeAttribute('data-mf-url');
+      el.removeAttribute('data-mf-alt-source');
       MF.editContent.clearEditingClasses(el,'mf-h-empty','mf-img-empty');
       var cellAlign = (el.tagName === 'TH' || el.tagName === 'TD') && el.style ? el.style.textAlign : '';
       el.removeAttribute('style');

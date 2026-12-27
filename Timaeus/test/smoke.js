@@ -506,6 +506,7 @@ async function runSmoke() {
     await require('./history-refdef')({run,rec});
     await require('./history-images')({run,rec,sendChars,sendKey});
     await require('./history-image-spelling')({run,rec});
+    await require('./history-image-boundary')({run,rec});
     await require('./history-spacing')({run,rec});
     await require('./history-literals')({run,rec});
     await require('./history-reference-pairs')({run,rec});

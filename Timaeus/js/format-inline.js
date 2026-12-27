@@ -87,7 +87,7 @@
         let object;
         if (name === 'img' || (name === 'refImg' && html.startsWith('<img '))) {
           object = 'img';
-          value = name === 'img' ? match[1] : MF.inline.referenceAlt(match[1]);
+          value = name === 'img' ? MF.inline.directAlt(match[1]) : MF.inline.referenceAlt(match[1]);
           if (!value) value = '\ufffc';
         } else if (name === 'math') {
           object = 'math';

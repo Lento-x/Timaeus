@@ -15,6 +15,18 @@ const image = { type: 'image/jpeg' };
 const src = '.assets/pasted.jpg';
 const original = 'alpha\n\nbeta\n\ngamma';
 
+test('image origins ignore apparent destinations inside image labels', async () => {
+  const {createManagedImages} = require('../electron/managed-images');
+  const managed = createManagedImages(process.cwd());
+  const right = 'timaeus-'+'a'.repeat(64)+'.png', wrong = 'timaeus-'+'b'.repeat(64)+'.png';
+  const pending = new Map([[right,'right'],[wrong,'wrong']]);
+  const token = '![a\\](.assets/'+wrong+')][r]', defs = '\n\n[r]: .assets/'+right;
+  for (const body of [token, '['+token+'](outer.md)', '| 栏 | 邻 |\n| --- | --- |\n| '+token+' | 乙 |']) {
+    assert.deepEqual(await managed.originsFor(body+defs,{},pending),[[right,'right']]);
+    assert.equal(await managed.originsFor(body,{},pending),undefined);
+  }
+});
+
 function fixture(t, mode = 'live', text = original) {
   const doc = new MF.DocumentModel();
   doc.load(text);

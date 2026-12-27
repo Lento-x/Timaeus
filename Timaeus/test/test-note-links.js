@@ -83,6 +83,18 @@ test('single-use splices preserve surrounding Markdown and existing address styl
   const fragile = '原句有[方括号]';
   assert.equal(insert.plan(inspect(fragile,0,fragile.length),url,''),null);
 });
+test('the library and the ordinary reader use the same real destinations inside paired labels',()=>{
+  for(const body of ['\x60](other.md)\x60','图 [卷[一]](other.md)','<span title="](other.md)">字</span>']){
+    const filename='./甲(序).md';
+    const raw='参见 [图 !['+body+'](./水(校本).png)]('+filename+')。';
+    const {uses}=links.analyze(raw);
+    assert.equal(uses.length,1);
+    assert.equal(raw.slice(uses[0].addressStart,uses[0].addressEnd),filename);
+    assert.ok(MF.inline.render(raw,{}).includes('href="'+filename+'"'));
+    const from=raw.indexOf('图');
+    assert.equal(insert.plan(inspect(raw,from,from+1),'./新.md','').next,raw.replace(filename,'./新.md'));
+  }
+});
 test('only literal openings in prose may initiate completion',()=>{
   const beforeLink = '[[这里的 [don](./赠予.md)';
   assert.equal(inspect(beforeLink,2,2,true).query,'');

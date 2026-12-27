@@ -1180,6 +1180,60 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   eq('escaped links and code do not claim real links or math',
     objects('\\[西岸](boat.md) `[甲](boat.md) $x$` **[东岸](boat.md)**').length,1);
   eq('inactive math stays visible text',objects('$x$',{math:false}).length,0);
+  {
+    const refs = {r:{url:'right.png'},o:{url:'outer.md'}};
+    for (const noteLinks of [false,true]) {
+      for (const target of ['[r]','(right.png)']) for (const outer of ['','[o]','(outer.md)']) {
+        const token = '![舟🚣\\](other.png)]'+target, src = outer ? '['+token+']'+outer : token;
+        const cfg = {refs,noteLinks}, seen = [];
+        const html = MF.inline.render(src,{...cfg,onImage:url=>seen.push(url)});
+        const label = '舟🚣](other.png)';
+        eq('only the image target is loaded '+src,seen.join(','),'right.png');
+        ok('the quoted bracket belongs to the alt '+src,html.includes('alt="'+label+'"'));
+        eq('the outer link owns its destination '+src,html.includes('href="outer.md"'),!!outer);
+        const hits = objects(src,cfg);
+        eq('find maps the whole image '+src,src.slice(hits[0]?.start,hits[0]?.end),token);
+        eq('the image is a single object '+src,hits.map(s=>s.kind).join(','),outer?'img,link':'img');
+        eq('visible image width follows alt '+src,MF.inlinePositions(src,cfg).length,label.length);
+      }
+    }
+    for (const src of ['![a\\](other.png)][missing]','![a\\](other.png)]','![a\\](other.png)][]']) {
+      ok('an unresolved label cannot load an image '+src,!MF.inline.render(src,{}).includes('<img'));
+    }
+    for (const src of ['![a\\](right.png)','![a\\\\](right.png)','![a[b](right.png)']) {
+      ok('a literal backslash or unmatched opening bracket still allows the image '+src,MF.inline.render(src,{}).includes('src="right.png"'));
+    }
+    for (const src of ['[![x](right.png "标题 ](other.png)")][o]',
+      '![图 [尺](x "标题 ](other.png)")][r]','![图 ![尺](x "标题 ](other.png)")](right.png)']) {
+      const seen = [];
+      const html = MF.inline.render(src,{refs,noteLinks:true,onImage:url=>seen.push(url)});
+      eq('a nested title cannot replace the image target '+src,seen.join(','),'right.png');
+      eq('a nested title cannot manufacture a link '+src,html.includes('href="outer.md"'),src.startsWith('['));
+    }
+    const path = './图(一(校样)).png', note = './书(下册).md';
+    for (const noteLinks of [false,true]) {
+      for (const label of ['图 [卷[序]](other)','图 \x60](other)\x60尾','\x60\x60a\x60](other)\x60\x60',
+                          '图 $](other)$','图 <span title="](other)">字</span>']) {
+        const token = '!['+label+']('+path+')', src = '[参见 '+token+']('+note+')', seen = [];
+        const cfg = {noteLinks};
+        const html = MF.inline.render(src,{...cfg,onImage:url=>seen.push(url)});
+        eq('opaque bracket in caption keeps the target '+label,seen.join(','),path);
+        ok('whole filename in a surrounding link '+label,html.includes('href="'+note+'"'));
+        const hits = objects(src,cfg);
+        eq('source extent of a nested caption '+label,src.slice(hits[0]?.start,hits[0]?.end),token);
+      }
+      const src = '[[尚未写完 [舟](./水.md)';
+      ok('a partial opener does not claim a later label',
+        MF.inline.render(src,{noteLinks}).startsWith('[[尚未写完 <a '));
+      ok('a stray escaped close is not the end of a link',
+        !MF.inline.render('[x\\](./水.md)',{noteLinks}).includes('href='));
+      const txt = MF.inline.render('[甲 \x60](other)\x60 乙](./书.md)',{noteLinks});
+      ok('a code example cannot replace the surrounding link',
+        txt.includes('href="./书.md"') && txt.includes('<code class="mf-code">](other)</code>'));
+    }
+    ok('balanced image label keeps a nested target literal',
+      MF.inline.render('![a ![x](other.png)][r]',{refs}).includes('alt="a ![x](other.png)"'));
+  }
   const formulas = '\\$5 $x$ $a+\\$b$ $x+\\$$ $x$$y$ $x $ $a$2';
   eq('find and display share inline math including escapes and adjacent formulas',
     objects(formulas).map(s=>s.value).join('|'),'x|a+\\$b|x+\\$|x|y');
@@ -1860,6 +1914,19 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('an image label cannot split a table cell',cell(makeInlineEl('IMG','',{alt:'水|尺',src:'a.png'})),'![水\\|尺](a.png)');
     eq('both image labels escape table pipes',
       cell(makeRefNode('IMG','','图|一','full',{alt:'水|尺'})),'![水\\|尺][图\\|一]');
+  }
+  {
+    const image = (alt,raw) => makeInlineEl('IMG','',{alt,src:'right.png','data-mf-alt-source':raw});
+    eq('new bracket followed by parentheses is literal image text',
+      serializeInline(image('a](other)',null)),'![a\\](other)](right.png)');
+    eq('a literal slash before a closing bracket needs its own escape',
+      serializeInline(image('a\\](other)',null)),'![a\\\\\\](other)](right.png)');
+    eq('preserve balanced brackets in an untouched image',
+      serializeInline(image('图 [尺](other)','图 [尺](other)')),'![图 [尺](other)](right.png)');
+    for (const mode of ['forClipboard','forExport','forPlainText']) {
+      ok('direct image spelling stays local to the editor '+mode,
+        !MF.inline.render('![a\\]b](x.png)',{live:true,[mode]:true}).includes('data-mf-alt-source'));
+    }
   }
   eq('serializer honors anchor editor delimiters when a reference is explicitly opened',
     serializeInline(makeRefNode('A', 'details', 'snap', 'full', {

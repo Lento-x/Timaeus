@@ -81,9 +81,10 @@
     const raw = el.getAttribute(el.getAttribute('data-mf-ref-style') === 'full' ?
       'data-mf-ref-original' : 'data-mf-ref');
     const quote = value => value.replace(/[\\[\]]/g,'\\$&');
-    if (!raw?.includes('\\')) return quote(alt);
+    if (raw == null) return quote(alt);
     const before = MF.inline.referenceAlt(raw);
     if (before === alt) return raw;
+    if (!raw.includes('\\')) return quote(alt);
 
     // Keep literal backslashes in unchanged text. If the next character
     // becomes a bracket, a backslash or the end, it now needs quoting.
@@ -255,7 +256,10 @@
       const target = MF.inline.originalLink(el);
       const dest = target && target.title === (el.getAttribute('title') || '') ?
         target.target(imgSrc) : '('+imgSrc+titleSuffix(el)+')';
-      return '![' + alt.replace(/\]/g, '\\]') + ']' + dest;
+      const spelling = el.getAttribute('data-mf-alt-source');
+      const label = spelling != null && MF.inline.directAlt(spelling) === alt ? spelling :
+        /[\[\]]/.test(alt) ? alt.replace(/[\\[\]]/g,'\\$&') : alt;
+      return '![' + label + ']' + dest;
     }
     var rawOpen = el.getAttribute && el.getAttribute('data-mf-raw-open');
     if (rawOpen !== null) {

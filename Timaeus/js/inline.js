@@ -429,18 +429,110 @@
   // cannot be recovered from it, including brackets and title spacing.
   const destination = plain => new RegExp(/(?<prefix>\(\s*)/.source+
     '(?:<(?<angle>[^<>\\r\\n]*)>|(?<plain>'+plain+'))'+
-    /(?:\s+(?:"(?<quoted>[^"]*)"|'(?<single>[^']*)'))?\s*\)/.source);
-  const linkTarget = destination(/[^\s<>)]*/.source);
-  // Older drafts often have unencoded, balanced parentheses in a filename.
-  // Keep the regular reader unchanged when note navigation is off. Alternatives
-  // in each group start with distinct characters, even on incomplete input.
+    /(?:\s+(?:"(?<quoted>[^"]*)"|'(?<single>[^']*)'))?\s*\)/.source,'y');
+  // The target belongs to the Markdown, whether or not a library is
+  // open. A parenthesized filename must have the same extent everywhere.
   const part = /(?:[^\s<>\\()]|\\[^\s])/.source;
   let balanced = part + '*';
   for (let depth=0; depth<4; depth++) balanced = '(?:'+part+'|\\('+balanced+'\\))*';
-  const noteTarget = destination(balanced);
-  // A stray opening bracket (including an unfinished [[ completion) must
-  // not swallow the next ordinary link and turn its prose into a label.
-  const noteLink = new RegExp(/\[((?:\\[^\r\n]|[^\[\]\\]|\[(?:\\[^\r\n]|[^\[\]\\])*\])*)\]/.source+noteTarget.source,'y');
+  const targetPattern = destination(balanced);
+  function targetAt(src,at) {
+    if (src[at] !== '(') return null;
+    targetPattern.lastIndex = at;
+    return targetPattern.exec(src);
+  }
+
+  // Ordinary labels need no index. On a nested or opaque span, pair the
+  // brackets once for this paragraph. A ']' in code, a quoted attribute
+  // or a nested image title cannot end the enclosing label.
+  const simpleLabel = /\[[^\[\]\\\x60<$]*\]/y;
+  const refTail = /\[((?:\\[\s\S]|[^\[\]\\])*)\]/y;
+  const labelPart = /\\[\s\S]|\x60+|[\[\]$<]/g;
+  const htmlToken = /<!--[\s\S]*?-->|<\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s>]|\/>)(?:"[^"]*"|'[^']*'|[^>"'])*>/y;
+
+  function pairedLabels(src,at,opts) {
+    const pairs = new Map(), stack = [];
+    let ticks, m;
+    labelPart.lastIndex = at;
+    while ((m = labelPart.exec(src))) {
+      const pos = m.index, ch = m[0][0];
+      if (ch === '[') stack.push(pos);
+      else if (ch === ']' && stack.length) {
+        pairs.set(stack.pop(),pos);
+        const target = targetAt(src,pos+1);
+        if (target) labelPart.lastIndex += target[0].length;
+      } else if (ch === '\x60') {
+        ticks ??= nextTicks(src);
+        const close = ticks.get(pos);
+        if (close !== undefined) labelPart.lastIndex = close+m[0].length;
+      } else if (ch === '<' || (ch === '$' && opts?.math !== false)) {
+        const rule = ch === '<' ? htmlToken : inlineMath;
+        rule.lastIndex = pos;
+        if (rule.test(src)) labelPart.lastIndex = rule.lastIndex;
+      }
+    }
+    return pairs;
+  }
+
+  // A direct caption may end with a literal slash or contain an
+  // unmatched '['. Only use that reading if no paired label exists.
+  const looseCaption = /\[[^\[\]\x60<$]*(?:\\|(?<!!)\[[^\[\]\x60<$]*)\](?=\()/y;
+  function captionEnd(src,open,img) {
+    // The caption may itself be the entire body of a linked image.
+    if (!img && !src.startsWith('[![',open)) return;
+    looseCaption.lastIndex = img ? open : open+2;
+    if (!looseCaption.test(src)) return;
+    if (img) return looseCaption.lastIndex-1;
+    const inner = targetAt(src,looseCaption.lastIndex);
+    if (!inner) return;
+    const close = looseCaption.lastIndex + inner[0].length;
+    if (src[close] === ']') return close;
+  }
+  function matchLink(src,at,opts,labels) {
+    const img = src[at] === '!', open = img ? at+1 : at;
+    let end;
+    simpleLabel.lastIndex = open;
+    if (simpleLabel.test(src)) end = simpleLabel.lastIndex-1;
+    else {
+      labels.pairs ??= pairedLabels(src,open,opts);
+      end = labels.pairs.get(open);
+    }
+    const paired = end != null;
+    if (!paired) end = captionEnd(src,open,img);
+    if (end == null) return null;
+    const target = targetAt(src,end+1);
+    if (!paired && !target) return null;
+    refTail.lastIndex = end+1;
+    const tail = !target && src[end+1] === '[' && refTail.exec(src);
+    // A shortcut requires a definition. Its name cannot contain another
+    // unescaped bracket pair. Do not normalize the same long tail again.
+    if (!target && !tail) {
+      refTail.lastIndex = open;
+      if (!opts?.refs || !refTail.test(src) || refTail.lastIndex !== end+1) return null;
+    }
+    const last = target ? end+1+target[0].length : tail ? refTail.lastIndex : end+1;
+    const match = [src.slice(at,last),src.slice(open+1,end),tail ? tail[1] : undefined];
+    if (target) match.groups = target.groups;
+    return match;
+  }
+
+  function linkToken(src,at,opts,labels) {
+    const img = src[at] === '!';
+    const match = matchLink(src,at,opts,labels);
+    if (!match) return null;
+    const direct = !!match.groups;
+    const html = (direct ? directLink : reference)(match,src,at,opts);
+    if (html === null) return null;
+    const name = direct ? (img ? 'img' : 'link') : (img ? 'refImg' : 'refLink');
+    return {name,match,html,end:at+match[0].length};
+  }
+
+  function isReferencePair(raw) {
+    if (!raw.startsWith('[') && !raw.startsWith('![')) return false;
+    const match = matchLink(raw,0,null,{});
+    return match?.[2] !== undefined && match[0].length === raw.length;
+  }
+
   function linkParts({prefix,angle,plain,quoted,single}) {
     return {prefix:prefix+(angle == null ? '' : '<'),url:angle ?? plain,title:quoted ?? single};
   }
@@ -461,11 +553,13 @@
         source = ' data-mf-link-source="'+escapeHtml(target)+'"';
       }
     }
-    return img ? image(m[1],url,title,opts,null,source) : link(m[1],url,title,opts,source);
+    if (!img) return link(m[1],url,title,opts,source);
+    if (isLiveRich(opts) && /[\[\]]/.test(m[1])) source += ' data-mf-alt-source="'+escapeHtml(m[1])+'"';
+    return image(directAlt(m[1]),url,title,opts,null,source);
   }
 
   function parseLinkTarget(raw) {
-    const match = raw && (noteTarget.exec(raw) || linkTarget.exec(raw));
+    const match = raw && targetAt(raw,0);
     if (!match || match[0] !== raw) return null;
     const {prefix,url,title} = linkParts(match.groups);
     const suffix = raw.slice(prefix.length + url.length);
@@ -490,14 +584,9 @@
            content + '</a>';
   }
 
-  // A full or collapsed reference may precede its definition by many
-  // edits. Its brackets are source even when there is no target yet.
-  const refLabel = /\[((?:\\[\s\S]|[^\[\]\\])*)\](?:\[((?:\\[\s\S]|[^\[\]\\])*)\])?/y;
-  const refImage = new RegExp('!'+refLabel.source,'y');
-  function isReferencePair(raw) {
-    refLabel.lastIndex = raw.startsWith('!') ? 1 : 0;
-    const match = refLabel.exec(raw);
-    return match?.[2] !== undefined && refLabel.lastIndex === raw.length;
+  // Existing direct images display ordinary backslashes literally.
+  function directAlt(label) {
+    return /\\[\[\]]/.test(label) ? referenceAlt(label) : label;
   }
 
   function referenceAlt(label) {
@@ -522,7 +611,7 @@
     if (m[0].charAt(0) === '!') {
       // Both \Q and \\Q display as \Q. A full reference stores only
       // its second label, so keep the first spelling for rich edits.
-      if (isLiveRich(opts) && style === 'full' && m[1].includes('\\')) {
+      if (isLiveRich(opts) && style === 'full' && /[\\\[\]]/.test(m[1])) {
         attrs += ' data-mf-ref-original="' + escapeHtml(m[1]) + '"';
       }
       return image(referenceAlt(m[1]), def.url, def.title, opts, attrs);
@@ -542,7 +631,7 @@
 
   // Index delimiter pairs once. Unmatched runs and code spans never cause
   // rescans of the remaining text, even in a long paragraph full of tildes.
-  function strikeRanges(src) {
+  function nextTicks(src) {
     var runs = new Map(), nextTick = new Map();
     if (src.includes('\x60')) {
       BACKTICKS.lastIndex = 0;
@@ -554,6 +643,11 @@
         runs.set(length, ticks[k].index);
       }
     }
+    return nextTick;
+  }
+
+  function strikeRanges(src) {
+    const nextTick = nextTicks(src);
     var opens = [], pairs = new Map(), m;
     TILDE_OR_CODE.lastIndex = 0;
     while ((m = TILDE_OR_CODE.exec(src))) {
@@ -685,19 +779,11 @@
         return renderMath(m[1],opts);
       } },
 
-    { n: 'img', re: new RegExp(/!\[([^\]]*)\]/.source + linkTarget.source,'y'), fn: directLink },
-
-    { n: 'refImg', re: refImage, fn: reference },
-
     { n: 'fnref', re: /\[\^([^\]\s]+)\](?!:)/y,
       fn: function (m, src, at, opts) {
         if (opts?.onFootnoteRef) opts.onFootnoteRef(m[1]);
         return renderFootnoteRef(m[1],opts);
       } },
-
-    { n: 'link', re: new RegExp(/\[([^\]]*)\]/.source + linkTarget.source,'y'), fn: directLink },
-
-    { n: 'refLink', re: refLabel, fn: reference },
 
     { n: 'autolink', re: ANGLE_LINK,
       fn: function (m, src, at, opts) {
@@ -738,7 +824,7 @@
         return literalTag(m[0]);
       } },
 
-    { n: 'html', re: /<!--[\s\S]*?-->|<\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s>]|\/>)(?:"[^"]*"|'[^']*'|[^>"'])*>/y,
+    { n: 'html', re: htmlToken,
       fn: function (m, src, at, opts, htmlStack) {
         if (opts && opts.html === false) {
           var literal = escapeHtml(m[0]);
@@ -896,9 +982,9 @@
         if (opts.mark === false && r.n === 'mark') continue;
         if (opts.footnotes === false && r.n === 'fnref') continue;
         if (opts.math === false && r.n === 'math') continue;
-        if (opts.inLink && /^(?:link|refLink|autolink|fnref)$/.test(r.n)) continue;
+        if (opts.inLink && (r.n === 'autolink' || r.n === 'fnref')) continue;
       }
-      const rule = opts?.noteLinks && r.n === 'link' ? noteLink : r.re;
+      const rule = r.re;
       rule.lastIndex = at;
       var m = rule.exec(src);
       if (!m || !m[0].length) continue;
@@ -918,6 +1004,7 @@
     var textStart = 0;
     var allowLinks = !opts || (opts.autolink !== false && !opts.inLink);
     var candidates = allowLinks ? SPECIAL_LINKS : SPECIAL;
+    let labels;
     var htmlStack = (isLiveRich(opts) && !onToken) ? (_htmlStack || []) : null;
     var strikes;
     var m;
@@ -936,6 +1023,9 @@
       }
       if (!hit && allowLinks && (m[0].length > 1 || src.charAt(pos + 1) === '@')) hit = bareLink(src, pos, opts);
       if (!hit) hit = tryRules(src, pos, opts, htmlStack);
+      if (!hit && ((m[0] === '[' && !opts?.inLink) || (m[0] === '!' && src[pos+1] === '['))) {
+        hit = linkToken(src,pos,opts,labels ??= {});
+      }
       if (!hit && !onToken && opts?.noteLinks && !opts.inLink && isLiveRich(opts) && !htmlStack?.length &&
           src.startsWith('[[',pos) && !/[!\[]/.test(src.charAt(pos-1))) {
         // Keep every typed bracket in the editable text. This span only
@@ -988,7 +1078,7 @@
   }
 
   MF.inline = {
-    referenceId, referenceAlt, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
+    referenceId, referenceAlt, directAlt, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
