@@ -739,6 +739,7 @@ async function runSmoke() {
     await require('./object-range.js')({run,rec,sendKey,sendChars,sendMouseDrag,win,wait});
   }
   async function inlineCases() {
+    await require('./entity-roundtrip')({run,rec});
     await require('./style-cuts')({run,rec,sendKey,sendChars,wait});
     await require('./code-spans')({run,rec,sendKey,sendChars});
     await require('./inline-range.js')({run,rec,sendKey,sendChars});

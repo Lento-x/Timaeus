@@ -97,27 +97,39 @@
 
   const headingKey = text => text.toLowerCase().replace(/\s+/g,'-');
 
-  // An export may have thousands of links. Resolve exact slugs first and
-  // only use a legacy spelling if it identifies one chapter unambiguously.
+  // The address is the stable identity. A label may also be used to find
+  // a chapter, but never in preference to an existing or ambiguous address.
+  const addressKey = h => headingKey(h.anchorText ?? h.text);
+  function remember(map,key,h) {
+    if (!key) return;
+    if (!map.has(key)) map.set(key,h);
+    else if (map.get(key)!==h) map.set(key,null);
+  }
+
+  // Export does these lookups for every internal link. Build the maps once.
   function headingLookup(headings) {
-    const exact = new Map(), legacy = new Map();
+    const exact = new Map(), original = new Map(), labels = new Map();
     for (const h of headings) {
       if (h.slug) exact.set(h.slug,h);
-      for (const key of [h.slug,headingKey(h.text)]) {
-        if (!key) continue;
-        if (!legacy.has(key)) legacy.set(key,h);
-        else if (legacy.get(key)!==h) legacy.set(key,null);
-      }
+      remember(original,h.slug,h);
+      remember(original,addressKey(h),h);
+      if (h.anchorText!=null) remember(labels,headingKey(h.text),h);
     }
-    return fragment => fragment ? exact.get(fragment) || legacy.get(headingKey(fragment)) || null : null;
+    return fragment => {
+      if (!fragment) return null;
+      if (exact.has(fragment)) return exact.get(fragment);
+      const key = headingKey(fragment);
+      return original.has(key) ? original.get(key) : labels.get(key) || null;
+    };
   }
 
   function heading(headings,fragment) {
     if (!fragment) return null;
     const exact = headings.find(h=>h.slug===fragment);
     if (exact) return exact;
-    const legacy = headingKey(fragment);
-    const matches = headings.filter(h=>headingKey(h.text)===legacy || h.slug===legacy);
+    const key = headingKey(fragment);
+    let matches = headings.filter(h=>h.slug===key || addressKey(h)===key);
+    if (!matches.length) matches = headings.filter(h=>h.anchorText!=null && headingKey(h.text)===key);
     return matches.length===1 ? matches[0] : null;
   }
 

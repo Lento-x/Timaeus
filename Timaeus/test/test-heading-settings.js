@@ -230,3 +230,65 @@ test('64 syntax combinations change visible titles without renumbering the same 
     assert.equal(preview(raw,opts,example.slug).section?.line,example.line);
   }
 });
+
+
+test('heading labels and plain text read entities once without changing their authored targets',()=>{
+  const samples=[
+    ['江&copy;岸','江©岸','江copy岸'],
+    ['江©岸','江©岸','江©岸'],
+    ['桨&Lt;水','桨≪水','桨水'],
+    ['桨&lt;水','桨<水','桨水-1'],
+    ['旗&alpha;&Alpha;','旗αΑ','旗alphaalpha'],
+    ['[树&sect;][r]','树§','树sect'],
+    ['舟&emsp;港','舟 港','舟emsp港'],
+    ['舟&hellip;港','舟…港','舟hellip港'],
+    ['原&amp;copy;','原&copy;','原copy'],
+    ['转\\&copy;','转&copy;','转copy'],
+    ['码 `&copy;`','码 &copy;','码-copy'],
+    ['图 ![&copy;](x.png)','图 &copy;','图-copy'],
+    ['未&copycat;知','未&copycat;知','未copycat知'],
+    ['误&Quot;写','误&Quot;写','误写'],
+    ['零&#8203;宽','零&#8203;宽','零宽'],
+    ['角&#128;色','角€色','角色'],
+    ['数字&#x1f6f6;','数字🛶','数字🛶']
+  ];
+  const raw=samples.map(([t],i)=>i%2?t+'\r\n===':'## '+t+' ##').join('\r\n\r\n')+'\r\n\r\n[r]: a.md\r\n';
+  const d=new MF.DocumentModel();d.load(raw);
+  const list=MF.outline.headings(d);
+  const names=samples.map(s=>s[1]),slugs=samples.map(s=>s[2]);
+  const copy=list.map(h=>MF.blockToPlainText(d.li,d.getBlock(h.idx),{refs:d.refs}).replace(/\s+/g,' ').trim());
+  for(const table of [links.analyze(raw,{},true).headings,links.analyze(raw).headings,links.headingTable(list)]){
+    assert.deepEqual(table.map(h=>h.slug),slugs);
+    assert.deepEqual(table.map(h=>h.text),names);
+    for(const h of table)assert.equal(links.heading(table,h.slug)?.line,h.line);
+  }
+  assert.deepEqual(copy,names);
+  assert.equal(d.serialize(),raw);
+  assert.equal(d.undoStack.length,0);
+});
+
+test('names must match the whole token and are case-sensitive even without a browser',()=>{
+  for(const [raw,want] of [['&alpha;','α'],['&Alpha;','Α'],['&notin;','∉'],['&NotEqualTilde;','≂\u0338'],
+    ['&CounterClockwiseContourIntegral;','∳'],['&Lt;','≪'],['&LT;','<'],['&#x80;','€'],
+    ['&#x9f;','Ÿ'],['&#0;','\ufffd'],['&#xD800;','\ufffd'],['&#1114112;','\ufffd'],
+    ['&Copy;','&Copy;'],['&notreal;','&notreal;'],['&constructor;','&constructor;']]){
+    assert.equal(MF.inline.decodeEntity(raw),want);
+    assert.equal(MF.inline.plainText(raw,{forPlainText:true}),want);
+  }
+  assert.equal(MF.inline.render('A&copycat;B &notreal; C&LT;D',{forExport:true}),'A&amp;copycat;B &amp;notreal; C&LT;D');
+});
+
+
+test('a unique original fragment wins before a display label, even when both titles now look alike',()=>{
+  const text='# A&copy;B\n\n## A©B\n\n### 标&copy;题\n\n# 章&copy;末\n\n# 章&COPY;末\n';
+  const table=links.analyze(text).headings, lookup=links.headingLookup(table);
+  assert.deepEqual(table.map(h=>h.text),['A©B','A©B','标©题','章©末','章©末']);
+  for(const [fragment,line] of [['acopyb',0],['A&copy;B',0],['A&COPY;B',0],['a©b',2],['A©B',2],
+    ['标copy题',4],['标&copy;题',4],['标©题',4],['章copy末',6],['章copy末-1',8],
+    ['章©末',null],['章&copy;末',null],['章&COPY;末',null]]){
+    const h=line==null?null:table.find(v=>v.line===line);
+    assert.equal(links.heading(table,fragment),h,fragment);
+    assert.equal(lookup(fragment),h,fragment);
+    if(h)assert.equal(preview(text,{},fragment).section.line,line,fragment);
+  }
+});

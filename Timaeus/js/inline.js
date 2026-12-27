@@ -370,41 +370,30 @@
   }
 
   var PHRASING_HTML = /^(?:a|abbr|b|bdi|bdo|big|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|q|rp|rt|ruby|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var)$/i;
-  var ENTITY_EXACT_RE = /^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});$/;
+  const namedEntities = typeof module !== 'undefined' && module.exports
+    ? require('./character-entities.js') : MF.characterEntities;
+  const entity = /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/;
+  const ENTITY_EXACT_RE = new RegExp('^'+entity.source+'$');
+  const textEntities = new RegExp(entity.source,'g');
   var ENTITY_SPACE_RE = /^&(?:nbsp|ensp|emsp|thinsp|numsp|puncsp|hairsp|#0*160|#x0*a0|#0*8194|#0*8195|#0*8201|#x0*200[239]);$/i;
   // U+200B is also our empty caret pad. Keep every spelling that produces
   // it as editable source so removing a pad cannot erase authored text.
   var ENTITY_ZW_RE = /^&(?:ZeroWidthSpace|Negative(?:Medium|Thick|Thin|VeryThin)Space|zwnj|zwj|shy|lrm|rlm|#0*173|#x0*ad|#0*8203|#0*8204|#0*8205|#0*8206|#0*8207|#0*65279|#x0*200[b-f]|#x0*feff);$/i;
-  var ENTITY_FALLBACK_MAP = {
-    '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&nbsp;': '\u00a0',
-    '&ensp;': '\u2002', '&emsp;': '\u2003', '&thinsp;': '\u2009', '&copy;': '\u00a9',
-    '&reg;': '\u00ae', '&trade;': '\u2122', '&mdash;': '\u2014', '&ndash;': '\u2013',
-    '&hellip;': '\u2026', '&middot;': '\u00b7', '&times;': '\u00d7', '&divide;': '\u00f7',
-    '&laquo;': '\u00ab', '&raquo;': '\u00bb', '&lsquo;': '\u2018', '&rsquo;': '\u2019',
-    '&ldquo;': '\u201c', '&rdquo;': '\u201d', '&shy;': '\u00ad', '&zwnj;': '\u200c',
-    '&zwj;': '\u200d', '&lrm;': '\u200e', '&rlm;': '\u200f', '&ZeroWidthSpace;': '\u200b',
-    '&NegativeMediumSpace;': '\u200b', '&NegativeThickSpace;': '\u200b',
-    '&NegativeThinSpace;': '\u200b', '&NegativeVeryThinSpace;': '\u200b'
-  };
-  var _entityDecoderEl = null;
+  function codePoint(cp) {
+    return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)
+      ? String.fromCodePoint(cp) : '\ufffd';
+  }
 
+  // Chromium interprets numeric references in this range as Windows-1252.
+  // Use the same reading when the note index runs without a document.
+  const c1 = new TextDecoder('windows-1252').decode(Uint8Array.from({length:32},(_,i)=>i+128));
   function decodeEntity(raw) {
     if (!raw || typeof raw !== 'string') return '';
-    if (typeof global.document !== 'undefined' && global.document && global.document.createElement) {
-      if (!_entityDecoderEl) _entityDecoderEl = global.document.createElement('textarea');
-      _entityDecoderEl.innerHTML = raw;
-      return _entityDecoderEl.value;
-    }
-    var mNum = /^&#(?:x([0-9a-fA-F]{1,6})|([0-9]{1,7}));$/i.exec(raw);
-    if (mNum) {
-      var cp = mNum[1] ? parseInt(mNum[1], 16) : parseInt(mNum[2], 10);
-      if (cp === 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return '\uFFFD';
-      return String.fromCodePoint(cp);
-    }
-    if (Object.prototype.hasOwnProperty.call(ENTITY_FALLBACK_MAP, raw)) return ENTITY_FALLBACK_MAP[raw];
-    var low = raw.toLowerCase();
-    if (Object.prototype.hasOwnProperty.call(ENTITY_FALLBACK_MAP, low)) return ENTITY_FALLBACK_MAP[low];
-    return raw;
+    if (raw[1]!=='#') return Object.hasOwn(namedEntities,raw) ? namedEntities[raw] : raw;
+    const m = /^&#(x[\da-f]{1,6}|\d{1,7});$/i.exec(raw);
+    if (!m) return raw;
+    const cp = raw[2].toLowerCase()==='x' ? parseInt(raw.slice(3,-1),16) : Number(m[1]);
+    return cp>=128 && cp<160 ? c1[cp-128] : codePoint(cp);
   }
   var VOID_HTML = /^(?:br|hr|img|wbr)$/i;
 
@@ -861,9 +850,13 @@
 
     { n: 'hardbr', re: /\\[ \t]*\n/y, break: true },
 
-    { n: 'entity', re: /\u00a0|&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/y,
+    { n: 'entity', re: new RegExp('\u00a0|'+entity.source,'y'),
+      // HTML can consume a prefix of an unknown name. Markdown needs a
+      // complete reference, including the semicolon and the original case.
+      guard: (src,at,[raw],opts) => raw[0]!=='&' || raw[1]==='#' || Object.hasOwn(namedEntities,raw) || opts?.headingAddress,
       fn: function (m, src, at, opts) {
         var raw = m[0];
+        if (opts?.forPlainText && !opts.headingAddress && ENTITY_ZW_RE.test(raw)) return escapeHtml(raw);
         if (!isLiveRich(opts)) return raw;
         if (ENTITY_ZW_RE.test(raw)) {
           return '<span class="mf-entity mf-entity-zw" data-mf-entity="' + escapeHtml(raw) + '">' + escapeHtml(raw) + '</span>';
@@ -1194,27 +1187,27 @@
     return 'mailto:' + src;
   }
 
-  var ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
   var HTML_TAG = /<!--[\s\S]*?-->|<\/?[a-z][\w-]*(?:"[^"]*"|'[^']*'|[^>"'])*>/gi;
 
-  function decodeEntities(text) {
-    return text.replace(/&(#(?:x[\da-f]+|\d+)|amp|lt|gt|quot|apos|nbsp);/gi, function (whole, value) {
-      value = value.toLowerCase();
-      if (value.charAt(0) !== '#') return ENTITIES[value];
-      var cp = value.charAt(1) === 'x' ? parseInt(value.slice(2), 16) : Number(value.slice(1));
-      return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
+  // Stable section addresses historically read only the basic HTML escapes.
+  // A richer display must not silently retarget a link to a namesake.
+  function addressEntities(text) {
+    return text.replace(/&(#(?:x[\da-f]+|\d+)|amp|lt|gt|quot|apos|nbsp);/gi, (whole,value) => {
+      if (value[0] !== '#') return namedEntities[whole.toLowerCase()];
+      return codePoint(value[1].toLowerCase()==='x' ? parseInt(value.slice(2),16) : Number(value.slice(1)));
     });
   }
 
-  function htmlToText(html) {
-    return decodeEntities(html.replace(HTML_TAG, function (tag) {
+  function htmlToText(html,opts) {
+    const text = html.replace(HTML_TAG, function (tag) {
       if (/^<br[\s/>]/i.test(tag)) return '\n';
       if (/^<img[\s/>]/i.test(tag)) {
         var alt = /\salt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
         return alt ? (alt[1] || alt[2] || alt[3] || '') : '';
       }
       return '';
-    }));
+    });
+    return opts?.headingAddress ? addressEntities(text) : text.replace(textEntities,decodeEntity);
   }
 
   function inlineText(src, opts) {
@@ -1224,7 +1217,7 @@
       if (at < 0) return src;
     }
     // Use the rendering grammar with literal math, then decode the output once.
-    return htmlToText(MF.inline.render(src, opts));
+    return htmlToText(MF.inline.render(src, opts),opts);
   }
 
   MF.inline = {

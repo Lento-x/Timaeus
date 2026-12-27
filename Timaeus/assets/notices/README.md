@@ -4,6 +4,7 @@
 
 | 组件 | 本地文件 | 对应来源 |
 | --- | --- | --- |
+| character-entities 2.0.2 | [字符表及 MIT 声明](../../js/character-entities.js) | 来自锁文件指定的同版字符表。给名称补上开头的 `&` 和末尾的 `;`，供正文与索引共同读取。 |
 | Mermaid 10.9.8 | [MIT](mermaid.txt) | [mermaid-js/mermaid](https://github.com/mermaid-js/mermaid/blob/49c1a1c7d1faa995b07cc7224543bd0d9a7a9e70/LICENSE) |
 | Mermaid 内嵌的 DOMPurify 3.4.2 | [许可正文](dompurify.txt) | [cure53/DOMPurify](https://github.com/cure53/DOMPurify/blob/6f67fd396a7b8c64294343999fe607ca1f5299c0/LICENSE) |
 | Mermaid 内嵌的 js-yaml 4.1.0 | [MIT](js-yaml.txt) | [nodeca/js-yaml](https://github.com/nodeca/js-yaml/blob/2cef47bebf60da141b78b085f3dea3b5733dcc12/LICENSE) |

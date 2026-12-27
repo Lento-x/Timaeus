@@ -794,12 +794,12 @@
 
   // The text used for a shareable fragment stays independent of inline
   // display switches. Only project a different label when one can apply.
-  const headingOptions = {katex:false,forPlainText:true};
+  const headingOptions = {katex:false,forPlainText:true,headingAddress:true};
   function stripInline(md,refs,opts) {
     let text = String(md);
     if (!MF.inline && typeof module !== 'undefined' && module.exports) require('./inline.js');
     if (MF.inline) text = MF.inline.plainText(text,!refs && !opts ? headingOptions : {
-      ...headingOptions,refs,mark:opts?.mark,strike:opts?.strike,footnotes:opts?.footnotes,
+      ...headingOptions,headingAddress:!opts,refs,mark:opts?.mark,strike:opts?.strike,footnotes:opts?.footnotes,
       math:opts?.math,html:opts?.html,autolink:opts?.autolink
     });
     return text.replace(/\s+/g, ' ').trim();
@@ -809,7 +809,7 @@
     const text = stripInline(body);
     const block = mkBlock('heading',start,end,{level,text});
     if (setext) block.setext = true;
-    if (/==|[~$<@]|\[\^|https?:\/\/|www\./i.test(body)) block.inlineHeading = body;
+    if (/==|[~$<@&]|\[\^|https?:\/\/|www\./i.test(body)) block.inlineHeading = body;
     // A later definition or a display switch may expose a reference.
     if ((block.inlineHeading || text.includes('[')) && body.includes('[')) block.refHeading = body;
     return block;
@@ -823,13 +823,15 @@
   const variants = new WeakMap();
   MF.headingLabel = (block,refs,opts) => {
     const anchorText = MF.headingText(block,refs), src = block.inlineHeading;
-    if (!src || !opts) return {text:anchorText};
+    if (!src) return {text:anchorText};
+    opts ??= {};
     const key = (opts.mark===false && src.includes('==')) |
       (opts.strike===false && src.includes('~')) << 1 |
       (opts.footnotes===false && src.includes('[^')) << 2 |
       (opts.math===false && src.includes('$')) << 3 |
       (opts.html===false && src.includes('<')) << 4 |
-      (opts.autolink===false && /@|https?:\/\/|www\./i.test(src)) << 5;
+      (opts.autolink===false && /@|https?:\/\/|www\./i.test(src)) << 5 |
+      src.includes('&') << 6;
     if (!key) return {text:anchorText};
     let label = variants.get(block);
     if (label?.key!==key) {
