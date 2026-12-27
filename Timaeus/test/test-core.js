@@ -1850,6 +1850,38 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       MF.inline.render(literal),'_foo_bar_');
     eq('a word edge still needs quoting',write(word('a_ b')),'a\\_ b');
     eq('a triple underscore can open combined emphasis',write(word('a___b')),'a\\_\\_\\_b');
+    const run = (text='___',raw='___') => ({...makeInlineEl('SPAN',text),dataset:{mfWordRun:raw}});
+    ok('a literal triple has a live-only source hint',
+      MF.inline.render('a___b',{live:true}).includes('data-mf-word-run="___"'));
+    eq('a literal triple has no exported wrapper',MF.inline.render('a___b'),'a___b');
+    eq('paired triples still match before literal recovery',MF.inline.render('a___b___c'),
+      'a<strong><em>b</em></strong>c');
+    eq('preserve an old triple when its neighbour changes',write(word('新 a'),run(),word('b')),'新 a___b');
+    eq('the browser may insert text at a source hint edge',write(word('a'),run('文___'),word('b')),'a文___b');
+    eq('a longer literal run retains its exact spelling',write(word('a'),run('_____','_____'),word('b')),'a_____b');
+    eq('after a newline removing the neighbours must not create a rule',
+      write(word('前\n'),run()),'前\n\\_\\_\\_');
+    eq('a changed triple loses its source hint',write(word('a'),run('__'),word('b')),'a\\_\\_b');
+    eq('removing both neighbours must not create a rule',write(run()),'\\_\\_\\_');
+    const delim = text => ({...makeInlineEl('SPAN',text),classList:{contains:name => name === 'mf-raw-delim'}});
+    eq('escaping the middle must not activate outer italics',
+      write(delim('_'),word('a'),run(),word('b'),delim('_')),'_a___b_');
+    eq('removing a space must not activate a new emphasis pair',
+      write(word('a'),run(),word('b'),delim('___'),word('c')),'a\\_\\_\\_b___c');
+    eq('only guard the run that became emphasis when removing a space',
+      write(word('a'),marker('mf-escape'),run('__','__'),word('x 甲 a'),run(),word('b'),delim('___'),word('c')),
+      'a\\___x 甲 a\\_\\_\\_b___c');
+    eq('escaped and unescaped parts of one triple stay separate',
+      write(word('a'),marker('mf-escape'),run('__','__'),word('b')),'a\\___b');
+    const under = (tag,open,text) => ({...makeInlineEl(tag,text,{'data-mf-open':open,'data-mf-close':open}),
+      dataset:{mfOpen:open,mfClose:open}});
+    eq('keep an old literal after a closing pair',write(under('STRONG','__','a_b'),run('_','_'),word('x')),'__a_b___x');
+    for (const [inner,want] of [['a_b','a_b'],['a__b','a__b'],['a_','a\\_'],['__','\\_\\_']]) {
+      const strong = under('STRONG','__',inner),em = under('EM','_',inner);
+      strong.childNodes = [em];
+      em.parentElement = strong;
+      eq('combined underscores retain only safe interior runs '+inner,write(strong),'___'+want+'___');
+    }
     eq('a single underscore inside underscore emphasis is quoted',
       write(makeInlineEl('EM','a_b',{'data-mf-open':'_','data-mf-close':'_'})),'_a\\_b_');
     eq('a single underscore is safe inside double underscores',

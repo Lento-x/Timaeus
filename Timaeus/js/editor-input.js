@@ -775,6 +775,7 @@
         inNonTaskLi: inNonTaskLi,
         refs: refs
       });
+      if (indices.length && MF.inline.originalWordRun(parentEl)) indices = indices.filter(i => vis[i] !== '_');
       if (indices.length) {
         var nextCaret = wrapCharsInTextNode(tn, indices, tn === caretNode ? caretVis : null);
         if (tn === caretNode && nextCaret) setCollapsedCaret(nextCaret.node, nextCaret.offset);

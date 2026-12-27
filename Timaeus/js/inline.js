@@ -937,6 +937,15 @@
       /[A-Za-z0-9]/.test(text.charAt(right));
   }
 
+  // The browser can put typing at either edge inside this inline span.
+  // Only remember the original run while its underscores are still intact.
+  function originalWordRun(el) {
+    const raw = el?.dataset?.mfWordRun;
+    if (!raw || el.firstElementChild || !/^_+$/.test(raw)) return '';
+    const text = el.textContent;
+    return text.includes(raw) && text.lastIndexOf('_')-text.indexOf('_')+1 === raw.length ? raw : '';
+  }
+
   function matchUnclosedDelimiter(src, pos, opts) {
     var ch = src.charAt(pos);
     var end = pos + 1;
@@ -947,7 +956,13 @@
     if (ch === '_') {
       while (end < src.length && src.charAt(end) === '_') end++;
       var intraword = pos > 0 && /\w/.test(src.charAt(pos - 1)) && end < src.length && /\w/.test(src.charAt(end));
-      if (intraword) return { skipTo: end };
+      if (intraword) {
+        if (end-pos >= 3 || src[pos-1] === '_') {
+          const raw = src.slice(pos,end);
+          return {name:'wordRun',html:'<span data-mf-word-run="'+raw+'">'+raw+'</span>',end};
+        }
+        return { skipTo: end };
+      }
       return { name: 'rawDelim', html: '<span class="mf-raw-delim">' + escapeHtml(src.slice(pos, end)) + '</span>', end: end };
     }
     if (ch === '~' && (!opts || opts.strike !== false)) {
@@ -1152,7 +1167,7 @@
 
   MF.inline = {
     plainText:inlineText, htmlToText, literalText,
-    definition, setReference, referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore,
+    definition, setReference, referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore, originalWordRun,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,

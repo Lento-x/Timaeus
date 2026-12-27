@@ -355,7 +355,15 @@
         return inlineChildren(el,ctx);
       }
       const nested = {...ctx,['in_'+spec.kind]:opening};
-      if (/^_+$/.test(opening)) nested.underscoreWidth = Math.min(ctx?.underscoreWidth || 3,opening.length);
+      if (/^_+$/.test(opening)) {
+        // The parser treats ___ as one combined marker. Its inner EM is
+        // structural, not a separate single-underscore delimiter.
+        const outer = el.parentElement;
+        const paired = opening === '_' && ctx?.in_bold === '__' &&
+          outer?.tagName === 'STRONG' && outer.dataset?.mfClose === '__' && el.dataset?.mfClose === '_' &&
+          Array.from(outer.childNodes).every(n => n === el || n.classList?.contains('mf-delimiter'));
+        nested.underscoreWidth = paired ? 3 : Math.min(ctx?.underscoreWidth || 3,opening.length);
+      }
       const content = inlineChildren(el,nested);
       return content && inlineDelimiters(el,content,spec.open,spec.close);
     }
@@ -384,8 +392,44 @@
   }
 
 
+  // Reuse an authored run only while every one of its underscores remains
+  // text. Two formerly separate runs can become emphasis after deleting a
+  // space. Let the same parser that renders this paragraph settle that case.
+  function wordSpelling(parts,runs,ctx,recheck=false) {
+    const source = parts.join('');
+    if (!ctx?.underscoreWidth && /^[^_]*[A-Za-z0-9]_+[A-Za-z0-9][^_]*$/.test(source)) return source;
+    let offset = 0, index = 0;
+    for (const run of runs) {
+      while (index < run.index) offset += parts[index++].length;
+      run.from = offset + parts[index].indexOf(run.raw);
+      run.to = run.from + run.raw.length;
+      // Inside another underscore style protect both edges of the run.
+      run.quote = ctx?.underscoreWidth && !(source.slice(run.from-2,run.from)==='\\_' &&
+        /[A-Za-z0-9]/.test(source.charAt(run.to)));
+    }
+    const rule = !/[^\s_]/.test(source) || source.split('\n').some(line => MF.RE.hr.test(line));
+    if (!rule) {
+      const opts = {...MF.markdownSyntax(ctx || {}),forPlainText:true,katex:false,
+        refs:ctx?.refs,inLink:!!ctx?.referenceText};
+      let next = 0;
+      MF.inline.render(source,opts,(_,from,to)=>{
+        while (next < runs.length && runs[next].to <= from) next++;
+        while (next < runs.length && runs[next].from < to) runs[next++].quote = true;
+      });
+      if (!runs.some(run => run.quote)) return source;
+    }
+    // Escaping one run can change the next pair. Check the combined
+    // spelling once more before retaining unrelated original runs.
+    const keep = [];
+    for (const run of runs) {
+      if (rule || recheck || run.quote) parts[run.index] = run.escaped;
+      else keep.push(run);
+    }
+    return keep.length ? wordSpelling(parts,keep,ctx,true) : parts.join('');
+  }
+
   function inlineChildren(node, ctx) {
-    var out = [];
+    var out = [], words;
     var atStart = !(ctx && ctx.notLineStart);
     var midCtx = null;
     for (var i = 0; i < node.childNodes.length; i++) {
@@ -396,13 +440,22 @@
         continue;
       }
       var curCtx = atStart ? ctx : (midCtx || (midCtx = Object.assign({}, ctx, { notLineStart: true })));
-      var part = inline(child, curCtx);
+      const raw = child.tagName === 'SPAN' && MF.inline.originalWordRun(child);
+      const exact = raw && child.textContent === raw;
+      let part = exact ? '\\_'.repeat(raw.length) : inline(child,curCtx);
+      if (raw && (!ctx?.underscoreWidth || raw.length < ctx.underscoreWidth)) {
+        const spelling = exact ? raw : part.replace('\\_'.repeat(raw.length),raw);
+        if (spelling !== part) {
+          (words ??= []).push({index:out.length,raw,escaped:part});
+          part = spelling;
+        }
+      }
       out.push(part);
       if (part) {
         atStart = part.endsWith('\n') || (child.dataset?.mfSpacing && /\n *$/.test(part));
       }
     }
-    const text = out.join('');
+    const text = words ? wordSpelling(out,words,ctx) : out.join('');
     return text && node.dataset?.mfIndent ? node.dataset.mfIndent + text : text;
   }
 

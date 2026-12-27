@@ -111,7 +111,7 @@
       }
     }
 
-    var wrappers = div.querySelectorAll('.mf-block, .mf-view, .mf-escape, .mf-entity, .mf-raw-delim');
+    var wrappers = div.querySelectorAll('.mf-block, .mf-view, .mf-escape, .mf-entity, .mf-raw-delim, [data-mf-word-run]');
     for (var w = wrappers.length - 1; w >= 0; w--) {
       var wrap = wrappers[w], parent = wrap.parentNode;
       if (!parent) continue;
