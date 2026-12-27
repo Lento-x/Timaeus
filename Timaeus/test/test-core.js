@@ -1806,6 +1806,29 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     serializeInline(makeRefNode('A', 'a]b', 'snap', 'full')), '[a\\]b][snap]');
   eq('serializer re-escapes brackets in full reference alt',
     serializeInline(makeRefNode('IMG', '', 'snap', 'full', { alt: 'a]b' })), '![a\\]b][snap]');
+  {
+    const label = 'a\\Q', raw = '![a\\Q][r]';
+    const image = alt => makeRefNode('IMG','','r','full',{alt,'data-mf-ref-original':label});
+    const refs = {r:{url:'./图.png',title:'题'}};
+    ok('live image keeps the spelling of its own first label',
+      MF.inline.render(raw,{live:true,refs}).includes('data-mf-ref-original="a\\Q"'));
+    ok('reference image source metadata stays out of clipboard and export',
+      ['forClipboard','forExport'].every(mode =>
+        !MF.inline.render(raw,{live:true,refs,[mode]:true}).includes('data-mf-ref-original')));
+    eq('reference alt keeps an existing literal slash',serializeInline(image(label)),raw);
+    eq('changing a neighbour preserves a literal slash',serializeInline(image('舟'+label)),'![舟a\\Q][r]');
+    eq('a trailing slash cannot consume the closing bracket',serializeInline(image('a\\')),'![a\\\\][r]');
+    eq('a new slash is quoted',serializeInline(image('水\\尺')),'![水\\\\尺][r]');
+    eq('a slash before a new bracket is quoted too',serializeInline(image('a\\]')),'![a\\\\\\]][r]');
+    for (const style of ['collapsed','shortcut']) {
+      eq('a literal slash preserves the '+style+' form',
+        serializeInline(makeRefNode('IMG','',label,style,{alt:label})),'![a\\Q]'+(style==='collapsed'?'[]':''));
+    }
+    const cell = node => MF.inlineMarkdown(makeInlineP([node]),{table:true});
+    eq('an image label cannot split a table cell',cell(makeInlineEl('IMG','',{alt:'水|尺',src:'a.png'})),'![水\\|尺](a.png)');
+    eq('both image labels escape table pipes',
+      cell(makeRefNode('IMG','','图|一','full',{alt:'水|尺'})),'![水\\|尺][图\\|一]');
+  }
   eq('serializer honors anchor editor delimiters when a reference is explicitly opened',
     serializeInline(makeRefNode('A', 'details', 'snap', 'full', {
       'data-mf-open': '[', 'data-mf-sep': '](', 'data-mf-close': ')', 'data-mf-url': './edited.md', title: null

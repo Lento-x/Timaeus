@@ -35,7 +35,6 @@
       return run.length > 2 ? run : run.replace(/~/g, '\\~');
     });
     if (!ctx || ctx.math !== false) out = out.replace(/\$/g, '\\$');
-    if (ctx && ctx.table) out = out.replace(/\|/g, '\\|');
     var mid = !!(ctx && ctx.notLineStart);
     if (ctx && ctx.referenceText) {
       out = out.replace(/[\[\]]/g, '\\$&');
@@ -65,6 +64,9 @@
     return out;
   }
 
+  // splitTableRow removes one backslash before every pipe before parsing
+  // Markdown. Its inverse belongs to the complete cell, including markers,
+  // reference labels, TeX and footnotes, exactly once after serialization.
   function tablePipes(text, ctx) {
     return ctx && ctx.table ? text.replace(/\|/g, '\\|') : text;
   }
@@ -73,6 +75,31 @@
   function titleSuffix(node) {
     var title = node.getAttribute('title');
     return title ? ' "' + title.replace(/"/g, '\\"') + '"' : '';
+  }
+
+  function referenceImageText(el,alt) {
+    const raw = el.getAttribute(el.getAttribute('data-mf-ref-style') === 'full' ?
+      'data-mf-ref-original' : 'data-mf-ref');
+    const quote = value => value.replace(/[\\[\]]/g,'\\$&');
+    if (!raw?.includes('\\')) return quote(alt);
+    const before = MF.inline.referenceAlt(raw);
+    if (before === alt) return raw;
+
+    // Keep literal backslashes in unchanged text. If the next character
+    // becomes a bracket, a backslash or the end, it now needs quoting.
+    let left = 0, right = 0;
+    const limit = Math.min(alt.length,before.length);
+    while (left < limit && alt[left] === before[left]) left++;
+    while (left+right < limit && alt.at(-1-right) === before.at(-1-right)) right++;
+    const literal = new Set();
+    for (let i=0, pos=0; i<raw.length; i++, pos++) {
+      if (raw[i] !== '\\') continue;
+      if (/[\\[\]]/.test(raw[i+1])) { i++; continue; }
+      if (pos < left) literal.add(pos);
+      else if (pos >= before.length-right) literal.add(pos+alt.length-before.length);
+    }
+    return alt.replace(/[\\[\]]/g,(ch,i) =>
+      literal.has(i) && i+1 < alt.length && !/[\\[\]]/.test(alt[i+1]) ? ch : '\\'+ch);
   }
 
   function referenceMarkdown(el, text, prefix) {
@@ -157,21 +184,21 @@
       var entText = String(el.textContent || '');
       if (el.classList.contains('mf-entity-zw')) {
         var zwClean = entText.replace(/\u200b/g, '');
-        if (rawEnt && zwClean === rawEnt) return tablePipes(rawEnt, ctx);
+        if (rawEnt && zwClean === rawEnt) return rawEnt;
         return escapeText(zwClean, ctx);
       }
       var entVis = entText.replace(/\u200b/g, '');
       if (!entVis) return '';
       if (rawEnt && MF.inline && MF.inline.decodeEntity) {
-        if (entVis === MF.inline.decodeEntity(rawEnt)) return tablePipes(rawEnt, ctx);
+        if (entVis === MF.inline.decodeEntity(rawEnt)) return rawEnt;
       } else if (rawEnt && (entVis === '\u00a0' || entVis.length === 1)) {
-        return tablePipes(rawEnt, ctx);
+        return rawEnt;
       }
       return escapeText(entVis, ctx);
     }
-    if (el.classList.contains('mf-comment')) return tablePipes(commentNodeText(el), ctx);
+    if (el.classList.contains('mf-comment')) return commentNodeText(el);
     if (el.classList.contains('mf-raw-delim')) return clean(el.textContent);
-    if (el.classList.contains('mf-inline-html-raw')) return tablePipes(MF.editContent.sourceText(el.textContent,el), ctx);
+    if (el.classList.contains('mf-inline-html-raw')) return MF.editContent.sourceText(el.textContent,el);
     if (el.classList.contains('katex') || el.classList.contains('mf-math') || el.classList.contains('mf-math-inline')) {
       const texBody = mathText(el);
       // Consume escape pairs before quoting a bare dollar. An authored
@@ -196,7 +223,7 @@
       // Text shown while the HTML switch is off can round-trip through a rich edit.
       try {
         var rawTag = JSON.parse(htmlSource);
-        if (el.textContent === rawTag) return tablePipes(rawTag, ctx);
+        if (el.textContent === rawTag) return rawTag;
       } catch (err) { /* A pasted attribute is not necessarily editor metadata. */ }
     }
     if (el.dataset?.mfSpacing) {
@@ -215,25 +242,26 @@
     }
     if (tag === 'IMG') {
       var rawImgHtml = el.getAttribute('data-mf-raw-html');
-      if (rawImgHtml !== null) return tablePipes(rawImgHtml, ctx);
+      if (rawImgHtml !== null) return rawImgHtml;
       var alt = el.getAttribute('alt') || '';
-      var imageRef = referenceMarkdown(el, alt.replace(/[\\[\]]/g, '\\$&'), '!');
-      if (imageRef !== null) return imageRef;
+      if (el.hasAttribute('data-mf-ref')) {
+        return referenceMarkdown(el,referenceImageText(el,alt),'!');
+      }
       const imgSrc = MF.inline.sourceUrl(el,ctx);
       const target = MF.inline.originalLink(el);
       const dest = target && target.title === (el.getAttribute('title') || '') ?
         target.target(imgSrc) : '('+imgSrc+titleSuffix(el)+')';
-      return '![' + alt.replace(/\]/g, '\\]') + ']' + tablePipes(dest,ctx);
+      return '![' + alt.replace(/\]/g, '\\]') + ']' + dest;
     }
     var rawOpen = el.getAttribute && el.getAttribute('data-mf-raw-open');
     if (rawOpen !== null) {
       var rawClose = el.getAttribute('data-mf-raw-close');
       var rawCtx = ctx && ctx.notLineStart ? ctx : Object.assign({}, ctx, { notLineStart: true });
       var rawContent = inlineChildren(el, rawCtx);
-      return tablePipes(rawOpen, ctx) + rawContent + tablePipes(rawClose !== null ? rawClose : ('</' + tag.toLowerCase() + '>'), ctx);
+      return rawOpen + rawContent + (rawClose ?? '</' + tag.toLowerCase() + '>');
     }
     if (tag === 'CODE') {
-      return tablePipes(codeSpan(el),ctx);
+      return codeSpan(el);
     }
     if (tag === 'A') {
       var isOpen = el.hasAttribute('data-mf-open');
@@ -264,18 +292,17 @@
         var angleOpen = el.getAttribute('data-mf-open');
         var angleClose = el.getAttribute('data-mf-close');
         if (angleOpen !== null || angleClose !== null) {
-          return tablePipes((angleOpen === null ? '<' : clean(angleOpen)) + angleBody + (angleClose === null ? '>' : clean(angleClose)), ctx);
+          return (angleOpen === null ? '<' : clean(angleOpen)) + angleBody + (angleClose === null ? '>' : clean(angleClose));
         }
-        if (customUrl === null) return tablePipes('<' + angleBody + '>', ctx);
+        if (customUrl === null) return '<' + angleBody + '>';
       }
       if (autolink === 'bare' && !isOpen && customUrl === null && clean(el.textContent) === urlText) {
-        return tablePipes(urlText, ctx);
+        return urlText;
       }
-      href = tablePipes(href, ctx);
       var content = inlineChildren(el, ctx);
       const original = MF.inline.originalLink(el);
       if (original && !isOpen && original.title === (el.getAttribute('title') || '')) {
-        return '[' + content + ']' + tablePipes(original.target(customUrl),ctx);
+        return '[' + content + ']' + original.target(customUrl);
       }
       if (isOpen) {
         // The editor only stores delimiters that changed. Typing beside
@@ -340,7 +367,10 @@
     return text && node.dataset?.mfIndent ? node.dataset.mfIndent + text : text;
   }
 
-  MF.inlineMarkdown = inlineChildren;
+  function inlineMarkdown(node, ctx) {
+    return tablePipes(inlineChildren(node,ctx),ctx);
+  }
+  MF.inlineMarkdown = inlineMarkdown;
 
   function fencedCode(text, lang, head) {
     var body = clean(text);
@@ -632,7 +662,7 @@
   function tableValues(row, ctx) {
     var opts = Object.assign({}, ctx, { table: true, notLineStart: true });
     return Array.prototype.map.call(row.cells, function (cell) {
-      return inlineChildren(cell, opts).replace(/\n/g, ' ').trim();
+      return inlineMarkdown(cell, opts).replace(/\n/g, ' ').trim();
     });
   }
 
@@ -863,5 +893,5 @@
   };
   MF.snapshotFootnotes = snapshotFootnotes;
   MF.viewToMarkdown = viewToMarkdown;
-  MF.escapeMarkdownText = escapeText;
+  MF.escapeMarkdownText = (text,ctx) => tablePipes(escapeText(text,ctx),ctx);
 })(typeof window !== 'undefined' ? window : globalThis);

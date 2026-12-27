@@ -506,6 +506,11 @@
     var attrs = opts.forClipboard || opts.forPlainText || opts.forExport ? '' :
       ' data-mf-ref="' + escapeHtml(label) + '" data-mf-ref-style="' + style + '"';
     if (m[0].charAt(0) === '!') {
+      // Both \Q and \\Q display as \Q. A full reference stores only
+      // its second label, so keep the first spelling for rich edits.
+      if (isLiveRich(opts) && style === 'full' && m[1].includes('\\')) {
+        attrs += ' data-mf-ref-original="' + escapeHtml(m[1]) + '"';
+      }
       return image(referenceAlt(m[1]), def.url, def.title, opts, attrs);
     }
     var emptyRef = style === 'full' ? '[][' + label + ']' : (style === 'collapsed' ? '[][]' : '[]');

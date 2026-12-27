@@ -505,6 +505,7 @@ async function runSmoke() {
     await require('./history-slots')({run,rec,sendChars,sendKey});
     await require('./history-refdef')({run,rec});
     await require('./history-images')({run,rec,sendChars,sendKey});
+    await require('./history-image-spelling')({run,rec});
     await require('./history-spacing')({run,rec});
     await require('./history-literals')({run,rec});
   }
@@ -553,6 +554,7 @@ async function runSmoke() {
     await require('./table-format')(input);
     await require('./table-target')(input);
     await require('./table-overlay')(input);
+    await require('./table-pipes')(input);
   }
   if (process.env.TIMAEUS_SMOKE_TABLE === '1') {
     await tableCases();
