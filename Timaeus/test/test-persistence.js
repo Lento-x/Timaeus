@@ -24,6 +24,11 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+function closeRenderer(fields) {
+  return { dirty: false, _docId: 1, _openToken: 1, doc: { revision: 1, changeSeq: 1 },
+    cancelAutoSave() {}, ...fields };
+}
+
 class MockWindow extends EventEmitter {
   static getFocusedWindow() { return focused; }
   static getAllWindows() { return global.__markflowWindows.getWindows(); }
@@ -33,7 +38,7 @@ class MockWindow extends EventEmitter {
     super();
     this.backgroundColor = backgroundColor;
     this.bounds = { width, height, x, y };
-    this.page = {};
+    this.page = { addEventListener() {}, removeEventListener() {} };
     this.sent = [];
     this.webContents = Object.assign(new EventEmitter(), {
       window: this, mainFrame: {},
@@ -42,7 +47,8 @@ class MockWindow extends EventEmitter {
       setWindowOpenHandler() {},
       send: (...args) => this.sent.push(args)
     });
-    require('./desktop-page')({ window: this.page }, this.webContents, (channel, ...args) => ipc.get(channel)(...args));
+    require('./desktop-page')({ window: this.page, document: { body: { inert: false } } },
+      this.webContents, (channel, ...args) => ipc.get(channel)(...args));
   }
 
   getBounds() { return { ...this.bounds }; }
@@ -187,7 +193,7 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.equal((await draft('read', { id })).text, payload.text);
     await draft('remove', { id });
     const normal = manager.createWindow();
-    normal.finishLoad({ dirty: false });
+    normal.finishLoad(closeRenderer());
     assert.ok((await draft('write', payload, normal)).id);
     normal.close();
     await tick();
@@ -1103,11 +1109,14 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     }
     assert.equal(native.mock.callCount(), 3);
     const w = manager.createWindow();
-    w.finishLoad({ dirty: false, editor: { changed: true }, confirmWindowClose: async () => 'cancel' });
+    const confirm = t.mock.fn(async () => 'cancel');
+    w.finishLoad(closeRenderer({ editor: { changed: true }, confirmWindowClose: confirm,
+      commitActiveEdit() { this.editor.changed = false; this.dirty = true; return true; } }));
     w.close();
     await tick();
     assert.equal(w.isDestroyed(), false);
-    w.page.__app.editor.changed = false;
+    assert.equal(confirm.mock.callCount(), 1);
+    w.page.__app.dirty = false;
     w.close();
     await tick();
     assert.equal(w.isDestroyed(), true);
@@ -1157,7 +1166,7 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     const initial = { x: 1565, y: 38, width: 1240, height: 840 };
     await fsp.writeFile(stateFile, JSON.stringify(initial));
     async function close(w) {
-      w.finishLoad({ dirty: false });
+      w.finishLoad(closeRenderer());
       w.close();
       await tick();
       assert.ok(w.isDestroyed());

@@ -15,20 +15,6 @@
     }
   }
 
-  function pending() {
-    const app = window.__app;
-    return typeof app?.dirty === 'boolean' ? !!(app.dirty || session.hasDraft(app) || app.hasPendingSettings?.()) : null;
-  }
-
-  function confirm(options) {
-    return window.__app?.confirmWindowClose?.(options) ?? 'fallback';
-  }
-
-  async function save() {
-    const app = window.__app;
-    return await app?.save?.() === true && app === window.__app && app.dirty === false && !session.hasDraft(app);
-  }
-
   async function quitInRenderer(operation, id) {
     const key = '__markflowQuitRequest';
     const releasedKey = '__markflowReleasedQuitRequest';
@@ -49,6 +35,7 @@
           (decision === 'saved' && a.dirty)) return 'cancel';
       pauseAutoSave();
       request.version = snapshot();
+      if (document.activeElement && document.activeElement !== document.body) request.focus = a.chromeFocus?.();
       request.body = document.body;
       request.wasInert = request.body.inert;
       request.blockInput = event => {
@@ -71,20 +58,30 @@
       const owner = request.app;
       if (request.modal && owner._modalResolve === request.modal) owner.closeDialog('cancel');
       if (request.resumeAutoSave && owner === a && a.dirty) a.scheduleAutoSave?.();
+      // Removing inert does not give a blurred editor its caret back.
+      // Never restore over another document, a new draft or a later focus.
+      if (request.focus && owner === a && request.body === document.body &&
+          !request.wasInert && document.activeElement === document.body &&
+          !busy() && sameVersion(request.version)) a.restoreChromeFocus?.(request.focus);
       return;
     }
     if (operation === 'missing') return !a;
-    if (operation === 'prepare') {
+    if (operation === 'prepare' || operation === 'prepareClose') {
       if (id <= (window[releasedKey] || 0)) return 'cancel';
       if (!a) return 'missing';
       if (request || !a.doc || typeof a.dirty !== 'boolean' ||
           !Number.isSafeInteger(a._docId) || !Number.isSafeInteger(a.doc.revision) ||
           !Number.isSafeInteger(a.doc.changeSeq)) return 'cancel';
-      request = { id, app: a, modal: null, resumeAutoSave: false };
+      request = { id, app: a, quitting: operation === 'prepare', modal: null, resumeAutoSave: false };
       window[key] = request;
+      const docId = a._docId, openToken = a._openToken;
       while (current() && a._savePromise) await a._savePromise;
-      if (!current() || busy() || a.editor?.composing) return 'cancel';
-      if (pendingDraft() && !a.commitActiveEdit?.()) return 'cancel';
+      if (!current() || busy() || a._docId !== docId || a._openToken !== openToken) return 'cancel';
+      if (session.isComposing(a)) {
+        a.toast?.('请先确认或取消正在输入的文字，再关闭窗口。');
+        return 'cancel';
+      }
+      if (pendingDraft() && !a.commitActiveEdit?.({keepEditing:true})) return 'cancel';
       if (pendingDraft()) return 'cancel';
       const version = snapshot();
       if (!a.dirty && !a.hasPendingSettings?.()) return freeze(version, 'clean');
@@ -96,7 +93,7 @@
     if (operation === 'confirm') {
       const version = request.baseline;
       if (busy() || a._savePromise || !sameVersion(version)) return 'cancel';
-      const confirmation = a.confirmWindowClose({ quitting: true, current,
+      const confirmation = a.confirmWindowClose({ quitting: request.quitting, current,
         onModal: modal => { request.modal = modal; } });
       request.modal = a._modalResolve;
       const decision = await confirmation;
@@ -114,7 +111,7 @@
     return 'cancel';
   }
 
-  const operations = Object.freeze({ open, pending, confirm, save, quit: quitInRenderer });
+  const operations = Object.freeze({ open, quit: quitInRenderer });
   window.PF?.registerDesktop?.((method, args) => {
     if (!Object.hasOwn(operations, method)) throw new Error('Unknown desktop request');
     return operations[method](...args);

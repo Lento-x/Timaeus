@@ -76,16 +76,16 @@ function setup(timeout = 2000) {
 
 test('desktop responses require matching request, window, frame and epoch', async () => {
   const { w, ipc, sent, reply } = setup();
-  const a = ipc.request(w, 'pending'), b = ipc.request(w, 'pending');
+  const a = ipc.request(w, 'quit', ['validate', 1]), b = ipc.request(w, 'quit', ['validate', 2]);
   reply(sent[0], false, { sender: {} });
   reply(sent[0], false, { senderFrame: {} });
   reply(sent[1], false);
   reply(sent[1], true);
   reply(sent[0], true);
   assert.deepEqual(await Promise.all([a, b]), [true, false]);
-  const stale = ipc.request(w, 'save');
+  const stale = ipc.request(w, 'quit', ['save', 2]);
   w.generation++;
-  reply(sent[2], true);
+  reply(sent[2], 'saved');
   await assert.rejects(stale, { code: 'expired' });
 });
 
@@ -93,6 +93,7 @@ test('malformed or cancelled quit replies cannot authorize shutdown', async () =
   const { w, ipc, sent, reply } = setup();
   await assert.rejects(ipc.request(w, 'constructor'));
   await assert.rejects(ipc.request(w, 'quit', ['anything', 1]));
+  await assert.rejects(ipc.request(w, 'quit', ['prepareClose', 0]));
   const bad = ipc.request(w, 'quit', ['validate', 1]);
   reply(sent[0], 'true');
   await assert.rejects(bad, { code: 'invalid-reply' });
@@ -104,12 +105,15 @@ test('malformed or cancelled quit replies cannot authorize shutdown', async () =
   const open = ipc.request(w, 'open', ['a.md']);
   ipc.invalidate(w);
   await assert.rejects(open, { code: 'expired' });
+  const close = ipc.request(w, 'quit', ['prepareClose', 3]);
+  reply(sent.at(-1), 'discard');
+  await assert.rejects(close, { code: 'invalid-reply' });
 });
 
 test('a timeout releases its request and late replies cannot settle another call', async () => {
   const { w, ipc, sent, reply } = setup(15);
-  await assert.rejects(ipc.request(w, 'pending'), { code: 'timeout' });
-  const next = ipc.request(w, 'pending');
+  await assert.rejects(ipc.request(w, 'quit', ['validate', 1]), { code: 'timeout' });
+  const next = ipc.request(w, 'quit', ['validate', 2]);
   reply(sent[0], false);
   reply(sent[1], true);
   assert.equal(await next, true);

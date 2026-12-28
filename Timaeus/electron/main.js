@@ -209,7 +209,7 @@ function getMeta(w) {
       pendingOpen: null, pendingAction: null,
       isBlank: true, ready: false, rendererFailed: false, rendererEpoch: 0,
       fileVersion: 0,
-      allowClose: false, closePending: false
+      allowClose: false
     };
     windowMeta.set(w, m);
   }
@@ -232,7 +232,7 @@ function setWindowFile(w, info) {
   m.isBlank = nextBlank;
   if (changed || nextDirty) {
     m.fileVersion++;
-    if (quitCoordinator.isLocked(w)) quitCoordinator.cancel();
+    if (quitCoordinator.isLocked(w)) quitCoordinator.cancel(w);
   }
   if (changed) scheduleMenuRebuild();
   return true;
@@ -242,7 +242,7 @@ function isWindowBlank(w) {
   if (!w || w.isDestroyed()) return false;
   const m = getMeta(w);
   return m.isBlank && !m.fileKey && !m.pendingOpen && !m.pendingAction && !m.dirty &&
-    !m.rendererFailed && !m.closePending && !quitCoordinator.isLocked(w) && !m.allowClose;
+    !m.rendererFailed && !quitCoordinator.isClosing(w) && !quitCoordinator.isLocked(w) && !m.allowClose;
 }
 
 function findWindowByFile(filePath, excludeWin) {
@@ -259,7 +259,7 @@ function findWindowByFile(filePath, excludeWin) {
 function focusWindowByFile(filePath, excludeWin) {
   const existing = findWindowByFile(filePath, excludeWin);
   if (existing) {
-    quitCoordinator.cancel();
+    quitCoordinator.cancel(existing);
     focusWindow(existing);
     return true;
   }
@@ -349,56 +349,17 @@ function deliverAction(w, action) {
   }
 }
 
-async function confirmCloseWindow(w, opts) {
-  opts = opts || {};
-  if (!w || w.isDestroyed()) return 'closed';
+function showNativeCloseDialog(w, canSave, quitting, signal) {
   const meta = getMeta(w);
-  if (meta.allowClose) return 'allowed';
-  let dirty = meta.dirty;
-  let rendererAlive = false;
-  const epoch = meta.rendererEpoch;
-  const sameRenderer = () => rendererAvailable(w, meta) && meta.rendererEpoch === epoch;
-  try {
-    if (sameRenderer()) {
-      const reported = await desktop.request(w, 'pending');
-      if (sameRenderer() && typeof reported === 'boolean') {
-        dirty = reported;
-        rendererAlive = true;
-      }
-    }
-  } catch (_) {}
-  if (w.isDestroyed()) return 'closed';
-  if (rendererAlive && !dirty) return 'clean';
-
-  focusWindow(w);
-  if (rendererAlive) {
-    try {
-      const outcome = await desktop.request(w, 'confirm', [{ quitting: !!opts.quitting }]);
-      if (!sameRenderer()) return 'cancel';
-      if (outcome !== 'fallback') return outcome;
-    } catch (_) { return 'cancel'; }
-  }
-
-  if (w.isDestroyed()) return 'closed';
-  try {
-    const r = await showNativeCloseDialog(w, dirty || meta.dirty, opts.quitting);
-    if (w.isDestroyed() || meta.rendererEpoch !== epoch) return 'cancel';
-    if (r.response === 1) return 'discard';
-    if (r.response === 0 && rendererAvailable(w, meta)) {
-      const saveEpoch = meta.rendererEpoch;
-      const saved = await desktop.request(w, 'save');
-      if (saved === true && rendererAvailable(w, meta) && meta.rendererEpoch === saveEpoch) return 'saved';
-    }
-  } catch (_) {}
-  return w.isDestroyed() ? 'closed' : 'cancel';
-}
-
-function showNativeCloseDialog(w, dirty, quitting, signal) {
-  const docName = '“' + getMeta(w).fileName + '”';
+  const docName = '“' + meta.fileName + '”';
+  const action = quitting ? '退出' : '关闭';
+  // Without the renderer we cannot obtain the current draft. Do not
+  // offer a Save button that would only dismiss the question.
   return dialog.showMessageBox(w, {
-    type: 'warning', buttons: ['保存', '不保存', '取消'], defaultId: 0, cancelId: 2,
-    message: dirty ? docName + '有未保存的修改。' : '无法确认' + docName + '中的修改是否已保存。',
-    detail: quitting ? '退出前是否保存？' : '关闭前是否保存？',
+    type: 'warning', buttons: canSave ? ['保存', '不保存', '取消'] : ['取消', '不保存并'+action],
+    defaultId: 0, cancelId: canSave ? 2 : 0,
+    message: canSave || meta.dirty ? docName + '有未保存的修改。' : '无法确认' + docName + '中的修改是否已保存。',
+    detail: canSave ? action+'前是否保存？' : action+'前无法读取最新文稿。继续'+action+'可能丢失尚未保存的修改。',
     ...(signal ? { signal } : {})
   });
 }
@@ -407,22 +368,31 @@ function runQuitOperation(w, operation, id, signal) {
   return desktop.request(w, 'quit', [operation, id], signal);
 }
 
-async function authorizeQuit(w, id, epoch, signal) {
+async function authorizeQuit(w, id, epoch, signal, quitting) {
   const meta = getMeta(w);
   const available = rendererAvailable(w, meta);
   const current = () => !signal.aborted && !w.isDestroyed() && meta.rendererEpoch === epoch &&
     available === rendererAvailable(w, meta);
   const fileVersion = meta.fileVersion;
-  let outcome = available ? await runQuitOperation(w, 'prepare', id, signal) : 'unavailable';
+  let outcome = 'unavailable';
+  if (available) {
+    try { outcome = await runQuitOperation(w, quitting ? 'prepare' : 'prepareClose', id, signal); }
+    catch (error) {
+      // An unresponsive renderer cannot attest to a save. As with a
+      // crashed window, require an explicit native discard for this frame.
+      if (quitting || !['timeout','send-failed'].includes(error.code)) return null;
+      outcome = 'unresponsive';
+    }
+  }
   if (!current()) return null;
   if (outcome === 'confirm') {
     focusWindow(w);
     outcome = await runQuitOperation(w, 'confirm', id, signal);
   }
   if (!current()) return null;
-  if (outcome === 'native' || outcome === 'missing' || outcome === 'unavailable') {
+  if (['native', 'missing', 'unavailable', 'unresponsive'].includes(outcome)) {
     focusWindow(w);
-    const { response } = await showNativeCloseDialog(w, outcome === 'native' || meta.dirty, true, signal);
+    const { response } = await showNativeCloseDialog(w, outcome === 'native', quitting, signal);
     if (!current()) return null;
     if (outcome !== 'native') {
       return response === 1 && meta.fileVersion === fileVersion ? { kind: outcome, fileVersion } : null;
@@ -443,6 +413,7 @@ const quitCoordinator = createQuitCoordinator({
     if (w.isDestroyed() || meta.rendererEpoch !== epoch) return false;
     if (permit.kind === 'unavailable') return !rendererAvailable(w, meta) && permit.fileVersion === meta.fileVersion;
     if (!rendererAvailable(w, meta)) return false;
+    if (permit.kind === 'unresponsive') return permit.fileVersion === meta.fileVersion;
     if (permit.kind === 'missing' && permit.fileVersion !== meta.fileVersion) return false;
     return runQuitOperation(w, permit.kind === 'missing' ? 'missing' : 'validate', id, signal);
   },
@@ -451,13 +422,18 @@ const quitCoordinator = createQuitCoordinator({
       void runQuitOperation(w, 'release', id).catch(() => {});
     }
   },
-  finish(cohort) {
+  finish(cohort, quitting) {
     for (const w of cohort) {
-      saveWindowState(w);
-      getMeta(w).allowClose = true;
+      if (quitting) saveWindowState(w);
+      const meta = getMeta(w);
+      meta.allowClose = true;
+      try { w.destroy(); }
+      catch (error) {
+        meta.allowClose = false;
+        throw error;
+      }
     }
-    for (const w of cohort) w.destroy();
-    app.quit();
+    if (quitting) app.quit();
   }
 });
 
@@ -543,7 +519,7 @@ function createWindow(opts) {
     desktop.invalidate(w);
     meta.pendingOpen = null;
     meta.pendingAction = null;
-    quitCoordinator.cancel();
+    quitCoordinator.cancel(w);
     scheduleMenuRebuild();
   };
   w.webContents.on('did-start-navigation', (_e, _url, isInPlace, isMainFrame) => {
@@ -553,7 +529,7 @@ function createWindow(opts) {
     meta.rendererEpoch++;
     windowMenus.forget(w);
     desktop.invalidate(w);
-    quitCoordinator.cancel();
+    quitCoordinator.cancel(w);
     if (meta.pendingOpen?.started) {
       meta.pendingOpen = null;
       scheduleMenuRebuild();
@@ -565,7 +541,7 @@ function createWindow(opts) {
   w.webContents.on('render-process-gone', rendererFailed);
   w.webContents.on('destroyed', rendererFailed);
   w.webContents.on('did-finish-load', () => {
-    if (!meta.ready) quitCoordinator.cancel();
+    if (!meta.ready) quitCoordinator.cancel(w);
     meta.ready = true;
     meta.rendererFailed = false;
     if (w.isDestroyed()) return;
@@ -591,25 +567,14 @@ function createWindow(opts) {
     saveWindowState(w);
     if (!w || w.isDestroyed() || meta.allowClose || isIsolatedCheck) return;
     e.preventDefault();
-    void quitCoordinator.closeWindow(w, async () => {
-      meta.closePending = true;
-      try {
-        const outcome = await confirmCloseWindow(w, { quitting: false });
-        if (outcome === 'clean' || outcome === 'saved' || outcome === 'discard' || outcome === 'allowed') {
-          meta.allowClose = true;
-          if (!w.isDestroyed()) w.destroy();
-        }
-      } finally {
-        meta.closePending = false;
-      }
-    });
+    quitCoordinator.closeWindow(w);
   });
   w.on('closed', () => {
     clearTimeout(showFallback);
     clearTimeout(saveStateTimer);
     meta.pendingOpen = null;
     windows.delete(w);
-    quitCoordinator.cancel();
+    quitCoordinator.cancel(w);
     if (lastFocusedWin === w) lastFocusedWin = getFocusedWindow();
     scheduleMenuRebuild();
   });
@@ -669,6 +634,7 @@ function openFileInWindow(filePath, opts) {
   const resolved = path.resolve(filePath);
   const existing = findWindowByFile(resolved);
   if (existing) {
+    quitCoordinator.cancel(existing);
     focusWindow(existing);
     return { window: existing, reused: true, focusedExisting: true };
   }
@@ -792,7 +758,7 @@ app.on('window-all-closed', () => {
 function send(action) {
   const w = getFocusedWindow();
   if (!w || w.isDestroyed()) return;
-  if (['new', 'open', 'openInNewWindow', 'openFolder', 'reload'].includes(action)) quitCoordinator.cancel();
+  if (['new', 'open', 'openInNewWindow', 'openFolder', 'reload'].includes(action)) quitCoordinator.cancel(w);
   if (!quitCoordinator.isLocked(w)) w.webContents.send('menu:action', { action });
 }
 

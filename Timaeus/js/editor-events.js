@@ -426,7 +426,9 @@
       if (!blockEl || !closedTarget || !blockEl.contains(closedTarget)) return;
       setTimeout(function () {
         if (self._editSession !== session || self.editing !== closedIdx) return;
-        if (!closedTarget.isConnected) return;
+        // Closing can temporarily make the whole page inert. That blur
+        // must not retire the draft before a cancelled close returns it.
+        if (!closedTarget.isConnected || document.body.inert) return;
         var currentBlockEl = self.viewport.getMountedElement(self.editing);
         var active = document.activeElement;
         if (!currentBlockEl) return;

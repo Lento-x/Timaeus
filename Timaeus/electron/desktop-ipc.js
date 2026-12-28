@@ -5,15 +5,13 @@
 const REQUEST = 'desktop:request';
 const REPLY = 'desktop:reply';
 const CHUNK = 2 * 1024 * 1024; // UTF-16 code units, not bytes
-const quitOps = new Set(['prepare', 'confirm', 'missing', 'validate', 'release', 'save', 'discard']);
+const quitOps = new Set(['prepare', 'prepareClose', 'confirm', 'missing', 'validate', 'release', 'save', 'discard']);
 
 function validRequest(method, args) {
   if (!Array.isArray(args)) return false;
   switch (method) {
-    case 'pending': case 'save': return args.length === 0;
     case 'saveSlice': return args.length === 3 && args.every(Number.isSafeInteger) &&
       args[0] > 0 && args[1] >= 0 && args[2] > 0 && args[2] <= CHUNK;
-    case 'confirm': return args.length === 1 && typeof args[0]?.quitting === 'boolean';
     case 'open': return args.length === 1 && typeof args[0] === 'string' && !!args[0];
     case 'quit': return args.length === 2 && quitOps.has(args[0]) && Number.isSafeInteger(args[1]) && args[1] > 0;
     default: return false;
@@ -22,17 +20,14 @@ function validRequest(method, args) {
 
 function validResult(method, args, value) {
   switch (method) {
-    case 'pending': return value === null || typeof value === 'boolean';
-    case 'save': return typeof value === 'boolean';
     case 'saveSlice': return typeof value === 'string' && value.length === args[2];
     case 'open': return value === null || value === false ||
       (typeof value?.path === 'string' && typeof value.dirty === 'boolean');
-    case 'confirm': return ['saved', 'discard', 'cancel', 'fallback'].includes(value);
     case 'quit':
       switch (args[0]) {
         case 'missing': case 'validate': return typeof value === 'boolean';
         case 'release': return value == null;
-        case 'prepare': return ['clean', 'confirm', 'native', 'missing', 'cancel'].includes(value);
+        case 'prepare': case 'prepareClose': return ['clean', 'confirm', 'native', 'missing', 'cancel'].includes(value);
         case 'confirm': return ['saved', 'discard', 'native', 'cancel'].includes(value);
         case 'save': return value === 'saved' || value === 'cancel';
         case 'discard': return value === 'discard' || value === 'cancel';

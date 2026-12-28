@@ -299,9 +299,11 @@ test('an edit during save-and-continue stays dirty and prevents reading', async 
 test('undo to the old receipt while saving protects close, switch and the queued restoration', async t => {
   const app = await fixture(), dialogs = [], writes = [], backups = [], removals = [];
   let dispatch;
-  const window = {__app:app, MF, PF:{registerDesktop(fn) { dispatch = fn; }}};
+  const document = {body:{inert:false}};
+  const window = {__app:app, MF, PF:{registerDesktop(fn) { dispatch = fn; }},
+    addEventListener() {}, removeEventListener() {}};
   require('node:vm').runInNewContext(require('node:fs').readFileSync(
-    require.resolve('../js/desktop-requests'),'utf8'),{window});
+    require.resolve('../js/desktop-requests'),'utf8'),{window,document});
   t.mock.timers.enable({apis:['setTimeout']});
   app.settings.recovery = true;
   app.showDialog = async dialog => { dialogs.push(dialog.title); return 'cancel'; };
@@ -326,17 +328,20 @@ test('undo to the old receipt while saving protects close, switch and the queued
   assert.ok(app.undo());
   assert.equal(app.doc.serialize(),original.text);
   assert.equal(app.doc.revision,app._savedRevision);
-  assert.equal(dispatch('pending',[]),true);
-  assert.equal(await dispatch('confirm',[{}]),'cancel');
+  assert.equal(MF.DocumentSession.needsDecision(app),true);
+  assert.equal(await app.confirmWindowClose(),'cancel');
   assert.equal(await app.openPath(next.path),false);
   assert.equal(read.mock.callCount(),0);
   assert.deepEqual(dialogs,['关闭前保存更改？','切换前保存更改？']);
   assert.equal(app._draft,session);
+  let answered = false;
+  const closing = dispatch('quit',['prepareClose',1]).then(r => { answered = true; return r; });
   const queued = app.save();
   assert.equal(writes.length,1);
   t.mock.timers.tick(1200);
   writes[0].finish(2);
   assert.ok(await saving && app.dirty);
+  assert.equal(answered,false);
   assert.deepEqual(writes.map(w=>[w.text,w.mtime]),[['A\n',1],[original.text,2]]);
   backup.resolve();
   await session.tail;
@@ -346,7 +351,12 @@ test('undo to the old receipt while saving protects close, switch and the queued
   assert.deepEqual(removals,[]);
   writes[1].finish(3);
   assert.ok(await queued && !app.dirty);
-  assert.equal(dispatch('pending',[]),false);
+  assert.equal(MF.DocumentSession.needsDecision(app),false);
+  assert.equal(await closing,'clean');
+  assert.equal(document.body.inert,true);
+  assert.equal(await dispatch('quit',['validate',1]),true);
+  await dispatch('quit',['release',1]);
+  assert.equal(document.body.inert,false);
   assert.deepEqual(removals,['one']);
 });
 

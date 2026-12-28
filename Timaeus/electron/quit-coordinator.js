@@ -1,23 +1,40 @@
 'use strict';
 
 function createQuitCoordinator({ listWindows, epoch, focus, authorize, validate, release, finish, timeoutMs = 300000 }) {
-  const closing = new Set();
+  // A single close owns just its window. Quitting owns the entire cohort.
+  // Both decisions must survive the same renderer and revision checks.
+  const closing = new Map();
   let active = null;
   let nextId = 0;
   let finalizing = false;
 
-  function cancel() {
-    const request = active;
-    if (!request || finalizing) return;
-    active = null;
+  function owner(w) {
+    return active || closing.get(w);
+  }
+
+  function forget(request) {
+    if (request.window) closing.delete(request.window);
+    else active = null;
     clearTimeout(request.timer);
+  }
+
+  function cancel(w) {
+    const request = owner(w);
+    if (!request || finalizing) return;
+    forget(request);
+    revoke(request);
+  }
+
+  function revoke(request) {
     request.controller.abort();
     for (const [w, entry] of request.started) release(w, request.id, entry.epoch);
   }
 
   function current(request) {
-    if (active !== request) return false;
+    if (owner(request.window) !== request) return false;
     const live = listWindows();
+    if (request.window) return live.includes(request.window) &&
+      request.cohort.get(request.window).epoch === epoch(request.window);
     return live.length === request.cohort.size &&
       live.every(w => request.cohort.get(w)?.epoch === epoch(w));
   }
@@ -29,7 +46,7 @@ function createQuitCoordinator({ listWindows, epoch, focus, authorize, validate,
       for (const [w, entry] of cohort) {
         if (!current(request)) return;
         request.started.set(w, entry);
-        entry.permit = await Promise.race([authorize(w, id, entry.epoch, controller.signal), aborted]);
+        entry.permit = await Promise.race([authorize(w, id, entry.epoch, controller.signal, !request.window), aborted]);
         if (!entry.permit) return;
       }
       if (!current(request)) return;
@@ -38,34 +55,46 @@ function createQuitCoordinator({ listWindows, epoch, focus, authorize, validate,
         aborted
       ]);
       if (!valid?.every(Boolean) || !current(request)) return;
-      finalizing = true;
-      active = null;
-      clearTimeout(request.timer);
-      finish(Array.from(cohort.keys()));
+      finalizing = !request.window;
+      forget(request);
+      try { finish(Array.from(cohort.keys()), finalizing); }
+      catch {
+        finalizing = false;
+        revoke(request);
+      }
     } catch (_) {
       // Failed execution or validation leaves the original windows open.
     } finally {
-      if (active === request) cancel();
+      if (owner(request.window) === request) cancel(request.window);
     }
+  }
+
+  function begin(window) {
+    const cohort = new Map((window ? [window] : listWindows()).map(w => [w, { epoch: epoch(w), permit: null }]));
+    const request = { id: ++nextId, window, cohort, started: new Map(), controller: new AbortController() };
+    // Individual IPC calls already time out. A single unresponsive window
+    // still gets its native close question after a missing first reply.
+    if (window) closing.set(window,request);
+    else {
+      active = request;
+      request.timer = setTimeout(cancel,timeoutMs);
+    }
+    void collect(request);
   }
 
   return {
     cancel,
     isFinalizing: () => finalizing,
-    isLocked: w => !!active?.started.get(w)?.permit,
+    isClosing: w => closing.has(w),
+    isLocked: w => !!owner(w)?.started.get(w)?.permit,
     start() {
       if (active || finalizing) return;
-      if (closing.size) { focus(closing.values().next().value); return; }
-      const cohort = new Map(listWindows().map(w => [w, { epoch: epoch(w), permit: null }]));
-      const request = { id: ++nextId, cohort, started: new Map(), controller: new AbortController() };
-      active = request;
-      request.timer = setTimeout(cancel, timeoutMs);
-      void collect(request);
+      if (closing.size) { focus(closing.keys().next().value); return; }
+      begin();
     },
-    async closeWindow(w, close) {
-      if (active || closing.has(w)) { focus(w); return; }
-      closing.add(w);
-      try { await close(); } finally { closing.delete(w); }
+    closeWindow(w) {
+      if (owner(w) || finalizing) { focus(w); return; }
+      begin(w);
     }
   };
 }

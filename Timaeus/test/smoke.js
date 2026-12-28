@@ -669,6 +669,7 @@ async function runSmoke() {
     await require('./save-transfer')({run,rec,sendChars});
     await require('./file-truth')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});
     await require('./conflict-choice')({run,rec,sendKey,sendChars,wait,shot,win,dir:SHOTS});
+    await require('./close-focus')({rec,wait,win,dir:SHOTS});
   }
   if (process.env.TIMAEUS_SMOKE_FILES === '1') {
     await saveCases();

@@ -194,6 +194,264 @@ test('a prior single-window confirmation keeps ownership of its window', async t
   assert.equal(a.confirmCount, 1);
 });
 
+for (const decision of ['clean', 'saved', 'discard']) {
+  test('closing one window guards the last keystroke before sending '+decision, async t => {
+    const { first, add } = await boot(t);
+    const a = renderer(decision !== 'clean');
+    first.ready(a);
+    const peer = add(renderer());
+    const { document, events } = first.page;
+    let guard;
+    first.page.beforeReply = (method, [op]) => {
+      // Model an input while the reply is in transit. Use the same hook
+      // at the first affirmative reply, before the final version check.
+      if (guard || (decision !== 'clean' && method !== 'confirm' && op !== 'confirm')) return;
+      guard = [document.body.inert, events.has('beforeinput')];
+      if (!guard.some(Boolean)) a.dirty = a.editor.changed = true;
+    };
+    first.close();
+    if (decision !== 'clean') {
+      assert.equal(await a.opened.promise, false);
+      if (decision === 'saved') a.dirty = false;
+      a.prompt.resolve(decision);
+    }
+    await tick();
+    assert.ok(!a.editor.changed || !first.isDestroyed(), 'an accepted edit must keep its window');
+    assert.deepEqual(guard, [true, true]);
+    assert.equal(first.isDestroyed(), true);
+    assert.equal(peer.isDestroyed(), false);
+    assert.equal(peer.page.document.body.inert, false);
+  });
+}
+
+test('a newer edit while the single-window discard question is open keeps the document', async t => {
+  const { first } = await boot(t);
+  const a = renderer(true);
+  a._autoSavePending = true;
+  first.ready(a);
+  first.close();
+  await a.opened.promise;
+  a.doc.revision++;
+  a.doc.changeSeq++;
+  a.prompt.resolve('discard');
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(first.page.document.body.inert, false);
+  assert.equal(first.page.events.size, 0);
+  assert.equal(a.autosaveSchedules, 1);
+});
+
+test('a late draft after single-window confirmation cancels only that close', async t => {
+  const { first, add } = await boot(t);
+  const a = renderer(true), b = renderer(true);
+  first.ready(a);
+  const peer = add(b);
+  first.page.beforeReply = (method, [op]) => {
+    if (method === 'confirm' || op === 'confirm') a.editor.changed = true;
+  };
+  first.close();
+  peer.close();
+  assert.deepEqual(await Promise.all([a.opened.promise,b.opened.promise]),[false,false]);
+  a.prompt.resolve('discard');
+  b.prompt.resolve('discard');
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(first.page.document.body.inert, false);
+  assert.equal(first.page.events.size, 0);
+  assert.equal(a.editor.changed, true);
+  assert.equal(peer.isDestroyed(), true);
+});
+
+test('a single-window close waits until the active save settles before asking', async t => {
+  const { first } = await boot(t);
+  const a = renderer(true), write = deferred();
+  a._savePromise = write.promise.then(() => { a._savePromise = null; });
+  first.ready(a);
+  first.close();
+  await tick();
+  assert.equal(a.confirmCount, 0);
+  a.editor.changed = true;
+  write.resolve();
+  assert.equal(await a.opened.promise, false);
+  a.prompt.resolve('cancel');
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(a.dirty, true);
+});
+
+test('a close awaiting the old save never applies to a newly opened manuscript', async t => {
+  const { first } = await boot(t);
+  const a = renderer(), write = deferred();
+  a._savePromise = write.promise.then(() => { a._savePromise = null; });
+  first.ready(a);
+  first.close();
+  await tick();
+  a._docId++;
+  write.resolve();
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(a.confirmCount, 0);
+  first.close();
+  await tick();
+  assert.equal(first.isDestroyed(), true);
+});
+
+test('a dirty update before the last single-window reply cancels the permit and allows another close', async t => {
+  const { first, manager } = await boot(t);
+  const a = renderer();
+  first.ready(a);
+  first.page.beforeReply = (method, [op]) => {
+    if (op !== 'validate') return;
+    a.dirty = true;
+    manager.setWindowFile(first, { dirty: true });
+  };
+  first.close();
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(first.page.document.body.inert, false);
+  assert.equal(first.page.events.size, 0);
+  first.page.beforeReply = null;
+  first.close();
+  assert.equal(await a.opened.promise, false);
+  a.prompt.resolve('cancel');
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+});
+
+test('a slow first reply offers native cancel and returns the original input when the window responds', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const { first, dialog } = await boot(t);
+  const a = renderer(), { document, events } = first.page;
+  const active = {}, delayed = deferred();
+  document.activeElement = active;
+  let inert = false, nativeQuestion;
+  Object.defineProperty(document.body,'inert',{
+    set(value) { inert = value; if (value) document.activeElement = document.body; },
+    get() { return inert; }
+  });
+  a.chromeFocus = () => ({el:document.activeElement});
+  a.restoreChromeFocus = previous => { document.activeElement = previous.el; };
+  dialog.showMessageBox = async (_w, options) => { nativeQuestion = options; return {response:options.cancelId}; };
+  first.ready(a);
+  first.page.beforeReply = (_, [op]) => op === 'prepareClose' ? delayed.promise : undefined;
+  first.close();
+  await tick();
+  assert.ok(inert && events.has('beforeinput'));
+  t.mock.timers.tick(300000);
+  await tick();
+  assert.match(nativeQuestion.detail,/关闭前/);
+  assert.deepEqual([...nativeQuestion.buttons],['取消','不保存并关闭']);
+  assert.equal(nativeQuestion.cancelId,0);
+  assert.equal(nativeQuestion.defaultId,0);
+  assert.match(nativeQuestion.detail,/丢失/);
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(inert, false);
+  assert.equal(events.size, 0);
+  assert.equal(document.activeElement, active);
+  a.dirty = true;
+  delayed.resolve();
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+});
+
+test('a loading window has to ask again if a renderer appeared during its native question', async t => {
+  const { first, dialog } = await boot(t);
+  const choice = deferred(), entered = deferred();
+  dialog.showMessageBox = () => { entered.resolve(); return choice.promise; };
+  first.close();
+  await entered.promise;
+  const a = renderer(true);
+  first.ready(a);
+  choice.resolve({response:1});
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+  first.close();
+  assert.equal(await a.opened.promise, false);
+  a.prompt.resolve('discard');
+  await tick();
+  assert.equal(first.isDestroyed(), true);
+});
+
+test('opening the same path releases its single-window question without cancelling a different close', async t => {
+  const { first, add, manager } = await boot(t);
+  const a = renderer(true), b = renderer(true);
+  first.ready(a);
+  const peer = add(b);
+  manager.setWindowFile(first, { path: a.filePath, dirty: true });
+  first.close();
+  peer.close();
+  await Promise.all([a.opened.promise, b.opened.promise]);
+  assert.equal(manager.openFileInWindow(a.filePath).window, first);
+  b.prompt.resolve('discard');
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(a._modalResolve, null);
+  assert.equal(peer.isDestroyed(), true);
+});
+
+test('a native single-window save requires a clean confirmed result', async t => {
+  const { first, dialog } = await boot(t);
+  const a = renderer(true);
+  delete a.confirmWindowClose;
+  let saves = 0;
+  a.save = async () => { a.dirty = ++saves === 1; return true; };
+  dialog.showMessageBox = async (_w,options) => {
+    assert.deepEqual([...options.buttons],['保存','不保存','取消']);
+    assert.equal(options.cancelId,2);
+    return {response:0};
+  };
+  first.ready(a);
+  first.close();
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(a.dirty, true);
+  first.close();
+  await tick();
+  assert.equal(saves, 2);
+  assert.equal(first.isDestroyed(), true);
+});
+
+test('an interrupted destroy releases input and cannot preauthorize a later close', async t => {
+  const { first } = await boot(t);
+  const a = renderer();
+  first.ready(a);
+  const destroy = t.mock.method(first, 'destroy', () => { throw Error('native close failed'); });
+  first.close();
+  await tick();
+  destroy.mock.restore();
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(first.page.document.body.inert, false);
+  assert.equal(first.page.events.size, 0);
+  a.dirty = true;
+  first.close();
+  await tick();
+  assert.equal(first.isDestroyed(), false);
+  assert.equal(a.confirmCount, 1);
+  a.prompt.resolve('discard');
+  await tick();
+  assert.equal(first.isDestroyed(), true);
+});
+
+test('neither editing surface can lose an active composition to a single-window close', async t => {
+  const { first } = await boot(t);
+  const a = renderer();
+  a.sourcePane = {};
+  first.ready(a);
+  for (const surface of [a.editor, a.sourcePane]) {
+    surface.composing = true;
+    first.close();
+    await tick();
+    assert.equal(a.confirmCount, 0);
+    assert.equal(surface.composing, true);
+    assert.equal(first.isDestroyed(), false);
+    assert.equal(first.page.document.body.inert, false);
+    surface.composing = false;
+  }
+  first.close();
+  await tick();
+  assert.equal(first.isDestroyed(), true);
+});
+
 test('cancel restores a discarded window and resumes both forms of pending autosave', async t => {
   const { app, first, add } = await boot(t);
   const a = renderer(true);
@@ -408,7 +666,9 @@ test('native confirmation stays available when a renderer cannot confirm', async
   assert.equal(first.isDestroyed(), false);
   dialog.showMessageBox = async (_w, options) => {
     assert.match(options.detail, /退出前/);
-    assert.equal(options.cancelId, 2);
+    assert.deepEqual([...options.buttons],['取消','不保存并退出']);
+    assert.equal(options.defaultId,0);
+    assert.equal(options.cancelId,0);
     return { response: 1 };
   };
   app.quit();
