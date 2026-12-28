@@ -336,7 +336,7 @@
   }
 
   function hostLineStartInfo(host, targetTextNode) {
-    // Returns true if targetTextNode is the first visible content node of host (or immediately follows <br>).
+    // The first visible content node of this host, excluding editor controls.
     var cur = host.firstChild;
     while (cur) {
       if (cur === targetTextNode) return true;
@@ -358,7 +358,10 @@
     if (hostLineStartInfo(host, textNode)) return true;
     var prev = textNode.previousSibling;
     while (prev && prev.nodeType === 3 && prev.nodeValue.replace(/\u200b/g, '') === '') prev = prev.previousSibling;
-    return !!(prev && prev.nodeType === 1 && (prev.tagName === 'BR' || /^(P|DIV|H[1-6]|UL|OL|LI|BLOCKQUOTE|PRE|TABLE|HR)$/.test(prev.tagName)));
+    if (prev?.nodeType !== 1) return false;
+    // A literal HTML break wraps on screen but does not start a Markdown line.
+    if (prev.tagName === 'BR') return !prev.hasAttribute('data-mf-raw-br');
+    return /^(P|DIV|H[1-6]|UL|OL|LI|BLOCKQUOTE|PRE|TABLE|HR)$/.test(prev.tagName);
   }
 
   function findEscapeIndicesInText(vis, insStart, insEnd, settings, opts) {

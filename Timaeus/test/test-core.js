@@ -1533,6 +1533,26 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     const paragraphSource = (...children) => MF.viewToMarkdown({
       childNodes:[mkEl('P', {class:'mf-p'}, children)]
     },{hadNewline:false});
+    // A marker that was explicitly erased must stop shielding a literal
+    // heading or list prefix. A break in Markdown also starts a fresh line.
+    {
+      const text = s => ({nodeType:3,nodeValue:s,data:s,textContent:s});
+      const first = text('# 轻舟');
+      const bold = attrs => ({...mkEl('STRONG',attrs,[first]),firstChild:first});
+      eq('opening and closing tokens keep the word inside a pair off the line start',
+        paragraphSource(bold({})), '**# 轻舟**');
+      for (const missing of ['open','close']) {
+        eq('a missing '+missing+' leaves the literal prefix at the line start',
+          paragraphSource(bold({['data-mf-'+missing]:''})), '\\# 轻舟');
+      }
+      eq('a literal marker at paragraph start still cannot make a list',
+        paragraphSource(text('1. 北岸')), '1\\. 北岸');
+      eq('a real hard break in formatting still protects the next line from nesting',
+        paragraphSource(mkEl('EM',{},[text('1. 北岸'),mkEl('BR',{'data-mf-break':'space'}),text('> 南岸')])),
+        '*1. 北岸  \n\\> 南岸*');
+      eq('a raw inline break does not create a Markdown line start',
+        paragraphSource(text('海。'),mkEl('BR',{'data-mf-raw-br':'<br/>'}),text('> 南岸')), '海。<br/>> 南岸');
+    }
     eq('standalone NBSP entity remains source even without another visible glyph',
       paragraphSource(mkEl('SPAN',{class:'mf-entity','data-mf-entity':'&nbsp;'},[{nodeType:3,nodeValue:'\u00a0'}])),'&nbsp;');
     eq('empty link remains source',paragraphSource(mkEl('A',{href:'https://e.com'},[])),'[](https://e.com)');

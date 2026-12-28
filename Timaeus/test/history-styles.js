@@ -31,6 +31,29 @@ module.exports=async function({run,rec}){
     const source=async target=>{await a.setMode('source');return a.readDraft()===target;};
     const columns=(v,table)=>!table||(v.querySelectorAll('td').length===2&&v.querySelectorAll('td')[1].textContent==='乙');
     try{
+      // Only the last word is edited. The first visible character of
+      // a style or caption already has a marker before it in the source.
+      for (const [name,token,suffix=''] of [
+        ['hash','**# 舟**'],['number','_1. 北岸_'],['dash','~~- 船~~'],
+        ['plus','==+ 南岸=='],['quote','__> 甲__'],['nested','***1) 乙***'],
+        ['link','[# 题名](<./a.md> "附记")'],['reference','[1. 标题][A]','\r\n\r\n[A]: ./a.md'],
+        ['shortcut','[1. 北岸]','\r\n\r\n[1. 北岸]: ./a.md'],
+        ['collapsed','[- 乙][]','\r\n\r\n[- 乙]: ./a.md'],
+        ['reference-inside','**[> 甲][A]**','\r\n\r\n[A]: ./b.md'],
+        ['authored-slash','**\\# 舟**'],['slash-in-link','[1\\. 旧稿](./a.md)'],
+        ['after-real-break','水面。  \r\n**# 舟**'],['after-html-break','水面。<br/># 舟'],
+        ['underline','<u>> 甲</u>'],['literal-code','\x60# 舟\x60'],['second-line','开头。\r\n[1. 题名](./a.md)']
+      ]) {
+        try {
+          const raw=token+' 拍。'+suffix, target=raw.replace('拍。','新。');
+          const v=await open(raw);
+          pick(v,'拍','拍');
+          const typed=document.execCommand('insertText',false,'新') && a.readDraft()===target;
+          const committed=!!a.commitActiveEdit() && a.doc.serialize()===target;
+          const history=replay(raw,target),saved=await source(target);
+          result.push({name:'line start '+name,typed,committed,...history,saved});
+        } catch(error) { result.push({name,error:String(error)}); }
+      }
       for(const [name,token,tag,table=false] of [
         ['inner-word','**__a_b__**','strong'],['trailing-letter','**__a__b**','strong'],
         ['trailing-star','**__a__b***','strong'],['trailing-underscore','**__a__b**_','strong'],

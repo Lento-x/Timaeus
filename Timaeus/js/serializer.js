@@ -120,8 +120,16 @@
     return /[\[\]]/.test(alt) ? alt.replace(/[\\[\]]/g,'\\$&') : alt;
   };
 
+  // After a real opening marker, the first word of a style or caption
+  // is already mid-line in the source, even in the first node of a paragraph.
+  function afterOpening(ctx) {
+    return ctx?.notLineStart ? ctx : {...ctx,notLineStart:true};
+  }
+
   MF.referenceText = function (el,ctx) {
-    return el.tagName === 'IMG' ? MF.imageCaption(el) : inlineChildren(el,{...ctx,referenceText:true});
+    if (el.tagName === 'IMG') return MF.imageCaption(el);
+    return inlineChildren(el,{...ctx,referenceText:true,
+      notLineStart:ctx?.notLineStart || el.getAttribute('data-mf-open') !== ''});
   };
 
   // A shorthand can retain its destination after a caption edit only by
@@ -175,13 +183,15 @@
     return node.getAttribute('data-mf-tex') ?? clean(MF.editContent.extractMathTex(node)).trim();
   }
 
+  function delimiter(el, name, fallback) {
+    const raw = el.getAttribute(name);
+    return raw === null ? fallback : clean(raw);
+  }
+
   function inlineDelimiters(el, content, open, close) {
-    var customOpen = el.getAttribute('data-mf-open');
-    var customClose = el.getAttribute('data-mf-close');
-    var o = customOpen === null ? open : clean(customOpen);
-    var c = customClose === null ? close : clean(customClose);
-    if ((customOpen !== null && o === '') || (customClose !== null && c === '')) return content;
-    return o + content + c;
+    const o = delimiter(el,'data-mf-open',open);
+    const c = delimiter(el,'data-mf-close',close);
+    return o && c ? o + content + c : content;
   }
 
   function commentNodeText(node) {
@@ -296,8 +306,7 @@
     var rawOpen = el.getAttribute && el.getAttribute('data-mf-raw-open');
     if (rawOpen !== null) {
       var rawClose = el.getAttribute('data-mf-raw-close');
-      var rawCtx = ctx && ctx.notLineStart ? ctx : Object.assign({}, ctx, { notLineStart: true });
-      var rawContent = inlineChildren(el, rawCtx);
+      var rawContent = inlineChildren(el,rawOpen ? afterOpening(ctx) : ctx);
       return rawOpen + rawContent + (rawClose ?? '</' + tag.toLowerCase() + '>');
     }
     if (tag === 'CODE') {
@@ -339,17 +348,17 @@
       if (autolink === 'bare' && !isOpen && customUrl === null && clean(el.textContent) === urlText) {
         return urlText;
       }
-      var content = inlineChildren(el, ctx);
-      const original = MF.inline.originalLink(el);
-      if (original && !isOpen && original.title === (el.getAttribute('title') || '')) {
-        return '[' + content + ']' + original.target(customUrl);
-      }
       if (isOpen) {
         // The editor only stores delimiters that changed. Typing beside
         // "[" can leave the other two at their implicit defaults.
         var open = el.getAttribute('data-mf-open'), sep = el.getAttribute('data-mf-sep') ?? '](', close = el.getAttribute('data-mf-close') ?? ')';
-        if (!open || !sep || !close) return content;
-        return open + content + sep + href + titleSuffix(el) + close;
+        if (!open || !sep || !close) return inlineChildren(el,ctx);
+        return open + inlineChildren(el,afterOpening(ctx)) + sep + href + titleSuffix(el) + close;
+      }
+      var content = inlineChildren(el,afterOpening(ctx));
+      const original = MF.inline.originalLink(el);
+      if (original && original.title === (el.getAttribute('title') || '')) {
+        return '[' + content + ']' + original.target(customUrl);
       }
       return '[' + content + '](' + (href || '') + titleSuffix(el) + ')';
     }
@@ -357,8 +366,9 @@
     const spec = MF.inline.byTag[tag];
     if (spec) {
       const parent = ctx?.['in_'+spec.kind];
-      const opening = el.getAttribute('data-mf-open') ?? spec.open;
-      if (parent && el.getAttribute('data-mf-style-parent') !== parent+' '+opening) {
+      const opening = delimiter(el,'data-mf-open',spec.open);
+      const closing = delimiter(el,'data-mf-close',spec.close);
+      if (!opening || !closing || (parent && el.getAttribute('data-mf-style-parent') !== parent+' '+opening)) {
         return inlineChildren(el,ctx);
       }
       // A lone text run has no child style to inherit this marker.
@@ -366,10 +376,10 @@
       const only = el.firstChild;
       if (only?.nodeType === 3 && !only.nextSibling &&
           !only.data.includes('_') && !el.hasAttribute('data-mf-indent')) {
-        const text = escapeText(only.data,ctx,only);
-        return text && inlineDelimiters(el,text,spec.open,spec.close);
+        const text = escapeText(only.data,afterOpening(ctx),only);
+        return text && opening + text + closing;
       }
-      const nested = {...ctx,['in_'+spec.kind]:opening};
+      const nested = {...ctx,notLineStart:true,['in_'+spec.kind]:opening};
       if (/^_+$/.test(opening)) {
         // The parser treats ___ as one combined marker. Its inner EM is
         // structural, not a separate single-underscore delimiter.
@@ -380,7 +390,7 @@
         nested.underscoreWidth = paired ? 3 : Math.min(ctx?.underscoreWidth || 3,opening.length);
       }
       const content = inlineChildren(el,nested);
-      return content && inlineDelimiters(el,content,spec.open,spec.close);
+      return content && opening + content + closing;
     }
     if (tag === 'SPAN' || tag === 'FONT') {
       // A Wiki compatibility span contains the author's exact literal
@@ -389,7 +399,7 @@
           /^\[\[[^\[\]\r\n]+\]\]$/.test(el.textContent)) return el.textContent;
       const active = MF.inline.styleKinds(el).filter(kind => !ctx?.['in_'+kind]);
       if (!active.length) return inlineChildren(el,ctx);
-      const nested = {...ctx};
+      const nested = {...ctx,notLineStart:true};
       for (const kind of active) nested['in_'+kind] = true;
       let text = inlineChildren(el,nested);
       for (const kind of active) {
@@ -398,12 +408,13 @@
       }
       return text;
     }
-    var content = inlineChildren(el,ctx);
-    if (content && (tag === 'KBD' || tag === 'SUB' || (tag === 'SUP' && !el.classList.contains('mf-fnref')))) {
+    if (tag === 'KBD' || tag === 'SUB' || (tag === 'SUP' && !el.classList.contains('mf-fnref'))) {
+      const content = inlineChildren(el,afterOpening(ctx));
+      if (!content) return '';
       const name = tag.toLowerCase();
       return '<'+name+'>'+content+'</'+name+'>';
     }
-    return content;
+    return inlineChildren(el,ctx);
   }
 
 
@@ -449,11 +460,9 @@
     var midCtx = atStart ? null : ctx;
     for (var i = 0; i < node.childNodes.length; i++) {
       var child = node.childNodes[i];
-      if (child.nodeType === 1 && child.tagName === 'BR') {
-        out.push(inline(child, ctx));
-        atStart = true;
-        continue;
-      }
+      // A soft or hard Markdown break restarts the line. Literal <br>
+      // stays on the same source line, regardless of the screen layout.
+      if (atStart && ctx?.notLineStart) ctx = {...ctx,notLineStart:false};
       var curCtx = atStart ? ctx : (midCtx || (midCtx = Object.assign({}, ctx, { notLineStart: true })));
       const raw = child.tagName === 'SPAN' && MF.inline.originalWordRun(child);
       const exact = raw && child.textContent === raw;
@@ -1002,10 +1011,9 @@
   };
 
   MF.snapshotReferences = function (view, ctx) {
-    var opts = Object.assign({}, ctx, { referenceText: true });
     view.querySelectorAll('a[data-mf-ref]').forEach(function (el) {
       if (!el.hasAttribute('data-mf-ref-original')) {
-        el.setAttribute('data-mf-ref-original', inlineChildren(el, opts));
+        el.setAttribute('data-mf-ref-original', MF.referenceText(el,ctx));
       }
     });
   };
