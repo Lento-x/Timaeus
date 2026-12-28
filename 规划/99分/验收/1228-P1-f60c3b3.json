@@ -1,0 +1,653 @@
+{
+  "proof": {
+    "commit": "f60c3b33f0123c73514443a9f3dd496df56b9a3a",
+    "checked": 107,
+    "examples": 12,
+    "version": "4.1.0",
+    "dependencies": {
+      "codemirror": "5.65.21",
+      "katex": "0.16.47",
+      "koffi": "3.5.0",
+      "mermaid": "10.9.8"
+    },
+    "bundle": {
+      "files": 4026,
+      "bytes": 341660204,
+      "sha256": "e3fea41285a352238bec2cac7122989fbf01d50481bea2ec5ca82e9b4f5a4447"
+    },
+    "executable": "073bab54f2f4466a3477c9fa4739a2a88e629e7f19467927e5011670a536cbbc",
+    "extracted": {
+      "files": 4026,
+      "bytes": 341660204,
+      "sha256": "e3fea41285a352238bec2cac7122989fbf01d50481bea2ec5ca82e9b4f5a4447"
+    },
+    "archive": {
+      "name": "candidate.zip",
+      "bytes": 131787877,
+      "sha256": "ad106186d4e9f5df750bfe62aa297b07f66496f363fcebcaec87a62b96585f91"
+    }
+  },
+  "normal": {
+    "desktop": true,
+    "short": {
+      "app": true,
+      "blocks": 31175,
+      "nodes": 30,
+      "name": "stress-1MB.md",
+      "themes": 14,
+      "katex": true,
+      "mermaid": true,
+      "theme": "light",
+      "matchesFixture": true,
+      "roundTrip": true
+    },
+    "book": {
+      "app": true,
+      "blocks": 155871,
+      "nodes": 30,
+      "name": "stress-5MB.md",
+      "roundTrip": true
+    },
+    "source": {
+      "openMs": 175,
+      "lines": 240891,
+      "nodes": 47,
+      "changed": true,
+      "restored": true,
+      "roundTrip": true
+    },
+    "pass": 505
+  },
+  "notes": [
+    "PASS isolated main, instance lock, hidden startup file primary",
+    "PASS two same-name files, in-place preview of the second section, zero navigation or draft changes",
+    "PASS production window routing, second duplicate section, Back, Forward and reuse",
+    "PASS real save to neighbouring window update, ms 202",
+    "PASS alternate spelling routes back to the same unsaved note and preserves undo",
+    "PASS no desktop input or visible windows during first launch",
+    "PASS isolated main, instance lock, hidden startup file primary",
+    "PASS full application restart remembers library and rechecks the saved references",
+    "PASS no desktop input or visible windows during restart"
+  ],
+  "move": {
+    "write": true,
+    "reopen": true,
+    "requests": 0,
+    "html": {
+      "refs": 3,
+      "back": 3,
+      "visits": [
+        [
+          "#fn-%E6%B0%B4%E5%B0%BA",
+          "#fn-%E6%B0%B4%E5%B0%BA",
+          true
+        ],
+        [
+          "#fn-%E8%88%B9%E7%AF%B7",
+          "#fn-%E8%88%B9%E7%AF%B7",
+          true
+        ],
+        [
+          "#fnref-%E6%B0%B4%E5%B0%BA",
+          "#fnref-%E6%B0%B4%E5%B0%BA",
+          true
+        ],
+        [
+          "#fnref-%E8%88%B9%E7%AF%B7",
+          "#fnref-%E8%88%B9%E7%AF%B7",
+          true
+        ],
+        [
+          "#fn-%E6%A0%A1%E6%9C%AC",
+          "#fn-%E6%A0%A1%E6%9C%AC",
+          true
+        ],
+        [
+          "#fnref-%E6%A0%A1%E6%9C%AC",
+          "#fnref-%E6%A0%A1%E6%9C%AC",
+          true
+        ]
+      ],
+      "fonts": [
+        "KaTeX_Main",
+        "KaTeX_Math"
+      ],
+      "images": [
+        [
+          1576,
+          442
+        ]
+      ],
+      "math": 3,
+      "cells": [
+        "早班",
+        "62.0",
+        "午班",
+        "65"
+      ],
+      "hasNote": true
+    },
+    "saved": {
+      "bytes": 3486,
+      "breaks": "\n",
+      "sha": "69f6b17961be82695c98b275fa1beb66ce945aff1cf037be9f8811a4b2e1c1c9",
+      "input": "4cd9f946b45b8fdb4c627de695edbc9207b87d27fc61626c261773a76b761507",
+      "image": "384c9228568fb96a71c8fbf6b961abda185ad999362fb8a3e2cf78940bae2f15"
+    }
+  },
+  "pdf": [
+    {
+      "sha256": "5e5f04e9567af1e1659bc556659366c429f3e0ebcdafdfc2547c3c3b9f3804c1",
+      "pages": 3,
+      "images": 1,
+      "embedded_math": [
+        "KaTeX_Main-Regular",
+        "KaTeX_Math-Italic"
+      ],
+      "visits": [
+        [
+          1,
+          2,
+          1
+        ],
+        [
+          2,
+          2,
+          2
+        ],
+        [
+          3,
+          3,
+          3
+        ]
+      ],
+      "rows": 2,
+      "code_lines": 0
+    },
+    {
+      "sha256": "84823aa94c47018d4ebd661adbcbb419ae27c46363681a9b5a9a3c891e01038e",
+      "pages": 12,
+      "images": 3,
+      "embedded_math": [
+        "KaTeX_Main-Regular",
+        "KaTeX_Math-Italic",
+        "KaTeX_Size2-Regular"
+      ],
+      "visits": [
+        [
+          1,
+          12,
+          1
+        ],
+        [
+          1,
+          12,
+          1
+        ],
+        [
+          12,
+          12,
+          12
+        ]
+      ],
+      "rows": 130,
+      "code_lines": 180
+    }
+  ],
+  "fixture": {
+    "isolated": true,
+    "moves": [
+      [
+        0,
+        true
+      ]
+    ],
+    "exports": [
+      {
+        "id": "without-notes",
+        "format": "html",
+        "notes": false,
+        "reviews": [],
+        "late": true,
+        "ok": true,
+        "created": true,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "with-notes",
+        "format": "html",
+        "notes": true,
+        "reviews": [],
+        "late": true,
+        "ok": true,
+        "created": true,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "edition",
+        "format": "pdf",
+        "notes": true,
+        "reviews": [],
+        "late": true,
+        "ok": true,
+        "created": true,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "corrupt",
+        "format": "html",
+        "notes": false,
+        "reviews": [
+          {
+            "cancelByDefault": true,
+            "missing": true,
+            "formula": false,
+            "diagram": false,
+            "incomplete": false
+          }
+        ],
+        "ok": false,
+        "created": false,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "corrupt",
+        "format": "pdf",
+        "notes": false,
+        "reviews": [
+          {
+            "cancelByDefault": true,
+            "missing": true,
+            "formula": false,
+            "diagram": false,
+            "incomplete": false
+          }
+        ],
+        "ok": false,
+        "created": false,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "corruptData",
+        "format": "html",
+        "notes": false,
+        "reviews": [
+          {
+            "cancelByDefault": true,
+            "missing": true,
+            "formula": false,
+            "diagram": false,
+            "incomplete": false
+          }
+        ],
+        "ok": false,
+        "created": false,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "corruptData",
+        "format": "pdf",
+        "notes": false,
+        "reviews": [
+          {
+            "cancelByDefault": true,
+            "missing": true,
+            "formula": false,
+            "diagram": false,
+            "incomplete": false
+          }
+        ],
+        "ok": false,
+        "created": false,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "missing",
+        "format": "html",
+        "notes": false,
+        "reviews": [
+          {
+            "cancelByDefault": true,
+            "missing": true,
+            "formula": false,
+            "diagram": false,
+            "incomplete": false
+          }
+        ],
+        "ok": false,
+        "created": false,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "missing",
+        "format": "pdf",
+        "notes": false,
+        "reviews": [
+          {
+            "cancelByDefault": true,
+            "missing": true,
+            "formula": false,
+            "diagram": false,
+            "incomplete": false
+          }
+        ],
+        "ok": false,
+        "created": false,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "sourceSet",
+        "format": "html",
+        "notes": false,
+        "reviews": [],
+        "ok": true,
+        "created": true,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "incomplete",
+        "format": "html",
+        "notes": false,
+        "reviews": [
+          {
+            "cancelByDefault": true,
+            "missing": false,
+            "formula": false,
+            "diagram": false,
+            "incomplete": true
+          }
+        ],
+        "ok": true,
+        "created": true,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      },
+      {
+        "id": "broken",
+        "format": "html",
+        "notes": false,
+        "reviews": [
+          {
+            "cancelByDefault": true,
+            "missing": false,
+            "formula": true,
+            "diagram": true,
+            "incomplete": false
+          }
+        ],
+        "ok": true,
+        "created": true,
+        "source": {
+          "same": true,
+          "undone": true,
+          "clean": true,
+          "exact": true
+        },
+        "disk": true
+      }
+    ],
+    "pages": [
+      {
+        "original": true,
+        "last": true,
+        "late": false,
+        "table": 130,
+        "code": 180,
+        "tail": true,
+        "overflow": 0,
+        "fallback": false,
+        "next": false,
+        "hidden": false,
+        "sizes": [
+          32,
+          32,
+          32
+        ],
+        "relative": true,
+        "math": 1,
+        "fonts": [
+          "KaTeX_Main",
+          "KaTeX_Math",
+          "KaTeX_Size2"
+        ],
+        "diagram": 1,
+        "anchors": true,
+        "jumps": [
+          true,
+          true,
+          true
+        ],
+        "returns": 3,
+        "links": [
+          {
+            "name": "直接",
+            "relative": true,
+            "correct": true,
+            "wrong": false,
+            "fragment": true,
+            "query": true
+          },
+          {
+            "name": "间接",
+            "relative": true,
+            "correct": true,
+            "wrong": false,
+            "fragment": true,
+            "query": true
+          },
+          {
+            "name": "内嵌",
+            "relative": true,
+            "correct": true,
+            "wrong": false,
+            "fragment": true,
+            "query": true
+          }
+        ],
+        "id": "without-notes",
+        "cssFonts": 60,
+        "privateBase": false
+      },
+      {
+        "original": true,
+        "last": true,
+        "late": false,
+        "table": 130,
+        "code": 180,
+        "tail": true,
+        "overflow": 0,
+        "fallback": false,
+        "next": false,
+        "hidden": false,
+        "sizes": [
+          32,
+          32,
+          32
+        ],
+        "relative": true,
+        "math": 1,
+        "fonts": [
+          "KaTeX_Main",
+          "KaTeX_Math",
+          "KaTeX_Size2"
+        ],
+        "diagram": 1,
+        "anchors": true,
+        "jumps": [
+          true,
+          true,
+          true
+        ],
+        "returns": 3,
+        "links": [
+          {
+            "name": "直接",
+            "relative": true,
+            "correct": true,
+            "wrong": false,
+            "fragment": true,
+            "query": true
+          },
+          {
+            "name": "间接",
+            "relative": true,
+            "correct": true,
+            "wrong": false,
+            "fragment": true,
+            "query": true
+          },
+          {
+            "name": "内嵌",
+            "relative": true,
+            "correct": true,
+            "wrong": false,
+            "fragment": true,
+            "query": true
+          }
+        ],
+        "id": "with-notes",
+        "cssFonts": 60,
+        "privateBase": false
+      },
+      {
+        "original": false,
+        "last": false,
+        "late": false,
+        "table": 0,
+        "code": 0,
+        "tail": false,
+        "overflow": 0,
+        "fallback": false,
+        "next": false,
+        "hidden": false,
+        "sizes": [
+          48
+        ],
+        "relative": true,
+        "math": 0,
+        "fonts": [],
+        "diagram": 0,
+        "anchors": true,
+        "jumps": [],
+        "returns": 0,
+        "links": [],
+        "id": "sourceSet",
+        "cssFonts": 0,
+        "privateBase": false
+      },
+      {
+        "original": false,
+        "last": false,
+        "late": false,
+        "table": 0,
+        "code": 0,
+        "tail": false,
+        "overflow": 0,
+        "fallback": false,
+        "next": true,
+        "hidden": false,
+        "sizes": [],
+        "relative": true,
+        "math": 0,
+        "fonts": [],
+        "diagram": 0,
+        "anchors": true,
+        "jumps": [],
+        "returns": 0,
+        "links": [],
+        "id": "incomplete",
+        "cssFonts": 0,
+        "privateBase": false
+      },
+      {
+        "original": false,
+        "last": false,
+        "late": false,
+        "table": 0,
+        "code": 0,
+        "tail": false,
+        "overflow": 0,
+        "fallback": true,
+        "next": false,
+        "hidden": false,
+        "sizes": [],
+        "relative": true,
+        "math": 0,
+        "fonts": [],
+        "diagram": 0,
+        "anchors": true,
+        "jumps": [],
+        "returns": 0,
+        "links": [],
+        "id": "broken",
+        "cssFonts": 0,
+        "privateBase": false
+      }
+    ]
+  }
+}

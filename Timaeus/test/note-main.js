@@ -92,12 +92,13 @@ if (!restart) for (const [name,body] of Object.entries(notes)) {
 }
 process.argv.push(file(restart?concept:article));
 
-let left;
+const single = process.env.TIMAEUS_NOTE_PRIMARY_HIDDEN==='1';
+let surface;
 const hidden = w=>{
   const b = w.getBounds();
-  assert.ok(!w.isVisible() && !w.isFocused());
-  assert.ok(b.x>=left.x && b.y>=left.y && b.x+b.width<=left.x+left.width &&
-    b.y+b.height<=left.y+left.height,JSON.stringify({b,left}));
+  assert.ok(!w.isVisible() && !w.isFocused() && !w.isFocusable());
+  assert.ok(b.x>=surface.x && b.y>=surface.y && b.x+b.width<=surface.x+surface.width &&
+    b.y+b.height<=surface.y+surface.height,JSON.stringify({b,surface}));
 };
 const created = [];
 app.on('browser-window-created',(_event,w)=>{
@@ -121,13 +122,13 @@ app.on('browser-window-created',(_event,w)=>{
 });
 app.whenReady().then(()=>{
   const primary = screen.getPrimaryDisplay();
-  left = screen.getAllDisplays().find(d=>d.id!==primary.id &&
+  surface = single ? primary.bounds : screen.getAllDisplays().find(d=>d.id!==primary.id &&
     d.bounds.x+d.bounds.width<=primary.bounds.x && d.workArea.width>=800 && d.workArea.height>=560)?.bounds;
-  if (!left) fail(new Error('no left external display'));
-  if (!preview && left) {
+  if (!surface) fail(new Error('no left external display'));
+  if (!preview && surface) {
     const state = path.join(profile,'window-state.json');
     if (!fs.existsSync(state)) {
-      const box = screen.getDisplayMatching(left).workArea;
+      const box = screen.getDisplayMatching(surface).workArea;
       fs.writeFileSync(state,JSON.stringify({x:box.x+24,y:box.y+24,
         width:Math.min(1140,box.width-64),height:Math.min(795,box.height-64)}),{flag:'wx'});
     }
@@ -162,7 +163,7 @@ async function test() {
   await until(w,'a?.filePath==='+encode(startFile));
   hidden(w);
   assert.equal(main.findWindowByFile(startFile),w);
-  console.log('PASS isolated main, instance lock, startup file on left',JSON.stringify(w.getBounds()));
+  console.log('PASS isolated main, instance lock, hidden startup file',single?'primary':'left',JSON.stringify(w.getBounds()));
   if (restart) {
     await until(w,'a.notes?.state.phase==="ready"');
     assert.equal(await run(w,'return a.notes.state.root'),root);
@@ -208,6 +209,29 @@ async function test() {
     await until(target,'$("note-relations").textContent.includes("1 篇 · 2 处")');
     assert.equal(fs.readFileSync(file(article),'utf8'),notes[article].replace(/^[^\n]+/,'保留正文'));
     console.log('PASS real save to neighbouring window update, ms',Math.round(performance.now()-start));
+    if(process.platform==='win32') {
+      const original=file('école.md'),alt=file('École.md');
+      fs.writeFileSync(original,'# École\n\n## Leçon\n\nTexte.',{flag:'wx'});
+      if(fs.existsSync(alt)) {
+        const open=path=>run(w,'return await a.notes.navigation.go({path:'+encode(path)+',fragment:"leçon",newWindow:true})');
+        assert.ok(await open(alt));
+        const book=main.findWindowByFile(original);
+        assert.ok(book && book!==w && book!==target);
+        await until(book,'a.filePath==='+encode(original)+' && document.querySelector(".note-landed h2")');
+        hidden(book);
+        const count=main.getWindows().length;
+        await run(book,'await a.setMode("source");const cm=a.sourcePane.cm;cm.replaceRange("保留",{line:4,ch:0},undefined,"+input")');
+        await until(book,'a.notes.draft().includes("保留Texte.")');
+        assert.equal(main.findWindowByFile(alt),book);
+        assert.ok(await open(alt));
+        assert.equal(main.getWindows().length,count);
+        assert.equal(await run(book,'return a.notes.draft()'),'# École\n\n## Leçon\n\n保留Texte.');
+        assert.equal(fs.readFileSync(original,'utf8'),'# École\n\n## Leçon\n\nTexte.');
+        await run(book,'await a.undo()');
+        assert.equal(await run(book,'return a.notes.draft()'),fs.readFileSync(original,'utf8'));
+        console.log('PASS alternate spelling routes back to the same unsaved note and preserves undo');
+      }
+    }
   }
   for (const w of created) hidden(w);
   for (const name of [card,concept]) assert.equal(fs.readFileSync(file(name),'utf8'),notes[name]);
