@@ -14,8 +14,7 @@
     let drag, guide;
     function clear() { guide?.remove(); guide = null; drag = null; }
     function inLibrary(path) {
-      return notes.active && links.markdown.test(path) &&
-        links.key(path).startsWith(links.key(notes.state.root).replace(/\/$/,'')+'/');
+      return notes.active && links.markdown.test(path) && links.inside(notes.state.root,path);
     }
     function refresh() {
       for (const item of filesList.querySelectorAll('.file-item')) {
@@ -32,9 +31,9 @@
         if (!app.filePath) app.toast('请先保存当前文稿，再拖入笔记链接。');
         return;
       }
-      const file = app.filePath, url = links.address(file,path);
+      const file = app.filePath, url = links.address(file,path,'',notes.state.root);
       const target = url && notes.request('resolve',{file,use:{kind:'inline',url}},true);
-      drag = {path,file,doc:app._docId,epoch:notes.state.epoch,target};
+      drag = {path,file,url,doc:app._docId,epoch:notes.state.epoch,target};
       e.dataTransfer.setData(format,'insert');
       e.dataTransfer.effectAllowed = 'copy';
     },{signal});
@@ -85,7 +84,7 @@
         if (ed.editing!==where.idx) return;
       }
       const slot = MF.noteInsert.capture(app);
-      const url = links.address(item.file,item.path);
+      const {url} = item;
       if (!slot || slot.existing || slot.from!==slot.to || !url) {
         app.toast('请将链接拖到普通正文的文字之间。');
         return;

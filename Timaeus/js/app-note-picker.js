@@ -158,7 +158,10 @@
         if (picking) return list.set(candidates.filter(r=>matches(r.rel,q)));
         if (locked) {
           $('modal-title').textContent = locked.here ? '本篇小节' : links.basename(locked.path);
-          $('modal-message').textContent = (locked.rel || locked.path || app.fileName)+'　·　空白时按退格键返回';
+          const external = locked.path && app.filePath && !same(locked.path,app.filePath) &&
+            links.address(app.filePath,locked.path,'',notes.state.root)?.startsWith('file:');
+          $('modal-message').textContent = [locked.rel || locked.path || app.fileName,
+            external && '将写入绝对地址','空白时按退格键返回'].filter(Boolean).join('　·　');
           input.placeholder = '筛选小节…';
           return list.set(sections(locked,q),'没有匹配的小节');
         }
@@ -214,9 +217,9 @@
     async function apply(slot,item) {
       if (!slot || !item || app.notes!==notes) return false;
       const {path,section} = item;
-      const url = links.address(slot.path,item.here?slot.path:path,section?.slug);
+      const url = links.address(slot.path,item.here?slot.path:path,section?.slug,notes.state.root);
       if (!url) {
-        app.toast(!slot.path?'请先保存当前文稿，再插入跨文件链接。':'无法生成相对地址，请选择同一磁盘上的笔记。');
+        app.toast(!slot.path?'请先保存当前文稿，再插入跨文件链接。':'无法生成链接，请选择本机上的 Markdown 文档。');
         return false;
       }
       if (!await verify(item)) return false;
@@ -235,7 +238,7 @@
         target.digest = picked.digest;
         target.fragment = use.url.split('#')[1];
       } else if (target.problem) return app.toast(problems[target.problem]);
-      const url = links.address(slot.path,target.path,target.slug || target.fragment);
+      const url = links.address(slot.path,target.path,target.slug || target.fragment,notes.state.root);
       const edit = url && insert.plan(slot,url,'');
       if (!edit) return app.toast('无法无损转换此处链接。');
       const answer = app.showDialog({title:'转为标准链接？',message:edit.insert,detail:'仅替换当前这一处，可撤销。',
@@ -246,7 +249,11 @@
     }
     async function prompt(opts,slot=safeCapture()) {
       const wiki = slot?.existing?.kind==='wiki' && notes.active;
-      const promise = app.showDialog({...opts,input:true,
+      const sourcePath = slot?.path ?? app.filePath;
+      const hint = !sourcePath ? '选择其他笔记前请先保存文稿。'
+        : links.inside(notes.state.root,sourcePath) ? '库内用相对路径，库外用绝对地址。'
+        : '链接到其他文档时使用绝对地址。';
+      const promise = app.showDialog({...opts,input:true,message:'输入网址，或选择本地笔记。'+hint,
         ...(wiki ? {title:'双括号链接',message:slot.existing.url,input:false} : {}),
         buttons:[{id:'note',label:'本地笔记…',splitLeft:true},{id:'cancel',label:'取消'},
           wiki ? {id:'convert',label:'转为标准链接…',primary:true} : {id:'ok',label:'确定',primary:true,default:true}]});
@@ -254,7 +261,10 @@
       const choice = await promise;
       active = null;
       if (app.notes!==notes) return null;
-      if (choice==='ok') return $('modal-input').value;
+      if (choice==='ok') {
+        const value = $('modal-input').value;
+        return value===opts.value ? value : links.promptAddress(sourcePath,value,notes.state.root);
+      }
       if (choice==='convert') await convert(slot);
       if (choice==='note') {
         if (!slot) app.toast(unsafe);
@@ -266,7 +276,7 @@
       const slot = safeCapture();
       if (!slot) { app.toast(unsafe); return false; }
       const url = await prompt({title:slot.existing?'编辑超链接':'插入超链接',
-        message:'输入网址，或选择本地笔记。',value:slot.existing?.url || 'https://'},slot);
+        value:slot.existing?.url || 'https://'},slot);
       if (url) return insert.apply(app,slot,url,url);
     }
 

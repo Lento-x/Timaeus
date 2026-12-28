@@ -60,7 +60,7 @@ function inspect(raw,from,to,completion=false) {
   return run && insert.inspect({run,raw,from,to,opts},completion);
 }
 test('single-use splices preserve surrounding Markdown and existing address styles',()=>{
-  const url = links.address(source,dest,'核心论点-1');
+  const url = links.address(source,dest,'核心论点-1','D:\\札记库');
   for (const raw of ['这里的 **don**。','> - 在解释 don 时','[^a]: 这是 don','## don','段落的 *don*']) {
     const from = raw.indexOf('don'), slot = inspect(raw,from,from+3);
     const edit = insert.plan(slot,url,'赠予');
@@ -119,7 +119,7 @@ test('generated addresses stay readable, relative and round-trip through the Mar
     ['%20.md','%2520.md'], ['片段 [甲]&+.md','片段%20%5B甲%5D%26%2B.md']
   ]) {
     const target = dest.replace('赠予.md',file);
-    const url = links.address(source,target,'核心论点-1');
+    const url = links.address(source,target,'核心论点-1','D:\\札记库');
     assert.equal(url,base+written+'#核心论点-1');
     const raw = '[don]('+url+')';
     const [use] = links.analyze(raw).uses;
@@ -129,15 +129,99 @@ test('generated addresses stay readable, relative and round-trip through the Mar
     assert.match(MF.inline.render(raw,{}),/class="mf-link"/);
   }
   assert.equal(links.address(source,source,'辨析'),'#辨析');
-  assert.equal(links.address(source,source.replace('初稿','二稿')),'./二稿.md');
+  assert.equal(links.address(source,source.replace('初稿','二稿'),'','D:\\札记库'),'./二稿.md');
   assert.equal(links.address(null,null,'本节'),'#本节');
   assert.equal(links.address(null,dest),null);
-  assert.equal(links.address(source,'C:\\资料\\赠予.md'),null);
+  assert.equal(links.address(source,'C:\\资料\\赠予.md','','D:\\札记库'),'file:///C:/资料/赠予.md');
   assert.equal(links.resolve(source,'./%E8%B5%A0%E4%BA%88.md').path,source.replace('初稿','赠予'));
   for (const url of ['//server/path.md','file://server/share.md','../%2f.md','%5C.md','./%ZZ.md','a.md?raw','a.md#%ZZ']) {
     assert.ok(links.resolve(source,url)?.problem,url);
   }
   for (const url of ['https://a.test/n.md','mailto:person@example.com','a.txt','a.jpeg','']) assert.equal(links.resolve(source,url),null);
+});
+
+test('addresses use the containing library, not just the current drive',()=>{
+  const root = 'D:\\札记库';
+  const target = 'D:\\札记库备份\\10_概念\\赠予 #1(新)%.md';
+  const abs = 'file:///D:/札记库备份/10_概念/赠予%20%231%28新%29%25.md';
+  const foreign = 'E:\\外部 手稿\\[岸]&+.markdown';
+  for (const [from,to,base,want] of [
+    [source,dest,root,'../../10_概念/赠予.md'],
+    [source,dest,'d:/札记库/','../../10_概念/赠予.md'],
+    ['D:\\Notes\\Diary\\甲.md','d:\\notes\\diary\\乙.mkd','D:/NOTES','./乙.mkd'],
+    [source,target,root,abs], [source,foreign,root,'file:///E:/外部%20手稿/%5B岸%5D%26%2B.markdown'],
+    [target,dest,root,'file:///D:/札记库/10_概念/赠予.md'],
+    [source,dest,'','file:///D:/札记库/10_概念/赠予.md'],
+    [source,dest,'D:/','../../10_概念/赠予.md'],
+    ['/work/library/甲.md','/work/other/乙.md','/work/library','file:///work/other/乙.md']
+  ]) {
+    const url=links.address(from,to,'第 2 节#附录',base);
+    assert.equal(url,want+'#第%202%20节%23附录');
+    assert.equal(links.key(links.resolve(from,url).path),links.key(to));
+    assert.equal(links.resolve(from,url).fragment,'第 2 节#附录');
+    const raw='另见[原文]('+url+' "说明")。';
+    const [use]=links.analyze(raw).uses;
+    assert.equal(use.url,url);
+    assert.equal(raw.slice(use.addressStart,use.addressEnd),url);
+    assert.match(MF.inline.render(raw,{live:true,noteLinks:false}),/class="mf-link"/);
+  }
+  assert.equal(links.address(source,'\\\\server\\share\\笔记.md','',root),null);
+  assert.equal(links.address(source,'D:\\札记库\\..\\另一份.md','',root),null);
+  assert.equal(links.address(null,dest,'章节',root),null);
+  assert.equal(links.address(source,source,'同篇',''),'#同篇');
+  assert.equal(links.address(source,source,'同篇',root),'#同篇');
+});
+
+test('moving an entire library to another drive keeps prose, shared definitions and sections',()=>{
+  const root = 'D:\\札记库', moved='F:\\迁移\\读写';
+  const url=links.address(source,dest,'核心论点-1',root);
+  const text='参看[正文]('+url+')和[补充][gift]。\r\n\r\n[gift]: '+url+' "旧稿"\r\n';
+  for (const base of [root,moved]) {
+    const from=source.replace(root,base),to=dest.replace(root,base);
+    const uses=links.analyze(text).uses;
+    assert.equal(uses.length,2);
+    assert.equal(links.address(from,to,'核心论点-1',base),url);
+    for (const use of uses)assert.deepEqual(links.resolve(from,use.url),{path:to,fragment:'核心论点-1'});
+  }
+});
+
+test('explicit link prompt accepts file URLs and local paths without changing web addresses',()=>{
+  const root = 'D:\\札记库';
+  for(const [input,want] of [
+    ['file:///D:/札记库/10_概念/赠予.md#核心论点-1','../../10_概念/赠予.md#核心论点-1'],
+    ['D:\\札记库\\10_概念\\原典 摘录.md','../../10_概念/原典%20摘录.md'],
+    ['../../../外面/原稿%2520.md#一%20节','file:///D:/外面/原稿%2520.md#一%20节'],
+    ['../别稿/另一篇.md','../别稿/另一篇.md'],
+    ['file:///D:/札记库/20_写作/论文/初稿.md#本节','#本节']
+  ]) assert.equal(links.promptAddress(source,input,root),want);
+  for(const literal of ['#本节','https://example.invalid/a.md#标题','mailto:book@example.org',
+      'http://localhost:3000/手稿.md','file://server/share/文.md','//files/a.md','./章.md?raw=1','./坏%ZZ.md'])
+    assert.equal(links.promptAddress(source,literal,root),literal);
+});
+
+test('the prompt distinguishes Explorer paths from already encoded URLs and leaves the index Markdown-only',()=>{
+  const root='D:\\札记库';
+  for(const [input,want] of [
+    ['D:\\札记库\\10_概念\\回信 #1(初稿)%.md','../../10_概念/回信%20%231%28初稿%29%25.md'],
+    ['D:\\札记库\\#旧记\\%20.md','../../%23旧记/%2520.md'],
+    ['"D:\\札记库\\#旧记\\%20.md"','../../%23旧记/%2520.md'],
+    ['D:\\札记库\\10_概念\\原典.md#一 节','../../10_概念/原典.md#一%20节'],
+    ['D:\\外文\\%E5%AD%97.md','file:///D:/外文/%25E5%25AD%2597.md'],
+    ['file:///D:/外文/%E5%AD%97.md','file:///D:/外文/字.md'],
+    ['file:///D:/札记库/附录/书%20稿.pdf#page=3','../../附录/书%20稿.pdf#page=3'],
+    ['D:\\札记库\\附录\\底稿 #2.docx','../../附录/底稿%20%232.docx'],
+    ['../../../校本/原始 稿.txt','file:///D:/校本/原始%20稿.txt'],
+    ['E:\\批阅\\原始稿.mdx','file:///E:/批阅/原始稿.mdx']
+  ]) assert.equal(links.promptAddress(source,input,root),want,input);
+  for(const raw of ['file:///D:/札记库/附件/照片.jpg','https://a.example/著作.pdf','mailto:example@a.org',
+      '../手记/档案.zip','../../../应用.exe','//fileserver/docs/文献.pdf','file://host/archive/a.md',
+      'javascript:read.md','./坏%2F址.md','./稿.md?form=test#本节'])
+    assert.equal(links.promptAddress(source,raw,root),raw);
+  for(const doc of ['../校本/原稿.pdf#page=3','../书稿.mdx','../书稿.txt','../书稿.docx']){
+    assert.equal(links.resolve(source,doc),null);
+    assert.equal(links.analyze('[普通链接]('+doc+')').uses.length,0);
+  }
+  assert.equal(links.address(source,'/no-drive/article.md','',root),null);
 });
 
 test('two same-named sections, a definition shared by two citations, no implicit relationships', () => {

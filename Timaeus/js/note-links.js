@@ -7,6 +7,9 @@
   }
   const {MF} = global;
   const markdown = /\.(?:md|markdown|mdown|mkd|mkdn)$/i;
+  const noteFile = path => markdown.test(path);
+  // Ordinary documents may be linked explicitly but never enter the note index.
+  const documentFile = path => markdown.test(path) || /\.(?:txt|mdx|pdf|docx?|rtf|odt|epub|xlsx?|ods|pptx?|odp)$/i.test(path);
   const slash = p => p.replace(/\\/g,'/');
   const key = p => /^[a-z]:[\\/]/i.test(p) ? slash(p).toLowerCase() : p;
   const native = p => /^[a-z]:\//i.test(p) ? p.replace(/\//g,'\\') : p;
@@ -26,25 +29,67 @@
     catch { return false; }
   }
 
-  function address(from,to,fragment) {
+  // Paths from the file chooser and resolved local links must already be
+  // absolute. Do not turn a network name or a traversal into a local URL.
+  function localPath(path) {
+    if (typeof path!=='string') return false;
+    const file = slash(path);
+    return /^(?:[a-z]:)?\//i.test(file) && !/\/\/|\/\.\.?(?:\/|$)|[\x00-\x1f]/.test(file);
+  }
+
+  function inside(root,file) {
+    return localPath(root) && localPath(file) &&
+      key(file).startsWith(key(root).replace(/\/$/,'')+'/');
+  }
+
+  // The portable unit is the chosen directory. Both ends must move with
+  // it. A same-drive neighbour outside it must keep its own file URL.
+  function address(from,to,fragment,root) {
     const anchor = fragment ? '#'+segment(fragment) : '';
     if (anchor && ((!from && !to) || (from && to && key(from)===key(to)))) return anchor;
-    if (!from || !to || !markdown.test(to)) return null;
-    const a = slash(from).split('/'), b = slash(to).split('/');
-    if (a[0].toLowerCase() !== b[0].toLowerCase() || slash(to).startsWith('//')) return null;
+    if (!localPath(from) || !localPath(to) || !documentFile(to) ||
+        slash(from).startsWith('/')!==slash(to).startsWith('/')) return null;
+    const file = slash(to), parts = file.split('/');
+    if (!inside(root,from) || !inside(root,to)) {
+      return (file.startsWith('/') ? 'file://' : 'file:///') + parts.map(segment).join('/') + anchor;
+    }
+    const a = key(from).split('/'), b = key(to).split('/');
     a.pop();
     let common = 0;
-    while (common<a.length && common<b.length-1 && (a[common] === b[common] ||
-        (common===0 && a[0].toLowerCase()===b[0].toLowerCase()))) common++;
+    while (common<a.length && common<b.length-1 && a[common]===b[common]) common++;
     const prefix = common<a.length ? '../'.repeat(a.length-common) : './';
-    return prefix + b.slice(common).map(segment).join('/') + anchor;
+    return prefix + parts.slice(common).map(segment).join('/') + anchor;
+  }
+
+  // Only on an explicit edit in the link dialog. Never rewrite a loaded
+  // document, markup in the editor, an opaque address or a web URL.
+  function promptAddress(from,raw,root) {
+    if (!from || !raw || raw.startsWith('#')) return raw;
+    // Explorer's Copy as path supplies a native path, often quoted. Its
+    // percent signs and number signs are filename characters, not escapes.
+    let url = raw;
+    if (/^"?[a-z]:\\/i.test(raw)) {
+      const file = slash(raw.replace(/^"(.+)"$/,'$1'));
+      const hash = file.lastIndexOf('#');
+      const split = !documentFile(file) && hash>0 && documentFile(file.slice(0,hash));
+      url = (split ? file.slice(0,hash) : file).replace(/%/g,'%25').replace(/#/g,'%23');
+      if (split) url += '#'+segment(file.slice(hash+1));
+    }
+    const target = localTarget(from,url,documentFile);
+    return target?.path ? address(from,target.path,target.fragment,root) || raw : raw;
   }
 
   // Split *before* decoding, once, so e.g. "%2520", "%23" and "#" stay distinct.
   function resolve(source,raw) {
+    return localTarget(source,raw,noteFile);
+  }
+
+  function localTarget(source,raw,accepts) {
     if (!raw) return null;
     let url = raw.replace(/\\([()#% ])/g,'$1');
     if (/^file:\/\/(?:localhost)?\/[a-z]:\//i.test(url)) url = url.replace(/^file:\/\/(?:localhost)?\//i,'');
+    else if (source?.startsWith('/') && /^file:\/\/(?:localhost)?\/(?!\/)/i.test(url))
+      url = url.replace(/^file:\/\/(?:localhost)?/i,'');
     if (/^(?:file:|[\\/]{2})/i.test(url)) return {problem:'outside'};
     if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^[a-z]:[\\/]/i.test(url)) return null;
     const hash = url.indexOf('#'), path = hash<0 ? url : url.slice(0,hash);
@@ -57,7 +102,7 @@
     } catch (_) { return {problem:'encoding'}; }
     if (/[\x00-\x1f]/.test(file+fragment)) return {problem:'encoding'};
     if (!file) return fragment ? {path:source,fragment} : null;
-    if (!markdown.test(file)) return null;
+    if (!accepts(file)) return null;
     const drive = /^[a-z]:\//i.test(file);
     if ((!source && !drive) || file[0]==='/' && source?.[0]!=='/') return {problem:'base'};
     const parts = drive || file.startsWith('/') ? [] : slash(source).split('/').slice(0,-1);
@@ -302,6 +347,6 @@
     return {headings:headingTable(items),uses,noteAnchors};
   }
 
-  MF.noteLinks = {address,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,headingLookup,chapter,sameTitle,analyze};
+  MF.noteLinks = {address,promptAddress,inside,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,headingLookup,chapter,sameTitle,analyze};
   if (typeof module !== 'undefined' && module.exports) module.exports = MF.noteLinks;
 })(typeof window !== 'undefined' ? window : globalThis);

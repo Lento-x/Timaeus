@@ -41,7 +41,7 @@ async function choose(marked,index,source=true,search=null,completion=false) {
       const block=blocks[first],start=li.lineStart(block.start);
       writes.push(raw.slice(0,start)+text+raw.slice(start+MF.blockText(li,block).length));return true;
     }}};
-  const notes=app.notes={app,active:true,draft(){drafts++;return raw;},
+  const notes=app.notes={app,active:true,state:{root:'Q:\\'},draft(){drafts++;return raw;},
     request:async op=>op==='search'?{rows:[search]}:true};
   const picker=MF.notePicker(notes);
   const original=links.headingTable,relex=MF.relex;
@@ -117,5 +117,7 @@ for(const source of [true,false]){
     assert.deepEqual(other.writes,['# 甲[甲](./别稿.md#甲)\n']);
     assert.equal(other.drafts,0);
     assert.deepEqual(other.reparsed,[]);
+    const external=await choose('另读◇\n',0,source,{path:'S:\\文稿\\别稿.md',section:{line:0,slug:'甲',text:'甲'}});
+    assert.deepEqual(external.writes,['另读[甲](file:///S:/文稿/别稿.md#甲)\n']);
   });
 }

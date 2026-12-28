@@ -227,6 +227,13 @@ async function test() {
     fs.writeFileSync(file(rel),body,{flag:'wx'});
   }
   require(path.join(base,'electron/handlers')).registerHandlers({windowManager:manager,trackRecent:false});
+  if (process.env.TIMAEUS_NOTE_PATHS==='1') {
+    await require('./note-paths')({create,profile,choose:file=>{ chosen=file; }});
+    for (const w of manager.getWindows()) verifyWindow(w);
+    assert.deepEqual(failures,[]);
+    console.log('PASS address tests remained hidden and unfocusable');
+    return app.exit(0);
+  }
   if (process.env.TIMAEUS_NOTE_FIELDS === '1') {
     await require('./source-fields-desktop')({create,file,verifyWindow});
     for (const w of manager.getWindows()) verifyWindow(w);
@@ -495,7 +502,11 @@ async function test() {
   await until('$("note-options")?.innerText.includes("整篇笔记")');
   await run('$("note-options").querySelector(".note-option").click()');
   await wait(100);
-  assert.equal(await run('return a.notes.draft()'),wikiText.replace('核对','[核对](../../10_概念/原典%20摘录.md)'));
+  const withoutLibrary = await run('return a.notes.draft()');
+  const address = /^\[核对\]\((file:\/\/\/[^)]+)\)/.exec(withoutLibrary)?.[1];
+  assert.ok(address?.endsWith('/10_概念/原典%20摘录.md'));
+  assert.equal(require('node:url').fileURLToPath(address),file(excerpt));
+  assert.equal(withoutLibrary,wikiText.replace('核对','[核对]('+address+')'));
   assert.equal(fs.readFileSync(mixed,'utf8'),wikiText);
   console.log('PASS old Wiki text preserved through neighbour edit, ambiguity, confirmed conversion, undo and no-library picker');
   const unsaved = await create();

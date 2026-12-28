@@ -1,0 +1,139 @@
+'use strict';
+// A complete move inside the disposable desktop-test profile. Nothing is
+// read from, or written to, the user's library or clipboard.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {fileURLToPath,pathToFileURL} = require('node:url');
+const {setTimeout:wait} = require('node:timers/promises');
+
+module.exports = async function ({create,profile,choose}) {
+  const root=path.join(profile,'课本'), other=path.join(profile,'课本备份');
+  const moved=path.join(profile,'新书架','已搬走的课本');
+  const name='回信 #1(初稿)%.md', relative='../原作/回信%20%231%28初稿%29%25.md#第二天-1';
+  const target=path.join(root,'原作',name), external=path.join(other,name);
+  const article=(folder,mode)=>path.join(folder,'手记',mode+'.md');
+  const modes=['live','source'];
+  const text='参见内篇和外篇。还有甲稿和乙稿、底本和校记。\r\n\r\n再读[同一处][gift]。\r\n\r\n'+
+    '[gift]: '+relative+' "原有的说明"\r\n\r\n`[例](../原作/别处.md)`';
+  const note=title=>'# '+title+'\r\n\r\n## 第二天\r\n\r\n第一处。\r\n\r\n## 第二天\r\n\r\n'+title+'第二处。';
+  const put=(file,content)=>{
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    fs.writeFileSync(file,content,{flag:'wx'});
+  };
+  const outsider=article(other,'outside'), pdf=path.join(root,'原作','校记 1.pdf');
+  put(outsider,'参见原稿。');
+  put(target,note('内篇'));put(external,note('外篇'));
+  for (const mode of modes) put(article(root,mode),text);
+  const {run,until}=await create(), j=JSON.stringify;
+  const open=async file=>assert.ok(await run('return await a.openPath('+j(file)+')'));
+  const draft=()=>run('return a.notes.draft()');
+  const bind=async dir=>{
+    choose(dir);await run('await a.notes.request("choose")');
+    await until('a.notes.state.root==='+j(dir)+' && a.notes.state.phase==="ready" && a.notes.state.total===3');
+  };
+  await open(article(root,'live'));
+  await run('a.toggleSettings();$("settings-tab-association").click();$("set-note-links").click()');
+  await until('a.notes?.state.phase==="single"');
+  await run('a.closeSettings()');
+  await bind(root);
+  const start=async (mode,word)=>{
+    const action=mode==='live'?
+      'a.editor.enter(0);a.editor.selectText(a.editor.activeView(),word);':
+      'const cm=a.sourcePane.cm,p=cm.getLine(0).indexOf(word);cm.focus();cm.setSelection({line:0,ch:p+word.length},{line:0,ch:p});';
+    await run('const word='+j(word)+';'+action+'a.fmt("link")');
+    await until('document.querySelector("#modal-actions [data-choice=note]")');
+  };
+  const select=async (file,outside)=>{
+    choose(file);
+    await run('document.querySelector("#modal-actions [data-choice=note]").click()');
+    await until('document.querySelector("#modal-actions [data-choice=browse]")');
+    await run('document.querySelector("#modal-actions [data-choice=browse]").click()');
+    await until('$("note-options")?.innerText.includes("第二天-1")');
+    assert.equal(await run('return $("modal-message").textContent.includes("绝对地址")'),outside);
+    await run('[...$("note-options").querySelectorAll(".note-option")].find(x=>x.innerText.includes("第二天-1")).click()');
+  };
+  const input=value=>run('$("modal-input").value='+j(value)+';document.querySelector("#modal-actions [data-choice=ok]").click()');
+  const parse=(after,word)=>{
+    const label='['+word+'](', i=after.indexOf(label);
+    assert.notEqual(i,-1,after);
+    return after.slice(i+label.length,after.indexOf(')',i));
+  };
+  const saved=new Map();
+  for(const mode of modes){
+    const file=article(root,mode);
+    if (mode!=='live') await open(file);
+    await run('await a.setMode('+j(mode)+')');
+    let raw=text;
+    for(const [word,isExternal,typed] of [
+      ['内篇',false],['外篇',true],
+      ['甲稿',false,pathToFileURL(target).href+'#第二天-1'],
+      ['乙稿',true,'../../课本备份/'+relative.split('/').pop()],
+      ['底本',false,'"'+target+'"'],['校记',false,pathToFileURL(pdf).href+'#page=3']
+    ]){
+      assert.equal(await draft(),raw);
+      await start(mode,word);
+      if (typed) await input(typed);
+      else await select(isExternal?external:target,isExternal);
+      await until('a.notes.draft()!=='+j(raw),'did not insert '+word+' in '+mode);
+      const after=await draft(),address=parse(after,word);
+      if(isExternal){
+        assert.match(address,/^file:\/\/\/.*\/课本备份\/回信%20%231%28初稿%29%25\.md#第二天-1$/);
+        assert.equal(fileURLToPath(address),external);
+      }else if(word==='校记')assert.equal(address,'../原作/校记%201.pdf#page=3');
+      else if(word==='底本')assert.equal(address,relative.split('#')[0]);
+      else assert.equal(address,relative);
+      assert.equal(after,raw.replace(word,'['+word+']('+address+')'));
+      await run('await a.undo()');assert.equal(await draft(),raw);
+      await run('await a.redo()');assert.equal(await draft(),after);
+      raw=after;
+    }
+    assert.ok(await run('return await a.save()'));
+    assert.deepEqual(fs.readFileSync(file),Buffer.from(raw));
+    saved.set(mode,raw);
+    console.log('PASS '+mode+' picker and address field, exact local paths, undo, redo and CRLF save');
+  }
+  await run('await a.setMode("live")');
+  await open(outsider);
+  await start('live','原稿');
+  await select(target,true);
+  await until('a.notes.draft().includes("[原稿]")');
+  const inward=parse(await draft(),'原稿');
+  assert.ok(inward.startsWith('file:///') && inward.endsWith('#第二天-1'));
+  assert.equal(fileURLToPath(inward),target);
+  await run('await a.undo()');assert.equal(await draft(),'参见原稿。');
+  assert.deepEqual(fs.readFileSync(outsider),Buffer.from('参见原稿。'));
+  console.log('PASS an outside draft linking into the library uses an absolute address');
+  await run('await a.notes.request("leave")');
+  await until('a.notes.state.phase==="single"');
+  await open(external);
+  fs.mkdirSync(path.dirname(moved),{recursive:true});
+  // Wait for the index worker to relinquish directory watches on Windows.
+  await wait(200);
+  fs.renameSync(root,moved);
+  await bind(moved);
+  const newTarget=path.join(moved,'原作',name);
+  for(const mode of modes){
+    const file=article(moved,mode);
+    await open(file);
+    assert.equal(await draft(),saved.get(mode));
+    for(const [label,want] of [['内篇',newTarget],['外篇',external],['同一处',newTarget]]){
+      await run('[...document.querySelectorAll("#write a.mf-link")].find(n=>n.textContent==='+j(label)+').dispatchEvent(new MouseEvent("click",{ctrlKey:true,detail:1,bubbles:true,cancelable:true}))');
+      await until('a.filePath==='+j(want)+' && document.querySelector(".note-landed h2")','after move '+mode+' '+label);
+      assert.equal(await run('const q=document.querySelectorAll("#write h2");return q.length===2 && q[1].closest(".note-landed")!==null'),true);
+      assert.ok(await run('return await a.returnToReading()'));
+      await until('a.filePath==='+j(file));
+      assert.equal(await draft(),saved.get(mode));
+    }
+    assert.deepEqual(fs.readFileSync(file),Buffer.from(saved.get(mode)));
+  }
+  assert.deepEqual(fs.readFileSync(newTarget),Buffer.from(note('内篇')));
+  assert.deepEqual(fs.readFileSync(external),Buffer.from(note('外篇')));
+  const links=await run('return await a.notes.request("relations",{file:'+j(newTarget)+'})');
+  assert.equal(links.counts.incoming.uses,8);
+  assert.equal(links.incoming.filter(r=>r.target.slug==='第二天-1').length,6);
+  assert.equal(links.incoming.filter(r=>!r.target.slug).length,2);
+  const outside=await run('return await a.notes.request("relations",{file:'+j(external)+'})');
+  assert.ok(outside.outside);
+  console.log('PASS moved folder, same-named external note stayed put, second heading, return, eight backlinks, external file not indexed');
+};
