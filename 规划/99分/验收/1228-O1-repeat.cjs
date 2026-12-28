@@ -1,9 +1,11 @@
-// Offline. node 1228-O1-repeat.cjs [--tails | --all | --raw]
+// Offline. node 1228-O1-repeat.cjs [--final | --focus] [--tails | --all | --raw | --next]
 // All durations are in ms. The wall-clock times of animation callbacks
 // and the compositor timestamps passed to those callbacks are different.
 'use strict';
 const assert=require('node:assert/strict');
-const data=require('./1228-O1-repeat.json');
+const focus=process.argv.includes('--focus');
+const data=require(focus?'./1228-O1-focus.json':
+  process.argv.includes('--final')?'./1228-O1-repeat-final.json':'./1228-O1-repeat.json');
 const first=require('./1228-O1-typing.json');
 const {control,trial,runs,columns,fields,chars,interval,jobs}=data;
 const tail=process.argv.includes('--tails');
@@ -12,8 +14,9 @@ const raw=process.argv.includes('--raw');
 const configs=[[60,100],[120,100],[120,62.5]];
 assert.equal(control,first.control);assert.equal(chars,first.chars);
 assert.match(trial,/^[a-f0-9]{40}$/);assert.equal(interval,95);
-assert.equal(jobs.length,8);assert.equal(new Set(jobs).size,8);
-assert.equal(runs.length,18);
+assert.equal(jobs.length,8);
+assert.equal(new Set(jobs).size,focus?3:8);
+assert.equal(runs.length,focus?9:18);
 const round=x=>+x.toFixed(3);
 const stats=a=>{
   const v=a.slice().sort((x,y)=>x-y),p=t=>round(v[Math.ceil(v.length*t)-1]);
@@ -22,9 +25,16 @@ const stats=a=>{
 const rows=[];
 for(const [n,run]of runs.entries()){
   const {rate,z,side,r}=run;
-  assert.deepEqual([rate,z],configs[Math.floor(n/6)]);
-  assert.equal(r,1+Math.floor(n%6/2));
-  assert.equal(side,[0,1,1,0,0,1][n%6]);
+  if(focus){
+    assert.deepEqual([rate,z],[120,100]);
+    assert.equal(r,1+Math.floor(n/3));
+    assert.equal(run.slot,data.order[r-1][n%3]);
+    assert.equal(side,Number(run.slot===1));
+  }else{
+    assert.deepEqual([rate,z],configs[Math.floor(n/6)]);
+    assert.equal(r,1+Math.floor(n%6/2));
+    assert.equal(side,[0,1,1,0,0,1][n%6]);
+  }
   assert.equal(run.frames.length,32);assert.ok(run.frames.every(x=>x>0));
   assert.equal(run.rows.length,24);
   for(const [i,row] of run.rows.entries()){
@@ -50,9 +60,59 @@ for(const [n,run]of runs.entries()){
     }
   }
 }
-assert.equal(rows.length,5184);
+assert.equal(rows.length,focus?2592:5184);
+if(process.argv.includes('--next')){
+  for(const side of [0,1]){
+    const gaps=rows.filter(x=>x.side===side&&x.j>0).map(x=>{
+      const prev=runs[x.n].rows[x.i].keys[x.j-1][columns.indexOf('second')];
+      return round(x.time.event-prev);
+    });
+    assert.equal(gaps.length,focus?(side?792:1584):2376);
+    console.log(JSON.stringify({side,n:gaps.length,notFinished:gaps.filter(dt=>dt<=0).length,
+      shortest:Math.min(...gaps),median:stats(gaps)[0]}));
+  }
+  return;
+}
 if(!tail&&!raw)console.log(JSON.stringify({control,trial,n:rows.length,
   order:'median p95 p99 maximum above50ms',tasks:runs.flatMap(r=>r.rows.flatMap(t=>t.long)).length}));
+// Every group has the same number of process starts at each ordinal.
+// Slot 1 runs the trial. Slots 0 and 2 are two repeats of the same control.
+if(focus){
+  const data0=require('./1228-O1-repeat-final.json');
+  for(const k of ['trial','control','outer','fields','columns'])assert.deepEqual(data[k],data0[k]);
+  assert.deepEqual(data.order,[[0,1,2],[1,2,0],[2,0,1]]);
+  assert.deepEqual(jobs,['high/1/natural','high/1/natural','short/0/natural','high/1/natural',
+    'high/1/natural','high/1/after','high/1/natural','high/1/natural']);
+  for(const job of new Set(jobs))for(const slot of [0,1,2]){
+    const group=rows.filter(t=>jobs[t.id]===job&&runs[t.n].slot===slot);
+    const count=jobs.filter(s=>s===job).length*108;
+    assert.equal(group.length,count);
+    if(raw){
+      for(const x of group)console.log(JSON.stringify({job,slot,...x}));
+      continue;
+    }
+    if(tail){
+      for(const x of group.slice().sort((a,b)=>b.elapsed-a.elapsed).slice(0,5)){
+        const nearby=j=>group.find(t=>t.n===x.n&&t.i===x.i&&t.j===j)?.elapsed??null;
+        console.log(JSON.stringify({job,slot,x,previous:nearby(x.j-1),next:nearby(x.j+1)}));
+      }
+      continue;
+    }
+    const series=(a,k='elapsed')=>stats(a.map(t=>t[k]));
+    const rounds=[1,2,3].map(r=>{
+      const seq=group.filter(t=>t.r===r);
+      assert.equal(seq.length,count/3);
+      return seq;
+    });
+    const metrics=all?['elapsed','sync','queue','before','input','wait','gap','frames']:['elapsed','sync'];
+    const times=Object.fromEntries(metrics.map(k=>[k,{
+      total:series(group,k),rounds:rounds.map(a=>series(a,k))
+    }]));
+    console.log(JSON.stringify({job,slot,count,...times,first:series(group.filter(t=>!t.j)),
+      rest:series(group.filter(t=>t.j)),overlaps:group.filter(t=>t.overlap.length).length}));
+  }
+  return;
+}
 for(const [rate,z]of configs){
   const set=rows.filter(x=>x.rate===rate&&x.z===z);
   for(const side of [0,1]){
