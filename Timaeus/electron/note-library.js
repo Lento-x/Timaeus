@@ -18,17 +18,32 @@ const compare = (a,b) => collate.compare(a.rel,b.rel);
 const normalize = str => str.normalize('NFC').toLowerCase();
 const maxPreview = 550;
 
+// A directory junction may also lead to a path whose upper-case spelling
+// happens to match. Check every component before accepting a case variant.
+async function plainPath(root,file,exclude) {
+  let item = root;
+  for(const name of path.relative(root,file).split(path.sep)) {
+    if (exclude?.(name)) return false;
+    item = path.join(item,name);
+    if ((await disk.lstat(item)).isSymbolicLink()) return false;
+  }
+  return true;
+}
 async function checkedPath(file,dir=false) {
   if (!path.isAbsolute(file) || /^[\\/]{2}/.test(file)) throw new Error('请选择本机磁盘上的文件或目录。');
-  const st = await disk.lstat(file,{bigint:true});
-  if (!(dir ? st.isDirectory() : st.isFile()) || key(await disk.realpath(file))!==key(file))
-    throw new Error('已跳过链接、联接目录或特殊文件。');
-  return st;
+  const stat = await disk.lstat(file,{bigint:true});
+  if (dir ? stat.isDirectory() : stat.isFile()) {
+    const actual = await disk.realpath(file);
+    if (key(actual)===key(file)) return {file,stat};
+    if (process.platform==='win32' && key(actual).toUpperCase()===key(file).toUpperCase() &&
+        await plainPath(path.parse(file).root,file)) return {file:actual,stat};
+  }
+  throw new Error('已跳过链接、联接目录或特殊文件。');
 }
 
 async function snapshot(file,initial) {
   if (!markdown.test(file)) throw new Error('请选择 Markdown 文档。');
-  const before = initial || await checkedPath(file);
+  const before = initial || (await checkedPath(file)).stat;
   const input = await disk.open(file,'r');
   try {
     const same = st => signature(before)===signature(st);
@@ -43,7 +58,7 @@ async function snapshot(file,initial) {
 }
 
 async function unchanged(file,stamp) {
-  try { return stamp===signature(await checkedPath(file)); }
+  try { return stamp===signature((await checkedPath(file)).stat); }
   catch { return false; }
 }
 
@@ -267,7 +282,7 @@ class Library {
   async read(file,force) {
     const old = this.files.get(key(file));
     try {
-      const st = await checkedPath(file);
+      const {stat:st} = await checkedPath(file);
       if (!force && old?.stamp===signature(st)) return;
       const {text,digest} = await snapshot(file,st);
       if (this.closed) return;
@@ -354,14 +369,9 @@ class Library {
     if (!this.possibleSpelling(file)) return null;
     // Only compare alternate spellings of an indexed path. Never follow
     // a junction or a file link to obtain a new destination.
-    let item = this.root;
     try {
-      for (const name of path.relative(this.root,file).split(path.sep)) {
-        if (this.exclude(name)) return null;
-        item = path.join(item,name);
-        if ((await disk.lstat(item)).isSymbolicLink()) return null;
-      }
-      const actual = key(await disk.realpath(item));
+      if (!await plainPath(this.root,file,this.exclude)) return null;
+      const actual = key(await disk.realpath(file));
       if (this.files.has(actual) && actual.toUpperCase()===key(file).toUpperCase()) return actual;
     } catch { /* A missing name stays unresolved until the next refresh. */ }
     return null;

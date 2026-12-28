@@ -127,13 +127,14 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
     }
   }
   async function route(data,owner) {
-    const {file,history,target,newWindow} = data;
+    const {history,target,newWindow} = data;
+    let {file} = data;
     if (typeof file!=='string' || !path.isAbsolute(file) || /^[\\/]{2}/.test(file) ||
         !/\.(md|markdown|mdown|mkd|mkdn)$/i.test(file)) return {error:'请选择本机 Markdown 文件。'};
     let w = windows.findWindowByFile(file,owner);
     if (!w && !newWindow) return {here:true};
     if (!w) {
-      await require('./note-library').checkedPath(file);
+      file = (await require('./note-library').checkedPath(file)).file;
       if (owner.isDestroyed() || data.epoch!==epoch) return expired;
       const opened = await windows.openFileInWindow(file,{forceNewWindow:true,parentWindow:owner});
       if (owner.isDestroyed() || data.epoch!==epoch) return expired;
@@ -179,13 +180,13 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
       const doc = windows.noteDocument?.(owner);
       const result = await dialog.showOpenDialog(owner,{...options,
         defaultPath:directory && root || (doc?.filePath ? path.dirname(doc.filePath) : undefined)});
-      const chosen = result.filePaths[0];
-      if (result.canceled || !chosen || !valid()) return expired;
+      const selected = result.filePaths[0];
+      if (result.canceled || !selected || !valid()) return expired;
       const local = require('./note-library');
-      await local.checkedPath(chosen,directory);
+      const {file:chosen,stat} = await local.checkedPath(selected,directory);
       if (!valid()) return expired;
       if (directory) return select(chosen);
-      const {text,digest,stamp} = await local.snapshot(chosen);
+      const {text,digest,stamp} = await local.snapshot(chosen,stat);
       if (!valid()) return expired;
       picked.set(owner,{epoch,file:chosen,stamp,digest});
       return {path:chosen,picked:true,digest,headings:local.outline(text,syntax)};

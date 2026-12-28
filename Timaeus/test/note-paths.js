@@ -7,7 +7,7 @@ const path = require('node:path');
 const {fileURLToPath,pathToFileURL} = require('node:url');
 const {setTimeout:wait} = require('node:timers/promises');
 
-module.exports = async function ({create,profile,choose,oldDir,verifyWindow}) {
+module.exports = async function ({create,profile,choose,oldDir,verifyWindow,targetWindow}) {
   const root=path.join(profile,'课本'), other=path.join(profile,'课本备份');
   const moved=path.join(profile,'新书架','已搬走的课本');
   const name='回信 #1(初稿)%.md', relative='../原作/回信%20%231%28初稿%29%25.md#第二天-1';
@@ -255,5 +255,31 @@ module.exports = async function ({create,profile,choose,oldDir,verifyWindow}) {
     assert.equal(fs.readFileSync(left,'utf8'),spelling);
     assert.equal(fs.readFileSync(right,'utf8'),note('开尔文'));
     console.log('PASS K.md to K.md, second heading, return to distinct source and exact saved bytes');
+    const accent=path.join(profile,'法文札记');
+    const manuscript=path.join(accent,'开头.md'),work=path.join(accent,'école.md');
+    const before='参见[校记](./École.md#第二天-1)。';
+    put(manuscript,before);put(work,note('初编'));
+    if (fs.existsSync(path.join(accent,'École.md'))) {
+      await open(manuscript);
+      await bind(accent,2);
+      await until('document.querySelector(".margin-entry")');
+      assert.ok(await run('return document.querySelector(".margin-entry").ariaLabel.includes("école")'));
+      const link=await run('return a.notes.navigation.linkFor(document.querySelector("#write a.mf-link"))');
+      // The command uses a second window when the current draft is dirty.
+      await run('a.editor.enter(0); a.editor.placeCaret(a.editor.activeView(),false); document.execCommand("insertText",false,"中")');
+      const pending=await draft();
+      assert.equal(pending,before+'中');
+      assert.ok(await run('return await a.notes.navigation.follow('+j(link)+')'));
+      const reader=targetWindow();
+      assert.ok(reader);
+      await reader.until('a.filePath==='+j(work)+' && document.querySelectorAll("#write h2")[1]?.closest(".note-landed")');
+      assert.equal(await reader.run('return a.notes.draft()'),note('初编'));
+      assert.equal(await draft(),pending);
+      assert.equal(fs.readFileSync(manuscript,'utf8'),before);
+      assert.equal(fs.readFileSync(work,'utf8'),note('初编'));
+      verifyWindow(reader.win);reader.win.destroy();
+      await run('await a.undo()');assert.equal(await draft(),before);
+      console.log('PASS existing alternate spelling, preview and second window preserve the original draft');
+    }
   }
 };

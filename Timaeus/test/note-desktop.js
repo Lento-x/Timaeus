@@ -236,7 +236,8 @@ async function test() {
   }
   require(path.join(base,'electron/handlers')).registerHandlers({windowManager:manager,trackRecent:false});
   if (process.env.TIMAEUS_NOTE_PATHS==='1') {
-    await require('./note-paths')({create,profile,oldDir,verifyWindow,choose:file=>{ chosen=file; }});
+    await require('./note-paths')({create,profile,oldDir,verifyWindow,choose:file=>{ chosen=file; },
+      targetWindow:()=>manager.lastWindow});
     for (const w of manager.getWindows()) verifyWindow(w);
     assert.deepEqual(failures,[]);
     console.log('PASS address tests remained hidden and unfocusable');

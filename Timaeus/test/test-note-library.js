@@ -116,6 +116,21 @@ test('only disk-confirmed spelling variants can share an indexed note',async t=>
   assert.equal(lib.caption(file('细读.md'),use)?.path,same?file(spelling):undefined);
 });
 
+test('a Windows junction that uppercases like the target is not a spelling variant',
+  {skip:process.platform!=='win32'},async t=>{
+    const {file,lib}=await fixture(t,{'SS/原作.md':'# 开篇','手稿.md':'[校记](./ß/原作.md)'});
+    assert.equal(file('SS').toUpperCase(),file('ß').toUpperCase());
+    await disk.symlink(file('SS'),file('ß'),'junction');
+    const junction=file('ß/原作.md');
+    assert.equal(await disk.realpath(junction),await disk.realpath(file('SS/原作.md')));
+    await lib.start();
+    const result=lib.relations(file('手稿.md'));
+    assert.equal(result.outgoing.length,0);
+    assert.equal(lib.relations(file('SS/原作.md')).incoming.length,0);
+    assert.equal(lib.caption(file('手稿.md'),{kind:'inline',url:'./ß/原作.md'}),null);
+    await assert.rejects(require('../electron/note-library').snapshot(junction),/联接目录/);
+  });
+
 test('existing folder is indexed read-only, including the 626th file eight levels down',async t=>{
   const {root,file,lib,write,relations,updates} = await fixture(t);
   for (let i=0;i<620;i+=20) {
