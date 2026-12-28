@@ -6,20 +6,13 @@
   const {MF} = global, {element} = MF.associations, links = MF.noteLinks;
   const {icon,trail,typeset} = MF.noteCaption;
   const selectors = 'a.mf-link:not(.mf-refdef-url):not([data-mf-autolink]),.mf-wiki';
-  function labelFor(link,use) {
-    if (use.kind==='wiki') return use.label;
-    if (!link.firstElementChild) return link.textContent;
-    const copy = link.cloneNode(true);
-    copy.querySelectorAll('.mf-delimiter,.mf-comment,.mf-html-source').forEach(n=>n.remove());
-    copy.querySelectorAll('img').forEach(n=>n.replaceWith(n.alt));
-    return copy.textContent;
-  }
   function occurrence(notes,link) {
     const use = notes.navigation.linkFor(link);
     if (!use || use.target?.problem || use.url.startsWith('#')) return;
     const wiki = use.kind==='wiki';
     if (!wiki && MF.associations.same(use.target.path,notes.app.filePath)) return;
-    const label = labelFor(link,use).replace(/\u200b/g,'').replace(/[\r\n]+/g,' ').trim();
+    const text = wiki ? use.label : link.firstElementChild ? MF.editContent.inlinePlainText(link) : link.textContent;
+    const label = text.replace(/\u200b/g,'').replace(/[\r\n]+/g,' ').trim();
     return {link,label,key:(wiki?'w':'m')+use.url,use:{kind:wiki?'wiki':'inline',url:use.url}};
   }
   function caption(row,target,activate) {

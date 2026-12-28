@@ -249,6 +249,20 @@
     return extractMathTex(node);
   }
 
+  // A copied phrase and a note in the margin describe the same inline
+  // content. Read a formula once, never its parallel typesetting trees.
+  function inlinePlainText(node) {
+    if (node.nodeType === 3) return node.nodeValue || '';
+    if (node.nodeType !== 1 || isEditorChromeElement(node)) return '';
+    const classes = node.classList;
+    if (classes && (classes.contains('mf-inline-html-raw') || classes.contains('mf-html-source') || classes.contains('mf-comment'))) return '';
+    if (node.tagName === 'BR' || node.tagName === 'IMG' ||
+        classes && (classes.contains('katex') || classes.contains('mf-math-inline') || classes.contains('mf-math'))) return atomText(node);
+    let out = '';
+    for (const child of node.childNodes) out += inlinePlainText(child);
+    return out;
+  }
+
   // Chromium may leave the caret BR behind after filling an empty line.
   // It still locates the paragraph, but has no character in the source.
   function selectionLength(leaf,value,atom) {
@@ -504,7 +518,7 @@
   }
 
   MF.editContent = Object.freeze({makeTask,charOffsetAtPoint,pointAtCharOffset,pointAtLineStart,selectionSpans,selectionTextNodes,textAffinity,besidePoint,
-    objectEdge,selectionPoint,proseElements,foldInput,foldOffset,
+    objectEdge,selectionPoint,proseElements,foldInput,foldOffset,inlinePlainText,
     cloneRangeWithInlineAncestors,inlineMathNode,markerOwner,hasContent,hasSide,caretParagraph,emptyMathExit,explicitBreak,terminalBreak,fragmentVisibleText,
     RICH_BLOCK_TAG_RE,isMeaningfulInlineNode,selectionReversed,linkCaretOffset,restoreSelectionPoints,wrapInlineRunsInParagraphs,
     sourceText,visibleTextLength,typedSource,clearEditingClasses,RICH_HISTORY_SKIP,DOC_SELECTION_SKIP,SELECTION_ATOM,isEditorChromeElement,extractMathTex});

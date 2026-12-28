@@ -13,7 +13,11 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   const line = '看[同上](./原典.md#细雨)和[同上](./春日.md)，这里还有[《原典》](./原典.md)。';
   const refs = root+'标签手记.md';
   const comments = root+'夹注手记.md';
+  const labels = root+'图文手记.md';
   const pieces = {
+    [labels]:'[由 **$x$** 求解](./原典.md)和[用 $x^2$](./春日.md)，[$x$](./x.md)，'+
+      '[南  \r\n岸](./春日.md)和[参![水尺](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)](./原典.md)。',
+    [root+'x.md']:'# x\n\n记作变量。',
     [comments]:'可见 [岸<!-- 私甲 -->边](./原典.md) <!-- 私乙\r\n私丙 --> 尾文 [舟](./春日.md)\r\n\r\n'+
       '<!-- 私丁\r\n\r\n私戊 --> 另读 [霁](./原典.md) <!-- 私己 [藏](./春日.md)',
     [refs]:'见[甲]。\n\n[甲]: ./原典.md#细雨\n[乙]: ./春日.md',
@@ -42,6 +46,7 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
     await wait(250);
   }
   const cards = 'document.querySelectorAll(".margin-entry")';
+  const paint = ()=>run('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
   const load = async (name,n)=>{
     assert.ok(await run('return await a.openPath('+encode(file(name))+')'));
     await run('if(!a.dom.outline.classList.contains("hidden")) a.toggleOutline();a.virt.scrollToIndex(0)');
@@ -84,6 +89,29 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   assert.match(contexts,/尾文/);
   assert.equal(await run('return a.readDraft()'),pieces[comments]);
   console.log('PASS comment text stays out of note margins and relationship excerpts');
+  // A KaTeX formula has a visual, a MathML and a source representation.
+  // The cue and its accessible name should read it only once.
+  await load(labels,5);
+  for (const math of [true,false,true]) {
+    if ((await run('return a.settings.math'))!==math) {
+      await run('a.setExtensions({math:'+math+'});await a._settingsWrite');
+      await paint();
+      await until('a.notes?.state.phase==="ready" && '+cards+'.length===5');
+    }
+    const result = await run('const links=[...$("write").querySelectorAll("a.mf-link")];'+
+      'return {math:links.filter(l=>l.querySelector(".katex")).length,'+
+      'alt:links.at(-1).querySelector("img").alt,br:!!links[3].querySelector("br"),'+
+      'rows:[...document.querySelectorAll(".margin-item")].map(i=>['+
+      'i.querySelector(".margin-origin:not([hidden]) .margin-original")?.textContent || "",'+
+      'i.querySelector("button").getAttribute("aria-label")]),text:a.readDraft(),dirty:a.dirty}');
+    assert.deepEqual(result,{math:math?3:0,alt:'水尺',br:true,text:pieces[labels],dirty:false,rows:[
+      math?['由 x 求解','由 x 求解，预览《原典》']:['由 $x$ 求解','由 $x$ 求解，预览《原典》'],
+      math?['用 x^2','用 x^2，预览《春日》']:['用 $x^2$','用 $x^2$，预览《春日》'],
+      math?['','预览《x》']:['$x$','$x$，预览《x》'],
+      ['南 岸','南 岸，预览《春日》'],['参水尺','参水尺，预览《原典》']
+    ]});
+  }
+  console.log('PASS math, breaks, images and same-title cues agree with accessible names and preserve the links');
   // In a shorthand the caption can change while the target stays put.
   // A missing definition must immediately retire the old preview.
   await load(refs,1);
@@ -119,7 +147,6 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   console.log('PASS live shorthand, explicit reference, missing, preview and undo share the same definition');
   await load(many);
   await until(cards+'.length>5');
-  const paint = ()=>run('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
   for (const i of [0,812,848,1798,0]) {
     await run('a.virt.scrollToIndex('+i+')');
     await paint();

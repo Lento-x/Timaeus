@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
-  const {DOC_SELECTION_SKIP,isEditorChromeElement,extractMathTex} = MF.editContent;
+  const {DOC_SELECTION_SKIP,isEditorChromeElement,extractMathTex,inlinePlainText} = MF.editContent;
   const {sourceSliceOffset} = MF.blockSyntax;
 
   var TIMAEUS_MARKDOWN = 'application/x-timaeus-markdown';
@@ -12,19 +12,6 @@
 
   function fragmentToPlainText(root) {
     const inlineOnly = tag => MF.inline.isWrapper(tag) || /^(SPAN|FONT|SMALL|ABBR|CITE|Q|IMG|BR)$/.test(tag);
-    function walkInline(node) {
-      if (node.nodeType === 3) return node.nodeValue || '';
-      if (node.nodeType !== 1 || isEditorChromeElement(node) || (node.classList && (node.classList.contains('mf-inline-html-raw') || node.classList.contains('mf-html-source') || node.classList.contains('mf-comment')))) return '';
-      var tag = node.tagName;
-      if (tag === 'BR') return '\n';
-      if (tag === 'IMG') return node.getAttribute('alt') || '';
-      if (node.classList && (node.classList.contains('katex') || node.classList.contains('mf-math-inline') || node.classList.contains('mf-math'))) {
-        return extractMathTex(node);
-      }
-      var out = '';
-      for (var i = 0; i < node.childNodes.length; i++) out += walkInline(node.childNodes[i]);
-      return out;
-    }
     function walkBlock(node) {
       if (node.nodeType === 3) return node.nodeValue || '';
       if (node.nodeType !== 1 || isEditorChromeElement(node) || (node.classList && (node.classList.contains('mf-inline-html-raw') || node.classList.contains('mf-html-source') || node.classList.contains('mf-comment')))) return '';
@@ -37,7 +24,7 @@
         var rows = [];
         for (var r = 0; r < node.rows.length; r++) {
           var cells = [];
-          for (var c = 0; c < node.rows[r].cells.length; c++) cells.push(walkInline(node.rows[r].cells[c]).trim());
+          for (var c = 0; c < node.rows[r].cells.length; c++) cells.push(inlinePlainText(node.rows[r].cells[c]).trim());
           rows.push(cells.join('\t'));
         }
         return rows.join('\n');
@@ -49,12 +36,12 @@
         }
         return items.join('\n');
       }
-      if (inlineOnly(tag)) return walkInline(node);
+      if (inlineOnly(tag)) return inlinePlainText(node);
       var parts = [], inlineBuf = '', hasBlock = false;
       for (var k = 0; k < node.childNodes.length; k++) {
         var ch = node.childNodes[k];
         if (ch.nodeType === 3 || (ch.nodeType === 1 && inlineOnly(ch.tagName))) {
-          inlineBuf += walkInline(ch);
+          inlineBuf += inlinePlainText(ch);
         } else if (ch.nodeType === 1 && !isEditorChromeElement(ch)) {
           hasBlock = true;
           if (inlineBuf.trim()) parts.push(inlineBuf);
