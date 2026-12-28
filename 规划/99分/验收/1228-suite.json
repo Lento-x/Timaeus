@@ -1,0 +1,498 @@
+{
+  "revision": "6c61d16730a922eff6743716e981611a2e83c940",
+  "crossing": [
+    "live picker and address field, exact local paths, undo, redo and CRLF save",
+    "source picker and address field, exact local paths, undo, redo and CRLF save",
+    "an outside draft linking into the library uses an absolute address",
+    "live writes inside and across drives after copying while original still present, undo, redo, save",
+    "source writes inside and across drives after copying while original still present, undo, redo, save",
+    "Pandoc commonmark reads all seven labels, destinations and the shared title after moving",
+    "Pandoc commonmark preserves all eight distinct Unicode destinations",
+    "Pandoc gfm reads all seven labels, destinations and the shared title after moving",
+    "Pandoc gfm preserves all eight distinct Unicode destinations",
+    "plain Markdown, both path forms and CRLF in the reader without associations",
+    "moved folder, same-named external note stayed put, second heading, return, eight backlinks, external file not indexed",
+    "each jump has one current marker, cleared on return in both reading modes",
+    "picker, literal image filename, undo, save and reopen in both modes",
+    "live unchanged spelling, title, shared definition, picker, pasted address and single undo",
+    "source unchanged spelling, title, shared definition, picker, pasted address and single undo",
+    "K.md to K.md, second heading, return to distinct source and exact saved bytes",
+    "existing alternate spelling, preview and second window preserve the original draft",
+    "address tests remained hidden and unfocusable"
+  ],
+  "core": 1731,
+  "node": [
+    [
+      20,
+      20,
+      0
+    ],
+    [
+      12,
+      12,
+      0
+    ],
+    [
+      6,
+      6,
+      0
+    ],
+    [
+      36,
+      36,
+      0
+    ],
+    [
+      20,
+      20,
+      0
+    ],
+    [
+      4,
+      4,
+      0
+    ],
+    [
+      14,
+      14,
+      0
+    ],
+    [
+      69,
+      69,
+      0
+    ],
+    [
+      3,
+      3,
+      0
+    ],
+    [
+      14,
+      14,
+      0
+    ],
+    [
+      9,
+      9,
+      0
+    ],
+    [
+      6,
+      6,
+      0
+    ],
+    [
+      11,
+      11,
+      0
+    ],
+    [
+      9,
+      9,
+      0
+    ],
+    [
+      3,
+      3,
+      0
+    ],
+    [
+      5,
+      5,
+      0
+    ],
+    [
+      8,
+      8,
+      0
+    ],
+    [
+      10,
+      10,
+      0
+    ],
+    [
+      34,
+      34,
+      0
+    ],
+    [
+      14,
+      14,
+      0
+    ],
+    [
+      33,
+      33,
+      0
+    ],
+    [
+      7,
+      7,
+      0
+    ],
+    [
+      25,
+      25,
+      0
+    ],
+    [
+      21,
+      21,
+      0
+    ],
+    [
+      41,
+      40,
+      1
+    ],
+    [
+      9,
+      9,
+      0
+    ],
+    [
+      15,
+      15,
+      0
+    ],
+    [
+      4,
+      4,
+      0
+    ]
+  ],
+  "quota": {
+    "one": 8388608,
+    "reopened": 8,
+    "total": 58720851,
+    "escaped": 1540000,
+    "expanded": 2100074,
+    "competingWindows": [
+      "fulfilled",
+      "rejected"
+    ]
+  },
+  "image": {
+    "seed": "0x1327a8d4",
+    "all": 4419,
+    "withImg": 2013,
+    "offline": 85,
+    "reopened": 112,
+    "denied": 8,
+    "large": 3,
+    "diff": {},
+    "examples": []
+  },
+  "privacy": {
+    "total": 180,
+    "copies": 45,
+    "fail": {},
+    "examples": []
+  },
+  "disk": [
+    [
+      25,
+      25,
+      0
+    ]
+  ],
+  "onSave": [
+    {
+      "base": "source",
+      "way": "orig",
+      "rows": [
+        [
+          "race",
+          "false",
+          "C",
+          "true",
+          "external-modified"
+        ],
+        [
+          "direct",
+          "true",
+          "B",
+          "true",
+          "undefined"
+        ],
+        [
+          "ref",
+          "true",
+          "B",
+          "true",
+          "undefined"
+        ],
+        [
+          "fence",
+          "true",
+          "B",
+          "false",
+          "undefined"
+        ]
+      ]
+    },
+    {
+      "base": "source",
+      "way": "copydir",
+      "rows": [
+        [
+          "race",
+          "false",
+          "C",
+          "true",
+          "external-modified"
+        ],
+        [
+          "direct",
+          "true",
+          "B",
+          "true",
+          "undefined"
+        ],
+        [
+          "ref",
+          "true",
+          "B",
+          "true",
+          "undefined"
+        ],
+        [
+          "fence",
+          "true",
+          "B",
+          "false",
+          "undefined"
+        ]
+      ]
+    },
+    {
+      "base": "packed",
+      "way": "orig",
+      "rows": [
+        [
+          "race",
+          "false",
+          "C",
+          "true",
+          "external-modified"
+        ],
+        [
+          "direct",
+          "true",
+          "B",
+          "true",
+          "undefined"
+        ],
+        [
+          "ref",
+          "true",
+          "B",
+          "true",
+          "undefined"
+        ],
+        [
+          "fence",
+          "true",
+          "B",
+          "false",
+          "undefined"
+        ]
+      ]
+    },
+    {
+      "base": "packed",
+      "way": "copydir",
+      "rows": [
+        [
+          "race",
+          "false",
+          "C",
+          "true",
+          "external-modified"
+        ],
+        [
+          "direct",
+          "true",
+          "B",
+          "true",
+          "undefined"
+        ],
+        [
+          "ref",
+          "true",
+          "B",
+          "true",
+          "undefined"
+        ],
+        [
+          "fence",
+          "true",
+          "B",
+          "false",
+          "undefined"
+        ]
+      ]
+    }
+  ],
+  "notes": {
+    "main": [
+      "CommonMark, GFM, all and custom settings are independent of note associations",
+      "per-library exclusions can be applied and removed",
+      "preferences and existing links",
+      "explicit margin preview, cross-window duplicate headings in live/source, pinned backlinks, history",
+      "Ctrl+K live and source, reverse selection, undo/redo and next character",
+      "inline and source [[, composition key isolation, Escape, CommonMark insertion and single undo",
+      "cross-window switch without changing any file",
+      "unmodified v4.0.1 renderer opens saved Markdown, both links, source/live and CRLF",
+      "Pandoc commonmark reads both labels, destinations, fragment and original title",
+      "Pandoc gfm reads both labels, destinations, fragment and original title",
+      "internal drag, precise source Ctrl-click and chapter copy payload (clipboard stub)",
+      "when the chosen file changes before confirmation no edit is made",
+      "old Wiki text preserved through neighbour edit, ambiguity, confirmed conversion, undo and no-library picker",
+      "HTML and live reader resolve the same duplicate heading, no absolute library paths in exported note links",
+      "[[# in an unsaved source document works without a library and undoes cleanly",
+      "selecting the second namesake while editing the first heading keeps the intended target",
+      "dirty source retained in own window and target heading located in another window’s unsaved draft",
+      "stale selection cannot insert in live or source mode",
+      "623 files, eight levels, 621 uses, query through DOM layout p95, ms 14.100000023841858",
+      "external edit reached sidebar, ms 140",
+      "narrow sidebar, section filter and fresh reconciliation after editing while disabled",
+      "delayed picker and sidebar do not accept the previous result on Enter",
+      "all windows remained hidden and unfocusable"
+    ],
+    "margins": [
+      "four ordered links and accurate titles beside prose, footnote and comment",
+      "preview scroll and Escape leave the manuscript, reading history and window count untouched",
+      "long linked title leaves space to read and close at double zoom { height: 141, inside: true, reachable: true }",
+      "narrow after-paragraph layout, dark, source mode, and return to wide",
+      "duplicate chapters open on the intended year",
+      "blank and very long linked notes distinguish prose, real comments, code samples and image data",
+      "click, both edges, full target spelling, reversed URL selection through preview, edits to URL and title, undo/redo",
+      "shared definition edits and undo move both occurrences, never the definition itself",
+      "all fixture bytes and write times unchanged",
+      "plain Markdown edited in v4.0.1 and reopened here, only the intended three characters changed",
+      "margin tests remained hidden and unfocusable"
+    ],
+    "paths": [
+      "live picker and address field, exact local paths, undo, redo and CRLF save",
+      "source picker and address field, exact local paths, undo, redo and CRLF save",
+      "an outside draft linking into the library uses an absolute address",
+      "Pandoc commonmark reads all seven labels, destinations and the shared title after moving",
+      "Pandoc commonmark preserves all eight distinct Unicode destinations",
+      "Pandoc gfm reads all seven labels, destinations and the shared title after moving",
+      "Pandoc gfm preserves all eight distinct Unicode destinations",
+      "plain Markdown, both path forms and CRLF in the reader without associations",
+      "moved folder, same-named external note stayed put, second heading, return, eight backlinks, external file not indexed",
+      "each jump has one current marker, cleared on return in both reading modes",
+      "picker, literal image filename, undo, save and reopen in both modes",
+      "live unchanged spelling, title, shared definition, picker, pasted address and single undo",
+      "source unchanged spelling, title, shared definition, picker, pasted address and single undo",
+      "K.md to K.md, second heading, return to distinct source and exact saved bytes",
+      "existing alternate spelling, preview and second window preserve the original draft",
+      "address tests remained hidden and unfocusable"
+    ],
+    "behavior": [
+      "comment text stays out of note margins and relationship excerpts",
+      "math, breaks, images and same-title cues agree with accessible names and preserve the links",
+      "live shorthand, explicit reference, missing, preview and undo share the same definition",
+      "explicit links only, selection/export, separate footnote, keyboard, inert preview, open and return",
+      "repeated chapter in a short note, retained across resize until the reader scrolls away",
+      "one paragraph, 145 distinct destinations, middle, last section and End after resize",
+      "parent changed, missing section, rename and restore without touching inbound links",
+      "separate window has an unsaved draft, explicit warning and saved preview",
+      "late replies discarded on close and mode change, clean pause, rebuild and disable",
+      "margin tests remained hidden and unfocusable"
+    ],
+    "fields": [
+      "definition click, raw spacing, descending selection, mode round trip, history, CRLF save, independent references",
+      "keyboard boundary, incomplete delimiters, cancellation, literal cut and paste, body edit with no padding",
+      "Backspace at nested headings edits the inner syntax before the footnote prefix",
+      "empty and multiline definitions, native text insertion, whole grapheme deletion",
+      "direct links and images expose exact target syntax with notes off, including titles around folded image data",
+      "in-place source via F2, context menu and Alt+click for 12 block spellings",
+      "direct rule editing and local cancellation",
+      "local source selection and save continuation, CRLF file, caret in document source",
+      "real ATX prefixes and closing hashes, Setext underline, changes of level and unfinished syntax",
+      "Chromium click, IME cancellation and replacement, native undo/redo, Alt+click and F2",
+      "in-place source tests remained hidden and unfocusable"
+    ]
+  },
+  "doc": [
+    {
+      "rows": [
+        [
+          582,
+          512,
+          1025,
+          1024,
+          512
+        ],
+        [
+          508,
+          512,
+          1024,
+          1024,
+          513
+        ]
+      ],
+      "changes": [
+        143,
+        145,
+        131
+      ]
+    },
+    {
+      "rows": [
+        [
+          642,
+          512,
+          1025,
+          1024,
+          512
+        ],
+        [
+          506,
+          512,
+          1024,
+          1024,
+          513
+        ]
+      ],
+      "changes": [
+        134,
+        145,
+        131
+      ]
+    }
+  ],
+  "smoke": {
+    "passed": 3606,
+    "windows": 22,
+    "fail": 0,
+    "changed": 0,
+    "order": "e39f3630753ad02c55583ec749a343194b07ecb35d1edffbc478b4e891aad86e",
+    "baseline": "e39f3630753ad02c55583ec749a343194b07ecb35d1edffbc478b4e891aad86e"
+  },
+  "source": {
+    "check-node-6c61d16/run.log": "25d9256405cf987a4b7f2cb943a2d9285060e8801f62adb844197327bf6d668d",
+    "check-node-6c61d16/quota.log": "f83a8d887cfa2074945b1d9ac4e3b26f705c9f017238cf866e635685715b81a3",
+    "M2-6c61d16/run.log": "2bd9de55e7272650102c1a5a45bf83f0f996f4448e7cd8edafa3c7c209264abc",
+    "M34-6c61d16/run.log": "19855655ba58add7f1f7f32d9080e9080e8b3ebffa8dbd1791a587e02fc3890f",
+    "m12-local-6c61d16/source-orig.log": "b4646d8e5aba34168a13c6e8ce014ee55518e063439306b1f6dd86d579462fac",
+    "m12-local-6c61d16/source-copydir.log": "bf5bb9f6aebff12bc014e89bf6c056d77350b5f27e7e1c4baeeb59a3fe537b98",
+    "m12-local-6c61d16/packed-orig.log": "a00373b447a6c13bcadc7ca90231f57c71848a30be6b8f1ff414f2a327f4af41",
+    "m12-local-6c61d16/packed-copydir.log": "0865f088b1d77ec27f31033aad6610557ee26a226a981190f9aa3f9fce38a39a",
+    "refs-6c61d16-main/run.log": "0759234e4705746ed29b7eec213faa213ab0ca0ab4932ffc585e91b6f33c59d7",
+    "refs-6c61d16-margins/run.log": "6bdd6be2584722b96116ff1795f5c92532f27873e5b032599c78b34886a68a9a",
+    "refs-6c61d16-paths/run.log": "16423e2b74ad34ebc47a9ebe80b0d90dc7cb96ff02be61c6964e425f775f4da5",
+    "refs-6c61d16-behavior/run.log": "d8657510e44650b1022b2bf7f96553ddfa77a219bc3b318eba8d123e47db8f91",
+    "refs-6c61d16-fields/run.log": "6741a5b6cbe0faa743383a46b42372534a0d0c7a0073f0ab1386f378f39e9079",
+    "vol-source-a.log": "8cbc92f757571b02b0ed1da7873f1f6cfae46210c334fae61cbef6eaf3047a79",
+    "vol-pack-a.log": "8a0f5f8b447eb6ba7027f6e5a1bb0481b69f415ed2b0be5c18924b8a233b0767",
+    "full-6c61d16/run.log": "5be9b94bd7ee2d8492bc18972deabc717e0af5100e65e7ef657211df2cb422b6",
+    "full-6c61d16/results.json": "48bd8e09b0e51d14549c2966d92345cd2b4c117f650bf8e83b90baec63987824",
+    "cross-desk-a/run.log": "08100ee7c9723efee893b35ac814318a4031896608b77d2d86b8d72a6d82d8bd"
+  }
+}
