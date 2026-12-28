@@ -236,6 +236,40 @@ module.exports = async function ({create,profile,choose,oldDir,verifyWindow,targ
     assert.equal(await draft(),expected);
   }
   console.log('PASS picker, literal image filename, undo, save and reopen in both modes');
+  // Authors can use the same definition more than once. The link command
+  // edits only the selected occurrence, including when the old address used
+  // a spelling we wouldn't generate now.
+  const desk=path.join(profile,'重校'), original=path.join(desk,'原作',name);
+  put(original,note('重读'));
+  const oldURL=pathToFileURL(original).href.replace(/\(/g,'%28').replace(/\)/g,'%29');
+  const beforeEdit='参见[内篇](<'+oldURL+'>  "有关说明")、[外篇](../旧稿.md  \'另一处\')和[甲稿][gift]，也见[乙稿][gift]。\r\n\r\n'+
+    '[gift]: ../原书.md "原有的说明"\r\n\r\n\x60[例](../原作/别处.md)\x60';
+  for (const mode of modes) put(article(desk,mode),beforeEdit);
+  await bind(desk);
+  for(const mode of modes) {
+    const file=article(desk,mode);
+    await open(file);
+    await run('await a.setMode('+j(mode)+')');
+    for(const action of ['unchanged','typed','picker']) for(const word of ['内篇','外篇','甲稿']){
+      await start(mode,word);
+      const prev=await run('return $("modal-input").value');
+      assert.equal(prev,word==='内篇'?oldURL:word==='外篇'?'../旧稿.md':'../原书.md');
+      if(action==='picker') await select(original,false);
+      else await input(action==='unchanged'?prev:oldURL+'#第二天-1');
+      await until('!a._modalResolve');
+      if(action!=='unchanged'){
+        const next=word==='甲稿'?beforeEdit.replace('[甲稿][gift]','[甲稿]('+relative+' "原有的说明")')
+          :beforeEdit.replace(prev,relative);
+        await until('a.notes.draft()!=='+j(beforeEdit));
+        assert.equal(await draft(),next);
+        await run('await a.undo()');
+      }
+      assert.equal(await draft(),beforeEdit);
+    }
+    assert.deepEqual(fs.readFileSync(file),Buffer.from(beforeEdit));
+    await run('await a.setMode("live")');
+    console.log('PASS',mode,'unchanged spelling, title, shared definition, picker, pasted address and single undo');
+  }
   if(process.platform==='win32'){
     const shelf=path.join(profile,'同形路径'), left=path.join(shelf,'K.md'), right=path.join(shelf,'K.md');
     put(left,'参见内篇。');put(right,note('开尔文'));
