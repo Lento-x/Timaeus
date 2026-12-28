@@ -3,6 +3,25 @@
 'use strict';
 const assert = require('node:assert/strict');
 const p = require('./1228-P2.json');
+if(process.argv.includes('--final')){
+  // The spacing experiment was not repeated. Only compare new observations.
+  const {ref,spacing,...observed} = p;
+  const data=require('./1228-P2-6c61d16.json');
+  const sha=s=>require('node:crypto').createHash('sha256').update(s).digest('hex');
+  assert.equal(ref,data.prior);
+  assert.equal(data.ref,'6c61d16');
+  assert.equal(sha(JSON.stringify(observed)),data.equal);
+  assert.equal(Object.keys(data.inputs).length,12);
+  const [before,after]=data.landings;
+  assert.deepEqual([before.w,before.h,before.code],[after.w,after.h,ref]);
+  assert.equal(after.code,data.ref);
+  assert.ok(before.offset>1&&before.prior>1&&Math.abs(after.offset)<=1&&after.prior<=0);
+  for(const [i,which] of ['before','after'].entries()){
+    const img=require('node:path').join(__dirname,'1228-P2-'+which+'.png');
+    assert.equal(sha(require('node:fs').readFileSync(img)),data.landings[i].png);
+  }
+  console.log('P2',data.prior,data.ref,'first line',before.offset,after.offset);
+}
 assert.equal(p.locations.length,4);
 assert.equal(new Set(p.locations.map(t=>t.digest)).size,1);
 for (const {w,h,z,summary,rows,returns} of p.locations) {
