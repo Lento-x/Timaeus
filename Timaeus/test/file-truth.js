@@ -19,7 +19,7 @@ module.exports = async function({run,rec,dir,shot,wait,sendKey,sendChars,win}) {
   });
   const saved = text => fs.readFileSync(file,'utf8')===source.replace('轻舟',text);
   async function checkpoint() {
-    await wait(1500);
+    await wait(5300);
     await call(async () => {await __app._draft?.tail});
     return read();
   }
@@ -84,6 +84,7 @@ module.exports = async function({run,rec,dir,shot,wait,sendKey,sendChars,win}) {
       unnamed.state==='未保存'&&!unnamed.location&&!unnamed.format?.includes('BOM')&&!unnamed.disk?.includes('已写入'),unnamed);
     const hint=await call(()=>document.querySelector('#recovery-hint').textContent);
     rec('the preferences show the storage limits, privacy model and manual save route',
+      hint.includes('停笔约 5 秒')&&hint.includes('约每 10 秒')&&
       hint.includes('8 MiB')&&hint.includes('64 MiB')&&hint.includes('明文')&&hint.includes('手动保存'),hint);
     const debug=win.webContents.debugger, disconnect=require('./debug-session')(debug);
     const compose=text=>debug.sendCommand('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});

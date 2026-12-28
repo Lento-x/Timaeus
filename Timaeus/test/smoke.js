@@ -1200,7 +1200,7 @@ async function runSmoke() {
       const input = a.dom.content.querySelector('.mf-src');
       input.value = '~~~js\\nnew\\n~~~';
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      await new Promise(resolve => setTimeout(resolve, 5300));
       await a._draft?.tail;
       const id = a._draft?.id;
       if (!id || !a.editor.isEditing() || !a.doc.serialize().includes('old')) return false;

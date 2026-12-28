@@ -31,23 +31,87 @@ async function writingSession(t) {
   return {a,PF,writes,removed,type,tick:ms => t.mock.timers.tick(ms)};
 }
 
-test('continuous typing checkpoints the latest draft, then idle catches the last character', async t => {
+test('a pause is measured from the last edit and one quiet draft is written only once', async t => {
   const {a,writes,type,tick} = await writingSession(t);
-  for (let i=0; i<11; i++) {
-    type('甲'+i);
-    tick(500);
-    await a._draft.tail;
-  }
-  assert.deepEqual(writes,['甲9']);
-  tick(700);
+  type('甲');
+  tick(3000);
   await a._draft.tail;
-  assert.deepEqual(writes,['甲9','甲10']);
-  type('乙');
-  a.settings.recovery = false;
-  a.scheduleRecovery();
-  tick(6000);
+  assert.deepEqual(writes,[]);
+  type('甲乙');
+  tick(4999);
+  await a._draft.tail;
+  assert.deepEqual(writes,[]);
+  tick(1);
+  await a._draft.tail;
+  assert.deepEqual(writes,['甲乙']);
+  tick(30000);
+  await a._draft.tail;
+  assert.deepEqual(writes,['甲乙']);
+});
+
+test('continuous writing backs up every ten seconds, then idle catches the last character', async t => {
+  const {a,writes,type,tick} = await writingSession(t);
+  for (let i=0; i<20; i++) {
+    type('甲'+i);
+    tick(999);
+    await a._draft.tail;
+    assert.equal(writes.length,Math.floor(i/10));
+    tick(1);
+    await a._draft.tail;
+    assert.equal(writes.length,Math.floor((i+1)/10));
+  }
+  assert.deepEqual(writes,['甲9','甲19']);
+  type('甲20');
+  tick(4999);
   await a._draft.tail;
   assert.equal(writes.length,2);
+  tick(1);
+  await a._draft.tail;
+  assert.deepEqual(writes,['甲9','甲19','甲20']);
+  tick(30000);
+  await a._draft.tail;
+  assert.equal(writes.length,3);
+});
+
+test('an approaching ten-second deadline wins over a shorter pause and waits for confirmed input',async t => {
+  const {a,writes,type,tick} = await writingSession(t);
+  type('春'); tick(4000);
+  type('春风'); tick(4000);
+  type('春风又'); tick(1999);
+  await a._draft.tail;
+  assert.deepEqual(writes,[]);
+  tick(1);
+  await a._draft.tail;
+  assert.deepEqual(writes,['春风又']);
+  type('春风又绿');
+  a.editor.composing=true;
+  tick(10000);
+  await a._draft.tail;
+  assert.equal(writes.length,1);
+  a.editor.composing=false;
+  type('春风又绿江');
+  tick(1);
+  await a._draft.tail;
+  assert.deepEqual(writes,['春风又','春风又绿江']);
+});
+
+test('disabling recovery cancels the current deadline and re-enabling starts a fresh wait', async t => {
+  const {a,writes,type,tick} = await writingSession(t);
+  type('乙');
+  tick(4900);
+  a.settings.recovery = false;
+  a.scheduleRecovery();
+  tick(30000);
+  await a._draft.tail;
+  assert.deepEqual(writes,[]);
+  a.settings.recovery = true;
+  a.scheduleRecovery();
+  tick(4999);
+  await a._draft.tail;
+  assert.deepEqual(writes,[]);
+  tick(1);
+  await a._draft.tail;
+  assert.deepEqual(writes,['乙']);
 });
 
 test('a slow backup coalesces waiting edits and cleanup follows the last write',async t => {
@@ -61,11 +125,11 @@ test('a slow backup coalesces waiting edits and cleanup follows the last write',
     return original(op,data);
   };
   type('甲');
-  tick(1200);
+  tick(5000);
   await active;
   for (const text of ['甲乙','甲乙丙','甲乙丙丁']) {
     type(text);
-    tick(1500);
+    tick(5000);
   }
   release();
   await a._draft.tail;
@@ -73,7 +137,7 @@ test('a slow backup coalesces waiting edits and cleanup follows the last write',
   type('下一稿');
   a.dirty = false;
   await a.scheduleRecovery();
-  tick(6500);
+  tick(30000);
   assert.deepEqual(removed,['current']);
   assert.equal(writes.length,2);
 });
@@ -83,7 +147,7 @@ test('multibyte snapshots hit the byte limit exactly, preserve the last receipt 
   const raw = '舟'.repeat(Math.floor(8388608 / 3))+'ab';
   const original = PF.recovery;
   PF.recovery = async (...args) => ({...await original(...args),time:1200,path:'draft.json'});
-  const write = async text => {type(text); tick(1200); await a._draft.tail};
+  const write = async text => {type(text); tick(5000); await a._draft.tail};
   await write(raw);
   const session = a._draft;
   assert.equal(session.receipt?.time,1200);
@@ -114,7 +178,7 @@ test('a retired draft can neither warn for nor confirm its replacement',async t 
   const observed=[];
   a.updateFileStatus=()=>observed.push(a._draft);
   type('上篇');
-  tick(1200);
+  tick(5000);
   await waiting;
   const end = a.endRecovery();
   PF.recovery=original;
@@ -124,7 +188,7 @@ test('a retired draft can neither warn for nor confirm its replacement',async t 
   await end;
   assert.equal(observed.length,count);
   assert.ok(!a._draft.failure && !a._draft.receipt);
-  tick(1200);
+  tick(5000);
   await a._draft.tail;
   assert.equal(a._draft.receipt?.id,'current');
 });
@@ -163,7 +227,7 @@ test('atomic drafts survive interrupted publication and only inactive snapshots 
 
 test('a candidate never leaks into a backup, a failed read cannot acknowledge old text, and an empty draft is valid',async t=>{
   const {a,writes,type,tick}=await writingSession(t);
-  const write=async text=>{type(text);tick(1200);await a._draft.tail;};
+  const write=async text=>{type(text);tick(5000);await a._draft.tail;};
   await write('早稿');
   a.editor.composing=true;
   await write('早稿中zhong');

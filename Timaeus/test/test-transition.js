@@ -322,7 +322,7 @@ test('undo to the old receipt while saving protects close, switch and the queued
   });
   app.applyEdit(0,'A\n');
   const session = app._draft;
-  t.mock.timers.tick(1200);
+  t.mock.timers.tick(5000);
   await started.promise;
   const saving = app.save();
   assert.ok(app.undo());
@@ -338,14 +338,14 @@ test('undo to the old receipt while saving protects close, switch and the queued
   const closing = dispatch('quit',['prepareClose',1]).then(r => { answered = true; return r; });
   const queued = app.save();
   assert.equal(writes.length,1);
-  t.mock.timers.tick(1200);
+  t.mock.timers.tick(5000);
   writes[0].finish(2);
   assert.ok(await saving && app.dirty);
   assert.equal(answered,false);
   assert.deepEqual(writes.map(w=>[w.text,w.mtime]),[['A\n',1],[original.text,2]]);
   backup.resolve();
   await session.tail;
-  t.mock.timers.tick(1200);
+  t.mock.timers.tick(5000);
   await session.tail;
   assert.deepEqual(backups,[['A\n',undefined],[original.text,'one']]);
   assert.deepEqual(removals,[]);
@@ -358,6 +358,24 @@ test('undo to the old receipt while saving protects close, switch and the queued
   await dispatch('quit',['release',1]);
   assert.equal(document.body.inert,false);
   assert.deepEqual(removals,['one']);
+});
+
+test('a confirmed autosave retires the five-second recovery timer before it can write', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const app = await fixture(), saving = holdMethod(t,PF,'save');
+  const recovery = t.mock.method(PF,'recovery');
+  app.settings.recovery = app.settings.autoSave = true;
+  app.applyEdit(0,'A\n');
+  const session = app._draft;
+  assert.ok(session);
+  t.mock.timers.tick(1800);
+  assert.deepEqual((await saving.entered).slice(0,3),[original.path,'A\n',1]);
+  saving.resolve({mtime:2});
+  assert.ok(await app._savePromise && !app.dirty);
+  assert.equal(app._draft,null);
+  t.mock.timers.tick(30000);
+  await session.tail;
+  assert.equal(recovery.mock.callCount(),0);
 });
 
 test('failed publication or cancelled Save As clears only the provisional undo warning', async t => {
@@ -373,11 +391,15 @@ test('failed publication or cancelled Save As clears only the provisional undo w
     const method = code ? 'save' : 'saveAs';
     const app = await fixture(), saving = holdMethod(t,PF,method);
     app.settings.recovery = app.settings.autoSave = true;
+    // An active editor defers autosave (1.8 s) but permits recovery (5 s).
+    const editing = app.editor.isEditing;
+    app.editor.isEditing = () => true;
     app.applyEdit(0,'A\n');
-    t.mock.timers.tick(1200);
+    t.mock.timers.tick(5000);
     const session = app._draft;
     await session.tail;
     assert.equal(session.id,'draft');
+    app.editor.isEditing = editing;
     const result = app[method]();
     assert.ok(app.undo() && app.dirty && app._draft);
     saving.resolve(code ? {error:'refused',code} : null);
@@ -472,7 +494,7 @@ test('undo to an over-limit original keeps the last readable backup through the 
   app.settings.recovery = true;
   app.applyEdit(0,'R');
   const draft = app._draft;
-  const idle = async () => { t.mock.timers.tick(1200); await draft.tail; };
+  const idle = async () => { t.mock.timers.tick(5000); await draft.tail; };
   await idle();
   const id = draft.id;
   assert.equal((await recovery(writer,'read',{id})).text,'R');

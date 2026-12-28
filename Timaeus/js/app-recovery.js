@@ -3,7 +3,7 @@
   'use strict';
   var App = global.MF.App, PF = global.PF;
   if (!PF?.recovery) return;
-  const IDLE_MS = 1200, MAX_WAIT_MS = 5000, MiB = 1024 * 1024;
+  const IDLE_MS = 5000, MAX_WAIT_MS = 10000, MiB = 1024 * 1024;
   const {textBytes,totalBytes} = PF.recoveryLimits;
   const tooLarge = '草稿超过 '+textBytes/MiB+' MiB';
 
@@ -34,7 +34,7 @@
   App.prototype.initRecovery = function () {
     var byId = App._internal.byId;
     byId('recovery-hint').textContent =
-      '停笔约 '+IDLE_MS/1000+' 秒或连续书写约 '+MAX_WAIT_MS/1000+' 秒，尝试将已确认的文字以明文备份到本机。'+
+      '停笔约 '+IDLE_MS/1000+' 秒，或连续书写时约每 '+MAX_WAIT_MS/1000+' 秒，尝试将已确认的文字以明文备份到本机。'+
       '每篇按 UTF-8 计，最多 '+textBytes/MiB+' MiB。恢复目录共 '+totalBytes/MiB+' MiB，包含文件信息。'+
       '超限请手动保存。关闭后停止更新，当前备份保留到保存或放弃修改。历史草稿可手动删除。';
     byId('recovery-controls').classList.remove('hidden');

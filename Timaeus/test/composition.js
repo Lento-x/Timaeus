@@ -153,10 +153,10 @@ module.exports = async function({run,rec,wait,sendKey,sendChars,win}) {
       await sendChars('前');
       await reverse(kind);
       await compose('zhong');
-      await wait(1410);
+      await wait(5300);
       const during = await backup();
       await compose('');
-      await wait(1440);
+      await wait(5300);
       const afterCancel = await backup();
       const pending = await state();
       rec(kind+' recovery ignores the candidate and catches the last confirmed edit after cancel',

@@ -104,7 +104,7 @@ module.exports=async function({run,rec,sendChars,sendKey,wait}) {
   });
   try {
     const saved=async()=>{
-      await wait(1500);
+      await wait(5300);
       return call(async()=>{
         const d=__app._draft;
         await d?.tail;
