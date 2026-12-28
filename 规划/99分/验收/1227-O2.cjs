@@ -32,6 +32,9 @@ const samples=(type,position=1)=>{
  }
  throw Error('unknown corpus '+type);
 };
+// Reuse exactly the same synthetic books in subsequent offline checks.
+module.exports={samples};
+if(require.main!==module)return;
 function raw(s){
   const dir=path.resolve(__dirname,'../../../Timaeus/release/plan-1227',
     s.revision.startsWith('5f22c37')?'base':'gate','release/plan-1227/two-hours');
