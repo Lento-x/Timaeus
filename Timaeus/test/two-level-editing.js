@@ -31,6 +31,9 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
 
   // 2. Level-1 line-start typing (# , > , - , 1. , ---, ```js, $$, |a|b|) never triggers block conversions
   const lineStartCases = [
+    ['#标签', '#标签'], ['##图例', '##图例'],
+    ['-5', '-5'], ['+7', '+7'],
+    ['1.5', '1.5'], ['1)乙', '1)乙'],
     ['# 非标题', '\\# 非标题'],
     ['> 非引用', '\\> 非引用'],
     ['- 非列表', '\\- 非列表'],

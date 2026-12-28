@@ -305,6 +305,7 @@
         }
       }
       var esc = makeEscapeSpan(vis.charAt(idx));
+      if (caretVisOff != null && /^[#.+)-]$/.test(vis[idx])) esc.dataset.mfProvisional = vis[idx];
       frag.appendChild(esc);
       if (caretVisOff != null && caretVisOff === idx + 1) {
         newCaretNode = null; // will land at start of following text node (or new trailing node)
@@ -364,6 +365,14 @@
     return /^(P|DIV|H[1-6]|UL|OL|LI|BLOCKQUOTE|PRE|TABLE|HR)$/.test(prev.tagName);
   }
 
+  // These block openers may turn into ordinary words on the next key.
+  function provisionalPrefix(rest) {
+    const m = /^( {0,3})(?:#{1,6}|[-+])(?=[ \t\u00a0]|$)/.exec(rest) ||
+      /^( {0,3})-(?=[ \t]*-[ \t]*-[ \t-]*(?:\n|$))/.exec(rest) ||
+      /^( {0,3}\d{1,9})[.)](?=[ \t\u00a0]|$)/.exec(rest);
+    return m ? m[1].length : -1;
+  }
+
   function findEscapeIndicesInText(vis, insStart, insEnd, settings, opts) {
     var indices = MF.inline.literalBrackets(vis,settings,opts.refs);
     var sStart = Math.max(0, insStart);
@@ -400,20 +409,14 @@
       for (var li = 0; li < lineStarts.length; li++) {
         var ls = lineStarts[li];
         var rest = vis.slice(ls);
-        var mHash = /^( {0,3})(#{1,6})(?=[ \t\u00a0]|$)/.exec(rest);
-        if (mHash) { indices.push(ls + mHash[1].length); continue; }
+        const prefix = provisionalPrefix(rest);
+        if (prefix >= 0) { indices.push(ls + prefix); continue; }
         var mQuote = /^( {0,3})>/.exec(rest);
         if (mQuote) { indices.push(ls + mQuote[1].length); continue; }
-        var mDash = /^( {0,3})([-+])(?=[ \t\u00a0]|$)/.exec(rest);
-        if (mDash) { indices.push(ls + mDash[1].length); continue; }
-        var mHr = /^( {0,3})(-)(?=[ \t]*-[ \t]*-[ \t-]*(\n|$))/.exec(rest);
-        if (mHr) { indices.push(ls + mHr[1].length); continue; }
         var mTilde = /^( {0,3})(~)(?=~~)/.exec(rest);
         if (mTilde) { indices.push(ls + mTilde[1].length); continue; }
         var mEq = /^( {0,3})(=)(?==+[ \t]*(\n|$))/.exec(rest);
         if (mEq) { indices.push(ls + mEq[1].length); continue; }
-        var mOrd = /^( {0,3})(\d{1,9})([.)])(?=[ \t\u00a0]|$)/.exec(rest);
-        if (mOrd) { indices.push(ls + mOrd[1].length + mOrd[2].length); continue; }
         var mDef = /^( {0,3})\[(?=[^\]\n]+\]:)/.exec(rest);
         if (mDef) { indices.push(ls + mDef[1].length); continue; }
         if (opts.inNonTaskLi && (!settings || settings.tasks !== false)) {
@@ -426,53 +429,36 @@
     return indices;
   }
 
-  function relaxRedundantLeadingEscape(host) {
-    // If user typed "-5", "1.5", or "#tag" at line start, the initial leading
-    // escape ('\-', '\.', '\#') is no longer needed once a non-trigger char follows.
-    if (!host || !/^(P|LI)$/.test(host.tagName)) return;
-    var first = host.firstChild;
-    while (first && ((first.nodeType === 3 && first.nodeValue.replace(/\u200b/g, '') === '') ||
-        (first.nodeType === 1 && (first.classList.contains('mf-quote-marker') || first.classList.contains('mf-task') || first.classList.contains('mf-delimiter'))))) {
-      first = first.nextSibling;
-    }
-    if (!first) return;
-    // Case 1: Leading <span class="mf-escape">#|-|+</span>
-    if (isEscapeOwner(first)) {
-      var ch = cleanTextOnly(first.textContent);
-      var next = first.nextSibling;
-      while (next && next.nodeType === 3 && next.nodeValue.replace(/\u200b/g, '') === '') next = next.nextSibling;
-      var nextCh = next && next.nodeType === 3 ? next.nodeValue.replace(/\u200b/g, '').charAt(0) : '';
-      if (!nextCh) return;
-      var redundant = (ch === '#' && nextCh !== '#' && !/[ \t\u00a0]/.test(nextCh)) ||
-                      (ch === '-' && nextCh !== '-' && !/[ \t\u00a0]/.test(nextCh)) ||
-                      (ch === '+' && !/[ \t\u00a0]/.test(nextCh));
-      if (redundant) {
-        var sel = global.getSelection();
-        var sNode = sel && sel.rangeCount ? sel.anchorNode : null;
-        var sOff = sel && sel.rangeCount ? sel.anchorOffset : 0;
-        var plain = document.createTextNode(ch);
-        first.parentNode.replaceChild(plain, first);
-        if (sNode && sNode.isConnected) setCollapsedCaret(sNode, sOff);
-      }
-      return;
-    }
-    // Case 2: Leading digits + <span class="mf-escape">.</span> + non-space (e.g. "1.5")
-    if (first.nodeType === 3 && /^ {0,3}\d{1,9}$/.test(first.nodeValue.replace(/\u200b/g, ''))) {
-      var escDot = first.nextSibling;
-      if (isEscapeOwner(escDot) && /^[.)]$/.test(cleanTextOnly(escDot.textContent))) {
-        var afterDot = escDot.nextSibling;
-        while (afterDot && afterDot.nodeType === 3 && afterDot.nodeValue.replace(/\u200b/g, '') === '') afterDot = afterDot.nextSibling;
-        var afterCh = afterDot && afterDot.nodeType === 3 ? afterDot.nodeValue.replace(/\u200b/g, '').charAt(0) : '';
-        if (afterCh && !/[ \t\u00a0]/.test(afterCh)) {
-          var sel2 = global.getSelection();
-          var sNode2 = sel2 && sel2.rangeCount ? sel2.anchorNode : null;
-          var sOff2 = sel2 && sel2.rangeCount ? sel2.anchorOffset : 0;
-          var dotText = document.createTextNode(cleanTextOnly(escDot.textContent));
-          escDot.parentNode.replaceChild(dotText, escDot);
-          if (sNode2 && sNode2.isConnected) setCollapsedCaret(sNode2, sOff2);
-        }
-      }
-    }
+  // Reconsider only punctuation protected by this draft. The flag survives
+  // undo, but is never read from or written to the author's Markdown.
+  function relaxRedundantLeadingEscape(editor,host) {
+    const sel = global.getSelection(), tail = sel?.anchorNode;
+    if (!sel?.isCollapsed || tail?.nodeType !== 3 || tail.parentNode !== host ||
+        !/^(P|LI)$/.test(host.tagName)) return false;
+    let mark = tail.previousSibling;
+    while (mark?.nodeType === 3 && !mark.data.replace(/\u200b/g,'')) mark = mark.previousSibling;
+    const char = mark?.dataset?.mfProvisional;
+    if (!char || !isEscapeOwner(mark) || cleanTextOnly(mark.textContent) !== char) return false;
+
+    // The slash can still be visible between the number and its period.
+    const group = editor.inlineMarkerGroupFor(mark);
+    const prior = (group?.spans.escape || mark).previousSibling;
+    const before = prior?.nodeType === 3 ? prior : null;
+    if (!hostLineStartInfo(host,before || mark)) return false;
+    const head = before?.data.replace(/\u200b/g,'') || '';
+    const next = tail.data.replace(/^\u200b+/,'');
+    if (!next || provisionalPrefix(head + char + next) === head.length) return false;
+
+    // Keep the word in one text node. A separate '#' would still look
+    // like a heading to the serializer even before a following digit.
+    const pads = tail.length - next.length;
+    const offset = Math.max(0,sel.anchorOffset - pads) + head.length + 1;
+    tail.replaceData(0,pads,head + char);
+    before?.remove();
+    editor.removeMarkerGroup(group);
+    mark.remove();
+    setCollapsedCaret(tail,offset);
+    return true;
   }
 
   function escapeCrossNodeBrackets(host, settings) {
@@ -683,7 +669,7 @@
     }
 
     if (escapeCrossNodeBrackets(host, settings)) mutated = true;
-    relaxRedundantLeadingEscape(host);
+    if (relaxRedundantLeadingEscape(this,host)) mutated = true;
     return mutated;
   };
 

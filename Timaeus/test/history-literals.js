@@ -15,6 +15,33 @@ module.exports = async function({run,rec}){
       return v;
     };
     try {
+      for (const [name,first] of [
+        ['decimal','1\\.5'],['parenthesis','1\\)乙'],['indent','  3\\)水'],
+        ['leading-zero','001\\.23'],['long','123456789\\.楼'],['emoji','1\\)🚢'],
+        ['hash','\\#标签'],['dash','\\-5'],['plus','\\+7']
+      ]) {
+        const original=first+' 拍。\r\n',target=first+' 新。\r\n';
+        const v=await open(original),t=v.querySelector('p').lastChild;
+        sel.setBaseAndExtent(t,t.length-1,t,t.length-2);
+        e.syncRichHistoryCaret(v);
+        const typed=document.execCommand('insertText',false,'新') && a.readDraft()===target;
+        const saved=a.commitActiveEdit() && a.doc.serialize()===target;
+        const undo=a.undo() && a.readDraft()===original;
+        const redo=a.redo() && a.readDraft()===target;
+        results.push({name:'authored prefix '+name,typed,saved:!!saved,undo:!!undo,redo:!!redo});
+      }
+      for (const [first,last] of [['1.','5'],['1)','乙'],['#','标签'],['-','5'],['+','7']]) {
+        const v=await open('');
+        sel.collapse(v.querySelector('p'),0);
+        for (const letter of first) document.execCommand('insertText',false,letter);
+        const pending=a.readDraft();
+        const temporary=pending===first.slice(0,-1)+'\\'+first.slice(-1);
+        const typed=document.execCommand('insertText',false,last) && a.readDraft()===first+last;
+        const undo=!!a.undo() && a.readDraft()===pending;
+        const branch=document.execCommand('insertText',false,'9') && a.readDraft()===first+'9';
+        const saved=!!a.commitActiveEdit() && a.doc.serialize()===first+'9';
+        results.push({name:'typed prefix '+first,temporary,typed,undo,branch,saved});
+      }
       for(const [name,token,selector] of [
         ['path','D:\\Timaeus\\试读\\两岸.md','p'],
         ['path-letter','目录\\𠮷\\甲\\1','p'],
