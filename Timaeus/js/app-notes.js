@@ -142,17 +142,11 @@
       }
       body.replaceChildren(out);
       if (!body.textContent.trim()) { body.textContent = emptyMessage; return; }
-      if (anchor && start) {
-        const top = anchor.getBoundingClientRect().top-body.getBoundingClientRect().top;
-        const extra = top+page.clientHeight-page.scrollHeight;
-        if (extra>0) body.style.paddingBottom = (parseFloat(getComputedStyle(body).paddingBottom)+extra+1)+'px';
-        page.scrollTop = top;
-      }
-      return MF.watchReadingPosition(page,body);
+      return MF.watchReadingPosition(page,body,start ? anchor : null);
     }
     body.classList.add('note-book');
     const view = new MF.Virtualizer({
-      scroller:page,content:body,overscanTop:2,overscanBottom:3,
+      scroller:page,content:body,overscanTop:2,overscanBottom:3,readingStart:start,
       estimate:child => 12+28*Math.ceil(MF.blockCharLen(li,child)/32),
       create(child,i,el) {
         if (child.type === 'notice') {
@@ -171,16 +165,18 @@
       if (e.shiftKey || e.altKey || e.isComposing || (e.key!=='Home' && e.key!=='End')) return;
       e.preventDefault();
       if (e.key==='Home') view.scrollToIndex(0,'start');
-      else view.scrollToIndex(view.count()-1,'end');
+      else {
+        // Measure the last blocks first, then include the space below the
+        // final line so resizing can keep the reader at the actual end.
+        view.scrollToIndex(view.count()-1,'end');
+        page.scrollTop = page.scrollHeight;
+      }
     };
     try {
       view.setDocument(li,blocks,true);
       if (start) {
         view.scrollToIndex(start,'start');
-        const extra = view.topOf(start)+page.clientHeight-page.scrollHeight;
-        if (extra>0) body.style.paddingBottom = (parseFloat(getComputedStyle(body).paddingBottom)+extra+1)+'px';
         view.setScrollTop(view.topOf(start));
-        view.render(true,true);
       }
       page.addEventListener('keydown',edge);
       return () => {

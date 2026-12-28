@@ -14,7 +14,10 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   const refs = root+'标签手记.md';
   const comments = root+'夹注手记.md';
   const labels = root+'图文手记.md';
+  const landingPage = root+'再读.md';
   const pieces = {
+    [landingPage]:'重读[末节](./雨.md#初版-1)。',
+    [root+'雨.md']:['# 雨','## 初版','第一处。','## 初版','第二处。'].join('\r\n\r\n'),
     [labels]:'[由 **$x$** 求解](./原典.md)和[用 $x^2$](./春日.md)，[$x$](./x.md)，'+
       '[南  \r\n岸](./春日.md)和[参![水尺](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)](./原典.md)。',
     [root+'x.md']:'# x\n\n记作变量。',
@@ -197,6 +200,29 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   assert.ok(requests.every(url=>url.startsWith('https://example.invalid/')));
   requests.length = 0;
   console.log('PASS explicit links only, selection/export, separate footnote, keyboard, inert preview, open and return');
+  // Check an actual landing, not merely whether the words occur somewhere
+  // in the scrollable preview. The two headings are deliberately identical.
+  const reader='$("link-reader").querySelector(".linked-scroll")';
+  const expectAtTop=async (tag,number,label)=>{
+    await paint();
+    const landing=await run('const v='+reader+',h=[...v.querySelectorAll('+encode(tag)+')].filter(x=>x.textContent==='+encode(label)+')['+number+'];'+
+      'return h&&[h.textContent,h.getBoundingClientRect().top-v.getBoundingClientRect().top-v.clientTop]');
+    assert.equal(landing?.[0],label);
+    assert.ok(Math.abs(landing[1])<=1,'first line of '+label+' at '+landing[1]);
+  };
+  await load(landingPage,1);
+  await run(cards+'[0].click()');
+  await until(reader+'.querySelector(".note-text")?.textContent.includes("第二处。")');
+  await expectAtTop('h2',1,'初版');
+  await resize(605);
+  await expectAtTop('h2',1,'初版');
+  await run(reader+'.scrollTop=0');
+  await paint();
+  await resize(1190);
+  await expectAtTop('h1',0,'雨');
+  await dismiss();
+  assert.equal(await run('return a.notes.draft()'),pieces[landingPage]);
+  console.log('PASS repeated chapter in a short note, retained across resize until the reader scrolls away');
   await load(batch,145);
   assert.equal(await run('return '+cards+'[144].querySelector(".margin-section")?.textContent'),'重读 144');
   await run('const s=$("scroller");s.scrollTop=s.scrollHeight');
@@ -207,8 +233,23 @@ module.exports = async function checkBehavior({create,file,manager,verifyWindow,
   assert.ok(bottom.minGap>8 && !bottom.mismatch);
   await run(cards+'[144].click()');
   await until('$("link-reader").querySelector(".note-text")?.textContent.includes("第144页。")');
+  await expectAtTop('h2',0,'重读 144');
   await dismiss();
-  console.log('PASS one paragraph, 145 distinct destinations, last section readable');
+  await run(cards+'[42].click()');
+  await until(reader+'.querySelector(".note-text")?.textContent.includes("第42页。")');
+  await expectAtTop('h2',0,'重读 42');
+  await run(reader+'.dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true,cancelable:true}))');
+  await paint();
+  const atEnd=async()=>{
+    const bottom=await run('const v='+reader+';return [v.textContent.includes("第144页。"),v.scrollHeight-v.scrollTop-v.clientHeight]');
+    assert.ok(bottom[0]&&Math.abs(bottom[1])<=1,'read to the end '+bottom);
+  };
+  await atEnd();
+  await resize(605);
+  await atEnd();
+  await dismiss();
+  await resize(1190);
+  console.log('PASS one paragraph, 145 distinct destinations, middle, last section and End after resize');
   // The document can change independently of this window and its sidebar.
   await load(source,3);
   const header = 'document.querySelector(".note-margins .margin-path")?.textContent';

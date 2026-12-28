@@ -1841,6 +1841,18 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     longVirt.nodes.clear();
   }
 
+  // The last chapter in a linked book may only have one line. It must fit
+  // at the top even when the logical book exceeds the CSS height limit.
+  const preview = new MF.Virtualizer({
+    scroller:longScroller,content:longContent,readingStart:81,estimate:b=>b.id===81 ? 40 : 100000
+  });
+  preview.requestRender = preview.render = () => {};
+  preview.setDocument(null,Array.from({length:82},(_,id)=>({id})));
+  eq('a paged preview keeps the capped height',longContent.style.height,'8000000px');
+  preview.setScrollTop(8100000 + 48);
+  eq('a paged preview can open at its one-line last chapter',preview.getScrollTop(),8100000 + 48);
+  eq('last chapter reaches the bottom of the native thumb',longScroller.scrollTop,maxPhysical);
+
   /* ============ 7j. Connected multi-paragraph blockquote serialization & round-trip ============ */
   const makeQuoteP = (text, markerText) => {
     const marker = markerText != null ? {

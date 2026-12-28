@@ -39,6 +39,9 @@
     this.first = 0;
     this.last = -1;
     this.scheduled = false;
+    // A read-only preview can start at any chapter, including the first.
+    // Editing surfaces manage their own caret and leave this unset.
+    this.readingStart = o.readingStart;
     this.onRange = o.onRange || null;
     this.onRender = o.onRender || null;
     this.hasDocSelection = o.hasDocSelection || null;
@@ -215,6 +218,9 @@
     var paged = logicalTotal > MAX_PHYSICAL_HEIGHT;
     this._physicalTotal = Math.min(logicalTotal, MAX_PHYSICAL_HEIGHT);
     this.content.style.height = this._physicalTotal + 'px';
+    if (this.readingStart) {
+      this.content.style.minHeight = paged ? '' : readingHeight(this.topOf(this.readingStart));
+    }
     if (paged === this._paged) return;
     this._paged = paged;
     if (!paged) this._pageOffset = 0;
@@ -233,7 +239,10 @@
   };
 
   Virtualizer.prototype.maxScrollTop = function (off = this.topOffset(), vh = this.scroller.clientHeight || 1) {
-    return Math.max(0, off + this.heights.total - vh);
+    // A paged preview must reserve the same room logically, without
+    // extending the physical page past the browser's height limit.
+    const start = this.readingStart ? off + this.topOf(this.readingStart) : 0;
+    return Math.max(start, off + this.heights.total - vh);
   };
 
   Virtualizer.prototype._maxPhysicalScrollTop = function (vh) {
@@ -588,13 +597,39 @@
     return rect.height ? rect.top - Math.min(line.y,scroller.clientHeight-rect.height) : null;
   }
 
+  // Leave one viewport from the requested heading. scrollHeight is at
+  // least clientHeight even when the whole note fits in half a page.
+  function readingHeight(top) {
+    return 'calc(100% + '+top+'px)';
+  }
+
   // A short note stays a single selectable DOM tree. Its origin is simply
   // the viewport edge, with no estimates or recycled blocks to account for.
-  MF.watchReadingPosition = function (scroller,content) {
-    let point;
+  MF.watchReadingPosition = function (scroller,content,anchor) {
+    let point, start;
+    function reserve() {
+      const top = anchor.getBoundingClientRect().top-content.getBoundingClientRect().top;
+      if (start !== top) content.style.minHeight = readingHeight(top);
+      start = top;
+    }
+    if (anchor) {
+      reserve();
+      scroller.scrollTop = start;
+    }
     const remember = () => { point = readingPoint(scroller,content,scroller.scrollTop,point); };
     const resize = new ResizeObserver(() => {
       const saved = retainedPoint(point,scroller.scrollTop);
+      if (anchor) {
+        // Remember whether the reader is still at the heading before
+        // reflow shortens the scroll range. A selection takes precedence.
+        const atHeading = !saved?.edge && Math.abs(scroller.scrollTop-start)<=SCROLL_TOLERANCE;
+        reserve();
+        if (atHeading) {
+          scroller.scrollTop = start;
+          remember();
+          return;
+        }
+      }
       if (saved?.end) {
         scroller.scrollTop = scroller.scrollHeight;
       } else if (saved) {
@@ -640,12 +675,15 @@
     const line = followLine && this.currentLine(st);
     // A resize can arrive before the next line sample. Retain the sampled
     // end across temporary image overflow, but never override a live caret.
+    const followEnd = followLine || this.readingStart != null;
     const end = paged ? st === this.maxScrollTop(off,vh) :
-      !line && (retainedPoint(this._point,st)?.end || (followLine && atEnd(this.scroller,st)));
+      !line && (retainedPoint(this._point,st)?.end || (followEnd && atEnd(this.scroller,st)));
     const top = line ? lineTop(line,this.scroller) : null;
     if (top != null) {
       idx = Number(line.block.dataset.idx);
-      delta = off + top - line.block.getBoundingClientRect().top;
+      // lineTop uses the outer viewport rectangle. The block offset
+      // starts inside the border (the inset around linked notes).
+      delta = off + (this.scroller.clientTop || 0) + top - line.block.getBoundingClientRect().top;
     }
     return {idx,delta,st,paged,end};
   };
