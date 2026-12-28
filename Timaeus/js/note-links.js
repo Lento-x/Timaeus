@@ -10,9 +10,7 @@
   const noteFile = path => markdown.test(path);
   // Ordinary documents may be linked explicitly but never enter the note index.
   const documentFile = path => markdown.test(path) || /\.(?:txt|mdx|pdf|docx?|rtf|odt|epub|xlsx?|ods|pptx?|odp)$/i.test(path);
-  const slash = p => p.replace(/\\/g,'/');
-  const key = p => /^[a-z]:[\\/]/i.test(p) ? slash(p).toLowerCase() : p;
-  const native = p => /^[a-z]:\//i.test(p) ? p.replace(/\//g,'\\') : p;
+  const {slash,native,key,localPath,inside} = MF.filePaths || require('./file-paths');
   const basename = p => slash(p).split('/').pop().replace(markdown,'');
   function segment(s) {
     const url = s.replace(/[\s\x00-\x1f\x7f%#&+?()[\]<>"'`\\|{}^!]/gu,
@@ -39,18 +37,6 @@
     catch { return false; }
   }
 
-  // Paths from the file chooser and resolved local links must already be
-  // absolute. Do not turn a network name or a traversal into a local URL.
-  function localPath(path) {
-    if (typeof path!=='string') return false;
-    const file = slash(path);
-    return /^(?:[a-z]:)?\//i.test(file) && !/\/\/|\/\.\.?(?:\/|$)|[\x00-\x1f]/.test(file);
-  }
-
-  function inside(root,file) {
-    return localPath(root) && localPath(file) &&
-      key(file).startsWith(key(root).replace(/\/$/,'')+'/');
-  }
 
   // The portable unit is the chosen directory. Both ends must move with
   // it. A same-drive neighbour outside it must keep its own file URL.

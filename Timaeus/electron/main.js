@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const { registerHandlers, getRecent, clearRecent, writeProfileJson } = require('./handlers');
 const commands = require('../js/commands');
+const {windowsName} = require('../js/file-paths');
 const { createQuitCoordinator } = require('./quit-coordinator');
 const { caption, createWindowMenus } = require('./window-frame');
 
@@ -82,7 +83,7 @@ function normalizePathKey(filePath) {
   if (!filePath || typeof filePath !== 'string') return '';
   let resolved = filePath;
   try { resolved = path.resolve(filePath); } catch (_) {}
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  return process.platform === 'win32' ? windowsName(resolved) : resolved;
 }
 
 function resolveArgPaths(argv, cwd) {
@@ -245,13 +246,24 @@ function isWindowBlank(w) {
     !m.rendererFailed && !quitCoordinator.isClosing(w) && !quitCoordinator.isLocked(w) && !m.allowClose;
 }
 
+// Non-ASCII case pairs vary by volume. Only on an actual window lookup
+// with conflicting local spellings is it worth asking the disk. A match
+// here can focus a window or block an overwrite, never grant write access.
+function sameWindowFile(a,b) {
+  if (!a || !b) return false;
+  if (a===b) return true;
+  if (process.platform!=='win32' || !/^[a-z]:\\/.test(a) || a.toUpperCase()!==b.toUpperCase()) return false;
+  try { return fs.realpathSync.native(a)===fs.realpathSync.native(b); }
+  catch { return false; }
+}
+
 function findWindowByFile(filePath, excludeWin) {
   const key = normalizePathKey(filePath);
   if (!key) return null;
   for (const w of windows) {
     if (w.isDestroyed() || w === excludeWin) continue;
     const m = getMeta(w);
-    if (!m.rendererFailed && (m.fileKey === key || m.pendingOpen?.key === key)) return w;
+    if (!m.rendererFailed && (sameWindowFile(m.fileKey,key) || sameWindowFile(m.pendingOpen?.key,key))) return w;
   }
   return null;
 }
@@ -689,6 +701,7 @@ const windowManager = {
   chooseMenu: (w,id) => useWindowBar && windows.has(w) && !quitCoordinator.isLocked(w) && windowMenus.choose(w,id),
   isWindowBlank,
   findWindowByFile,
+  sameWindowFile: (a,b) => sameWindowFile(normalizePathKey(a),normalizePathKey(b)),
   focusWindowByFile,
   findBlankWindow,
   getFocusedWindow,

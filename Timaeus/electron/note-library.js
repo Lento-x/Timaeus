@@ -8,7 +8,8 @@ const path = require('node:path');
 const {createHash} = require('node:crypto');
 const {decodeText} = require('./text-codec');
 const links = require('../js/note-links');
-const {markdown,slash,key,basename,heading,resolve,analyze} = links;
+const {windowsName} = require('../js/file-paths');
+const {markdown,slash,key,inside,basename,heading,resolve,analyze} = links;
 
 const {matcher} = require('./note-scope');
 const signature = st => [st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join('/');
@@ -16,11 +17,6 @@ const collate = new Intl.Collator('zh-CN',{numeric:true});
 const compare = (a,b) => collate.compare(a.rel,b.rel);
 const normalize = str => str.normalize('NFC').toLowerCase();
 const maxPreview = 550;
-
-function inside(root,file) {
-  const rel = path.relative(root,file);
-  return rel && !rel.startsWith('..'+path.sep) && rel!=='..' && !path.isAbsolute(rel);
-}
 
 async function checkedPath(file,dir=false) {
   if (!path.isAbsolute(file) || /^[\\/]{2}/.test(file)) throw new Error('请选择本机磁盘上的文件或目录。');
@@ -71,6 +67,7 @@ class Library {
     this.files = new Map();
     this.names = new Map();
     this.incoming = new Map();
+    this.spellings = new Map();
     this.bare = new Map();
     this.watchers = new Map();
     this.knownDirs = new Set();
@@ -158,15 +155,20 @@ class Library {
           for (const file of jobs) {
             const rel = path.relative(this.root,file);
             if (rel.split(path.sep).some(this.exclude)) continue;
-            if (this.knownDirs.has(key(file))) { all = true; continue; }
+            const id = key(file);
+            if (this.knownDirs.has(id)) { all = true; continue; }
             if (!markdown.test(file)) {
               if ((await disk.lstat(file).catch(()=>null))?.isDirectory()) all = true;
               continue;
             }
+            // A save or a watcher can use a different spelling from
+            // readdir. Re-list before creating a second entry for it.
+            if (!this.files.has(id) && this.possibleSpelling(file)) { all = true; continue; }
             await this.read(file,true);
           }
         }
         if (all) await this.reconcile();
+        await this.confirmSpellings();
         this.checked = this.files.size-this.errors.size;
       }
       this.phase = 'ready';
@@ -250,15 +252,17 @@ class Library {
       const rel = slash(path.relative(this.root,file));
       doc = {id,path:file,rel,name:basename(file),uses:[],headings:[]};
       this.files.set(id,doc);
-      changeSet(this.names,keyName(doc.name),doc,true);
+      this.spellings.delete(id);
+      changeSet(this.names,possibleName(doc.name),doc,true);
     }
     return doc;
   }
   remove(doc) {
     this.edges(doc,false);
-    changeSet(this.names,keyName(doc.name),doc,false);
+    changeSet(this.names,possibleName(doc.name),doc,false);
     this.errors.delete(doc.id);
     this.files.delete(doc.id);
+    this.trackSpelling(doc.id);
   }
   async read(file,force) {
     const old = this.files.get(key(file));
@@ -320,8 +324,58 @@ class Library {
       }
       const t = use.target;
       if (t?.bare) changeSet(this.bare,t.bare,use,add);
-      else if (t?.path && inside(this.root,t.path)) changeSet(this.incoming,key(t.path),use,add);
+      else if (t?.path && inside(this.root,t.path)) {
+        const id=key(t.path);
+        changeSet(this.incoming,id,use,add);
+        this.trackSpelling(id);
+      }
     }
+  }
+  // Keep only unresolved non-ASCII spellings that are actually written in
+  // the library. Case handling can differ by volume. A search match alone
+  // must not grant an address or make a preview read from disk.
+  trackSpelling(id) {
+    if (process.platform!=='win32') return;
+    if (this.files.has(id) || !this.incoming.has(id)) this.spellings.delete(id);
+    else if (!this.spellings.has(id)) {
+      const letters=id.replace(/[a-z]/g,'');
+      if (letters.toLowerCase()!==letters.toUpperCase()) this.spellings.set(id,null);
+    }
+  }
+  possibleSpelling(file) {
+    if (process.platform!=='win32') return false;
+    const candidates = this.names.get(possibleName(basename(file)));
+    if (!candidates) return false;
+    const upper = key(file).toUpperCase();
+    for (const doc of candidates) if (doc.id.toUpperCase()===upper) return true;
+    return false;
+  }
+  async confirmSpelling(file) {
+    if (!this.possibleSpelling(file)) return null;
+    // Only compare alternate spellings of an indexed path. Never follow
+    // a junction or a file link to obtain a new destination.
+    let item = this.root;
+    try {
+      for (const name of path.relative(this.root,file).split(path.sep)) {
+        if (this.exclude(name)) return null;
+        item = path.join(item,name);
+        if ((await disk.lstat(item)).isSymbolicLink()) return null;
+      }
+      const actual = key(await disk.realpath(item));
+      if (this.files.has(actual) && actual.toUpperCase()===key(file).toUpperCase()) return actual;
+    } catch { /* A missing name stays unresolved until the next refresh. */ }
+    return null;
+  }
+  async confirmSpellings() {
+    for (const id of this.spellings.keys()) {
+      if (this.closed) return;
+      const file = this.incoming.get(id).values().next().value.target.path;
+      this.spellings.set(id,await this.confirmSpelling(file));
+    }
+  }
+  knownId(file) {
+    const id = key(file);
+    return this.spellings.get(id) || id;
   }
   check(target,override,caption=false) {
     if (!target) return {problem:'unsupported'};
@@ -329,16 +383,16 @@ class Library {
     const {fragment,bare} = target;
     let file = target.path;
     if (bare) {
-      const candidates = this.names.get(bare);
-      if (candidates?.size>1) return caption ? {problem:'ambiguous'} :
-        {problem:'ambiguous',candidates:[...candidates].map(summary)};
+      const candidates = Array.from(this.names.get(possibleName(bare)) || []).filter(d=>keyName(d.name)===bare);
+      if (candidates.length>1) return caption ? {problem:'ambiguous'} :
+        {problem:'ambiguous',candidates:candidates.map(summary)};
       if (this.phase!=='ready' || this.directories.size || this.errors.size) return {problem:'unknown'};
-      file = candidates?.values().next().value?.path;
+      file = candidates[0]?.path;
     }
     if (!file) return {problem:'missing'};
     if (!inside(this.root,file)) return {problem:'outside',path:file,fragment};
     if (path.relative(this.root,file).split(path.sep).some(this.exclude)) return {problem:'excluded',path:file,fragment};
-    const id = key(file);
+    const id = this.knownId(file);
     const doc = override?.id===id ? override : this.files.get(id);
     if (!doc) return {problem:this.phase==='ready' && !this.directories.size ? 'missing':'unknown',path:file,fragment};
     const result = {path:doc.path,rel:doc.rel,fragment};
@@ -347,7 +401,7 @@ class Library {
     if (caption) {
       result.name = doc.name;
       result.digest = doc.digest;
-      if (this.names.get(keyName(doc.name))?.size>1) result.directory = slash(path.dirname(doc.rel));
+      if (this.names.get(possibleName(doc.name))?.size>1) result.directory = slash(path.dirname(doc.rel));
     }
     if (fragment) {
       const h = heading(doc.headings,fragment,anchor=>{
@@ -370,9 +424,9 @@ class Library {
   // unsaved edits). Resolve against the in-memory index only. Looking at a
   // paragraph must never open a file or create a new relationship.
   caption(file,use) {
-    if (!file || !this.files.get(key(file))?.digest || !use?.url || typeof use.url!=='string') return null;
+    if (!file || !this.files.get(this.knownId(file))?.digest || !use?.url || typeof use.url!=='string') return null;
     const result = this.check(this.destination(file,use),null,true);
-    if (result.problem && result.problem!=='section' || !result.path || key(result.path)===key(file)) return null;
+    if (result.problem && result.problem!=='section' || !result.path || key(result.path)===this.knownId(file)) return null;
     return result;
   }
 
@@ -386,6 +440,11 @@ class Library {
     const target = current();
     if (target) {
       try {
+        const written = this.destination(file,use)?.path;
+        if (written && key(written)!==key(target.path) && await this.confirmSpelling(written)!==key(target.path)) {
+          this.queue();
+          return {problem:'changed'};
+        }
         const {text,digest} = await snapshot(target.path);
         if (digest===target.digest && current()) return {text,target};
       } catch { /* Reconcile a moved, replaced or unreadable file below. */ }
@@ -395,7 +454,7 @@ class Library {
   }
 
   relations(file,draft,{pages={},section='',limit=Infinity}={}) {
-    const id = key(file), original = this.files.get(id);
+    const id = this.knownId(file), original = this.files.get(id);
     if (!original) return {outside:!inside(this.root,file),pending:!this.files.has(id)};
     const doc = typeof draft==='string' ? {...original,...analyze(draft,this.syntax)} : original;
     const incoming = [], outgoing = [], issues = [], chapters = new Set(), checked = new Map();
@@ -412,6 +471,7 @@ class Library {
       incoming.push({other,use,target});
     };
     this.incoming.get(id)?.forEach(accept);
+    for (const [alias,actual] of this.spellings) if (actual===id) this.incoming.get(alias)?.forEach(accept);
     this.bare.get(keyName(doc.name))?.forEach(accept);
     for (const use of doc.uses) {
       const target = this.check(use.target || this.destination(file,use),doc);
@@ -492,7 +552,9 @@ class Library {
   }
 }
 
-function keyName(name) { return process.platform==='win32' ? name.toLowerCase() : name; }
+// A broad bucket can suggest a disk check, never a destination on its own.
+function possibleName(name) { return process.platform==='win32' ? name.toUpperCase() : name; }
+function keyName(name) { return process.platform==='win32' ? windowsName(name) : name; }
 function summary({name,path,rel,digest}) { return {name,path,rel,digest}; }
 
 function outline(text,syntax) {

@@ -21,11 +21,6 @@ const renameRetryDelays = process.platform === 'win32' ? [15, 30, 60, 120] : [];
 
 const RECENT_LIMIT = 12;
 
-function recentPathKey(filePath) {
-  const resolved = path.resolve(filePath);
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-}
-
 function parseRecent(value) {
   if (!Array.isArray(value)) return [];
   const seen = new Set();
@@ -35,7 +30,7 @@ function parseRecent(value) {
     if (typeof filePath !== 'string' || !filePath.trim() || filePath.includes('\0')) continue;
     const basename = path.basename(filePath);
     if (!basename || basename === '.' || basename === '..') continue;
-    const key = recentPathKey(filePath);
+    const key = pathKey(filePath);
     if (seen.has(key)) continue;
     seen.add(key);
     const name = typeof entry.name === 'string' && entry.name.trim() && !entry.name.includes('\0')
@@ -111,8 +106,8 @@ function clearRecent() {
 }
 function removeRecent(p) {
   if (typeof p !== 'string' || !p) return {error:'未指定最近文件。'};
-  const key = recentPathKey(p), current = readRecent();
-  const remaining = current.filter(item => recentPathKey(item.path) !== key);
+  const key = pathKey(p), current = readRecent();
+  const remaining = current.filter(item => pathKey(item.path) !== key);
   if (remaining.length !== current.length) {
     writeProfileJson(recentFile(), remaining);
     recentChanged();

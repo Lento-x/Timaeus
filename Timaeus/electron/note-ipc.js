@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {Worker} = require('node:worker_threads');
 const scope = require('./note-scope');
+const {key} = require('../js/file-paths');
 const expired = {cancelled:true};
 require('../js/lexer');
 
@@ -81,7 +82,7 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
     enabled = next;
     configure();
   }
-  function select(next,pause=false,names=next && root && !path.relative(root,next)?exclusions:scope.defaults) {
+  function select(next,pause=false,names=next && root && key(root)===key(next)?exclusions:scope.defaults) {
     writeProfileJson(config,{root:next,paused:pause,exclusions:names});
     exclusions = names;
     root = next;
@@ -100,6 +101,7 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
   function saved(file) {
     if (worker) worker.postMessage({op:'saved',file});
   }
+  const sameFile = (a,b) => key(a)===key(b) || windows.sameWindowFile?.(a,b);
   function dirtyFiles() {
     return windows?.getWindows?.().map(w=>windows.noteDocument?.(w))
       .filter(doc=>doc?.filePath && doc.dirty).map(doc=>doc.filePath) || [];
@@ -118,9 +120,9 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
     const route = routes.get(w);
     if (!route || route.sent || w.isDestroyed()) return;
     const doc = windows.noteDocument(w);
-    if (doc?.filePath && path.relative(doc.filePath,route.file)==='') {
+    if (doc?.filePath && sameFile(doc.filePath,route.file)) {
       route.sent = true;
-      try { w.webContents.send('notes:route',route.packet); }
+      try { w.webContents.send('notes:route',{...route.packet,file:doc.filePath}); }
       catch { route.finish(expired); }
     }
   }
@@ -208,8 +210,7 @@ function createNoteService({profile,writeProfileJson,dialog,notify,windows,getRe
       }
       const result = await query(data);
       if (!valid() || result.cancelled) return expired;
-      const key = require('../js/note-links').key;
-      const dirty = result.target && dirtyFiles().some(p=>key(p)===key(result.target.path));
+      const dirty = result.target && dirtyFiles().some(p=>sameFile(p,result.target.path));
       return {...result,dirty};
     }
     if (op==='report' || op==='relations') {

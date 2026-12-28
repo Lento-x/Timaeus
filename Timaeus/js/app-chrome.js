@@ -473,7 +473,7 @@
     var h = [];
     for (var i = 0; i < list.length; i++) {
       var f = list[i];
-      var isCurrent = this.filePath && f.path.toLowerCase() === this.filePath.toLowerCase();
+      var isCurrent = this.filePath && MF.filePaths.key(f.path)===MF.filePaths.key(this.filePath);
       var large = f.size >= 2 * 1048576;
       h.push(
         '<div class="file-row' + (isCurrent ? ' active' : '') + '" data-path="' + MF.escapeHtml(f.path) + '">' +

@@ -5,7 +5,7 @@ const disk = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const {setTimeout: wait} = require('node:timers/promises');
-const {Library,preview,outline} = require('../electron/note-library');
+const {Library,preview,outline,inside} = require('../electron/note-library');
 const sample = require('./note-sample');
 const {createNoteService} = require('../electron/note-ipc');
 const [card,concept,excerpt,article,other] = Object.keys(sample());
@@ -36,6 +36,85 @@ async function eventually(fn) {
   }
   assert.ok(fn(),'expected file change was not observed');
 }
+
+test('real files with the same lowercase spelling keep their own previews, backlinks and edits',async t=>{
+  const names=['K','K','Å','Å','Ω','Ω','İ','i\u0307','e\u0301','é','𐐀','𐐨','ß','ẞ'];
+  const {file,root,relations,write,lib}=await fixture(t,{});
+  const files=names.map(n=>n+'.md'), labels=files.map((p,i)=>'[校本'+i+'](./'+p+'#第二节)');
+  const page='手稿.md';
+  const inFolder=path.join('K','原作.md'),sibling=path.join('K','原作.md');
+  const body=i=>'# 原作\n\n## 第二节\n\n校本'+i;
+  for(const [i,p] of files.entries())await write(p,body(i));
+  await write(inFolder,'第一本');await write(sibling,'第二本');
+  await write(page,labels.join('\n\n'));
+  // Some volumes treat these spellings as aliases. Do not assert a
+  // distinction unless it really exists on the disk under test.
+  if((await disk.readdir(root)).length!==files.length+3)return t.skip('volume aliases Unicode names');
+  await lib.start();
+  assert.deepEqual(lib.report(),[]);
+  assert.equal(inside(file('K'),file(sibling)),false);
+  assert.equal(inside(file('K'),file(inFolder)),true);
+  const outgoing=relations(page);
+  assert.equal(outgoing.outgoing.length,files.length);
+  assert.equal(outgoing.issues.length,0);
+  for(const [i,p]of files.entries()){
+    const hit=relations(p);
+    assert.equal(hit.incoming.length,1,p);
+    assert.equal(hit.incoming[0].label,'校本'+i,p);
+    const use={kind:'inline',url:'./'+p+'#第二节'};
+    const target=lib.caption(file(page),use);
+    assert.equal(target.path,file(p));
+    assert.equal((await lib.readNote(file(page),use,target)).text,body(i));
+  }
+  for(const name of names) {
+    const hit=lib.caption(file(page),{kind:'wiki',url:name});
+    assert.equal(hit?.path,file(name+'.md'),name);
+  }
+  assert.equal(lib.caption(file(page),{kind:'wiki',url:'SS'}),null);
+  await write('K.md',body(199));
+  await eventually(()=>lib.reads>files.length+3 && lib.status().phase==='ready');
+  for (const [n,id]of [['K',0],['K',199]]){
+    const use={kind:'inline',url:'./'+n+'.md#第二节'};
+    const hit=lib.caption(file(page),use);
+    assert.equal((await lib.readNote(file(page),use,hit)).text,body(id));
+  }
+  assert.equal(await disk.readFile(file(page),'utf8'),labels.join('\n\n'));
+});
+
+test('only disk-confirmed spelling variants can share an indexed note',async t=>{
+  const spelling='manuscrits/école.md', alternative='MANUSCRITS/École.md';
+  const {file,write,lib,relations}=await fixture(t,{
+    [spelling]:'# Avant','细读.md':'[标题](./'+alternative+'#avant) [相似](./K.md)',
+    'K.md':'# 另外一本'
+  });
+  const same=await disk.stat(file(alternative)).then(()=>true,()=>false);
+  await lib.start();
+  assert.equal(relations(spelling).incoming.length,same?1:0);
+  assert.equal(relations('K.md').incoming.length,0);
+  const use={kind:'inline',url:'./'+alternative+'#avant'};
+  assert.equal(lib.caption(file('细读.md'),use)?.path,same?file(spelling):undefined);
+  assert.equal(lib.caption(file('细读.md'),{kind:'inline',url:'./K.md'}),null);
+  if(same) {
+    const target=lib.caption(file('细读.md'),use);
+    assert.equal((await lib.readNote(file('细读.md'),use,target)).text,'# Avant');
+    const problems=lib.report();
+    assert.deepEqual(problems.map(r=>r.label),['相似']);
+    lib.queue(file(alternative));
+    await lib.drain();
+    assert.deepEqual(lib.report(),problems);
+    assert.deepEqual(relations(alternative),relations(spelling));
+    assert.equal(lib.caption(file('细读.md'),use)?.path,file(spelling));
+    assert.equal(relations(spelling).incoming.length,1);
+  }
+  await write('K.md','# 新增');
+  await eventually(()=>relations('K.md').incoming?.length===1);
+  assert.equal(relations('K.md').incoming.length,0);
+  await disk.unlink(file(spelling));
+  await eventually(()=>!lib.caption(file('细读.md'),use));
+  await write(spelling,'# Avant\n\n回来。');
+  await eventually(()=>relations(spelling).incoming?.length===(same?1:0));
+  assert.equal(lib.caption(file('细读.md'),use)?.path,same?file(spelling):undefined);
+});
 
 test('existing folder is indexed read-only, including the 626th file eight levels down',async t=>{
   const {root,file,lib,write,relations,updates} = await fixture(t);

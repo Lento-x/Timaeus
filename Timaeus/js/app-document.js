@@ -371,9 +371,7 @@
 
   App.prototype.openPath = async function (p, opts) {
     if (!p) return false;
-    var normTarget = String(p).replace(/\//g, '\\').toLowerCase();
-    var normCurrent = this.filePath ? String(this.filePath).replace(/\//g, '\\').toLowerCase() : '';
-    if (normCurrent && normCurrent === normTarget && !(opts && opts.forceReload)) {
+    if (this.filePath && MF.filePaths.key(this.filePath)===MF.filePaths.key(p) && !opts?.forceReload) {
       return true;
     }
     if (!commitBeforeOpen(this)) return false;

@@ -449,6 +449,42 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     assert.deepEqual(recentLabels(applicationMenu),['轻舟 && 月.md']);
   });
 
+  await t.test('two Windows names that lowercase alike cannot share writes, recent entries or a window',async t=>{
+    const first=path.join(dir,'K.md'),other=path.join(dir,'K.md');
+    await fsp.writeFile(first,'西岸');
+    try{await fsp.writeFile(other,'东岸',{flag:'wx'});}
+    catch(err){if(err.code==='EEXIST')return t.skip('one file on this volume');throw err;}
+    const owner=manager.createWindow(),peer=manager.createWindow();
+    try {
+      assert.equal((await invoke('doc:read',first,owner)).text,'西岸');
+      await invoke('win:setFile',{path:first},owner);
+      assert.equal(manager.findWindowByFile(first),owner);
+      assert.equal(manager.findWindowByFile(other),null);
+      const wrong=await invoke('doc:save',{path:other,text:'旧稿'},owner);
+      assert.equal(wrong.code,'target-denied');
+      assert.equal((await invoke('doc:read',other,peer)).text,'东岸');
+      await invoke('win:setFile',{path:other},peer);
+      assert.equal(manager.findWindowByFile(other),peer);
+      const recent=await invoke('recent:get');
+      assert.deepEqual(recent.slice(0,2).map(row=>row.path),[other,first]);
+      assert.equal((await invoke('doc:save',{path:first,text:'西岸。'},owner)).ok,true);
+      assert.equal(await fsp.readFile(first,'utf8'),'西岸。');
+      assert.equal(await fsp.readFile(other,'utf8'),'东岸');
+    } finally {owner.destroy();peer.destroy();}
+  });
+
+  await t.test('an alternate spelling for an open file still finds its window on a case-insensitive volume',async t=>{
+    const file=path.join(dir,'école.md'),alt=path.join(dir,'École.md');
+    await fsp.writeFile(file,'法文');
+    const same=await fsp.stat(alt).then(()=>true,()=>false);
+    const window=manager.createWindow();
+    try {
+      assert.equal((await invoke('doc:read',file,window)).text,'法文');
+      await invoke('win:setFile',{path:file},window);
+      assert.equal(manager.findWindowByFile(alt),same?window:null);
+    } finally {window.destroy();}
+  });
+
   await t.test('a read in preparation grants no write or recent entry before that exact book is activated', async () => {
     const window = manager.createWindow();
     const [cancelled,opened] = ['cancelled.md','opened.md'].map(name => path.join(dir,name));

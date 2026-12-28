@@ -736,6 +736,7 @@
   MF.App = App;
   if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
     MF.commands = require('./commands.js');
+    MF.filePaths = require('./file-paths.js');
     require('./document-model.js');
     require('./document-view.js');
     require('./document-session.js');

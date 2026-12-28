@@ -196,6 +196,21 @@ test('generated destinations survive Unicode composition without changing ordina
   assert.equal(links.analyze(authored).uses[0].url,'../原作/e\u0301.md');
 });
 
+test('lookalike file and folder names must not shorten a link or consume its heading',()=>{
+  const base='D:\\笔记';
+  for(const [first,second] of [['K','K'],['Å','Å'],['Ω','Ω'],['İ','i\u0307'],['ẞ','ß'],['𐐀','𐐨']]){
+    const root=base+'\\'+first,from=root+'\\原稿.md',to=base+'\\'+second+'\\原稿.md';
+    assert.notEqual(links.key(from),links.key(to));
+    assert.equal(links.inside(root,to),false);
+    const external=links.address(from,to,'章节',root);
+    assert.ok(external.startsWith('file:///D:/'));
+    assert.deepEqual(links.resolve(from,external),{path:to,fragment:'章节'});
+    const local=links.address(from,to,'章节',base);
+    assert.ok(local.startsWith('../'));
+    assert.deepEqual(links.resolve(from,local),{path:to,fragment:'章节'});
+  }
+});
+
 test('moving an entire library to another drive keeps prose, shared definitions and sections',()=>{
   const root = 'D:\\札记库', moved='F:\\迁移\\读写';
   const url=links.address(source,dest,'核心论点-1',root);

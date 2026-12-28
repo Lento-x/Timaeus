@@ -6,6 +6,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { decodeText, encodeText, describeEol, inspectText } = require('./text-codec');
 const publication = require('./publication');
+const {windowsName} = require('../js/file-paths');
 
 const renameRetryCodes = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -48,7 +49,7 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
   const destinationWrites = new Map();
   const renameRetryDelays = platform === 'win32' ? [15, 30, 60, 120] : [];
 
-  const pathKey = p => platform === 'win32' ? path.toNamespacedPath(path.resolve(p)).toLowerCase() : path.resolve(p);
+  const pathKey = p => platform === 'win32' ? windowsName(path.toNamespacedPath(path.resolve(p))) : path.resolve(p);
 
   async function readSnapshot(p, keepBytes = false) {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -217,7 +218,9 @@ function createDocumentStore({ fsp = diskFs, wait = delay, platform = process.pl
   }
 
   async function enqueue(destination,write) {
-    const key = pathKey(destination);
+    // A queue can conservatively serialize possible aliases. This broader
+    // comparison must never confer permission to replace another file.
+    const key = platform === 'win32' ? pathKey(destination).toUpperCase() : pathKey(destination);
     const previous = destinationWrites.get(key);
     const pending = (previous ? previous.catch(() => {}) : Promise.resolve()).then(write);
     destinationWrites.set(key, pending);
