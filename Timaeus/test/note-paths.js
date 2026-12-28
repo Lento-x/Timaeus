@@ -28,9 +28,9 @@ module.exports = async function ({create,profile,choose,oldDir,verifyWindow}) {
   const {run,until}=await create(), j=JSON.stringify;
   const open=async file=>assert.ok(await run('return await a.openPath('+j(file)+')'));
   const draft=()=>run('return a.notes.draft()');
-  const bind=async dir=>{
+  const bind=async (dir,count=3)=>{
     choose(dir);await run('await a.notes.request("choose")');
-    await until('a.notes.state.root==='+j(dir)+' && a.notes.state.phase==="ready" && a.notes.state.total===3');
+    await until('a.notes.state.root==='+j(dir)+' && a.notes.state.phase==="ready" && a.notes.state.total==='+count);
   };
   await open(article(root,'live'));
   await run('a.toggleSettings();$("settings-tab-association").click();$("set-note-links").click()');
@@ -190,4 +190,44 @@ module.exports = async function ({create,profile,choose,oldDir,verifyWindow}) {
   }
   assert.deepEqual(fs.readFileSync(sample),Buffer.from(saved.get('live')));
   console.log('PASS moved folder, same-named external note stayed put, second heading, return, eight backlinks, external file not indexed');
+  // A fresh jump supersedes the last marker, even if the same chapter
+  // is visited again before the previous timeout has expired.
+  await open(newTarget);
+  for(const mode of modes) {
+    const trace=await run(`
+      await a.setMode(${j(mode)});
+      const marked=()=>a.mode==='live'
+        ? [...document.querySelectorAll("#write h2")].map(n=>!!n.closest(".note-landed"))
+        : [2,6].map(n=>!!a.sourcePane.cm.lineInfo(n)?.bgClass?.includes("note-landed"));
+      const history=[];
+      for (const fragment of ["第二天","第二天-1","第二天-1"]) {
+        const ok=await a.notes.navigation.go({path:a.filePath,fragment});
+        history.push([ok,...marked()]);
+      }
+      await a.returnToReading();
+      return [...history,marked()];`);
+    assert.deepEqual(trace,[[true,true,false],[true,false,true],[true,false,true],[false,false]],mode);
+  }
+  await run('await a.setMode("live")');
+  console.log('PASS each jump has one current marker, cleared on return in both reading modes');
+  if(process.platform==='win32'){
+    const shelf=path.join(profile,'同形路径'), left=path.join(shelf,'K.md'), right=path.join(shelf,'K.md');
+    put(left,'参见内篇。');put(right,note('开尔文'));
+    await open(left);
+    await bind(shelf,2);
+    await start('live','内篇');
+    await select(right,false);
+    const spelling='参见[内篇](./%E2%84%AA.md#第二天-1)。';
+    await until('a.notes.draft()==='+j(spelling),'same-looking filenames');
+    assert.ok(await run('return await a.save()'));
+    await run('document.querySelector("#write a.mf-link").dispatchEvent(new MouseEvent("click",{ctrlKey:true,detail:1,bubbles:true,cancelable:true}))');
+    await until('a.filePath==='+j(right)+' && document.querySelector(".note-landed h2")');
+    assert.equal(await draft(),note('开尔文'));
+    assert.ok(await run('return await a.returnToReading()'));
+    await until('a.filePath==='+j(left));
+    assert.equal(await draft(),spelling);
+    assert.equal(fs.readFileSync(left,'utf8'),spelling);
+    assert.equal(fs.readFileSync(right,'utf8'),note('开尔文'));
+    console.log('PASS K.md to K.md, second heading, return to distinct source and exact saved bytes');
+  }
 };

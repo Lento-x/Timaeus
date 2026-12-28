@@ -143,7 +143,7 @@
     if (offset==null) return null;
     return new MF.LineIndex(MF.blockText(app.li,block)).position(offset,app.doc.sourceLineOf(idx)-1);
   }
-  function locate(app,target) {
+  function locate(app,target,mark) {
     const {fragment} = target;
     let row = target.row, idx = 0, note;
     if (row) {
@@ -165,7 +165,7 @@
       const pane = app.sourcePane, line = point?.line ?? app.doc.sourceLineOf(idx)-1;
       pane.goto(line,true,point?.ch ?? 0);
       const handle = pane.cm.addLineClass(line,'background','note-landed');
-      setTimeout(()=>{ if (pane.active && handle) pane.cm.removeLineClass(handle,'background','note-landed'); },1250);
+      if (handle) mark(()=>pane.cm.removeLineClass(handle,'background','note-landed'));
     } else {
       clearSelection(app);
       const container = app.virt.scrollToIndex(idx,row?'center':'start');
@@ -184,7 +184,7 @@
       }
       if (highlight && (row || fragment)) {
         highlight.classList.add('note-landed');
-        setTimeout(()=>highlight.classList.remove('note-landed'),1250);
+        mark(()=>highlight.classList.remove('note-landed'));
       }
       app.focusReader();
     }
@@ -198,6 +198,18 @@
     // another window returns our reading history through the main process.
     const owner = crypto.randomUUID();
     let history = {back:[],next:[]}, sequence = 0, opening, queued = Promise.resolve();
+    // Only the current jump owns a highlight. A recycled block or a
+    // CodeMirror line can be visited again before the old timeout fires.
+    let unmark, markTimer;
+    function clearMark() {
+      clearTimeout(markTimer);
+      unmark?.();
+      unmark = null;
+    }
+    function mark(remove) {
+      unmark = remove;
+      markTimer = setTimeout(clearMark,1250);
+    }
     let hover, hoverTimer, peek;
     function dismiss() {
       hover = null;
@@ -214,6 +226,7 @@
       app.dom.back.classList.toggle('hidden',!app._trail.length);
     }
     function reset() {
+      clearMark();
       sequence++;
       dismiss();
       install({back:[],next:[]});
@@ -235,8 +248,9 @@
       if (!valid()) return false;
       if (app.finder?.isOpen()) app.finder.close(false);
       let located = true;
+      clearMark();
       if (target.mark) restore(app,target.mark,owner);
-      else located = locate(app,target);
+      else located = locate(app,target,mark);
       if (!located && !opened) {
         if (previous) restore(app,previous,owner);
         else if (origin?.context) app.editor.restoreStructuralCaret(origin.context);
