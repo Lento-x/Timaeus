@@ -1,10 +1,10 @@
-# Timaeus V5.0
+# Timaeus v5.0.0
 
-[简体中文](#简体中文) · [English](#english)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.0/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.0/Timaeus/README.en.md)
+[简体中文](#简体中文) · [English](#english)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.0) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.en.md)
 
 ## 简体中文
 
-从 v4.1.0 到 V5.0，蒂迈欧把改进集中在几件写长文时常遇到的事上。把整座笔记库搬到另一块盘，读完一条脚注回到原句，或者按下保存后继续写下一行，都应当留得住原稿和你刚才的位置。
+从 v4.1.0 到 v5.0.0，蒂迈欧把改进集中在几件写长文时常遇到的事上。把整座笔记库搬到另一块盘，读完一条脚注回到原句，或者按下保存后继续写下一行，都应当留得住原稿和你刚才的位置。
 
 ### 笔记库搬家，链接跟着走
 
@@ -25,11 +25,11 @@
 - 单份恢复稿的正文上限仍为 **8 MiB**，按 UTF-8 计。恢复目录共 **64 MiB**，含文件信息和转义。组字、磁盘忙或写入失败可能推迟备份。重要修改请按 `Ctrl+S`。恢复稿作为独立副本打开。长稿增量恢复仍在规划中。
 - 另存和恢复时更严格地核对随稿图片的来源，避免混入同名图片。导出 HTML 后，多次引用同一条脚注的返回箭头分别指向对应原句。导出前会提示缺图、公式和图表等问题。
 
-**升级**　保存文稿并退出旧版。下载 `Timaeus-win32-x64-v5.0.zip`，可用同名 `.sha256` 文件核对。将整个压缩包解压到新目录，保留相邻文件和子目录，运行 `Timaeus.exe`。这是未签名的 Windows x64 便携版。程序与示例笔记库使用中文，使用指南已有中英两版。
+**升级**　保存文稿并退出旧版。下载 `Timaeus-win32-x64-v5.0.0.zip`，可用同名 `.sha256` 文件核对。将整个压缩包解压到新目录，保留相邻文件和子目录，运行 `Timaeus.exe`。这是未签名的 Windows x64 便携版。程序与示例笔记库使用中文，使用指南已有中英两版。
 
 ## English
 
-V5.0 focuses on everyday work with long manuscripts. Move a library to another drive, follow a footnote and come back, or start a new sentence while the previous one is being saved. This release improves how Timaeus keeps track of the source text and your place in it.
+v5.0.0 focuses on everyday work with long manuscripts. Move a library to another drive, follow a footnote and come back, or start a new sentence while the previous one is being saved. This release improves how Timaeus keeps track of the source text and your place in it.
 
 ### Links that travel with a library
 
@@ -50,4 +50,4 @@ From `drafts/essay.md`, use `Ctrl+K` to link to `concepts/gift.md` in the same l
 - The limit is **8 MiB of UTF-8 text per draft** and **64 MiB for the recovery folder**, including metadata and escaping. Input composition, disk activity, and write failures can delay a backup. Press `Ctrl+S` to save important changes. Recovery opens a separate copy. Incremental recovery for larger manuscripts is still a proposal.
 - Save As and recovery check where pasted images came from to prevent substitutions by same-named files. In HTML exports, each return link for a repeated footnote leads to its own sentence. The export dialog warns about issues such as missing images, math errors, and diagram failures.
 
-**Upgrading**　Save your work and quit the old version. Download `Timaeus-win32-x64-v5.0.zip` and optionally verify it against the matching `.sha256` file. Extract the entire archive into a new directory. Keep all neighboring files and subfolders together, then run `Timaeus.exe`. This portable Windows x64 build is unsigned. The interface and sample notes are in Chinese. The user guide is available in both Chinese and English.
+**Upgrading**　Save your work and quit the old version. Download `Timaeus-win32-x64-v5.0.0.zip` and optionally verify it against the matching `.sha256` file. Extract the entire archive into a new directory. Keep all neighboring files and subfolders together, then run `Timaeus.exe`. This portable Windows x64 build is unsigned. The interface and sample notes are in Chinese. The user guide is available in both Chinese and English.

@@ -234,6 +234,15 @@ async function runChecks(send, shot, document) {
       console.log('PACKAGED_PASS ' + name);
     }
   };
+  const about = await flow.run('(' + (async () => {
+    const app = window.__app;
+    await app.action('about');
+    return { label: app.dom.toast.textContent, visible: app.dom.toast.classList.contains('show'),
+      version: (await window.markflow.info()).version };
+  }).toString() + ')()');
+  flow.rec('About shows the full application version v' + about.version,
+    about.visible && about.version === require('../package.json').version &&
+    about.label.startsWith('Timaeus v' + about.version + ' · '), about);
   const cells = await flow.run('(' + (async () => {
     const a = window.__app;
     const raw = '| A | B |\n|---|---|\n| 前甲 | 乙后 |';

@@ -1,6 +1,6 @@
-# Timaeus V5.0
+# Timaeus v5.0.0
 
-[简体中文](README.md) · English　|　[Download for Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0) · [Release notes](CHANGELOG.md#english) · [User guide](Timaeus/README.en.md)
+[简体中文](README.md) · English　|　[Download for Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.0) · [Release notes](CHANGELOG.md#english) · [User guide](Timaeus/README.en.md)
 
 [Timaeus](Timaeus/README.en.md), formerly MarkFlow, is a local Markdown reader and editor for Windows. Open a note and start reading. In a long manuscript, follow a footnote, explore the outline, or search for a phrase, then return to the sentence you left. Click the text to edit it in place or press `Ctrl+/` to see the full Markdown source.
 
@@ -15,7 +15,7 @@
 - **Check a replacement.** Searching for a hidden URL highlights the link and shows the matching source. If you change your selection while a paste is pending, the delayed paste leaves the new selection alone.
 - **Work across documents.** Use multiple windows, a file tree, focus and typewriter modes, screenshot paste, a preview of bulk replacements, and HTML or PDF export with the current theme.
 
-## What changed in V5.0
+## What changed in v5.0.0
 
 - **Move a library together.** New links between notes in the same library use paths relative to the current file. Links outside the library use absolute file URLs. Reading, indexing, and ordinary saves preserve existing link spelling.
 - **Pick up where you left off.** Margin previews can open the intended occurrence of a repeated heading. Selections across paragraphs, input method composition, undo, and redo now keep closer track of the original text and caret.
@@ -23,7 +23,7 @@
 
 ## Download and upgrade
 
-Download the Windows x64 ZIP and its matching `.sha256` file from [Timaeus V5.0](https://github.com/Lento-x/Timaeus/releases/tag/v5.0). Save open documents and quit the previous version. Extract the entire archive to a new folder and run `Timaeus.exe`. Keep the adjacent files and subfolders together. You do not need Node.js to run the portable app.
+Download the Windows x64 ZIP and its matching `.sha256` file from [Timaeus v5.0.0](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.0). Save open documents and quit the previous version. Extract the entire archive to a new folder and run `Timaeus.exe`. Keep the adjacent files and subfolders together. You do not need Node.js to run the portable app.
 
 The interface and sample notes are in Chinese. To try note linking, copy `示例笔记库` from beside the executable into your documents folder. Enable note linking in Preferences, choose the copy, and open `40_旁注/等一场雨.md`. Click the title in the margin next to “嘱咐” to read the linked passage. Then click the footnote number at the end of the page to inspect its Markdown.
 
