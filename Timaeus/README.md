@@ -1,6 +1,8 @@
-# Timaeus v4.1.0
+# Timaeus V5.0
 
-Timaeus 是 Windows 上的本地 Markdown 阅读器和编辑器。[下载 v4.1.0 便携版或查看更新说明](https://github.com/Lento-x/Timaeus/releases/tag/v4.1.0)。
+简体中文 · [English](README.en.md)　|　[中英双语更新说明](https://github.com/Lento-x/Timaeus/releases/tag/v5.0)
+
+Timaeus 是 Windows 上的本地 Markdown 阅读器和编辑器。[下载 V5.0 便携版](https://github.com/Lento-x/Timaeus/releases/tag/v5.0)。
 
 [本地笔记关联](笔记关联.md)默认关闭。在「偏好设置 → 笔记关联」开启并选择已有的 Markdown 文件夹，蒂迈欧就会收录其中的链接，跟踪保存与文件变化。单击正文可编辑链接的源码，单击页边的篇名和小节可在当前窗口读原文。新建本地笔记链接时，两篇都在同一库内就写相对路径，跨出库或尚未选库就写绝对文件地址。本篇小节只写 `#小节名`。旁注只出现在阅读界面，普通文字不会自动产生关联。
 
@@ -205,7 +207,7 @@ Windows 版为当前 Electron 开启 [Chromium 原生 UI Automation 接口](http
 - **文件**：`Ctrl+N` 新建 · `Ctrl+Shift+N` 新建窗口 · `Ctrl+O` 打开文件（支持多选多窗口） · `Ctrl+Shift+O` 打开文件夹 · `Ctrl+S` 保存 · `Ctrl+Shift+S` 另存为 · `Ctrl+W` 关闭窗口 · `Ctrl+P` 打印 · `Ctrl+,` 偏好设置
 - **编辑**：`Ctrl+Z` 撤销 · `Ctrl+Shift+Z` / `Ctrl+Y` 重做 · `Ctrl+F` 查找 · `Ctrl+H` 替换 · `Ctrl+Shift+C` 复制为 Markdown · `Ctrl+Shift+V` 粘贴纯文本 · `Ctrl+Alt+V` 作为 Markdown 粘贴
 - **段落**：`Ctrl+1…6` 一至六级标题 · `Ctrl+T` 表格 · `Ctrl+Shift+K` 代码块 · `Ctrl+Shift+M` 公式块 · `Ctrl+Shift+Q` 引用 · `Ctrl+Shift+]` 无序列表 · `Ctrl+Shift+[` 有序列表
-- **格式**：`Ctrl+B` 加粗 · `Ctrl+I` 斜体 · `Ctrl+U` 下划线 · `Ctrl+Shift+\`` 行内代码 · `Alt+Shift+5` 删除线 · `Ctrl+Shift+H` 高亮 · `Ctrl+K` 链接 · `Ctrl+Shift+F` 脚注引用 · `Ctrl+Shift+I` 图片
+- **格式**：`Ctrl+B` 加粗 · `Ctrl+I` 斜体 · `Ctrl+U` 下划线 · `` Ctrl+Shift+` `` 行内代码 · `Alt+Shift+5` 删除线 · `Ctrl+Shift+H` 高亮 · `Ctrl+K` 链接 · `Ctrl+Shift+F` 脚注引用 · `Ctrl+Shift+I` 图片
 - **视图**：`Ctrl+/` 源代码模式 · `Ctrl+\` 侧边栏 · `Ctrl+Shift+1` 大纲视图 · `Ctrl+Shift+2` 文件列表 · `F8` 专注模式 · `F9` 打字机模式 · `Ctrl+Shift+L` 主题面板 · `Ctrl+滚轮` / `Ctrl+=` / `Ctrl+-` / `Ctrl+0` 缩放 · `F1` / `Ctrl+?` 操作指南与快捷键面板
 
 ## 许可

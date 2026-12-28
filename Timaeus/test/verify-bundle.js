@@ -32,7 +32,7 @@ function bundle(directory) {
 
 function sources(directory,commit) {
   const root = path.join(directory,'resources','app');
-  const entries = git('ls-tree','-rz',commit,'--','js','css','electron','assets','index.html','package.json','README.md','笔记关联.md');
+  const entries = git('ls-tree','-rz',commit,'--','js','css','electron','assets','index.html','package.json','README.md','README.en.md','笔记关联.md');
   const config = JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
   const checked = [];
   for (const entry of entries.toString().split('\0')) {
