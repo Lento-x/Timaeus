@@ -51,9 +51,7 @@
     });
     if (!ctx || ctx.math !== false) out = out.replace(/\$/g, '\\$');
     var mid = !!(ctx && ctx.notLineStart);
-    if (ctx && ctx.referenceText) {
-      out = out.replace(/[\[\]]/g, '\\$&');
-    } else if (out.includes('[')) {
+    if (out.includes('[')) {
       const hits = MF.inline.literalBrackets(out,ctx,ctx?.refs);
       if (hits.length) out = out.replace(/\[/g, (mark,offset) => {
         if (offset !== hits[hits.length-1]) return mark;
@@ -128,8 +126,13 @@
 
   MF.referenceText = function (el,ctx) {
     if (el.tagName === 'IMG') return MF.imageCaption(el);
-    return inlineChildren(el,{...ctx,referenceText:true,
+    const raw = inlineChildren(el,{...ctx,inLink:true,
       notLineStart:ctx?.notLineStart || el.getAttribute('data-mf-open') !== ''});
+    // Protect programmatic insertions too, but never undo an explicit
+    // delimiter edit. Pairs can span several formatted children.
+    if (!/[\[\]]/.test(raw) || el.querySelector?.('.mf-raw-delim')) return raw;
+    const hits = MF.inline.captionEscapes(raw,ctx,true);
+    return hits.size ? raw.replace(/[\[\]]/g,(ch,i) => hits.has(i) ? '\\'+ch : ch) : raw;
   };
 
   // A shorthand can retain its destination after a caption edit only by
@@ -353,9 +356,9 @@
         // "[" can leave the other two at their implicit defaults.
         var open = el.getAttribute('data-mf-open'), sep = el.getAttribute('data-mf-sep') ?? '](', close = el.getAttribute('data-mf-close') ?? ')';
         if (!open || !sep || !close) return inlineChildren(el,ctx);
-        return open + inlineChildren(el,afterOpening(ctx)) + sep + href + titleSuffix(el) + close;
+        return open + MF.referenceText(el,ctx) + sep + href + titleSuffix(el) + close;
       }
-      var content = inlineChildren(el,afterOpening(ctx));
+      var content = MF.referenceText(el,ctx);
       const original = MF.inline.originalLink(el);
       if (original && original.title === (el.getAttribute('title') || '')) {
         return '[' + content + ']' + original.target(customUrl);
@@ -436,7 +439,7 @@
     const rule = !/[^\s_]/.test(source) || source.split('\n').some(line => MF.RE.hr.test(line));
     if (!rule) {
       const opts = {...MF.markdownSyntax(ctx || {}),forPlainText:true,katex:false,
-        refs:ctx?.refs,inLink:!!ctx?.referenceText};
+        refs:ctx?.refs,inLink:!!ctx?.inLink};
       let next = 0;
       MF.inline.render(source,opts,(_,from,to)=>{
         while (next < runs.length && runs[next].to <= from) next++;

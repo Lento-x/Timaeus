@@ -40,6 +40,14 @@ module.exports=async function({run,rec}){
         ['shortcut','[1. 北岸]','\r\n\r\n[1. 北岸]: ./a.md'],
         ['collapsed','[- 乙][]','\r\n\r\n[- 乙]: ./a.md'],
         ['reference-inside','**[> 甲][A]**','\r\n\r\n[A]: ./b.md'],
+        ['number-in-link','[[1]](./a.md)','\r\n\r\n[1]: ./b.md'],
+        ['number-in-reference','[[1]: 句][A]','\r\n\r\n[1]: ./b.md\r\n\r\n[A]: ./a.md'],
+        ['bracketed-title','[序[卷[一]]][A]','\r\n\r\n[A]: ./a.md'],
+        ['bracketed-style','[[甲 **黄**]][A]','\r\n\r\n[A]: ./a.md'],
+        ['authored-brackets','[\\[1\\]][A]','\r\n\r\n[A]: ./a.md'],
+        ['literal-note','[[^岸]](./a.md)','\r\n\r\n[^岸]: 另注。'],
+        ['link-shaped-text','[见[甲](./b.md)](./a.md)'],
+        ['link-code','[见 \x60]例[\x60][A]','\r\n\r\n[A]: ./a.md'],
         ['authored-slash','**\\# 舟**'],['slash-in-link','[1\\. 旧稿](./a.md)'],
         ['after-real-break','水面。  \r\n**# 舟**'],['after-html-break','水面。<br/># 舟'],
         ['underline','<u>> 甲</u>'],['literal-code','\x60# 舟\x60'],['second-line','开头。\r\n[1. 题名](./a.md)']
@@ -53,6 +61,31 @@ module.exports=async function({run,rec}){
           const history=replay(raw,target),saved=await source(target);
           result.push({name:'line start '+name,typed,committed,...history,saved});
         } catch(error) { result.push({name,error:String(error)}); }
+      }
+      // Editing *inside* a caption must use the same rules. A literal
+      // bracket cannot open a second link or end the existing one early.
+      for (const suffix of ['(./a.md)','[A]']) {
+        for (const [body,change,expected] of [
+          ['例[1]末','新','新[1]末'],
+          ['例末','新[1]','新[1]末'],
+          ['例末','新[^岸]','新[^岸]末'],
+          ['例末','新[','新\\[末'],
+          ['例末','新]','新\\]末'],
+          ['例末','][01]乙[','\\][01]乙\\[末']
+        ]) {
+          const name='edit caption '+suffix+' '+change;
+          try {
+            const doc=text=>'参见 ['+text+']'+suffix+' 后。\r\n\r\n[A]: ./a.md\r\n\r\n[1]: ./b.md\r\n\r\n[^岸]: 另注。';
+            const raw=doc(body),target=doc(expected),v=await open(raw);
+            pick(v,'例','例');
+            const typed=document.execCommand('insertText',false,change) && a.readDraft()===target;
+            const committed=!!a.commitActiveEdit() && a.doc.serialize()===target;
+            const history=replay(raw,target),saved=await source(target);
+            const links=(await open(a.readDraft())).querySelectorAll('p a.mf-link');
+            const one=links.length===1 && MF.inline.sourceUrl(links[0],e.ui.getRenderOpts())==='./a.md';
+            result.push({name,typed,committed,...history,saved,one});
+          } catch(error) { result.push({name,error:String(error)}); }
+        }
       }
       for(const [name,token,tag,table=false] of [
         ['inner-word','**__a_b__**','strong'],['trailing-letter','**__a__b**','strong'],

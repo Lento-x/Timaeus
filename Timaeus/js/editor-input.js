@@ -278,7 +278,7 @@
     return false;
   }
 
-  function wrapCharsInTextNode(textNode, indices, caretVisOff) {
+  function wrapCharsInTextNode(textNode, indices, caretVisOff, caption = false) {
     if (!indices.length || !textNode || !textNode.parentNode) return null;
     indices.sort(function (a, b) { return a - b; });
     var unique = [];
@@ -305,7 +305,7 @@
         }
       }
       var esc = makeEscapeSpan(vis.charAt(idx));
-      if (caretVisOff != null && /^[#.+)-]$/.test(vis[idx])) esc.dataset.mfProvisional = vis[idx];
+      if (caption || (caretVisOff != null && /^[#.+)-]$/.test(vis[idx]))) esc.dataset.mfProvisional = vis[idx];
       frag.appendChild(esc);
       if (caretVisOff != null && caretVisOff === idx + 1) {
         newCaretNode = null; // will land at start of following text node (or new trailing node)
@@ -374,7 +374,7 @@
   }
 
   function findEscapeIndicesInText(vis, insStart, insEnd, settings, opts) {
-    var indices = MF.inline.literalBrackets(vis,settings,opts.refs);
+    var indices = opts.link ? [] : MF.inline.literalBrackets(vis,settings,opts.refs);
     var sStart = Math.max(0, insStart);
     var sEnd = Math.min(vis.length, insEnd);
 
@@ -459,6 +459,50 @@
     mark.remove();
     setCollapsedCaret(tail,offset);
     return true;
+  }
+
+  // Pair across styles, never across a link boundary. An existing escape
+  // is an author's choice. Only provisional brackets can lose their slash
+  // when a later keystroke completes a pair.
+  function protectCaption(editor,link,opts) {
+    if (!link || !/[\[\]]/.test(link.textContent)) return false;
+    const walker = document.createTreeWalker(link,NodeFilter.SHOW_TEXT);
+    const runs = [];
+    let text = '';
+    for (let node; (node = walker.nextNode());) {
+      const p = node.parentElement;
+      if (p.closest('.mf-delimiter')) continue;
+      const provisional = isEscapeOwner(p) && p.dataset.mfProvisional === node.data;
+      if (!provisional && p.closest(LEVEL2_SKIP_SELECTOR + ', .mf-comment, .mf-escape, .mf-entity')) {
+        text += '\ufffc';
+        continue;
+      }
+      const value = node.data.replace(/\u200b/g,'');
+      if (/[\[\]]/.test(value)) runs.push({node,from:text.length,value,provisional});
+      text += value;
+    }
+    if (!runs.length) return false;
+    const hits = MF.inline.captionEscapes(text,opts);
+    const sel = global.getSelection();
+    let changed = false;
+    for (const {node,from,value,provisional} of runs) {
+      const at = sel?.isCollapsed && sel.anchorNode === node ? visibleIndexInNode(node.data,sel.anchorOffset) : null;
+      if (provisional) {
+        if (hits.has(from)) continue;
+        const owner = node.parentElement;
+        editor.removeMarkerGroup(editor.inlineMarkerGroupFor(owner));
+        owner.replaceWith(node);
+        if (at != null) setCollapsedCaret(node,at);
+      } else {
+        const indices = [];
+        for (let i=0;i<value.length;i++) if (hits.has(from+i)) indices.push(i);
+        if (!indices.length) continue;
+        const caret = wrapCharsInTextNode(node,indices,at,true);
+        if (caret) setCollapsedCaret(caret.node,caret.offset);
+      }
+      changed = true;
+    }
+    return changed;
   }
 
   function escapeCrossNodeBrackets(host, settings) {
@@ -654,7 +698,9 @@
       insStart = 0;
     }
 
+    const link = parentEl !== host && parentEl.closest(MF.inline.captionLink);
     var indices = findEscapeIndicesInText(vis, insStart, insEnd, settings, {
+      link,
       rescan: typeof insertedData === 'string' && insertedData.includes('\n'),
       canBlockPrefix: canBlockPrefix,
       atLineStart: isLineStartTextNode(host, node),
@@ -668,6 +714,7 @@
       mutated = true;
     }
 
+    if (protectCaption(this,link,renderOpts)) mutated = true;
     if (escapeCrossNodeBrackets(host, settings)) mutated = true;
     if (relaxRedundantLeadingEscape(this,host)) mutated = true;
     return mutated;
@@ -731,6 +778,7 @@
       var inNonTaskLi = !!(liOwner && !liOwner.classList.contains('mf-li-task'));
       var vis = tn.nodeValue.replace(/\u200b/g, '');
       var indices = findEscapeIndicesInText(vis, 0, vis.length, settings, {
+        link: parentEl !== blk && parentEl.closest(MF.inline.captionLink),
         rescan: true,
         canBlockPrefix: canBlockPrefix,
         atLineStart: isTextAtBlockLineStart(blk, tn),
@@ -744,9 +792,12 @@
         mutated = true;
       }
     }
+    for (const link of view.querySelectorAll(MF.inline.captionLink)) {
+      if (protectCaption(this,link,renderOpts)) mutated = true;
+    }
     for (var hi = 0; hi < hosts.length; hi++) {
       if (escapeCrossNodeBrackets(hosts[hi], settings)) mutated = true;
-      relaxRedundantLeadingEscape(hosts[hi]);
+      if (relaxRedundantLeadingEscape(this,hosts[hi])) mutated = true;
     }
     return mutated;
   };

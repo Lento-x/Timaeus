@@ -55,6 +55,37 @@ module.exports=async function({run,rec,sendChars,sendKey}) {
         cases['sep-before']='[甲中]'+tail;
         cases['sep-after']=direct?'[甲](中./舟.md)':'[甲][中尺]';
       }
+      for(const bracket of ['[',']']){
+        await call(open,sample(token),'start');
+        await sendChars(bracket);
+        const protectedText=sample('[\\'+bracket+'甲]'+tail);
+        const {visible,first}=await call(async expected=>{
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+          const a=__app,e=a.editor,v=e.activeView(),slash=v.querySelector('a .mf-delimiter-escape');
+          const first=a.readDraft();
+          const visible=first===expected && slash?.textContent==='\\';
+          if(visible){getSelection().collapse(slash.firstChild,1);e.syncRichHistoryCaret(v);}
+          return {visible,first};
+        },protectedText);
+        if(visible)await sendKey('Backspace');
+        const r=await call((before,want)=>{
+          const a=__app;
+          const edit=a.readDraft()===want;
+          const undo=!!a.undo() && a.readDraft()===before;
+          const redo=!!a.redo() && a.readDraft()===want;
+          return {edit,undo,redo};
+        },protectedText,sample('['+bracket+'甲]'+tail));
+        rec('editable bracket escape '+token+' '+bracket,visible&&r.edit&&r.undo&&r.redo,{visible,first,...r});
+      }
+      await call(open,sample(token),'start');
+      await sendChars('[尺]中');
+      const pair=await call(want=>{
+        const a=__app,v=a.editor.activeView();
+        const got=a.readDraft(),plain=!v.querySelector('a .mf-escape');
+        const saved=!!a.commitActiveEdit() && a.doc.serialize()===want;
+        return {got,want,plain,saved};
+      },sample('[[尺]中甲]'+tail));
+      rec('paired literal keeps link destination '+token,pair.plain&&pair.got===pair.want&&pair.saved,pair);
       for(const [where,next] of Object.entries(cases)){
         const raw=sample(token);
         await call(open,raw,where);

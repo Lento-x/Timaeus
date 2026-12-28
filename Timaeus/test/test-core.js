@@ -1224,6 +1224,26 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       eq('a nested title cannot replace the image target '+src,seen.join(','),'right.png');
       eq('a nested title cannot manufacture a link '+src,html.includes('href="outer.md"'),src.startsWith('['));
     }
+    const protect = (text,opts) => {
+      const positions = MF.inline.captionEscapes(text,opts);
+      return text.replace(/[\[\]]/g,(ch,i) => positions.has(i) ? '\\'+ch : ch);
+    };
+    for (const [raw,expected] of [
+      ['甲[1]乙','甲[1]乙'],['[甲 **黄**]','[甲 **黄**]'],['[[上] 下]','[[上] 下]'],
+      ['\\[有意\\]','\\[有意\\]'],['另\\[一]','另\\[一\\]'],['][甲]乙[','\\][甲]乙\\['],
+      ['[甲[乙]','\\[甲[乙]'],['x]y]z[','x\\]y\\]z\\['],
+      ['图 [题](x "a ](other)")','图 [题](x "a ](other)")'],
+      ['\x60]\x60 $[$ <span title="]">字</span>','\x60]\x60 $[$ <span title="]">字</span>']
+    ]) {
+      const escaped = protect(raw,{});
+      eq('preserve paired brackets in captions '+raw,escaped,expected);
+      ok('protected caption retains its outer delimiter '+raw,MF.inline.completeCaption(escaped,{}));
+      eq('protect caption once '+raw,protect(escaped,{}),escaped);
+    }
+    eq('bracket in disabled math stays editable',protect('$]$',{math:false}),'$\\]$');
+    eq('literal image protects both ends',protect('![题](x)',{}),'!\\[题\\](x)');
+    eq('plain caption is not a second link',MF.inline.literalBrackets('[甲](x) [^注] [r]',{inLink:true},refs).length,0);
+    eq('literal image in caption still needs protection',MF.inline.literalBrackets('![图](x)',{inLink:true},refs).join(','),'1');
     const path = './图(一(校样)).png', note = './书(下册).md';
     for (const noteLinks of [false,true]) {
       for (const label of ['图 [卷[序]](other)','图 \x60](other)\x60尾','\x60\x60a\x60](other)\x60\x60',
@@ -2009,6 +2029,13 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   }
   eq('serializer re-escapes brackets in full reference text',
     serializeInline(makeRefNode('A', 'a]b', 'snap', 'full')), '[a\\]b][snap]');
+  for (const [name,body,want] of [
+    ['pairs','[1] 与 [2]','[1] 与 [2]'],['mixed','][1][','\\][1]\\['],
+    ['image','![图](a.png)','!\\[图\\](a.png)']
+  ]) {
+    eq('plain caption brackets '+name,
+      serializeInline(makeRefNode('A',body,'snap','full')),'['+want+'][snap]');
+  }
   eq('serializer re-escapes brackets in full reference alt',
     serializeInline(makeRefNode('IMG', '', 'snap', 'full', { alt: 'a]b' })), '![a\\]b][snap]');
   {

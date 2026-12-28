@@ -157,7 +157,9 @@
   // Offsets are returned rightmost first for edits spanning several nodes.
   function literalBrackets(text,opts,refs) {
     const hits = [], first = text.indexOf('[');
-    if (first < 0) return hits;
+    // The reader accepts images, but no second link or footnote inside
+    // a link. Keep the same distinction when protecting literal input.
+    if (first < 0 || (opts?.inLink && !text.includes('!['))) return hits;
     let close, link, note, shortcut;
     for (let i=text.lastIndexOf(']');i>=first;i--) {
       const c = text[i];
@@ -167,6 +169,7 @@
         note = !link && opts?.footnotes !== false && text[i+1] !== ':';
         shortcut = !!refs;
       } else if (c === '[') {
+        if (opts?.inLink && text[i-1] !== '!') { shortcut = false; continue; }
         if (link || (note && text[i+1]==='^' && i+2<close) ||
             (shortcut && i+1<close && Object.hasOwn(refs,MF.normalizeRefLabel(text.slice(i+1,close))))) {
           hits.push(i);
@@ -537,15 +540,17 @@
   const labelPart = /\\[\s\S]|\x60+|[\[\]$<]/g;
   const htmlToken = /<!--[\s\S]*?-->|<\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s>]|\/>)(?:"[^"]*"|'[^']*'|[^>"'])*>/y;
 
-  function pairedLabels(src,at,opts) {
-    const pairs = new Map(), stack = [];
+  function pairedLabels(src,at,opts,unmatched) {
+    const pairs = unmatched ? null : new Map(), stack = [];
     let ticks, m;
     labelPart.lastIndex = at;
     while ((m = labelPart.exec(src))) {
       const pos = m.index, ch = m[0][0];
       if (ch === '[') stack.push(pos);
-      else if (ch === ']' && stack.length) {
-        pairs.set(stack.pop(),pos);
+      else if (ch === ']') {
+        if (!stack.length) { unmatched?.add(pos); continue; }
+        const open = stack.pop();
+        if (pairs) pairs.set(open,pos);
         const target = targetAt(src,pos+1);
         if (target) labelPart.lastIndex += target[0].length;
       } else if (ch === '\x60') {
@@ -558,6 +563,8 @@
         if (rule.test(src)) labelPart.lastIndex = rule.lastIndex;
       }
     }
+    // An unmatched close always precedes any opens left on the stack.
+    if (unmatched) for (const pos of stack) unmatched.add(pos);
     return pairs;
   }
 
@@ -617,6 +624,18 @@
   function completeCaption(raw,opts) {
     const src = '['+raw+']';
     return pairedLabels(src,0,opts).get(0) === src.length-1;
+  }
+
+  // Typed image-like text stays literal. For an already written caption
+  // respect the same linked-image exception as matchLink, including a
+  // literal final slash in the alt text.
+  function captionEscapes(text,opts,asMarkdown = false) {
+    const hits = new Set(asMarkdown ? [] : literalBrackets(text,{...opts,inLink:true},opts?.refs));
+    if (hits.size) text = text.replace(/\[/g,(ch,i) => hits.has(i) ? '\ufffc' : ch);
+    pairedLabels(text,0,opts,hits);
+    if (asMarkdown && hits.size && text.startsWith('![') &&
+        captionEnd('['+text+']',0,false) === text.length+1) hits.clear();
+    return hits;
   }
 
   function isReferencePair(raw) {
@@ -1262,7 +1281,8 @@
 
   MF.inline = {
     plainText:inlineText, htmlToText, literalText,
-    definition, setReference, literalBrackets, referenceId, referenceAlt, directAlt, completeCaption, isReferencePair, linkParts, parseLinkTarget, wordUnderscore, originalWordRun,
+    captionLink:'a.mf-link:not([data-mf-raw-open],[data-mf-autolink])',
+    definition, setReference, literalBrackets, referenceId, referenceAlt, directAlt, completeCaption, captionEscapes, isReferencePair, linkParts, parseLinkTarget, wordUnderscore, originalWordRun,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, assetName, managedImage, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,

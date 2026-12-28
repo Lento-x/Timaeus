@@ -17,7 +17,7 @@
   // At the start of a style Blink inserts into the preceding text node.
   // The first keystroke can precede the selectionchange animation frame.
   // Expose the same opening marker the editor would have shown on that frame.
-  function prepareRichInput(editor,view,type) {
+  function prepareRichInput(editor,view,type,data) {
     const sel = global.getSelection(), node = sel?.focusNode;
     if (sel?.isCollapsed && view.contains(node) && (!type || type.startsWith('insert'))) {
       if (!sel.focusOffset) {
@@ -30,6 +30,13 @@
         }
         const owner = node.nodeType === 1 ? node : node.parentElement;
         if (MF.inline.isWrapper(owner.tagName) && !owner.classList.contains('mf-has-markers')) editor.updateContext();
+        // At the first letter of a caption, Blink can put '[' into the
+        // opening marker instead. Anchor this keystroke on the text side.
+        if (node.nodeType === 3 && !node.previousSibling && data?.startsWith('[') &&
+            owner.matches(MF.inline.captionLink)) {
+          node.insertData(0,'\u200b');
+          sel.collapse(node,1);
+        }
         // The same caret can be reported before the separator or at the
         // end of the label. Native insertion must stay inside in both cases.
         if (owner.matches('.mf-delimiter-sep,.mf-delimiter-close')) {
@@ -361,7 +368,7 @@
       if (e.cancelable && self.routeBeforeInput(e,view)) return;
       self._pendingInputType = e.inputType;
       self._pendingInputData = typeof e.data === 'string' ? e.data : null;
-      prepareRichInput(self,view,e.inputType);
+      prepareRichInput(self,view,e.inputType,self._pendingInputData);
     });
 
     c.addEventListener('input', function (e) {
