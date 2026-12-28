@@ -1,9 +1,10 @@
-// node 规划/99分/验收/1226-O1.cjs [--1228-early | --1228-first | --1228] [--tails | --review | --cells]
+// node 规划/99分/验收/1226-O1.cjs [--1228-early | --1228-first | --1228 | --1228-close] [--tails | --review | --cells]
 // Offline only. Neither opens Electron nor reads a user's Markdown.
 'use strict';
 const assert = require('node:assert/strict');
 const series = process.argv.includes('--1228-early') ? '1228-O1-early' :
   process.argv.includes('--1228-first') ? '1228-O1-first' :
+  process.argv.includes('--1228-close') ? '1228-O1-close' :
   process.argv.includes('--1228') ? '1228-O1' : '1226-O1';
 const {runs, samples, numbers, control, trial, corpus} = require('./'+series+'.json');
 if (series!=='1226-O1') {
