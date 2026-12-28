@@ -473,6 +473,28 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
     } finally {owner.destroy();peer.destroy();}
   });
 
+  await t.test('image selection respects real folders and literal URL punctuation',async t=>{
+    const {pathToFileURL} = require('node:url');
+    const doc = path.join(dir,'图册','K','手记.md'), owner = manager.createWindow();
+    const filename = '插图 #2) &[仿]%20.png';
+    let chosen;
+    t.mock.method(dialog,'showOpenDialog',async()=>({filePaths:[chosen]}));
+    try {
+      for (const [sub,name,local] of [['K','插图.png',false],['K',filename,true],['原画',filename,false]]){
+        chosen=path.join(dir,'图册',sub,name);
+        await fsp.mkdir(path.dirname(chosen),{recursive:true});
+        await fsp.writeFile(chosen,sub+' '+name);
+        const image=await invoke('doc:pickImage',doc,owner);
+        const at=new URL(image.src,pathToFileURL(doc));
+        assert.equal(await fsp.readFile(at,'utf8'),sub+' '+name);
+        assert.equal(at.hash,'');
+        assert.equal(!image.src.startsWith('file:'),local);
+        assert.doesNotMatch(image.src,/[\s()#&\[\]]/);
+        assert.equal(image.name,name);
+      }
+    } finally { owner.destroy(); }
+  });
+
   await t.test('an alternate spelling for an open file still finds its window on a case-insensitive volume',async t=>{
     const file=path.join(dir,'école.md'),alt=path.join(dir,'École.md');
     await fsp.writeFile(file,'法文');

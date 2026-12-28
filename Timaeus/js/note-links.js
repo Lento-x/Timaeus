@@ -10,7 +10,7 @@
   const noteFile = path => markdown.test(path);
   // Ordinary documents may be linked explicitly but never enter the note index.
   const documentFile = path => markdown.test(path) || /\.(?:txt|mdx|pdf|docx?|rtf|odt|epub|xlsx?|ods|pptx?|odp)$/i.test(path);
-  const {slash,native,key,localPath,inside} = MF.filePaths || require('./file-paths');
+  const {slash,native,key,localPath,inside,relativeParts} = MF.filePaths || require('./file-paths');
   const basename = p => slash(p).split('/').pop().replace(markdown,'');
   function segment(s) {
     const url = s.replace(/[\s\x00-\x1f\x7f%#&+?()[\]<>"'`\\|{}^!]/gu,
@@ -49,12 +49,9 @@
     if (!inside(root,from) || !inside(root,to)) {
       return (file.startsWith('/') ? 'file://' : 'file:///') + parts.map(segment).join('/') + anchor;
     }
-    const a = key(from).split('/'), b = key(to).split('/');
-    a.pop();
-    let common = 0;
-    while (common<a.length && common<b.length-1 && a[common]===b[common]) common++;
-    const prefix = common<a.length ? '../'.repeat(a.length-common) : './';
-    return prefix + parts.slice(common).map(segment).join('/') + anchor;
+    const relative = relativeParts(from,to);
+    if (!relative?.length) return null;
+    return (relative[0]==='..'?'':'./') + relative.map(segment).join('/') + anchor;
   }
 
   // Only on an explicit edit in the link dialog. Never rewrite a loaded

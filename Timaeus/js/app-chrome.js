@@ -796,7 +796,7 @@
     if (picked.error) { this.toast('无法插入图片。'+picked.error,'error'); return false; }
     const alt = (picked.name || '图片').replace(/\.[^.]+$/, '');
     if (this.editor.rich) return this.editor.insertImage(picked.src,alt);
-    return this.insertBlock('![' + alt + '](' + picked.src + ')');
+    return this.insertBlock('![' + MF.imageAltSource(alt) + '](' + picked.src + ')');
   };
 
   // An input's select() can replace Chromium's selection in the underlying

@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {fileURLToPath,pathToFileURL} = require('node:url');
 const {randomUUID} = require('node:crypto');
+const {relativeParts} = require('../js/file-paths');
 const mathSheet = require('../js/math-sheet');
 const prepareHtml = mathSheet(file => fsp.readFile(
   path.join(__dirname,'..',file),
@@ -18,8 +19,8 @@ const prepareHtml = mathSheet(file => fsp.readFile(
 function rebaseHtml(html,file,base,warnings) {
   if (!base || !/^timaeus-[a-f0-9-]{36}\/$/.test(base.marker)) return html;
   const folder = fileURLToPath(base.url);
-  const rel = path.relative(path.dirname(file),folder);
-  if (path.isAbsolute(rel)) {
+  const rel = relativeParts(file,folder);
+  if (!rel) {
     // A link cannot cross volumes as a relative URL. Only attributes
     // produced with this export's random marker are eligible for removal.
     const labels = html.replace(new RegExp(' href="'+base.marker+'[^"]*"','g'),'');
@@ -29,9 +30,9 @@ function rebaseHtml(html,file,base,warnings) {
     }
     if (html.includes(base.marker)) warnings.push('跨盘引用图片等资源会在网页中写入本机绝对路径。要使用相对路径，请在原稿所在磁盘导出。');
   }
-  const prefix = path.isAbsolute(rel)
+  const prefix = !rel
     ? pathToFileURL(folder).href.replace(/\/?$/, '/').replace(/&/g,'&amp;')
-    : rel ? rel.split(path.sep).map(encodeURIComponent).join('/')+'/' : './';
+    : rel.length ? rel.map(encodeURIComponent).join('/')+'/' : './';
   return html.replaceAll(base.marker,() => prefix);
 }
 

@@ -19,7 +19,21 @@
       key(file).startsWith(key(root).replace(/\/$/,'')+'/');
   }
 
-  const paths = {slash,native,windowsName,key,localPath,inside};
+  // The caller supplies the document being written and its destination
+  // (a file or folder). Split before encoding so a real '../' is never
+  // confused with punctuation in a name. An empty list means this folder.
+  function relativeParts(from,to) {
+    if (!localPath(from) || !localPath(to)) return null;
+    const a = key(from).split('/'), b = key(to).replace(/\/$/,'').split('/');
+    if (a[0]!==b[0]) return null;
+    a.pop();
+    let common = 1;
+    while (common<a.length && common<b.length && a[common]===b[common]) common++;
+    const tail = slash(to).replace(/\/$/,'').split('/').slice(common);
+    return Array(a.length-common).fill('..').concat(tail);
+  }
+
+  const paths = {slash,native,windowsName,key,localPath,inside,relativeParts};
   if (typeof module !== 'undefined' && module.exports) module.exports = paths;
   else global.MF.filePaths = paths;
 })(typeof window !== 'undefined' ? window : globalThis);

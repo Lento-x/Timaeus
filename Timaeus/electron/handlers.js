@@ -4,6 +4,8 @@ const { ipcMain, dialog, shell, app, BrowserWindow, clipboard, powerMonitor } = 
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const { pathToFileURL } = require('node:url');
+const { relativeParts } = require('../js/file-paths');
 const { registerExportIPC } = require('./export');
 const os = require('os');
 const { randomUUID } = require('crypto');
@@ -376,14 +378,11 @@ async function scanMarkdownDir(rootDir, cancelled) {
     });
     if (r.canceled || !r.filePaths[0]) return null;
     const chosen = r.filePaths[0];
-    if (docPath) {
-      const rel = path.relative(path.dirname(docPath), chosen).replace(/\\/g, '/');
-      if (rel && !rel.startsWith('..') && !/^[a-zA-Z]:/.test(rel)) {
-        return { src: encodeURI(rel), path: chosen, name: path.basename(chosen) };
-      }
-    }
-    const fileUrl = 'file:///' + encodeURI(chosen.replace(/\\/g, '/').replace(/^\/+/, ''));
-    return { src: fileUrl, path: chosen, name: path.basename(chosen) };
+    const rel = relativeParts(docPath,chosen);
+    const url = rel?.length && rel[0]!=='..' ? rel.map(encodeURIComponent).join('/') : pathToFileURL(chosen).href;
+    // A native filename has no Markdown delimiter, anchor or entity.
+    const src = url.replace(/[()'!#&\[\]]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+    return { src, path: chosen, name: path.basename(chosen) };
   });
   handle('shell:open', async (u) => { if (/^(https?:|mailto:)/i.test(u)) await shell.openExternal(u); return true; });
   handle('shell:reveal', async (p) => {

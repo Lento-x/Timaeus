@@ -33,6 +33,32 @@ test('standalone and destination-aware HTML never confuse the reader base with t
   }
 });
 
+test('a moved HTML page must still read the chosen document and image, even in a lookalike folder',async t=>{
+  const fs = require('node:fs/promises'), os = require('node:os');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),'timaeus-export-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:3}));
+  const dest = path.join(root,'K'), source = path.join(root,'K');
+  await fs.mkdir(dest);
+  try { await fs.mkdir(source); }
+  catch(e){ if(e.code==='EEXIST')return t.skip('volume aliases Unicode names'); throw e; }
+  const page = path.join(dest,'读本.html');
+  const raw = '[原著](./附录.md#章节)\n\n![画](插图.png)';
+  const refs = {url:pathToFileURL(source).href+'/',marker};
+  const {li,blocks} = MF.lex(raw,{});
+  const warnings = [], html = rebaseHtml(MF.renderDocument(li,blocks,{forExport:true,baseUrl:marker,relativeExport:true}),page,refs,warnings);
+  assert.deepEqual(warnings,[]);
+  await fs.writeFile(page,html);
+  for(const [attr,name] of [['href','附录.md'],['src','插图.png']]){
+    await fs.writeFile(path.join(source,name),'原稿 '+name);
+    await fs.writeFile(path.join(dest,name),'同名文件');
+    const value = (await fs.readFile(page,'utf8')).match(new RegExp(attr+'="([^"]+)"'))[1];
+    const target = new URL(value,pathToFileURL(page));
+    assert.equal(await fs.readFile(target,'utf8'),'原稿 '+name);
+    if (attr==='href') assert.equal(decodeURIComponent(target.hash),'#章节');
+    assert.match(value,/^\.\.\//);
+  }
+});
+
 test('picture candidates preserve data commas, descriptors, spacing, query and fragment', () => {
   const value = '免改.png,\tdata:image/png;base64,AAAA 1x,  甲,乙.png 2x, 原图%20A.png?q=1&x=2#图 800w';
   const urls = [];

@@ -210,6 +210,32 @@ module.exports = async function ({create,profile,choose,oldDir,verifyWindow}) {
   }
   await run('await a.setMode("live")');
   console.log('PASS each jump has one current marker, cleared on return in both reading modes');
+  // Pick a native file whose name includes a fragment marker, a closing
+  // bracket and a literal percent escape. Re-open as both source and image.
+  const art=path.join(profile,'图版','渡口] #1)&%20.svg');
+  put(art,'<svg xmlns="http://www.w3.org/2000/svg" width="7" height="3"><rect width="7" height="3"/></svg>');
+  const src=encodeURIComponent(path.basename(art)).replace(')','%29');
+  const expected='见![渡口\\] #1)&%20]('+src+')。';
+  for(const mode of modes) {
+    const related=path.join(path.dirname(art),mode+'.md');
+    put(related,'见插图。');
+    await open(related);
+    await run('await a.setMode('+j(mode)+')');
+    await run(mode==='live'?'a.editor.enter(0);a.editor.selectText(a.editor.activeView(),"插图")':
+      'const cm=a.sourcePane.cm;cm.focus();cm.setSelection({line:0,ch:1},{line:0,ch:3})');
+    choose(art);
+    await run('await a.insertLocalImage()');
+    assert.equal(await draft(),expected,mode);
+    await run('await a.undo()');assert.equal(await draft(),'见插图。');
+    await run('await a.redo()');assert.equal(await draft(),expected);
+    assert.ok(await run('return await a.save()'));
+    assert.equal(fs.readFileSync(related,'utf8'),expected);
+    await run('await a.setMode("live");await a.openPath('+j(related)+',{forceReload:true})');
+    await until('document.querySelector("#write img.mf-img")?.naturalWidth===7');
+    assert.equal(await run('return document.querySelector("#write img.mf-img").alt'),path.basename(art,'.svg'));
+    assert.equal(await draft(),expected);
+  }
+  console.log('PASS picker, literal image filename, undo, save and reopen in both modes');
   if(process.platform==='win32'){
     const shelf=path.join(profile,'同形路径'), left=path.join(shelf,'K.md'), right=path.join(shelf,'K.md');
     put(left,'参见内篇。');put(right,note('开尔文'));
