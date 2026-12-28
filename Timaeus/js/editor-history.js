@@ -31,23 +31,38 @@
   const typeset = ':is(.katex,.mf-math-block:not(.mf-math-raw))';
   function captureLayout(root,previous) {
     if (root.querySelector('[data-mf-raw-html],.mf-html')) return;
-    const children = [], values = [];
+    const children = [], values = [], structure = [];
+    // One read-only pass over the editable tree. Content and parent IDs
+    // follow the same order as a cleaned, normalized DOM snapshot.
     let markup = 0;
-    function walk(parent,at) {
-      for (const n of parent.childNodes) {
+    function walk(parent,at,parentId) {
+      for (let n = parent.firstChild; n; n = n.nextSibling) {
         if (n.nodeType === 3) {
-          children.push({at,slot:values.length});
-          values.push(n.data);
+          // Skipped markers and empty caret pads can separate two parts
+          // of one logical text node. Never normalize the live selection.
+          const value = sourceText(n.data,n);
+          if (!value) continue;
+          const last = children[children.length-1];
+          if (last?.slot !== undefined && last.at === at) values[last.slot] += value;
+          else {
+            children.push({at,slot:values.length});
+            values.push(value);
+          }
         } else {
           if (n.nodeType !== 1) return false;
+          const attributed = n.hasAttributes();
+          if (attributed && n.matches(RICH_HISTORY_SKIP)) continue;
           // Plain phrasing tags retain their authored delimiters as text.
           // Keep active resources and presentation attributes on the full
           // fallback path. Never reconstruct a tag by parsing its source.
-          const authored = n.hasAttribute('data-mf-raw-open');
+          const authored = attributed && n.hasAttribute('data-mf-raw-open');
           if (authored ? !MF.inline.PHRASING_HTML.test(n.tagName) : !supported.test(n.tagName)) return false;
           const attrs = [];
           markup += n.tagName.length*2 + 5;
-          for (const a of n.attributes) {
+          const formula = attributed && formulaCopy(n);
+          const attributes = attributed && cleanElement(formula || n.cloneNode(false),n).attributes;
+          for (let i = 0; attributes && i < attributes.length; i++) {
+            const a = attributes[i];
             if (authored && !/^(?:data-mf-raw-(?:open|close)|title|lang|dir)$/.test(a.name)) return false;
             // Attribute names from arbitrary HTML need not be valid for setAttribute.
             if (!/^[a-zA-Z_][\w.:-]*$/.test(a.name) || /^on/i.test(a.name)) return false;
@@ -56,17 +71,19 @@
           }
           const index = children.length;
           children.push({at,tag:n.tagName,attrs});
-          if (!walk(n,index)) return false;
+          const childId = structure.length;
+          structure.push(parentId + ':' + n.tagName);
+          if (!formula && !walk(n,index,childId)) return false;
         }
       }
       return true;
     }
-    if (!walk(root,-1)) return;
+    if (!walk(root,-1,-1)) return;
     const same = previous && previous.children.length === children.length && children.every((node,i) => {
       const old = previous.children[i];
       return node.at === old.at && node.tag === old.tag && node.slot === old.slot && sameArray(node.attrs,old.attrs);
     });
-    return snapshotFields(same ? previous : {children,base:values,markup},values);
+    return {structure:structure.join(','),...snapshotFields(same ? previous : {children,base:values,markup},values)};
   }
 
   // Only the current edit session knows a text node. The individual undo
@@ -303,35 +320,49 @@
   // The hundreds of descendants KaTeX creates are a preview, not editable
   // slots. Copy just the TeX and the outer attributes (including delimiters).
   // The serializer already understands this representation without typesetting.
-  function historyCopy(node) {
+  function formulaCopy(node) {
     if (node.matches?.(typeset) && !node.closest(opaque) &&
         node.querySelector('annotation[encoding="application/x-tex"]')) {
       const atom = node.cloneNode(false);
       atom.dataset.mfTex = MF.editContent.extractMathTex(node);
       return atom;
     }
+  }
+
+  function historyCopy(node) {
+    const formula = formulaCopy(node);
+    if (formula) return formula;
     if (!node.firstElementChild || !node.querySelector('.katex')) return node.cloneNode(true);
     const copy = node.cloneNode(false);
     for (const child of node.childNodes) copy.appendChild(historyCopy(child));
     return copy;
   }
 
+  function cleanElement(el,source = el) {
+    el.removeAttribute('data-mf-inline-id');
+    el.removeAttribute('data-mf-find-expanded');
+    el.removeAttribute('contenteditable');
+    MF.editContent.clearEditingClasses(el,'mf-comment-expanded');
+    clearMarkerDefaults(el,source);
+    // A directory change is not a text change. Recompute these addresses
+    // from their authored values when restoring a snapshot.
+    if (el.matches(MF.inline.resource)) el.removeAttribute(el.tagName === 'A' ? 'href' : 'src');
+    if (el.matches('input.mf-task')) el.toggleAttribute('checked', el.checked);
+    return el;
+  }
+
   function captureContent(view,previous) {
     const plain = plainText(view);
     if (plain !== undefined) return {plain:true,text:plain,structure:'-1:P'};
+    const direct = captureLayout(view,previous);
+    if (direct) return direct;
+    // Opaque HTML and unsupported elements keep a complete, inert
+    // snapshot, including attributes the layout cannot reconstruct.
     var clone = historyCopy(view);
     clone.querySelectorAll(RICH_HISTORY_SKIP).forEach(function (el) { el.remove(); });
     var structure = [], indices = new Map([[clone, -1]]);
     clone.querySelectorAll('*').forEach(function (el, i) {
-      el.removeAttribute('data-mf-inline-id');
-      el.removeAttribute('data-mf-find-expanded');
-      el.removeAttribute('contenteditable');
-      MF.editContent.clearEditingClasses(el,'mf-comment-expanded');
-      clearMarkerDefaults(el);
-      // A directory change is not a text change. Recompute these addresses
-      // from their authored values when restoring a snapshot.
-      if (el.matches(MF.inline.resource)) el.removeAttribute(el.tagName === 'A' ? 'href' : 'src');
-      if (el.matches('input.mf-task')) el.toggleAttribute('checked', el.checked);
+      cleanElement(el);
       // Quote markers carry the serializer's per-paragraph depth, including
       // edited markers and empty lines. Only their editability is transient.
       structure.push(indices.get(el.parentNode) + ':' + el.tagName);
@@ -343,8 +374,7 @@
       if (node.nodeValue.includes('\u200b')) node.nodeValue = sourceText(node.nodeValue,node);
     }
     clone.normalize();
-    const layout = captureLayout(clone,previous);
-    return {structure:structure.join(','),...(layout || {html:clone.innerHTML,text:clone.textContent})};
+    return {structure:structure.join(','),html:clone.innerHTML,text:clone.textContent};
   }
 
   Editor.prototype.captureRichCaret = function (view) {

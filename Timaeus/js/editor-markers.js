@@ -892,7 +892,7 @@
 
   // Snapshots and marker dismissal must strip exactly the same temporary
   // attributes. Preserve non-default delimiter spellings and empty values.
-  function clearMarkerDefaults(owner) {
+  function clearMarkerDefaults(owner,source = owner) {
     function trim(role,value) {
       const attr = 'data-mf-'+role;
       if (owner.getAttribute(attr) === value) owner.removeAttribute(attr);
@@ -902,7 +902,9 @@
       trim('raw-close','</'+owner.tagName.toLowerCase()+'>');
       return;
     }
-    if (isPairedInlineOwner(owner) || owner.classList.contains('mf-fnref')) defaults = inlineDefaultDelimiters(owner);
+    // A snapshot may only have copied the element's attributes. Its
+    // source still knows whether CODE is inside a fenced block.
+    if (isPairedInlineOwner(source) || owner.classList.contains('mf-fnref')) defaults = inlineDefaultDelimiters(owner);
     else if (isAngleAutolinkOwner(owner)) defaults = {open:'<',close:'>'};
     else if (isRefLinkOwner(owner)) defaults = reference(owner,{open:'['}).defaults;
     if (!defaults) return;

@@ -5,6 +5,69 @@
 module.exports = async function({run,rec,sendChars,sendKey}) {
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
   const seed=0x4e3501;
+  // Capture the initial state of a dense draft. Changing or
+  // normalizing the live tree here would steal the backward selection.
+  const built = await call(async () => {
+    const a=__app, e=a.editor;
+    const stem='文字 **校勘** 舟与 ~~渡船~~，记于 _桨_ 后。'.repeat(60);
+    const raw=stem+'甲轻舟乙'+stem;
+    await a.setMode('live');
+    await a.openText(raw,'核对.md',null);
+    e.enter(0,{placeCaret(view) {
+      const walk=document.createTreeWalker(view,NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const n=walk.currentNode,i=n.data.indexOf('轻舟');
+        if (i>=0) {getSelection().setBaseAndExtent(n,i+2,n,i);return;}
+      }
+    }});
+    const view=e.activeView(), before=view.innerHTML, sel=getSelection();
+    const prev=e._draftHistory.entries[0], node=sel.anchorNode;
+    const clone=Node.prototype.cloneNode;
+    let deep=0,snap;
+    try {
+      Node.prototype.cloneNode=function(full) {
+        if (full && view.contains(this)) deep++;
+        return clone.call(this,full);
+      };
+      snap=e.captureRichSnapshot(view,prev.layout);
+    } finally { Node.prototype.cloneNode=clone; }
+    const same=snap.layout && snap.layout===prev.layout && !snap.edits.length &&
+      snap.size===prev.size && snap.structure===prev.structure && before===view.innerHTML &&
+      sel.anchorNode===node && sel.anchorOffset>sel.focusOffset && sel.toString()==='轻舟';
+    const type=s=>document.execCommand('insertText',false,s);
+    const next=raw.replace('轻舟','中'), both=raw.replace('轻舟','中文');
+    const first=type('中') && a.commitActiveEdit({keepEditing:true}) && a.doc.serialize()===next;
+    const second=type('文') && a.readDraft()===both;
+    const reversed=()=>a.readDraft()===raw && sel.toString()==='轻舟' && sel.anchorOffset>sel.focusOffset;
+    const back=a.undo() && a.readDraft()===next && a.undo() && reversed();
+    const forward=a.redo() && a.readDraft()===next && a.undo() && reversed() &&
+      a.redo() && a.readDraft()===next && a.redo() && a.readDraft()===both;
+    const continued=type('舟') && a.readDraft()===raw.replace('轻舟','中文舟');
+    return {deep,same,first,second,back,forward,continued};
+  });
+  rec('formatted history needs no deep copy and carries both redos across a write',
+    built.deep===0&&built.same&&built.first&&built.second&&built.back&&built.forward&&built.continued,built);
+  const projected=await call(()=>{
+    const v=document.createElement('div'), e=__app.editor;
+    v.innerHTML='<p class="mf-p">甲<span class="mf-delimiter">**</span>乙'+
+      '<strong class="mf-has-markers" data-mf-inline-id="1" data-mf-open="**" data-mf-close="**">丙</strong>'+
+      '<em data-mf-open="_" data-mf-close="_">丁</em><input class="mf-task" type="checkbox"></p>'+
+      '<pre><code data-mf-open="&#96;">文</code></pre>';
+    v.querySelector('input').checked=true;
+    v.firstChild.firstChild.splitText(0);
+    v.firstChild.insertBefore(document.createTextNode('\u200b'),v.querySelector('strong'));
+    const original=v.innerHTML, n=v.firstChild.childNodes.length;
+    const snap=e.captureRichSnapshot(v), attrs=tag=>snap.layout.children.find(el=>el.tag===tag).attrs;
+    return {untouched:original===v.innerHTML && n===v.firstChild.childNodes.length,
+      structure:snap.structure,text:snap.layout.base,defaults:attrs('STRONG').length,
+      emphasis:attrs('EM'),fenced:attrs('CODE'),checked:attrs('INPUT').includes('checked')};
+  });
+  rec('snapshot joins temporary seams and preserves the authored marker, task and code context',
+    projected.untouched && projected.structure==='-1:P,0:STRONG,0:EM,0:INPUT,-1:PRE,4:CODE' &&
+    projected.text.join('/')==='甲乙/丙/丁/文' && projected.defaults===0 && projected.checked &&
+    projected.emphasis.join('/')==='data-mf-open/_/data-mf-close/_' &&
+    projected.fenced.join('/')==='data-mf-open/\x60',projected);
+
   const trial=async(raw,steps,seed)=>{
     const a=__app,e=a.editor;
     await a.setMode('live');
