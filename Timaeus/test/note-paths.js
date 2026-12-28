@@ -7,7 +7,7 @@ const path = require('node:path');
 const {fileURLToPath,pathToFileURL} = require('node:url');
 const {setTimeout:wait} = require('node:timers/promises');
 
-module.exports = async function ({create,profile,choose}) {
+module.exports = async function ({create,profile,choose,oldDir,verifyWindow}) {
   const root=path.join(profile,'课本'), other=path.join(profile,'课本备份');
   const moved=path.join(profile,'新书架','已搬走的课本');
   const name='回信 #1(初稿)%.md', relative='../原作/回信%20%231%28初稿%29%25.md#第二天-1';
@@ -135,5 +135,32 @@ module.exports = async function ({create,profile,choose}) {
   assert.equal(links.incoming.filter(r=>!r.target.slug).length,2);
   const outside=await run('return await a.notes.request("relations",{file:'+j(external)+'})');
   assert.ok(outside.outside);
+  // Check the saved file with readers that have no knowledge of a library.
+  const sample=article(moved,'live');
+  const labels=['内篇','外篇','甲稿','乙稿','底本','校记','同一处'];
+  const want=labels.map(label=>[label,label==='同一处'?relative:parse(saved.get('live'),label)]);
+  for(const syntax of ['commonmark','gfm']){
+    const result=require('node:child_process').spawnSync('pandoc',['-f',syntax,'-t','json',sample],{windowsHide:true,encoding:'utf8'});
+    if(result.error?.code==='ENOENT'){console.log('SKIP Pandoc unavailable');break;}
+    assert.equal(result.status,0,result.stderr);
+    const refs=JSON.parse(result.stdout).blocks.filter(b=>b.t==='Para').flatMap(b=>b.c.filter(n=>n.t==='Link'));
+    assert.deepEqual(refs.map(n=>[n.c[1].map(t=>t.c).join(''),n.c[2][0]]),want);
+    assert.equal(refs.at(-1).c[2][1],'原有的说明');
+    console.log('PASS Pandoc',syntax,'reads all seven labels, destinations and the shared title after moving');
+  }
+  if(oldDir){
+    const reader=await create(oldDir);
+    assert.ok(await reader.run('return await a.openPath('+j(sample)+',{skipFocusOther:true})'));
+    // The reader also shows the definition as a clickable URL. Verify it
+    // separately so the definition cannot make up for missing prose.
+    const readLinks=selector=>reader.run('return [...a.content.querySelectorAll('+j(selector)+')].map(n=>[n.textContent,MF.inline.sourceUrl(n,a.renderOpts())])');
+    assert.deepEqual(await readLinks('.mf-block-paragraph a.mf-link'),want);
+    assert.deepEqual(await readLinks('.mf-refdef a.mf-link'),[[relative,relative]]);
+    assert.equal(await reader.run('await a.setMode("source");return a.sourcePane.snapshot()'),saved.get('live'));
+    assert.equal(await reader.run('await a.setMode("live");return a.doc.serialize()'),saved.get('live'));
+    verifyWindow(reader.win);reader.win.destroy();
+    console.log('PASS plain Markdown, both path forms and CRLF in the reader without associations');
+  }
+  assert.deepEqual(fs.readFileSync(sample),Buffer.from(saved.get('live')));
   console.log('PASS moved folder, same-named external note stayed put, second heading, return, eight backlinks, external file not indexed');
 };

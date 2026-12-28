@@ -8,7 +8,7 @@ const {setTimeout:wait} = require('node:timers/promises');
 const sample = require('./note-reading-sample');
 const encode = JSON.stringify;
 
-module.exports = async function checkMargins({create,file,manager,verifyWindow,display,docs}) {
+module.exports = async function checkMargins({create,file,manager,verifyWindow,display,docs,oldDir}) {
   const source = '40_旁注/等一场雨.md', pair = '40_旁注/两个谷雨.md';
   const rich = '40_旁注/书写.md';
   const preview = '40_旁注/读札记.md';
@@ -268,8 +268,7 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
   console.log('PASS all fixture bytes and write times unchanged');
   // Make a separate copy. Give the previous release an ordinary paragraph
   // edit. Reading that copy here must require no conversion or repair.
-  const oldDir = process.env.TIMAEUS_NOTE_LEGACY || path.join(__dirname,'../release/Timaeus-win32-x64/resources/app');
-  if (fs.existsSync(path.join(oldDir,'index.html'))) {
+  if (oldDir) {
     const old = await create(oldDir);
     const oldFile = file('40_旁注/交给另一位读者.md');
     fs.writeFileSync(oldFile,pieces[source],{flag:'wx'});
@@ -285,5 +284,5 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
     assert.equal(await run('return a.notes.draft()'),edited);
     assert.deepEqual(fs.readFileSync(oldFile),Buffer.from(edited));
     console.log('PASS plain Markdown edited in v4.0.1 and reopened here, only the intended three characters changed');
-  }
+  } else console.log('SKIP set TIMAEUS_NOTE_LEGACY to an unmodified v4.0.1 resources/app directory');
 };

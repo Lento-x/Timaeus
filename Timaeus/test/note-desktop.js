@@ -212,6 +212,14 @@ async function compare() {
 }
 
 async function test() {
+  // The active portable directory may already contain the new release.
+  // Only the explicit reference folder promises the unmodified reader.
+  const oldDir = process.env.TIMAEUS_NOTE_LEGACY && path.resolve(process.env.TIMAEUS_NOTE_LEGACY);
+  if (oldDir) {
+    assert.ok(fs.existsSync(path.join(oldDir,'index.html')),'missing v4.0.1 reference reader');
+    assert.equal(require(path.join(oldDir,'package.json')).version,'4.0.1');
+    assert.equal(fs.existsSync(path.join(oldDir,'js/note-links.js')),false);
+  }
   const primary = screen.getPrimaryDisplay(), single = process.env.TIMAEUS_NOTE_PRIMARY_HIDDEN==='1';
   display = single ? primary : screen.getAllDisplays().find(d=>d.id!==primary.id &&
     d.bounds.x+d.bounds.width<=primary.bounds.x && d.bounds.width>720);
@@ -228,7 +236,7 @@ async function test() {
   }
   require(path.join(base,'electron/handlers')).registerHandlers({windowManager:manager,trackRecent:false});
   if (process.env.TIMAEUS_NOTE_PATHS==='1') {
-    await require('./note-paths')({create,profile,choose:file=>{ chosen=file; }});
+    await require('./note-paths')({create,profile,oldDir,verifyWindow,choose:file=>{ chosen=file; }});
     for (const w of manager.getWindows()) verifyWindow(w);
     assert.deepEqual(failures,[]);
     console.log('PASS address tests remained hidden and unfocusable');
@@ -244,7 +252,7 @@ async function test() {
   const behavior = process.env.TIMAEUS_NOTE_BEHAVIOR==='1';
   if (behavior || process.env.TIMAEUS_NOTE_MARGINS==='1') {
     const check = behavior ? require('./note-margin-behavior') : require('./note-margin-desktop');
-    await check({create,manager,file,docs,verifyWindow,display});
+    await check({create,manager,file,docs,verifyWindow,display,oldDir});
     for (const w of manager.getWindows()) verifyWindow(w);
     assert.deepEqual(failures,[]);
     console.log('PASS margin tests remained hidden and unfocusable',out);
@@ -412,13 +420,7 @@ async function test() {
   assert.equal(await run('return a.dirty'),false);
   const exported = await run('const html=a.buildExportHtml(); return [...new DOMParser().parseFromString(html,"text/html").links].map(n=>n.getAttribute("href"))');
   assert.deepEqual(exported,[link,'../../10_概念/原典%20摘录.md']);
-  // The active portable directory may already contain the new release.
-  // Only the explicit reference folder promises the unmodified reader.
-  const oldDir = process.env.TIMAEUS_NOTE_LEGACY && path.resolve(process.env.TIMAEUS_NOTE_LEGACY);
   if (oldDir) {
-    assert.ok(fs.existsSync(path.join(oldDir,'index.html')),'missing v4.0.1 reference reader');
-    assert.equal(require(path.join(oldDir,'package.json')).version,'4.0.1');
-    assert.equal(fs.existsSync(path.join(oldDir,'js/note-links.js')),false);
     const legacy = await create(oldDir);
     assert.ok(await legacy.run('return await a.openPath('+encode(manuscript)+',{skipFocusOther:true})'));
     assert.deepEqual(await legacy.run('return [...a.content.querySelectorAll("a.mf-link")].map(n=>[n.textContent,MF.inline.sourceUrl(n,a.renderOpts())])'),
