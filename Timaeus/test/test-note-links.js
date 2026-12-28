@@ -172,6 +172,30 @@ test('addresses use the containing library, not just the current drive',()=>{
   assert.equal(links.address(source,source,'同篇',root),'#同篇');
 });
 
+test('generated destinations survive Unicode composition without changing ordinary words',()=>{
+  // A combining accent and its precomposed neighbour can name two distinct files.
+  const root='D:\\文库', from=root+'\\字母\\题记.md';
+  const labels=['e\u0301','\u1100\u1161','\u212B','\uF900'];
+  for(const word of labels){
+    const spelling=encodeURIComponent(word);
+    const to=root+'\\手稿'+word+'\\在'+word+'里 #1%.md';
+    const moved=to.replace(root,'F:\\异地\\资料');
+    for(const [file,prefix] of [[to,'../'],[moved,'file:///F:/异地/资料/']]){
+      const fragment='附录'+word;
+      const url=links.address(from,file,fragment,root);
+      assert.equal(url,prefix+'手稿'+spelling+'/在'+spelling+'里%20%231%25.md#附录'+spelling);
+      assert.equal(links.promptAddress(from,'"'+file+'"',root),url.split('#')[0]);
+      const [use]=links.analyze(('[书名]('+url+')').normalize('NFC')).uses;
+      assert.deepEqual(links.resolve(from,use.url),{path:file,fragment});
+      assert.notEqual(url,links.address(from,file.normalize('NFC'),fragment,root));
+    }
+  }
+  assert.equal(links.address(from,root+'\\原作\\一封信 à Léa.md','序言',root),
+    '../原作/一封信%20à%20Léa.md#序言');
+  const authored='[校本](../原作/e\u0301.md)';
+  assert.equal(links.analyze(authored).uses[0].url,'../原作/e\u0301.md');
+});
+
 test('moving an entire library to another drive keeps prose, shared definitions and sections',()=>{
   const root = 'D:\\札记库', moved='F:\\迁移\\读写';
   const url=links.address(source,dest,'核心论点-1',root);

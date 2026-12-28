@@ -14,8 +14,18 @@
   const key = p => /^[a-z]:[\\/]/i.test(p) ? slash(p).toLowerCase() : p;
   const native = p => /^[a-z]:\//i.test(p) ? p.replace(/\//g,'\\') : p;
   const basename = p => slash(p).split('/').pop().replace(markdown,'');
-  const segment = s => s.replace(/[\s\x00-\x1f\x7f%#&+?()[\]<>"'`\\|{}^!]/gu,
-    c => encodeURIComponent(c).replace(/[()'!]/g,v => '%'+v.charCodeAt(0).toString(16)));
+  function segment(s) {
+    const url = s.replace(/[\s\x00-\x1f\x7f%#&+?()[\]<>"'`\\|{}^!]/gu,
+      c => encodeURIComponent(c).replace(/[()'!]/g,v => '%'+v.charCodeAt(0).toString(16)));
+    // Some Markdown readers compose Unicode before parsing a destination.
+    // Only protect the clusters whose spelling would change. Two spellings
+    // can be different filenames, even in a single folder on Windows.
+    if (url.normalize('NFC') === url) return url;
+    let exact = '';
+    for (const {segment:part} of MF.inline.graphemes.segment(url))
+      exact += part.normalize('NFC') === part ? part : encodeURIComponent(part);
+    return exact;
+  }
   const literal = s => s.replace(/&(?=(?:#\d{1,7}|#[xX][a-fA-F0-9]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});)/g,'&amp;')
     .replace(/([\\*_`~$<>]|^\^(?=\S+$)|=(?==))/g,'\\$1').replace(/\[/g,'&#91;').replace(/\]/g,'&#93;');
 

@@ -135,6 +135,18 @@ module.exports = async function ({create,profile,choose,oldDir,verifyWindow}) {
   assert.equal(links.incoming.filter(r=>!r.target.slug).length,2);
   const outside=await run('return await a.notes.request("relations",{file:'+j(external)+'})');
   assert.ok(outside.outside);
+  // Two paths that compose to the same Unicode spelling can have different
+  // contents. Read the selected file via a separate Markdown parser.
+  const pairs=path.join(profile,'同形字'), page=path.join(pairs,'目录.md');
+  const spellings=['école','e\u0301cole','\u1100\u1161','가','\u212B','Å','\uF900','豈'];
+  const files=spellings.map(s=>path.join(pairs,s+'.md'));
+  if(process.platform==='win32'){
+    fs.mkdirSync(pairs);
+    files.forEach((p,i)=>fs.writeFileSync(p,'版本 '+i,{flag:'wx'}));
+    const urls=await run('return '+j(files)+'.map(p=>MF.noteLinks.address('+j(page)+',p,"",'+j(pairs)+'))');
+    put(page,urls.map((url,i)=>'[第'+i+'篇]('+url+')').join('\n\n'));
+  }
+
   // Check the saved file with readers that have no knowledge of a library.
   const sample=article(moved,'live');
   const labels=['内篇','外篇','甲稿','乙稿','底本','校记','同一处'];
@@ -147,6 +159,21 @@ module.exports = async function ({create,profile,choose,oldDir,verifyWindow}) {
     assert.deepEqual(refs.map(n=>[n.c[1].map(t=>t.c).join(''),n.c[2][0]]),want);
     assert.equal(refs.at(-1).c[2][1],'原有的说明');
     console.log('PASS Pandoc',syntax,'reads all seven labels, destinations and the shared title after moving');
+    if(process.platform==='win32'){
+      const read=require('node:child_process').spawnSync('pandoc',['-f',syntax,'-t','json',page],
+        {windowsHide:true,encoding:'utf8'});
+      assert.equal(read.status,0,read.stderr);
+      const blocks=JSON.parse(read.stdout).blocks;
+      assert.equal(blocks.length,files.length);
+      for(const [i,b] of blocks.entries()){
+        const link=b.c[0];
+        assert.equal(link.t,'Link');
+        const p=fileURLToPath(new URL(link.c[2][0],pathToFileURL(page)));
+        assert.equal(p,files[i]);
+        assert.equal(fs.readFileSync(p,'utf8'),'版本 '+i);
+      }
+      console.log('PASS Pandoc',syntax,'preserves all eight distinct Unicode destinations');
+    }
   }
   if(oldDir){
     const reader=await create(oldDir);
