@@ -175,6 +175,44 @@ module.exports = async function({run,rec,sendKey,sendChars,win,dir,wait,shot}) {
       if (peer&&!peer.isDestroyed()) peer.destroy();
     }
 
+    // The first plate is already at the destination when the second
+    // one goes missing. Check what the author actually sees on screen.
+    const plates=path.join(root,'原图版.md'), out=path.join(root,'随稿 #20%');
+    fs.mkdirSync(out);
+    const target=path.join(out,'两张图.md');
+    const {createManagedImages}=require('../electron/managed-images');
+    const images=createManagedImages(path.join(root,'cache'));
+    const icon=require('electron').nativeImage.createFromPath(path.join(__dirname,'..','assets','icon.png'));
+    const firstImage=await images.paste(plates,icon.resize({width:32}).toPNG(),'png');
+    const secondImage=await images.paste(plates,icon.resize({width:64}).toPNG(),'png');
+    const body='![甲]('+firstImage.src+') ![乙]('+secondImage.src+')';
+    fs.writeFileSync(plates,body);
+    await call(async p=>{await __app.openDoc(await PF.read(p));},plates);
+    const heldImage=secondImage.path+'.away',firstCopy=path.join(out,firstImage.src);
+    dialog.showSaveDialog=async()=>({canceled:false,filePath:target});
+    fs.renameSync(secondImage.path,heldImage);
+    try {
+      await startCopy();
+      const warning=await shown('未能确认保存');
+      rec('a partial image copy names the exact folder, explains reuse and does not report success',
+        warning.inside&&!warning.receipt&&warning.body.includes(path.dirname(firstCopy))&&
+        warning.body.includes('复用')&&warning.body.includes('随稿图片')&&
+        !fs.existsSync(target)&&fs.readFileSync(firstCopy).equals(fs.readFileSync(firstImage.path)),warning);
+      await shot('save-as-partial-images');
+      await sendKey('Escape');
+      const kept=await done();
+      rec('closing the warning leaves the original draft and copied plate in place',
+        kept.path===plates&&kept.raw===body&&!kept.paused&&bytes(plates,body)&&fs.existsSync(firstCopy),kept);
+    } finally {fs.renameSync(heldImage,secondImage.path);}
+    const oldTime=new Date(1688888888000);
+    fs.utimesSync(firstCopy,oldTime,oldTime);
+    const beforeRetry=fs.statSync(firstCopy).mtimeMs;
+    const retried=await call(()=>__app.saveAs());
+    rec('retry completes both plates without rewriting the first one or changing the original',
+      retried&&bytes(target,body)&&bytes(plates,body)&&fs.statSync(firstCopy).mtimeMs===beforeRetry&&
+      [firstImage,secondImage].every(img=>fs.readFileSync(path.join(out,img.src)).equals(fs.readFileSync(img.path)))&&
+      fs.readdirSync(path.dirname(firstCopy)).length===2,await done());
+
     // The picker first observes C. Compare must bind its approval to the
     // actual version read for display (D), even if C returns in the meantime.
     const compareFile=path.join(root,'同名校对.md');

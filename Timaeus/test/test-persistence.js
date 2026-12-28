@@ -635,14 +635,15 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
       windowManager:{rendererEpoch:()=>1,findWindowByFile:()=>claimed},
       onSaved(){ if(phase==='clean') throw Object.assign(Error('stopped note index'),{code:'test-only'}); },
       store:createDocumentStore(),dialog:{showSaveDialog:async()=>({filePath:target,canceled:false})},
-      images:{async prepare(from,to,text) {
+      images:{async prepare(from,to,text,...options) {
         assert.equal(from,src);
         assert.equal(to,target);
-        await images.prepare(from,to,text);
+        const references=await images.prepare(from,to,text,...options);
         prepared++;
         if (phase==='appear') await fsp.writeFile(to,'C',{flag:'wx'});
         if (phase==='change') await fsp.writeFile(to,'D');
         if (phase==='claim') claimed=true;
+        return references;
       }}
     });
     const call=(key,arg)=>handlers.get('doc:'+key)(arg,{sender});
@@ -676,9 +677,23 @@ test('disk persistence and window lifecycle through Electron IPC', async t => {
       assert.equal(r.code,'external-modified');
       assert.equal(r.version,undefined);
       assert.equal(r.path,target);
+      assert.equal(r.imageDirectory,early?undefined:path.join(out,'.assets'),testCase);
       assert.equal((await call('save',{path:target,text:'blind'})).code,'target-denied');
       assert.equal((await call('save',{path:target,text:'blind',force:true})).code,'invalid-request');
       if (claimed) continue;
+      if(testCase==='appear'){
+        // The copy is already complete and might be used by a second manuscript.
+        const asset=path.join(out,img.src),stamp=new Date(1688888888000);
+        await fsp.utimes(asset,stamp,stamp);
+        const before=await fsp.stat(asset);
+        phase='approved';
+        assert.ok((await retry(r)).version);
+        assert.equal(await disk(),body);
+        assert.equal((await fsp.stat(asset)).mtimeMs,before.mtimeMs);
+        assert.deepEqual(await fsp.readFile(asset),bytes);
+        assert.deepEqual(await fsp.readdir(path.dirname(asset)),[path.basename(asset)]);
+        assert.equal(await fsp.readFile(src,'utf8'),original);
+      }
       // An explicit decision about T cannot replace C, even after delete + recreate.
       if(testCase==='existing'){
         await fsp.unlink(target);
