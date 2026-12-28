@@ -266,7 +266,7 @@
       const special = specialInline(el,ctx);
       if (special !== undefined) return special;
     }
-    if (el.dataset?.mfRefLiteral != null && !el.firstElementChild) {
+    if (el.getAttribute('data-mf-ref-literal') !== null && !el.firstElementChild) {
       const text = MF.editContent.sourceText(el.textContent,el);
       if (MF.inline.isReferencePair(text)) return text;
     }
@@ -278,12 +278,12 @@
         if (el.textContent === rawTag) return rawTag;
       } catch (err) { /* A pasted attribute is not necessarily editor metadata. */ }
     }
-    if (el.dataset?.mfSpacing) {
-      const raw = el.dataset.mfSpacing;
-      if (tag === 'BR') return raw;
+    const spacing = el.getAttribute('data-mf-spacing');
+    if (spacing) {
+      if (tag === 'BR') return spacing;
       // Chromium may normalize a soft newline to a space when the author
       // changes an adjacent character. Keep any text typed into this span.
-      return restoreSpace(inlineChildren(el,ctx),raw);
+      return restoreSpace(inlineChildren(el,ctx),spacing);
     }
     if (tag === 'BR') {
       var rawBr = el.getAttribute('data-mf-raw-br');
@@ -360,6 +360,14 @@
       const opening = el.getAttribute('data-mf-open') ?? spec.open;
       if (parent && el.getAttribute('data-mf-style-parent') !== parent+' '+opening) {
         return inlineChildren(el,ctx);
+      }
+      // A lone text run has no child style to inherit this marker.
+      // Underscores may still need the width of the enclosing delimiter.
+      const only = el.firstChild;
+      if (only?.nodeType === 3 && !only.nextSibling &&
+          !only.data.includes('_') && !el.hasAttribute('data-mf-indent')) {
+        const text = escapeText(only.data,ctx,only);
+        return text && inlineDelimiters(el,text,spec.open,spec.close);
       }
       const nested = {...ctx,['in_'+spec.kind]:opening};
       if (/^_+$/.test(opening)) {
@@ -459,7 +467,7 @@
       }
       out.push(part);
       if (part) {
-        atStart = part.endsWith('\n') || (child.dataset?.mfSpacing && /\n *$/.test(part));
+        atStart = part.endsWith('\n') || (part.endsWith(' ') && child.dataset?.mfSpacing && /\n *$/.test(part));
       }
     }
     const text = words ? wordSpelling(out,words,ctx) : out.join('');
