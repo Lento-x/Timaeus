@@ -71,3 +71,26 @@ assert.deepEqual(content(p),content(prev));
 assert.deepEqual(move,prev.move);
 assert.deepEqual(p.fixture,prev.fixture);
 console.log('独立程序',normal.pass,'多窗口',p.notes.length,'交付页数',pdf.map(t=>t.pages));
+
+const trials=[
+  ['1228-P2-landing',[],'after'],
+  ['1228-P2-6c61d16',['1228-P2','--final'],'ref'],
+  ['1228-O4-panels',[],'commit'],
+  ['1228-O1-close',['1226-O1','--1228-close'],'trial'],
+  ['1228-O1-locate',[],'trial'],
+  ['1228-O1-repeat-final',['1228-O1-repeat','--final'],'trial'],
+  ['1228-O1-focus',['1228-O1-repeat','--focus'],'trial'],
+  ['1228-O4-cycles',[],'revision'],
+  ['1228-O4-writing',[],'revision'],
+  ['1228-O4-return',[],'revision']
+];
+for(const [data,[script=data,...flags],field] of trials){
+  const body=require('./'+data+'.json');
+  assert.equal(body[field],field==='ref'?id:revision);
+  if(process.argv.includes('--raw')&&['1228-O4-writing','1228-O4-return'].includes(data))flags.push('--raw');
+  execFileSync(process.execPath,[path.join(__dirname,script+'.cjs'),...flags],{windowsHide:true,stdio:['ignore','pipe','pipe']});
+  console.log('复核通过',script,...flags);
+}
+const writing=require('./1228-O4-writing.json');
+console.log('连续写作',writing.records.length,'轮',writing.paragraphs,'句',writing.characters,'字',writing.checks,'项检查');
+console.log('以上只核对同一份程序的留存记录。实体输入法与剪贴板、读屏、异机交稿和真人日用仍需另验。');
