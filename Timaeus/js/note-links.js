@@ -115,11 +115,13 @@
       remember(original,addressKey(h),h);
       if (h.anchorText!=null) remember(labels,headingKey(h.text),h);
     }
-    return fragment => {
+    return (fragment,onMissing) => {
       if (!fragment) return null;
       if (exact.has(fragment)) return exact.get(fragment);
       const key = headingKey(fragment);
-      return original.has(key) ? original.get(key) : labels.get(key) || null;
+      if (original.has(key)) return original.get(key);
+      if (labels.has(key)) return labels.get(key);
+      return onMissing ? onMissing(fragment) : null;
     };
   }
 

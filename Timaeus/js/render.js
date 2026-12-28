@@ -524,8 +524,9 @@
     const id = esc(b.footnoteId);
     const mapped = childOffsets(sourceOffsets(li,b,offsets),source,fragment);
     var exportOnly = opts && (opts.forClipboard || opts.forExport);
+    const target = opts?.exportAnchors?.id('fn-'+b.footnoteId) ?? 'fn-'+id;
     var body = renderLines(fragment.lines,opts,depth,false,mapped,!exportOnly,fragment);
-    var open = '<div class="mf-footnote-def" id="fn-' + id + '"';
+    var open = '<div class="mf-footnote-def" id="' + target + '"';
     if (exportOnly) {
       const back = opts.footnoteReturns?.(b.footnoteId) || '';
       return open + '><span>[' + id + ']</span><div>' + body + '</div>' + back + '</div>';
@@ -549,7 +550,8 @@
         const {text:hText,attrs,options} = prose(li,b,opts);
         const hLiveEmpty = inline.isLiveRich(opts) && !hText.trim();
         const hAttrs = hLiveEmpty ? ' data-mf-empty-hashes="' + new Array(lvl + 1).join('#') + ' "' : attrs;
-        return '<h' + lvl + ' class="mf-h mf-h' + lvl + (hLiveEmpty ? ' mf-h-empty' : '') + '" id="h-' + b.id + '"' + hAttrs + '>' +
+        const target = opts?.exportAnchors?.id('h-'+b.id) ?? 'h-'+b.id;
+        return '<h' + lvl + ' class="mf-h mf-h' + lvl + (hLiveEmpty ? ' mf-h-empty' : '') + '" id="' + target + '"' + hAttrs + '>' +
                (hLiveEmpty ? '<br>' : inline.render(hText, options)) + '</h' + lvl + '>';
       }
       case 'paragraph': {

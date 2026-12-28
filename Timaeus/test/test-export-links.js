@@ -84,3 +84,87 @@ test('unbased pictures never fall back to the application or a print folder, inc
   assert.equal(MF.inline.resolveUrl('data:image/png;base64,YWJj',own,true),'data:image/png;base64,YWJj');
   assert.equal(MF.inline.resolveUrl('https://example.org/a.png',own,true),'https://example.org/a.png');
 });
+
+// Use the publication path so that references written below a definition
+// and its deferred return links are both checked in the finished page.
+globalThis.PF = {isElectron:false};
+require('../js/height-map');
+require('../js/app');
+globalThis.document = {documentElement:{},createElement:()=>({})};
+globalThis.getComputedStyle = ()=>({getPropertyValue:()=>''});
+function manuscript(raw,noteLinks=true) {
+  const a = new MF.App();
+  a.settings.noteLinks = noteLinks;
+  a.doc.load(raw);
+  a.outline = MF.outline.headings(a.doc);
+  a.commitActiveEdit = ()=>true;
+  a.toast = ()=>{};
+  return a;
+}
+async function page(a) {
+  let html;
+  PF.export = async (_,text)=>{ html=text;return {name:'交付.html'}; };
+  assert.ok(await a.exportHtml());
+  return html.slice(html.indexOf('<body'));
+}
+const matches = (body,re)=>Array.from(body.matchAll(re),m=>m[1]);
+const hrefs = body=>matches(body,/ href="#([^"]+)"/g).map(decodeURIComponent);
+
+test('ambiguous chapter links cannot fall through to a footnote, whose own controls still work',async()=>{
+  const raw = '# fn-X\n\n# fn-X\n\n正文[^X]。\n\n[^X]: 注。\n\n[去](#fn-X) [第一](#fn-x) [第二](#fn-x-1)';
+  const a = manuscript(raw), html = await page(a);
+  assert.deepEqual(hrefs(html),['fn-X','fnref-X',...a.outline.map(h=>'h-'+h.id)]);
+  assert.match(html,/>去</);
+  assert.equal(a.doc.serialize(),raw);
+});
+
+test('generated targets yield to raw IDs while each note, return and explicit link keeps its intended target',async()=>{
+  const raw = ['<span id="fnref-x">示例</span> <a href="#fnref-x">原生</a>',
+    '> 甲[^x]。','> [^x]: 说明。','乙[^x]。',
+    '[原句](#fnref-x) [说明](#fn-x)','<div ID="fn&#45;x">例</div>',
+    '<span id="fnref:2:x">末尾示例</span>'].join('\r\n\r\n');
+  for (const enabled of [true,false]) {
+    const a = manuscript(raw,enabled), html = await page(a);
+    const refs = matches(html,/<sup class="mf-fnref" id="([^"]+)"/g);
+    const defs = matches(html,/<div class="mf-footnote-def" id="([^"]+)"/g);
+    assert.equal(refs.length,2);
+    assert.equal(defs.length,1);
+    assert.equal(new Set(['fnref-x','fnref:2:x','fn-x',...refs,...defs]).size,6);
+    assert.deepEqual(hrefs(html),['fnref-x',...defs,...refs,...defs,refs[0],...defs]);
+    assert.ok(html.includes('<span id="fnref-x">示例</span>') && html.includes('ID="fn&#45;x"'));
+    assert.equal(await page(a),html);
+    assert.equal(a.doc.serialize(),raw);
+  }
+});
+
+test('an empty first definition remains reachable and a missing note cannot borrow a raw ID',async()=>{
+  const raw = '正文[^x]和[^未定]。\n\n[^x]:\n\n[^x]: 次定义。\n\n<span id="fn-未定">示例</span>';
+  const html = await page(manuscript(raw));
+  const definitions = matches(html,/<div class="mf-footnote-def" id="([^"]+)"/g);
+  assert.equal(definitions[0],'fn-x');
+  assert.equal(new Set(definitions).size,2);
+  assert.equal(hrefs(html)[0],definitions[0]);
+  assert.ok(html.includes('[未定]') && !hrefs(html).includes('fn-未定'));
+});
+
+test('a nested namesake cannot replace its enclosing definition or change unoccupied return addresses',async()=>{
+  const raw = '甲[^岸]。乙[^岸]。\n\n[^岸]: 外注。\n\n    [^岸]: 内注。';
+  const html = await page(manuscript(raw));
+  assert.ok(html.includes('id="fn-岸"><span>[岸]</span><div><p class="mf-p">外注。</p>'));
+  assert.ok(html.includes('href="#fnref:2:'+encodeURIComponent('岸')+'"'));
+});
+
+test('heading collisions, quoted note labels and reserved names stay inside their own attributes',async()=>{
+  const label = 'q"&%<>', spelling = MF.escapeHtml(label);
+  const a = manuscript('# 标题\n\n[章节](#标题) 正文[^'+label+']\n\n[^'+label+']: 注文。\n\n尾句。');
+  const id = 'h-'+a.outline[0].id;
+  const raw = '<span id="'+id+'">原文</span> <span id="fn-'+spelling+'">示例</span>';
+  a.doc.applyEdit(a.doc.blockCount()-1,raw);
+  const html = await page(a), heading = matches(html,/<h1 [^>]* id="([^"]+)"/g)[0];
+  assert.ok(html.includes(raw) && heading && heading!==id);
+  assert.equal(hrefs(html)[0],heading);
+  assert.notEqual(hrefs(html)[1],'fn-'+label);
+  assert.ok(hrefs(html)[1].endsWith('fn-'+label));
+  assert.equal(hrefs(html)[2],'fnref-'+label);
+  assert.ok(!html.includes(label));
+});

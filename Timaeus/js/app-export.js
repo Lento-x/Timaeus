@@ -58,11 +58,11 @@ img,.mf-mermaid svg{max-width:100%;height:auto}
 .mf-mermaid pre{text-align:left}
 .mf-math-raw{font-family:var(--mono-font);white-space:pre-wrap}
 hr{border:none;border-top:2px solid var(--border);margin:1.85em 0}
-a{color:var(--link-ink);text-decoration:var(--link-underline);text-underline-offset:.17em;text-decoration-color:color-mix(in srgb,currentColor 42%,transparent)}
+a[href]{color:var(--link-ink);text-decoration:var(--link-underline);text-underline-offset:.17em;text-decoration-color:color-mix(in srgb,currentColor 42%,transparent)}
 mark{color:inherit;background:var(--mark);padding:.04em .18em;border-radius:2px}
 del{color:var(--ui-muted)}
 .mf-fnref{font-size:.75em;line-height:0}
-.mf-fnref a,.mf-returns a{color:var(--note-ink);text-decoration:none}
+.mf-fnref a[href],.mf-returns a{color:var(--note-ink);text-decoration:none}
 .mf-footnote-def{display:flex;align-items:flex-start;gap:.6em;margin:1em 0;font-size:.91em}
 .mf-footnote-def>span{color:var(--note-ink);max-width:25%;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .mf-footnote-def>div{min-width:0}
@@ -97,11 +97,22 @@ del{color:var(--ui-muted)}
     return values.join(';').replace(/</g,'\\3c ');
   }
 
-  // Resolve internal links in the same order as a click in the editor.
-  // A heading change may still be waiting for the sidebar to refresh.
+  // An author's HTML id can occur after the generated address it shadows.
+  // Assign only our own attributes after rendering, in document order.
+  // Keep the first real definition as the target of a repeated label.
   function anchors(app) {
+    const key = crypto.randomUUID(), pending = [], used = new Set(), first = new Map();
+    const mark = item => key + (pending.push(item)-1);
+    function id(name) {
+      const item = {name};
+      if (!first.has(name)) first.set(name,item);
+      return mark(item);
+    }
+
+    // Resolve internal links in the same order as a click in the editor.
+    // A heading change may still be waiting for the sidebar to refresh.
     let lookup;
-    return url => {
+    function link(url) {
       if (url === '#') return url;
       if (!lookup) {
         const headings = app._olT ? MF.outline.headings(app.doc) : app.outline;
@@ -119,27 +130,64 @@ del{color:var(--ui-muted)}
       let fragment;
       try { fragment = decodeURIComponent(url.slice(1)); }
       catch (_) { return url; }
-      const h = lookup(fragment);
-      return h ? '#h-'+app.doc.getBlock(h.idx).id : url;
-    };
+      // A missing name permits an element fallback. A known but ambiguous
+      // name must not turn into a link to an unrelated footnote.
+      const h = lookup(fragment,()=>undefined);
+      if (h) return mark({to:'h-'+app.doc.getBlock(h.idx).id});
+      if (!/^(?:fn-|fnref[-:]|h-\d+$)/.test(fragment)) return url;
+      return mark({to:fragment,url,ambiguous:h===null});
+    }
+
+    const refs = new Map();
+    function finish(body) {
+      if (!pending.length) return body;
+      let serial = 0;
+      for (const item of pending) {
+        if (!item.name) continue;
+        const base = item.name;
+        while (used.has(item.name)) item.name = 'mf-'+(++serial)+'-'+base;
+        used.add(item.name);
+      }
+      function address(to,url) {
+        const name = first.get(to)?.name;
+        if (url && (!name || name===to)) return url;
+        return name ? '#'+encodeURIComponent(name) : '';
+      }
+      const slots = new RegExp(' (?:id|href)="'+key+'(\\d+)"|<!--'+key+'(\\d+)-->','g');
+      return body.replace(slots,(_,attr,back)=>{
+        if (back != null) {
+          const {label} = pending[back];
+          return returnLinks(label,refs.get(label),address);
+        }
+        const {name,to,url,ambiguous} = pending[attr];
+        if (name) return ' id="'+MF.escapeHtml(name)+'"';
+        if (ambiguous && first.has(to)) return '';
+        const href = address(to,url);
+        return href ? ' href="'+MF.escapeHtml(href)+'"' : '';
+      });
+    }
+    return {id,link,finish,refs,reserve:name=>used.add(name),note:label=>mark({to:'fn-'+label}),
+      returns:label=>'<!--'+mark({label})+'-->'};
   }
 
   App.prototype.buildExportHtml = function (options) {
     if (!this.commitActiveEdit({keepEditing:true})) return null;
-    const body = MF.renderDocument(this.li,this.doc.blocks,{
-      ...this.renderOpts(),live:false,forExport:true,anchorUrl:anchors(this),...options
-    });
+    const targets = anchors(this);
+    const body = targets.finish(MF.renderDocument(this.li,this.doc.blocks,{
+      ...this.renderOpts(),live:false,forExport:true,anchorUrl:targets.link,exportAnchors:targets,
+      footnoteRefs:targets.refs,footnoteReturns:targets.returns,...options
+    }));
     const katex = body.includes('class="katex') ? MF.mathSheet.marker : '';
     return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+
       '<meta name="viewport" content="width=device-width,initial-scale=1"><title>'+MF.escapeHtml(this.fileName)+'</title>'+
       katex+'<style>:root{'+theme()+'}'+CSS+'</style></head><body class="markdown-body">'+body+'</body></html>';
   };
 
-  function returnLinks(label,count) {
+  function returnLinks(label,count,address) {
     const links = [];
     for (let i = 1; i <= count; i++) {
-      const id = MF.inline.referenceId(encodeURIComponent(label),i);
-      links.push('<a href="#'+id+'" aria-label="返回脚注 '+MF.escapeHtml(label)+' 的第 '+i+' 处引用">↩'+(count > 1 ? i : '')+'</a>');
+      const href = address(MF.inline.referenceId(label,i),'#'+MF.inline.referenceId(encodeURIComponent(label),i));
+      links.push('<a href="'+MF.escapeHtml(href)+'" aria-label="返回脚注 '+MF.escapeHtml(label)+' 的第 '+i+' 处引用">↩'+(count > 1 ? i : '')+'</a>');
     }
     return links.length ? '<nav class="mf-returns" aria-label="返回引用处">'+links.join('')+'</nav>' : '';
   }
@@ -211,7 +259,7 @@ del{color:var(--ui-muted)}
     const key = crypto.randomUUID();
     const base = format === 'html' && PF.isElectron && app.baseUrl
       ? {url:app.baseUrl,marker:'timaeus-'+key+'/'} : null;
-    const pending = [], refs = new Map();
+    const pending = [];
     const later = fill => '<!--'+key+':'+(pending.push(fill)-1)+'-->';
     const report = {images:[],warnings:[]};
     // A picture still supplied by Undo or a recovered draft has no portable
@@ -258,8 +306,6 @@ del{color:var(--ui-muted)}
           if (set) MF.inline.mapSrcset(set,collectImage);
         }
       },
-      footnoteRefs:refs,
-      footnoteReturns:label => later(() => returnLinks(label,refs.get(label))),
       diagram:(source,fallback) => later(async () => {
         try { return await MF.renderDiagram('mmd-export-'+crypto.randomUUID(),source); }
         catch (_) { failed++; return fallback; }

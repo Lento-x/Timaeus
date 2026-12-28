@@ -5,12 +5,13 @@ const {BrowserWindow,shell} = require('electron');
 
 // A published page has no preload or access to the application. Move the
 // folder before reopening it so an absolute path cannot make the test pass.
-async function readPage(file) {
+async function readPage(file,inspect) {
   const page = new BrowserWindow({show:false,width:600,height:620,webPreferences:{
     sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false
   }});
   try {
     await page.loadFile(file);
+    if (inspect) return await page.webContents.executeJavaScript('('+inspect+')()');
     return await page.webContents.executeJavaScript('('+(async () => {
       const images = Array.from(document.images);
       for (const image of images) image.loading = 'eager';
@@ -244,6 +245,45 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
     });
     rec('HTML preflight leaves remote URLs and file shares to the existing offline warning',
       network.requests===0&&network.reported===3,network);
+
+    const before = path.join(work,'页内跳转.html'), movedPage = path.join(moved,'预览','页内跳转.html');
+    dialog.showSaveDialog = async ()=>({filePath:before,canceled:false});
+    review=null;choice=0;
+    const saved = await call(async()=>{
+      const a=__app, noteLinks=a.settings.noteLinks;
+      const raw=['[首处](#fnref-甲) [定义](#fn-甲) [重名](#fn-X) [首章](#fn-x)',
+        '<span id="fnref-甲">示例</span> <span id="fn-甲">示例</span>',
+        '> 正文[^甲]。','> [^甲]: 注文。','文末[^甲]。','<span id="fnref:2:甲">示例</span>',
+        '# fn-X','# fn-X','[^X]: 同形的注。'].join('\r\n\r\n');
+      try {
+        a.settings.noteLinks=true;
+        await a.openText(raw,'同名.md',null);
+        return await a.exportHtml() && !a.dirty && a.doc.serialize()===raw;
+      } finally { a.settings.noteLinks=noteLinks; }
+    });
+    if (saved) fs.renameSync(before,movedPage);
+    const landed = saved && await readPage(movedPage,async()=>{
+      const all=selector=>Array.from(document.querySelectorAll(selector));
+      const ids=all('[id]').map(n=>n.id), refs=all('.mf-fnref'), backs=all('.mf-returns a');
+      const [first,note,ambiguous,chapter]=all('a.mf-link'), def=document.querySelector('.mf-footnote-def');
+      const check=async (link,expected)=>{
+        if (!link?.hasAttribute('href') || !expected) return false;
+        link.click();
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        return document.querySelector(':target')===expected;
+      };
+      const jumps=[];
+      for (let i=0;i<refs.length;i++) {
+        jumps.push(await check(refs[i].querySelector('a'),def),await check(backs[i],refs[i]));
+      }
+      return {unique:new Set(ids).size===ids.length && all('span[id]').length===3,
+        quiet:ambiguous?.textContent==='重名' && !ambiguous.hasAttribute('href'),
+        links:await check(first,refs[0]) && await check(note,def) && await check(chapter,document.querySelector('h1')),
+        jumps,returns:backs.length};
+    });
+    rec('a moved page jumps to the actual definition, each actual reference and the unambiguous heading',
+      !review && landed?.unique && landed.quiet && landed.links && landed.returns===2 &&
+      landed.jumps.length===4 && landed.jumps.every(Boolean),{landed,review});
   } finally {
     dialog.showSaveDialog=previous;
     dialog.showMessageBox=message;

@@ -36,6 +36,9 @@
         if (offset < 2) return full;
         const sanitize = opts?.sanitize !== false;
         if (sanitize && /^on[a-z]/i.test(name)) return '';
+        if (opts?.exportAnchors && (/^id$/i.test(name) || (/^name$/i.test(name) && /^<a[\s/>]/i.test(s)))) {
+          opts.exportAnchors.reserve((dq ?? sq ?? bare ?? '').replace(textEntities,decodeEntity));
+        }
         const candidates = (opts?.forExport || (isLiveRich(opts) && opts.baseUrl != null)) &&
           /^srcset$/i.test(name) && /^<(?:img|source)(?=[\s/>])/i.test(s);
         if (!candidates && !/^(?:href|src|xlink:href|formaction|action|background|poster)$/i.test(name)) return full;
@@ -113,7 +116,7 @@
   function resolveUrl(u, opts, image = false) {
     var s = safeUrl(u);
     if (s !== '#' && typeof u === 'string' && u.includes(' ')) s = safeUrl(u.replace(/ /g,'%20'));
-    if (s.startsWith('#') && opts?.anchorUrl) return opts.anchorUrl(s);
+    if (!image && s.startsWith('#') && opts?.anchorUrl) return opts.anchorUrl(s);
     if (!isRelative(s)) return s;
     if (image && opts?.pendingImages) {
       const relative = s.replace(/^\.\//,'');
@@ -272,8 +275,10 @@
       const refs = opts.footnoteRefs;
       const n = (refs?.get(label) || 0) + 1;
       refs?.set(label,n);
-      const target = refs ? ' id="'+referenceId(id,n)+'"' : '';
-      return '<sup class="mf-fnref"'+target+'><a href="#fn-'+encodeURIComponent(label)+'" aria-label="查看脚注 '+id+'">['+id+']</a></sup>';
+      const anchors = opts.exportAnchors;
+      const target = refs ? ' id="'+(anchors ? anchors.id(referenceId(label,n)) : referenceId(id,n))+'"' : '';
+      const href = anchors ? anchors.note(label) : '#fn-'+encodeURIComponent(label);
+      return '<sup class="mf-fnref"'+target+'><a href="'+href+'" aria-label="查看脚注 '+id+'">['+id+']</a></sup>';
     }
     return '<sup class="mf-fnref" id="fnref-' + id + '" data-fn-id="' + id + '"><a href="#fn-' + id + '" draggable="false" aria-label="查看脚注 ' + id + '">' + id + '</a></sup>';
   }
