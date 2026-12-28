@@ -217,6 +217,39 @@ test('note label and nearby prose omit real comments, including nested and multi
 });
 
 
+test('a nested unfinished HTML comment stays out of both plain and rich reading copies',()=>{
+  for (const [head,rest] of [['',''],['> ','> '],['- ','  '],['[^渡]: ','    ']]) {
+    const source = head+'<div>正文<!-- 私注\n'+rest+'</div>';
+    for (const html of [true,false]) {
+      const opts = {html,sanitize:true,forClipboard:true}, {li,blocks} = MF.lex(source,opts);
+      const plain = MF.blockToPlainText(li,blocks[0],opts);
+      const rich = MF.inline.htmlToText(MF.renderBlock(li,blocks[0],opts,1));
+      assert.equal(plain,html?'正文':'<div>正文<!-- 私注\n</div>');
+      assert.ok(rich.endsWith(plain));
+      assert.equal(MF.blockText(li,blocks[0]),source);
+    }
+  }
+  const example='~~~html\n<div>正文<!-- 私注\n</div>\n~~~';
+  const {li,blocks}=MF.lex(example);
+  assert.equal(MF.blockToPlainText(li,blocks[0],{html:true}),'<div>正文<!-- 私注\n</div>');
+});
+
+test('sliced reading keeps top-level chapter lines and the footnote grammar distinct',async()=>{
+  const source = '---\ntitle: 章一\n---\n\n<!-- 另起一行\n私注 -->\n\n## 后文\n\n末段。';
+  const opts = {html:true,frontmatter:true};
+  const page = MF.lex(source,opts);
+  const note = MF.containers.parseLines(source.split('\n'),opts);
+  assert.equal(page.blocks[0].type,'frontmatter');
+  assert.equal(note.blocks[0].type,'hr');
+  const structure=doc=>doc.blocks.map(({id,...block})=>block);
+  assert.deepEqual(structure(await MF.lexChunked(source,null,1,null,opts)),structure(page));
+  assert.deepEqual(structure(MF.work.finish(MF.lexSteps(source,opts,{chunkLines:1,baseLine:1}))),structure(note));
+  let current=true;
+  const pending=MF.work.inSlices(MF.lexSteps(source,opts,{chunkLines:1,baseLine:1}),()=>current);
+  current=false;
+  assert.equal(await pending,null);
+});
+
 test('inactive display math exposes the same inline links, words and raw offsets as the page',()=>{
   const {MF} = globalThis;
   const dest = './乙.md#渡口';

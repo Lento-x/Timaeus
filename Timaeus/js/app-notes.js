@@ -5,6 +5,10 @@
   const MF = global.MF, {App} = MF;
   const missing = '未找到对应的脚注定义。';
   const empty = '这条脚注还没有正文。';
+  const expand = '展开时读取脚注正文。';
+  const longFootnote = '这段注文较长，请按住 Ctrl 单击此处查看原文。';
+  const longNote = '这段内容较长，请打开原文查看。';
+  const syncLimit = 128*1024;
 
   function readingCopy(node) {
     if (node.nodeType === 3) return document.createTextNode(node.data);
@@ -31,43 +35,89 @@
     return fragment;
   }
 
-  // Use one source projection for both views. The short one only needs the
-  // first paragraph. Even in a long note links and controls stay inert.
-  function contents({li,block},opts,limit = Infinity) {
+  // This only rules out a literal fallback. Let the Markdown renderer decide
+  // which comments are real and which belong to e.g. an inline code sample.
+  function mayHideSource(raw,opts) {
+    const syntax = opts.html===false ? /!\[|data:image\//i : /<!--|<img[\s/>]|!\[|data:image\//i;
+    return syntax.test(raw);
+  }
+
+  function* readingBlocks({li,blocks:source},opts,length,warning,chapter) {
+    const blocks = [];
+    let start = -1;
+    for (let i=0; i<source.length; i++) {
+      if (i && i%4096===0) yield;
+      const block = source[i];
+      if (block.type==='blank' || block.type==='refdef' ||
+          opts.html!==false && block.isComment && !block.commentTrailing) continue;
+      if (block.type==='heading' && block.start===chapter?.line) start = blocks.length;
+      if (MF.blockCharLen(li,block)<=65536) {
+        blocks.push(block);
+        continue;
+      }
+      yield;
+      let text = MF.blockText(li,block);
+      const literal = block.type==='code' || block.type==='frontmatter' || block.type==='math' && opts.math!==false;
+      if (!literal && mayHideSource(text,opts)) {
+        // Never send a giant payload to the inline parser just to preview it.
+        if (text.length>syncLimit) {
+          blocks.push({type:'notice',raw:warning});
+          continue;
+        }
+        text = MF.blockToPlainText(li,block,opts);
+      }
+      for (const run of textRuns(text)) blocks.push(run);
+    }
+    if (chapter && start<0) throw new Error('Missing preview heading');
+    return {li,blocks,length,start:Math.max(0,start)};
+  }
+
+  function* contents({li,block},opts,limit = Infinity) {
     const raw = MF.blockText(li,block);
-    const lines = MF.blockLinesT(li,{raw:raw.slice(0,limit)});
-    if (raw.length > 1024*1024 && limit === Infinity) {
-      const runs = textRuns(MF.footnoteSource(lines).body.join('\n'));
-      return {blocks:Array.from(runs),length:raw.length};
+    let part = raw.slice(0,limit);
+    // Cutting inside a comment or an image turns its contents into text.
+    // Keep the safe beginning and leave the rest for the expanded reader.
+    if (part.length<raw.length) {
+      const comment = opts.html===false ? -1 : part.indexOf('<!--',part.lastIndexOf('-->'));
+      if (comment>=0) part = part.slice(0,comment);
+      const payload = part.search(/data:image\/[^)>]*$/i);
+      if (payload>=0) {
+        const image = Math.max(part.lastIndexOf('![',payload),part.toLowerCase().lastIndexOf('<img',payload));
+        part = part.slice(0,image>=0 ? image : payload);
+      }
     }
-    const part = MF.containers.parse(block,lines,opts), blocks = [];
-    for (const child of part.blocks) {
-      if (child.type === 'blank' || child.type === 'refdef') continue;
-      if (MF.blockCharLen(part.li,child)>65536) {
-        for (const run of textRuns(MF.blockText(part.li,child))) blocks.push(run);
-      } else blocks.push(child);
+    if (part.length>syncLimit) {
+      yield;
+      const text = MF.footnoteSource(MF.blockLinesT(li,block)).body.join('\n');
+      if (raw.length>1024*1024 && !mayHideSource(text,opts)) {
+        return {blocks:Array.from(textRuns(text)),length:raw.length};
+      }
+      // Split the definition at real block boundaries before deciding which
+      // individual passages are too large. Keep the surrounding text legible.
+      const page = yield* MF.lexSteps(text,opts,{chunkLines:4096,baseLine:1});
+      return yield* readingBlocks(page,opts,raw.length,longFootnote);
     }
-    return {li:part.li,blocks,length:raw.length};
+    const lines = MF.blockLinesT(li,{raw:part});
+    return yield* readingBlocks(MF.containers.parse(block,lines,opts),opts,raw.length,longFootnote);
   }
 
   App.prototype.noteSummary = async function (id,current) {
     const note = await this.locateNote(id,current,true);
     if (!current()) return;
     if (!note) return {lead:missing};
-    if (note.deferred) return {lead:'展开时读取脚注正文。',more:true};
+    if (note.deferred) return {lead:expand,more:true};
     const limit = 2048, opts = readingOptions(this);
-    const {li,blocks,length} = contents(note,opts,limit);
+    const {li,blocks,length} = MF.work.finish(contents(note,opts,limit));
     const first = blocks[0], more = length>limit || blocks.length>1;
-    if (!first) return {lead:empty,more};
+    if (!first) return {lead:more ? expand : empty,more};
     if (first.type !== 'paragraph') {
       return {lead:MF.blockToPlainText(li,first,opts).trim() || '阅读此处的注文',more:true};
     }
     const lead = typography(li,first,opts);
-    return {lead:lead.textContent.trim() ? lead : empty,more};
+    return {lead:lead.textContent.trim() ? lead : (more ? expand : empty),more};
   };
 
-  // No second Markdown grammar. Only an exceptionally large *single*
-  // block needs a line-wrapped literal view, split at whole characters.
+  // Keep graphemes whole when a very long passage needs a literal view.
   function* textRuns(text) {
     const breaks = MF.inline.graphemes.segment(text);
     for (let from = 0; from < text.length;) {
@@ -78,8 +128,8 @@
     }
   }
 
-  function typeset({li,blocks,length},opts,page,body,start=0) {
-    if (!blocks.length) { body.textContent = empty; return; }
+  function typeset({li,blocks,length,start=0},opts,page,body,emptyMessage=empty) {
+    if (!blocks.length) { body.textContent = emptyMessage; return; }
     // Normal notes are a single selectable document. Book-length notes
     // use the same measured, scroll-anchored window as the main text.
     if (blocks.length<=128 && length<=8192) {
@@ -91,7 +141,7 @@
         out.append(part);
       }
       body.replaceChildren(out);
-      if (!body.textContent.trim()) body.textContent = empty;
+      if (!body.textContent.trim()) { body.textContent = emptyMessage; return; }
       if (anchor && start) {
         const top = anchor.getBoundingClientRect().top-body.getBoundingClientRect().top;
         const extra = top+page.clientHeight-page.scrollHeight;
@@ -105,7 +155,14 @@
       scroller:page,content:body,overscanTop:2,overscanBottom:3,
       estimate:child => 12+28*Math.ceil(MF.blockCharLen(li,child)/32),
       create(child,i,el) {
-        if (child.type === 'literal') el.textContent = child.raw;
+        if (child.type === 'notice') {
+          const message = document.createElement('div');
+          message.className = 'linked-notice';
+          message.setAttribute('role','note');
+          message.style.userSelect = 'none';
+          message.textContent = child.raw;
+          el.append(message);
+        } else if (child.type === 'literal') el.textContent = child.raw;
         else el.append(typography(li,child,opts));
       }
     });
@@ -140,23 +197,12 @@
   // lookup nor relative resources can inherit the document being edited.
   MF.readLinkedNote = async (app,text,chapter,page,body,current) => {
     const opts = {...readingOptions(app),baseUrl:'',imageBases:null,pendingImages:null,refs:null};
-    const result = text.length>128*1024 ?
+    const result = text.length>syncLimit ?
       await MF.lexChunked(text,null,4096,()=>!current(),opts) : MF.lex(text,opts);
     if (!current() || !result) return;
-    const {li,blocks:source} = result;
-    opts.refs = MF.collectRefDefs(li,source);
-    const blocks = [];
-    let start = -1;
-    for (const block of source) {
-      if (block.type==='blank' || block.type==='refdef') continue;
-      if (block.type==='heading' && block.start===chapter?.line) start = blocks.length;
-      if (MF.blockCharLen(li,block)>65536) {
-        for (const part of textRuns(MF.blockText(li,block))) blocks.push(part);
-      } else blocks.push(block);
-    }
-    if (chapter && start<0) throw new Error('Missing preview heading');
-    if (!blocks.length) { body.textContent = '这篇笔记还没有正文。'; return; }
-    return typeset({li,blocks,length:text.length},opts,page,body,Math.max(0,start));
+    opts.refs = MF.collectRefDefs(result.li,result.blocks);
+    const reading = await MF.work.inSlices(readingBlocks(result,opts,text.length,longNote,chapter),current);
+    if (current() && reading) return typeset(reading,opts,page,body,'这篇笔记没有可预览的正文。');
   };
 
   App.prototype.bindNoteReader = function () {
@@ -210,7 +256,8 @@
       if (!current()) return;
       if (note) {
         const opts = readingOptions(this);
-        release = typeset(contents(note,opts),opts,page,body);
+        const reading = await MF.work.inSlices(contents(note,opts),current);
+        if (current() && reading) release = typeset(reading,opts,page,body);
       }
       else body.textContent = missing;
     } catch (error) {

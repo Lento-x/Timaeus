@@ -11,8 +11,16 @@ const encode = JSON.stringify;
 module.exports = async function checkMargins({create,file,manager,verifyWindow,display,docs}) {
   const source = '40_旁注/等一场雨.md', pair = '40_旁注/两个谷雨.md';
   const rich = '40_旁注/书写.md';
+  const preview = '40_旁注/读札记.md';
+  const hidden = '<!-- 私注'+'密'.repeat(65536)+' -->';
   const pieces = {
     ...sample(),
+    [preview]:'[留白](./来日.md)、[手稿](./长札.md)、[结尾](./长札.md#末页)。',
+    '40_旁注/来日.md':'<!-- 明日再写 -->',
+    '40_旁注/长札.md':hidden+'\n\n正文'+hidden+'尾声。\x60<!-- 示例 -->\x60![远景](data:image/png;base64,'+'A'.repeat(1024)+')\n\n'+
+      '<div>北岸<!-- 未闭合'+'密'.repeat(65536)+'\n</div>\n\n'+
+      '> <div>南岸<!-- 未闭合'+'密'.repeat(65536)+'\n> </div>\n\n'+
+      '图版![全幅](data:image/png;base64,'+'A'.repeat(1024*1024)+')\n\n## 末页\n\n仅有一句。',
     [rich]:'甲[诗](  <./春夜喜雨.md#随风潜入夜>   "保留说明"  )乙，[第一处][gift]和[第二处][gift]。\r\n\r\n'+
       '春夜喜雨。忽略 '+String.fromCharCode(96)+'[示例](./春夜喜雨.md)'+String.fromCharCode(96)+' 和 [外网](https://example.org/a.md)。\r\n\r\n'+
       '[gift]: ./父亲的节气簿.md#谷雨-1 "说明"\r\n'
@@ -164,6 +172,25 @@ module.exports = async function checkMargins({create,file,manager,verifyWindow,d
   await close();
   await original(pair);
   console.log('PASS duplicate chapters open on the intended year');
+  await load(preview,3);
+  const pageText = () => run('return $("link-reader").querySelector(".note-text").textContent.slice(0,200)');
+  await open(0);
+  assert.equal(await pageText(),'这篇笔记没有可预览的正文。');
+  await close();
+  await open(1);
+  const excerpt = await pageText();
+  assert.match(excerpt,/正文尾声。<!-- 示例 -->远景/);
+  assert.match(excerpt,/北岸/);
+  assert.match(excerpt,/南岸/);
+  assert.match(excerpt,/打开原文/);
+  assert.doesNotMatch(excerpt,/私注|密|未闭合|base64|AAAA/);
+  assert.ok(await run('return !$("link-reader").querySelector(".linked-open").disabled && !$("link-reader").querySelector(".note-text img")'));
+  await close();
+  await open(2);
+  assert.match(await pageText(),/仅有一句。/);
+  await close();
+  await original(preview);
+  console.log('PASS blank and very long linked notes distinguish prose, real comments, code samples and image data');
   await load(rich,3);
   await shot('references');
   await original(rich);

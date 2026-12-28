@@ -881,22 +881,24 @@
   }
 
   // Scan through the end of the current block, even at a slice boundary.
+  // A nested fragment uses the same baseLine as containers.parseLines.
+  function* lexSteps(text, opts, {chunkLines,baseLine=0,onProgress,current}={}) {
+    const li = new LineIndex(text), blocks = [];
+    yield;
+    for (let i = 0; i < li.count;) {
+      const before = blocks.length;
+      scan(li,i,Math.min(li.count,i+(chunkLines || 25000)),blocks,baseLine,opts);
+      i = blocks.length > before ? blocks.at(-1).end : li.count;
+      if (current && !current()) return null;
+      onProgress?.(i / li.count,i,li.count);
+      if (i < li.count) yield;
+    }
+    return {li,blocks};
+  }
+
   function lexChunked(text, onProgress, chunkLines, shouldAbort, opts) {
     const current = () => !shouldAbort?.();
-    function* chunks() {
-      const li = new LineIndex(text), blocks = [];
-      yield;
-      for (let i = 0; i < li.count;) {
-        const before = blocks.length;
-        scan(li,i,Math.min(li.count,i+(chunkLines || 25000)),blocks,0,opts);
-        i = blocks.length > before ? blocks.at(-1).end : li.count;
-        if (!current()) return null;
-        onProgress?.(i / li.count,i,li.count);
-        if (i < li.count) yield;
-      }
-      return {li,blocks};
-    }
-    return MF.work.inSlices(chunks(),current);
+    return MF.work.inSlices(lexSteps(text,opts,{chunkLines,onProgress,current}),current);
   }
 
   /**
@@ -990,6 +992,7 @@
   MF.collectRefDefs = collectRefDefs;
   MF.isDataImageUrl = function (url) { return DATA_IMAGE_URI.test(url); };
   MF.lexChunked = lexChunked;
+  MF.lexSteps = lexSteps;
   MF.relex = relex;
   MF.expandBlankBlocks = expandBlankBlocks;
   MF.createEmptyParagraph = createEmptyParagraph;

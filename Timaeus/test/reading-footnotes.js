@@ -125,4 +125,44 @@ module.exports = async function ({call,open,wait,sendKey,sendChars,sendMouseClic
   },replacement);
   rec('turning footnotes off releases open and pending readings without touching the manuscript',
     syntax.off && syntax.cancelled && syntax.on && syntax.same,syntax);
+
+  // A short preview must not turn a comment cut in the middle into prose.
+  // The expanded reader also needs this protection when it splits long runs.
+  for (const [size,prefix] of [[2100,''],[65536,'> - '],[1048576,'']]) {
+    const read=await call(async (size,prefix)=>{
+      const a=__app, raw='再看[^渡]。\n\n'+'过桥。\n\n'.repeat(200)+prefix+
+        '[^渡]: 首句。'+(size>1000000?'\n\n    第二段。':'')+
+        '<!-- 私注'+'密'.repeat(size)+' -->'+(size>1000000?'\n\n    ':'')+'尾句。\x60<!-- 示例 -->\x60';
+      await a.openText(raw,'长注.md',null);
+      const hint=await a.noteSummary('渡',()=>true);
+      await a.readNote('渡');
+      const body=a.dom.noteReader.querySelector('.note-text');
+      const text=body.textContent.slice(0,100);
+      a.closePanel(a.dom.noteReader);
+      return {lead:(hint.lead.textContent??hint.lead).slice(0,100),more:hint.more,text,
+        released:!body.hasChildNodes(),same:a.readDraft()===raw && !a.dirty};
+    },size,prefix);
+    rec('a long comment never becomes footnote prose, length '+size,
+      read.same && read.more && read.released && !/私注|密/.test(read.lead+read.text) &&
+      (prefix ? read.lead==='展开时读取脚注正文。' : read.lead==='首句。') &&
+      (size>1000000 ? /^首句。.*Ctrl.*尾句。<!-- 示例 -->$/.test(read.text) :
+        read.text==='首句。尾句。<!-- 示例 -->'),read);
+  }
+
+  const pictures=await call(async ()=>{
+    const a=__app,raw='看图[^图]。\n\n'+'过桥。\n\n'.repeat(200)+
+      '[^图]: \x60<!-- 示例 -->\x60首句。![远景](data:image/png;base64,AAAA)'+
+      '![近景](data:image/png;base64,'+'A'.repeat(3000)+')尾句。';
+    await a.openText(raw,'图说.md',null);
+    const hint=await a.noteSummary('图',()=>true);
+    await a.readNote('图');
+    const body=a.dom.noteReader.querySelector('.note-text');
+    const text=body.textContent.slice(0,60);
+    a.closePanel(a.dom.noteReader);
+    return {lead:hint.lead.textContent?.slice(0,60),more:hint.more,text,
+      same:a.readDraft()===raw && !a.dirty && !body.hasChildNodes()};
+  });
+  rec('a cut image leaves the earlier alt and code intact and expands into its own alt',
+    pictures.same && pictures.more && pictures.lead==='<!-- 示例 -->首句。远景' &&
+    pictures.text==='<!-- 示例 -->首句。远景近景尾句。',pictures);
 };

@@ -622,6 +622,9 @@
           const parts = MF.containers.commentParts(html,b);
           if (parts) return inlineText(parts[3],opts);
         }
+        // The same unfinished tail is omitted by renderHtml for rich copies.
+        const issue = unfinishedHtml(html);
+        if (issue) html = html.slice(0,issue.at);
         return htmlToText(opts.sanitize === false ? html : MF.sanitizeFragment(html));
       }
       default: return '';
