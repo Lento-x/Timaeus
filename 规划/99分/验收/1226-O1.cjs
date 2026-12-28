@@ -1,8 +1,27 @@
-// node 规划/99分/验收/1226-O1.cjs [--tails]
+// node 规划/99分/验收/1226-O1.cjs [--1228-early | --1228-first | --1228] [--tails | --review | --cells]
 // Offline only. Neither opens Electron nor reads a user's Markdown.
 'use strict';
 const assert = require('node:assert/strict');
-const {runs, samples, numbers, control, trial} = require('./1226-O1.json');
+const series = process.argv.includes('--1228-early') ? '1228-O1-early' :
+  process.argv.includes('--1228-first') ? '1228-O1-first' :
+  process.argv.includes('--1228') ? '1228-O1' : '1226-O1';
+const {runs, samples, numbers, control, trial, corpus} = require('./'+series+'.json');
+if (series!=='1226-O1') {
+  const baseline = require('./1226-O1.json');
+  assert.equal(control,baseline.control);
+  assert.deepEqual(corpus,baseline.corpus);
+  assert.deepEqual(numbers,baseline.numbers);
+  const setup = ({cpu,electron,platform,release,mode,theme,sidebar,lookup,warmups,window:w,viewport})=>
+    [cpu,electron,platform,release,mode,theme,sidebar,lookup,warmups,w,viewport];
+  for (const run of runs) {
+    assert.deepEqual(setup(run),setup(runs.find(t=>t.name===run.name)));
+    assert.equal(run.window.visible,false);
+    assert.equal(run.window.zoomFactor,run.name==='p062'?0.625:1);
+    assert.equal(run.trace,false);
+  }
+  const loc = ({mb,position,operation,block,offset})=>[mb,position,operation,block,offset];
+  assert.deepEqual(samples.map(loc),baseline.samples.map(loc));
+}
 const groups = ['q100','p100','p062'];
 const positions = ['start','middle','end'];
 const actions = ['charEdit','enterSplit','backspaceMerge'];
@@ -38,6 +57,29 @@ function stats(seq,metric='frameMs') {
   const p = fraction => a[Math.ceil(fraction*a.length)-1];
   return {n:a.length,p50:p(.5),p95:p(.95),p99:a.length>=100 ? p(.99) : null,
     max:p(1),over50:a.filter(t => t>50).length};
+}
+// Keep per-position diagnostics separate from whole-book statistics.
+const cells = process.argv.includes('--cells');
+if (cells || process.argv.includes('--review')) {
+  for (const name of groups) for (const mb of [5,20]) {
+    const full = rows.filter(x=>runs[x.run].name===name && x.mb===mb);
+    for (const position of ['all',...positions]) for (const operation of ['all',...actions]) {
+      const seq = full.filter(t=>(position==='all' || t.position===position) &&
+        (operation==='all' || t.operation===operation));
+      const sides = [0,1].map(k=>seq.filter(t=>runs[t.run].ref===k));
+      for (const metric of numbers) {
+        if (metric==='started' || seq[0][metric]==null) continue;
+        const totals = sides.map(s=>stats(s,metric));
+        const rounds = sides.map(s=>[1,2,3].map(i=>stats(s.filter(t=>runs[t.run].round===i),metric)));
+        const flagged = ['p95','p99'].filter(q=>rounds[0].every((v,i)=>
+          v[q]!=null && v[q]>0 && Math.round(10000*rounds[1][i][q])>=Math.round(11000*v[q])));
+        if (cells || flagged.length) console.log(JSON.stringify({
+          name,mb,position,operation,metric,flagged,totals,rounds
+        }));
+      }
+    }
+  }
+  return;
 }
 const tails = process.argv.includes('--tails');
 if (!tails) console.log({control,trial,observations:rows.length});
