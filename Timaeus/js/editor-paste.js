@@ -567,7 +567,7 @@
   Editor.prototype.cleanPastedHtml = function (html, fallbackPlain, inlineContext, inTableCell) {
     try {
       var fragment = extractHtmlFragment(html);
-      var doc = new DOMParser().parseFromString(MF.sanitizeFragment(fragment), 'text/html');
+      var doc = new DOMParser().parseFromString(MF.sanitizeFragment(fragment,{fromClipboard:true}), 'text/html');
       const blockTags = /^(P|H[1-6]|UL|OL|LI|BLOCKQUOTE|PRE|TABLE|THEAD|TBODY|TR|TH|TD)$/;
       var plainStr = String(fallbackPlain || '');
       matchClipboardSpaces(doc.body,plainStr);

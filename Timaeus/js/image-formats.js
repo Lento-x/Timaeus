@@ -44,8 +44,12 @@
     return !!ext && ext !== 'svg';
   }
 
+  // Highlighting can find a header anywhere in a line. A destination
+  // must start with it, including when displayed as a reference card.
+  const base64Prefix = /data:image\/([a-z0-9.+-]{1,40})(?:;charset=utf-?8)?;base64,/i;
+  const header = new RegExp('^'+base64Prefix.source,'i');
   function base64Info(url) {
-    const match = /^data:image\/([a-z0-9.+-]{1,40})(?:;charset=utf-?8)?;base64,/i.exec(url);
+    const match = header.exec(url);
     const ext = match && byType.get(match[1].toLowerCase());
     if (!ext) return null;
     const start = match[0].length;
@@ -55,13 +59,13 @@
     // here, leaving image decoding to <img>. Allow omitted Base64 padding.
     if (ext === 'svg' && (!digits || digits%4 === 1 || (padding && (digits+padding)%4) ||
         /[^A-Za-z0-9+/]/.test(url.slice(start,start+digits)))) return null;
-    return {mime:ext === 'jpg' ? 'JPEG' : ext.toUpperCase(),dataBytes:Math.floor(digits*3/4)};
+    return {ext,mime:ext === 'jpg' ? 'JPEG' : ext.toUpperCase(),dataBytes:Math.floor(digits*3/4)};
   }
 
   const formats = {
-    extensions,assetExtension,fileExtension,dataPrefix,base64Info,isRasterData,
-    isSvgData: url => /^data:image\/svg\+/i.test(url) && base64Info(url)?.mime === 'SVG'
+    extensions,assetExtension,fileExtension,dataPrefix,base64Prefix,base64Info,isRasterData,
+    isSvgData: url => /^data:image\/svg\+/i.test(url) && base64Info(url)?.ext === 'svg'
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = formats;
-  else global.MF.imageFormats = formats;
+  else (global.MF ||= {}).imageFormats = formats;
 })(typeof window !== 'undefined' ? window : globalThis);

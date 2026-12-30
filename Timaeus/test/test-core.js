@@ -820,6 +820,13 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       eq('raw HTML does not inherit the image exception '+attr,
         I.sanitizeAttrs('<img '+attr+'="'+url+'">',opts),'<img '+attr+'="#">');
     }
+    const paste = {fromClipboard:true};
+    eq('clipboard conversion keeps the image without handlers',
+      MF.sanitizeFragment('<img onload="void 0" src="'+url+'">',paste),'<img src="'+url+'">');
+    eq('clipboard conversion never grants a link the same permission',
+      MF.sanitizeFragment('<a href="'+url+'">图</a>',paste),'<a href="#">图</a>');
+    eq('other clipboard sources stay restricted',
+      MF.sanitizeFragment('<video src="'+url+'">',paste),'<video src="#">');
     const set = '<source srcset="'+url+' 1x, pic.svg 2x">';
     eq('raw srcset keeps its own allow-list',I.sanitizeAttrs(set,{forExport:true}),
       '<source srcset="# 1x, pic.svg 2x">');

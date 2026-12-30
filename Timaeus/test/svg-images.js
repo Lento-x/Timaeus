@@ -107,6 +107,27 @@ module.exports = async function ({run,rec,sendChars,profile,dragFile}) {
     await save(file,expected);
   }
 
+  // Web clips may offer only text/html. The pasted image owns Markdown
+  // source; the surrounding web page does not own any editor attributes.
+  const original = '甲乙\r\n', pasted = '甲![水面]('+before+')乙\r\n';
+  const webFile = await open(original,'web-clip');
+  const clip = await call(async (url,original,pasted) => {
+    const a = __app, e = a.editor, data = new DataTransfer();
+    e.enter(0,{caretOffset:1});
+    data.setData('text/html','<img alt="水面" width="18" src="'+url+'" onload="void 0">');
+    e.activeView().dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+    const img = e.activeView().querySelector('img.mf-img');
+    await img.decode();
+    const clean = img.naturalWidth===54 && !img.hasAttribute('width') && !img.hasAttribute('onload');
+    const exact = a.readDraft()===pasted;
+    const undo = a.undo() && a.readDraft()===original;
+    const redo = a.redo() && a.readDraft()===pasted;
+    return {clean,exact,undo,redo};
+  },before,original,pasted);
+  rec('SVG pasted from HTML keeps only image content and editable Markdown',
+    clip.clean && clip.exact && clip.undo && clip.redo,clip);
+  await save(webFile,pasted);
+
   // Use real FileReader, drop/paste listeners and, on desktop, image IPC.
   // No access to the system clipboard or the user's Markdown is needed.
   const data = svg('#286070');

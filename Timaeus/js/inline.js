@@ -56,7 +56,13 @@
                          .replace(/&#([0-9]+);?/g, function (_, d) { return String.fromCharCode(parseInt(d, 10)); })
                          .replace(/&colon;/g, ':').replace(/&(?:Tab|NewLine);/g, '')
                          .replace(/[\u0000-\u0020]/g, '');
-        if (isBlockedUrl(decoded)) return sanitize ? ' ' + name + '="#"' : full;
+        if (isBlockedUrl(decoded)) {
+          // HTML on the clipboard is converted to Markdown. Keep only an
+          // IMG's data source for that conversion, never a link or raw SVG.
+          if (opts?.fromClipboard && /^src$/i.test(name) && /^<img(?=[\s/>])/i.test(s) &&
+              MF.imageFormats.isSvgData(val)) return full;
+          return sanitize ? ' ' + name + '="#"' : full;
+        }
         if (opts && /^(?:src|href)$/i.test(name) && /^<(?:img|a)(?=[\s/>])/i.test(s)) {
           const url = decodeBasicEntities(val).trim().replace(/ /g,'%20');
           if (isRelative(url)) return ' ' + urlAttribute(name.toLowerCase(),url,opts);
@@ -148,15 +154,18 @@
 
   // The browser needs a resolved address. Editing and Save As both need
   // the spelling the author used, even if another folder is now current.
+  function relativeOrigin(url,opts) {
+    return isLiveRich(opts) && isRelative(url) ? ' data-mf-relative="'+escapeHtml(url)+'"' : '';
+  }
+
   function urlAttribute(name,url,opts) {
-    const origin = isLiveRich(opts) && isRelative(url) ? ' data-mf-relative="'+escapeHtml(url)+'"' : '';
     if (name==='href' && opts?.forExport && !opts.relativeExport && isRelative(url) &&
         MF.noteLinks?.isNoteUrl(url)) {
       // Direct render has no destination. Only a real export with a
       // per-document marker can rebase this link without exposing its folder.
       return 'href="'+escapeHtml(resolveUrl(url))+'"';
     }
-    return name+'="'+escapeHtml(resolveUrl(url,opts,name==='src'))+'"'+origin;
+    return name+'="'+escapeHtml(resolveUrl(url,opts,name==='src'))+'"'+relativeOrigin(url,opts);
   }
 
   // Plain typing must remain literal if the next ']' completes a link,
@@ -518,7 +527,7 @@
     var load = /^data:/i.test(resolved) ? '' : ' loading="lazy" decoding="async"';
     var emptyCls = isLiveRich(opts) && (!resolved || resolved === '#') ? ' mf-img-empty' : '';
     var urlAttr = isLiveRich(opts) && !refAttrs ? ' data-mf-url="' + escapeHtml(url) + '"' : '';
-    const src = refAttrs ? urlAttribute('src',url,opts) : 'src="' + escapeHtml(resolved) + '"';
+    const src = 'src="' + escapeHtml(resolved) + '"' + (refAttrs ? relativeOrigin(url,opts) : '');
     return '<img class="mf-img' + emptyCls + '"' + load + ' ' + src + ' alt="' +
            escapeHtml(alt) + '"' + titleAttr(title) + urlAttr + (refAttrs || source || '') + '>';
   }
