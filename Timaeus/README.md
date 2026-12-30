@@ -1,8 +1,8 @@
-# Timaeus v5.0.0
+# Timaeus v5.0.1
 
-简体中文 · [English](README.en.md)　|　[中英双语更新说明](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.0)
+简体中文 · [English](README.en.md)　|　[中英双语更新说明](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.1)
 
-Timaeus 是 Windows 上的本地 Markdown 阅读器和编辑器。[下载 v5.0.0 便携版](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.0)。
+Timaeus 是 Windows 上的本地 Markdown 阅读器和编辑器。[下载 v5.0.1 便携版](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.1)。
 
 [本地笔记关联](笔记关联.md)默认关闭。在「偏好设置 → 笔记关联」开启并选择已有的 Markdown 文件夹，蒂迈欧就会收录其中的链接，跟踪保存与文件变化。单击正文可编辑链接的源码，单击页边的篇名和小节可在当前窗口读原文。新建本地笔记链接时，两篇都在同一库内就写相对路径，跨出库或尚未选库就写绝对文件地址。本篇小节只写 `#小节名`。旁注只出现在阅读界面，普通文字不会自动产生关联。
 

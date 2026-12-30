@@ -1,6 +1,46 @@
+# Timaeus v5.0.1
+
+[简体中文](#简体中文) · [English](#english)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.1) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.0.1/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.0.1/Timaeus/README.en.md)
+
+## 简体中文
+
+**v5.0.1 补全了 SVG 矢量图的显示与编辑。** 插图可以随文稿保存在一个 Markdown 文件里，也可以单独存放。两种写法都沿用 Markdown 的图片语法。
+
+### 插入和阅读
+
+- **引用文件。** 写下 `![渡口](插图/渡口.svg)` 就能使用现有文件。修复了拖入或粘贴 SVG 文件时扩展名处理错误的问题。在已保存的文稿中，蒂迈欧把原图原样保存到文稿旁的 `.assets/` 目录，并写入相对路径。已放置光标时，图片插在光标处。刚打开文稿时，可以直接拖到目标段落。
+- **把图片嵌入文稿。** 图片地址可以是以 `data:image/svg+xml;base64,` 开头的完整数据。既可以直接写在 `![渡口](...)` 的圆括号里，也可以在正文写 `![渡口][图一]`，把地址放在 `[图一]:` 后面。已有文稿无需转换。其他阅读器可能限制内嵌图片的显示。
+
+### 在富文本中核对源码
+
+- 点行内图片后按 `F2`，或按住 `Alt` 单击图片，即可编辑所在区块的完整源码。引用式图片可展开对应定义，点「编辑完整源码」。折叠长地址时显示的省略号不会写进文稿。
+- 修改引用定义时，预览会随新地址更新。地址不完整时会清除旧图。跨段粘贴内嵌图片后，提示中不再显示整串编码。
+- 蒂迈欧通过图片元素显示 Base64 SVG，不把 SVG 标记插进正文。把图片改成普通链接后，同一数据地址不能用于跳转。
+
+**升级**　先保存文稿并退出旧版。下载 `Timaeus-win32-x64-v5.0.1.zip`，可用同名 `.sha256` 文件核对。完整解压到新目录，保留相邻文件和子目录，运行 `Timaeus.exe`。如在旧版示例笔记库里写过文章，请保留自己的副本。此 Windows x64 便携版未签名。
+
+## English
+
+**Timaeus v5.0.1 adds support for embedded SVG illustrations and fixes SVG file insertion.** Keep an illustration inside a single Markdown file or store it alongside the manuscript. Both options use standard Markdown image syntax.
+
+### Insert and read SVG images
+
+- **Link to a file.** Use `![Ferry](images/ferry.svg)` to reference an existing file. Dropping or pasting an SVG file now gives it the correct extension. In a saved manuscript, Timaeus copies the original bytes to the adjacent `.assets/` folder and inserts a relative path. The image goes at the active caret. If you just opened the document, drop the image into the intended paragraph.
+- **Embed an illustration.** Use a complete data URL beginning with `data:image/svg+xml;base64,` inside the parentheses of `![Ferry](...)`. For a reference image, write `![Ferry][fig1]` and put the address after `[fig1]:`. Existing documents need no conversion. Other readers may restrict embedded images.
+
+### Inspect the source in the live editor
+
+- Click an inline image and press `F2`, or hold `Alt` and click it, to edit the entire block. For a reference image, expand its definition and choose **编辑完整源码** (Edit full source). The ellipsis in a folded address is never saved to the document.
+- The preview follows edits to the reference definition and clears the old picture while the address is incomplete. Pasting an embedded image across paragraphs now keeps the Base64 payload out of the notification.
+- Timaeus displays Base64 SVG through an image element and keeps SVG markup out of the document body. If you turn the image into a regular link, the same data URL cannot be opened through that link.
+
+**Upgrade**　Save your work and quit the old version. Download `Timaeus-win32-x64-v5.0.1.zip` and optionally verify it against the matching `.sha256` file. Extract the entire archive into a new directory and run `Timaeus.exe` with its neighboring files and folders in place. Keep your own copy of any notes you wrote in the old sample library. This unsigned portable build is for Windows x64. The interface and sample notes are in Chinese.
+
+---
+
 # Timaeus v5.0.0
 
-[简体中文](#简体中文) · [English](#english)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.0) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.en.md)
+[简体中文](#简体中文-1) · [English](#english-1)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.0) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.en.md)
 
 ## 简体中文
 
