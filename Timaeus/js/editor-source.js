@@ -110,16 +110,6 @@
     return true;
   };
 
-  // A short address is only a projection. Each history entry owns its
-  // projection, sharing the original image when just the label changes.
-  function refDefImage(parts, previous) {
-    if (!parts || !MF.abbreviateRefDefUrl) return null;
-    if (previous && parts.url === previous.url) return previous;
-    if (parts.url.includes('…')) return null;
-    const short = MF.abbreviateRefDefUrl(parts.url);
-    return short === parts.url ? null : {url:parts.url, short};
-  }
-
   // Keep the exact position of the projection, even while a delimiter is
   // missing. A label or title can contain the very same shortened URL.
   function refDefImageStart(parts) {
@@ -189,7 +179,7 @@
     if (i < 0) {
       // Both delimiters can change at once. Only the parsed destination
       // can still identify the projection. Never search label or title.
-      const parts = MF.parseRefDefParts?.(display);
+      const parts = MF.parseRefDefParts(display);
       if (parts?.url !== image.short) return {full:display};
       i = refDefImageStart(parts) + gap;
     }
@@ -212,16 +202,14 @@
     if (chip) chip.setAttribute('aria-expanded', 'true');
 
     var body = rawBody(raw);
-    var parts = MF.parseRefDefParts ? MF.parseRefDefParts(body) : null;
-    var image = refDefImage(parts);
+    const parts = MF.parseRefDefParts(body);
+    const image = MF.refDefImage(parts);
 
     var clickedOffset = -1;
     if (opts && opts.range && syntaxEl.contains(opts.range.startContainer)) {
       clickedOffset = this.charOffsetAtPoint(syntaxEl, opts.range.startContainer, opts.range.startOffset);
     }
-    syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml
-      ? MF.renderRefDefSyntaxHtml(parts, image?.short || parts?.url, body)
-      : MF.escapeHtml(body);
+    syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml(parts,body,image);
     syntaxEl.contentEditable = 'true';
 
     var initOffset = clickedOffset >= 0
@@ -252,12 +240,10 @@
     const cleanDisplay = replay ? origin.display : String(displayText || '').replace(/\r/g, '');
     const {full,start,display} = refDefSource(cleanDisplay,origin,!replay && st.inputSide);
     st.inputSide = null;
-    var parts = MF.parseRefDefParts ? MF.parseRefDefParts(full) : null;
-    const image = parts ? refDefImage(parts,origin.image) :
+    const parts = MF.parseRefDefParts(full);
+    const image = parts ? MF.refDefImage(parts,origin.image) :
       start != null ? origin.image : null;
-    syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml
-      ? MF.renderRefDefSyntaxHtml(parts, image?.short || parts?.url, image ? display : full)
-      : MF.escapeHtml(full);
+    syntaxEl.innerHTML = MF.renderRefDefSyntaxHtml(parts,image ? display : full,image);
     var finalDisplay = syntaxEl.textContent;
     if (!replay && image && parts && cleanDisplay === full && caretOffset != null) {
       const gap = MF.editContent.visibleTextLength(full.slice(0,refDefImageStart(parts)))+image.short.indexOf('…');

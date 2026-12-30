@@ -797,7 +797,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     const {li,blocks} = MF.lex(raw), def = blocks[0];
     const opts = {live:true,refs:MF.collectRefDefs(li,blocks),baseUrl:'file:///D:/notes/'};
     ok('Base64 SVG metadata measures the original bytes '+head,
-      MF.isDataImageUrl(url) && def.isDataImg && def.mime === 'SVG' && def.dataBytes === svg.length &&
+      MF.imageFormats.isSvgData(url) && def.isDataImg && def.mime === 'SVG' && def.dataBytes === svg.length &&
       def.url === url && MF.blockText(li,def) === raw);
     const card = MF.renderBlock(li,def,opts);
     ok('SVG uses the same folded image definition and full-source editor '+head,
@@ -870,8 +870,14 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     parsedParts && parsedParts.open === '[' && parsedParts.label === 'snap' &&
     parsedParts.sep === ']: <' && parsedParts.url === dataImage &&
     parsedParts.close === '>' && parsedParts.titleOpen === '"' && parsedParts.title === 'title' &&
-    parsedParts.titleClose === '"' &&
-    MF.abbreviateRefDefUrl(dataImage).length < 50 && MF.abbreviateRefDefUrl(dataImage).includes('…'));
+    parsedParts.titleClose === '"');
+  eq('reference definitions keep a distinguishing suffix',MF.foldImageUrl(dataImage,true),
+    dataImage.slice(0,34)+'…'+dataImage.slice(-8));
+  eq('inline image fields show only the prefix',MF.foldImageUrl(dataImage),dataImage.slice(0,32)+'…');
+  for (const url of [dataImage.slice(0,96),dataImage+'…','https://example.org/'+'a'.repeat(120)]) {
+    ok('never project short or non-image URLs or a literal ellipsis',
+      MF.foldImageUrl(url) === url && MF.foldImageUrl(url,true) === url);
+  }
   eq('data definition code preview is bounded',
     /class="mf-refdef-code">([\s\S]*?)<\/pre>/.exec(dataCard)?.[1], MF.escapeHtml(twoLineRaw.slice(0, 600)));
   ok('truncated data definition shows concise truncation notice and full-source edit action',

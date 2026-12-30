@@ -147,8 +147,9 @@
         if (this.active && !this.loading) app.updateScrollStatus();
       });
       cm.on('paste', (_, event) => {
-        const image = Array.from(event.clipboardData?.files || []).find(MF.imageFormats.fileExtension);
-        if (!image || event.defaultPrevented) return;
+        if (event.defaultPrevented) return;
+        const image = MF.Editor.clipboardImage(event.clipboardData);
+        if (!image) return;
         event.preventDefault();
         this.pasteImage(image);
       });
@@ -236,7 +237,7 @@
     }
     pasteImage(file) {
       return this.app.editor.pasteImageFile(file,null,{
-        isCurrent:this.selectionCheck(),insert:src => this.app.insertBlock('![](' + src + ')')
+        isCurrent:this.selectionCheck(),insert:src => this.app.insertBlock(MF.newImageMarkdown(src))
       });
     }
     get active() { return this.app.mode === 'source'; }

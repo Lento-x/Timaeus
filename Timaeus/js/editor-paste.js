@@ -388,14 +388,21 @@
     return bounds ? editor.editDocumentRange(bounds,action) : editor.editSelectedRange(view,action,info);
   }
 
-  function readPasteData(cd) {
-    var items = cd.items || [];
-    for (var i = 0; i < items.length; i++) {
-      if (items[i].kind === 'file') {
-        var file = items[i].getAsFile();
-        if (file && MF.imageFormats.fileExtension(file)) return {file};
-      }
+  // Both editing modes give the first supported file precedence over
+  // the clipboard's HTML and text representations of the same picture.
+  Editor.clipboardImage = function (cd) {
+    for (const file of cd?.files || []) {
+      if (MF.imageFormats.fileExtension(file)) return file;
     }
+    for (const item of cd?.items || []) {
+      const file = item.kind === 'file' && item.getAsFile();
+      if (file && MF.imageFormats.fileExtension(file)) return file;
+    }
+  };
+
+  function readPasteData(cd) {
+    const file = Editor.clipboardImage(cd);
+    if (file) return {file};
     const types = cd.types;
     const read = type => types?.length && !types.includes(type) ? '' : cd.getData(type) || '';
     const mfMd = read(TIMAEUS_MARKDOWN), mfInlineMd = read(TIMAEUS_INLINE_MARKDOWN);
@@ -745,64 +752,70 @@
     return this.pasteImageFile(file);
   };
 
+  function readImageBase64(file) {
+    return new Promise((resolve,reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const url = reader.result || '', comma = url.indexOf(',');
+        resolve(comma < 0 ? '' : url.slice(comma+1));
+      };
+      reader.onerror = () => reject(reader.error);
+      reader.onabort = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+  }
+
   Editor.prototype.pasteImageFile = async function (file, bounds, sourceTarget) {
-    var editor = this;
-    var block = editor.doc.getBlock(editor.editing);
-    if (!sourceTarget && !bounds && !block) return false;
-    const isCurrent = editor.insertionCheck(sourceTarget?.isCurrent,bounds);
-    const filePath = editor.window.getFilePath();
+    if (!sourceTarget && !bounds && !this.doc.getBlock(this.editing)) return false;
+    const isCurrent = this.insertionCheck(sourceTarget?.isCurrent,bounds);
+    const filePath = this.window.getFilePath();
     if (!isCurrent()) return false;
     const ext = MF.imageFormats.fileExtension(file);
     if (!ext || file.size === 0) {
-      editor.ui.toast('不支持的图片格式或图片为空。','error');
+      this.ui.toast('不支持的图片格式或图片为空。','error');
       return false;
     }
 
-    var saved;
+    // A selection can change during either read or save. Never insert
+    // into another draft or write a file after losing the original target.
+    let saved;
     try {
-      var dataUrl = await new Promise(function (resolve, reject) {
-        var reader = new FileReader();
-        reader.onload = function () { resolve(String(reader.result || '')); };
-        reader.onerror = function () { reject(reader.error); };
-        reader.onabort = function () { resolve(''); };
-        reader.readAsDataURL(file);
-      });
-      var comma = dataUrl.indexOf(',');
-      var base64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+      const base64 = await readImageBase64(file);
       if (!base64) return false;
       if (!isCurrent()) {
-        if (editor.window.isCurrentEditor(editor)) editor.ui.toast('插入位置已改变，未插入图片。');
+        if (this.window.isCurrentEditor(this)) this.ui.toast('插入位置已改变，未插入图片。');
         return false;
       }
-      saved = await editor.window.saveImage(filePath, base64, ext);
+      saved = await this.window.saveImage(filePath,base64,ext);
     } catch (err) {
-      if (isCurrent()) editor.ui.toast('保存图片失败：' + (err && err.message || err), 'error');
+      if (isCurrent()) this.ui.toast('保存图片失败：' + (err?.message || err), 'error');
       return false;
     }
     if (!isCurrent()) {
-      if (saved && !saved.error && saved.src && editor.window.isCurrentEditor(editor)) {
-        editor.toastUnusedPastedImage(saved);
-      }
+      if (saved?.src && !saved.error && this.window.isCurrentEditor(this)) this.toastUnusedPastedImage(saved);
       return false;
     }
-    if (!saved || saved.error || typeof saved.src !== 'string' || !saved.src) {
-      editor.ui.toast('保存图片失败：' + (saved && saved.error || ''), 'error');
+    if (saved?.error || typeof saved?.src !== 'string' || !saved.src) {
+      this.ui.toast('保存图片失败：' + (saved?.error || ''), 'error');
       return false;
     }
 
-    if (sourceTarget) return sourceTarget.insert(saved.src);
-    if (bounds) return editor.replaceDocSelectionWithImage(bounds, saved);
-
-    if (editor.rich) {
-      if (!editor.insertImage(saved.src)) return false;
-      editor.ui.toast(/^data:/i.test(saved.src) ? '已插入图片' : '已插入图片 ' + saved.src);
+    const {src} = saved;
+    if (sourceTarget) return sourceTarget.insert(src);
+    if (bounds) return this.replaceDocSelectionWithImage(bounds,saved);
+    if (this.rich) {
+      if (!this.insertImage(src)) return false;
+      this.toastInsertedImage(src);
       return true;
     }
-    var el = editor.viewport.getMountedElement(editor.editing);
-    var ta = editor.rawHistoryInput(el);
+    const ta = this.rawHistoryInput(this.viewport.getMountedElement(this.editing));
     if (!ta) return false;
-    editor.replaceRawSelection(ta, '![](' + saved.src + ')', ta.selectionStart, ta.selectionEnd);
+    this.replaceRawSelection(ta,MF.newImageMarkdown(src),ta.selectionStart,ta.selectionEnd);
     return true;
+  };
+
+  Editor.prototype.toastInsertedImage = function (src) {
+    this.ui.toast(/^data:/i.test(src) ? '已插入图片' : '已插入图片 ' + src);
   };
 
   Editor.prototype.toastUnusedPastedImage = function (saved) {

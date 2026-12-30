@@ -111,11 +111,6 @@
     return parts.join('');
   }
 
-  // A spelling can request verification. Only the document owner can
-  // decide whether the image belongs to this manuscript.
-  const assetName = new RegExp('\\.assets/(timaeus-([a-f0-9]{64})\\.(?:'+MF.imageFormats.extensions.join('|')+'))');
-  const managedImage = new RegExp('^(?:\\./)?'+assetName.source+'(?:[?#].*)?$');
-
   function isRelative(url) {
     return !!url && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(url);
   }
@@ -140,7 +135,7 @@
     if (!opts?.baseUrl) {
       // A portable HTML export must obtain a proof even for a managed
       // name typed by hand. Never give it a cache path or probe the folder.
-      if (image && opts?.portableImage && managedImage.test(s)) {
+      if (image && opts?.portableImage && MF.imageFormats.managedImage.test(s)) {
         return opts.portableImage(s.replace(/^\.\//,''));
       }
       // A relative picture must never come from the installed program
@@ -1301,7 +1296,7 @@
     captionLink:'a.mf-link:not([data-mf-raw-open],[data-mf-autolink])',
     definition, setReference, literalBrackets, referenceId, referenceAlt, directAlt, completeCaption, captionEscapes, isReferencePair, linkParts, parseLinkTarget, wordUnderscore, originalWordRun,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
-    render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, assetName, managedImage, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
+    render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,
     PHRASING_HTML: PHRASING_HTML, DANGEROUS: DANGEROUS, VOID_HTML: VOID_HTML,

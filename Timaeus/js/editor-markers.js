@@ -121,10 +121,11 @@
   // The field keeps the actual source. The visible prefix and ellipsis
   // are not an address and may be repeated elsewhere in an HTML tag.
   function imageFold(text,url,start=0) {
-    if (!url || url.length <= 96 || !/^data:image\//i.test(url) || url.includes('…')) return;
-    const gap = start + 32, end = gap + 1;
-    const display = text.slice(0,gap)+'…'+text.slice(start+url.length);
-    return {display,full:text,start,gap,end};
+    const short = MF.foldImageUrl(url);
+    if (short === url) return;
+    const display = text.slice(0,start)+short+text.slice(start+url.length);
+    const end = start + short.length;
+    return {display,full:text,start,gap:end-1,end};
   }
 
   function rawImageFold(tag) {

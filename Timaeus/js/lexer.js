@@ -986,7 +986,6 @@
   MF.lex = lex;
   MF.normalizeRefLabel = normalizeRefLabel;
   MF.collectRefDefs = collectRefDefs;
-  MF.isDataImageUrl = url => MF.imageFormats.isRasterData(url) || MF.imageFormats.isSvgData(url);
   MF.lexChunked = lexChunked;
   MF.lexSteps = lexSteps;
   MF.relex = relex;

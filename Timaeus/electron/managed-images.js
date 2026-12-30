@@ -3,15 +3,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
-const imageFormats = require('../js/image-formats');
+const { assetNames, managedImage, assetExtension, dataPrefix } = require('../js/image-formats');
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-// Use the renderer's spelling, including ./ and a possible fragment.
-// Load the full inline grammar only when a manuscript mentions an asset.
-function imageGrammar() {
-  require('../js/inline');
-  return globalThis.MF.inline;
-}
 
 // A small sliced filename kept for Undo can retain an entire manuscript.
 // The managed filename pattern accepts ASCII only.
@@ -30,7 +24,7 @@ function checkSize(length,budget) {
 function originalNames(text) {
   if (!text?.includes('.assets/timaeus-')) return;
   const names = new Set();
-  for (const [,name] of text.matchAll(new RegExp(imageGrammar().assetName.source,'g'))) {
+  for (const [,name] of text.matchAll(assetNames)) {
     if (!names.has(name)) names.add(detachedName(name));
   }
   if (names.size) return names;
@@ -39,7 +33,7 @@ function originalNames(text) {
 async function references(text,syntax) {
   if (!text.includes('.assets/timaeus-')) return new Map();
   require('../js/lexer');
-  const {managedImage} = imageGrammar();
+  require('../js/inline');
   require('../js/containers');
   const {MF} = globalThis;
   const files = new Map(), opts = MF.markdownSyntax(syntax || {});
@@ -106,7 +100,7 @@ function createManagedImages(cache) {
     return used.length ? used : undefined;
   }
   async function paste(file, bytes, extension) {
-    const ext = imageFormats.assetExtension(extension);
+    const ext = assetExtension(extension);
     if (!bytes.length || !ext) {
       throw new Error('不支持的图片格式或图片为空。');
     }
@@ -148,7 +142,6 @@ function createManagedImages(cache) {
     const prefix = 'timaeus-asset-'+key+'-';
     if (text.includes(prefix)) return;
     const files = await references(text,syntax);
-    const {managedImage} = imageGrammar();
     const pattern = new RegExp(prefix+'(0|[1-9]\\d*)/','g');
     const counts = new Map(), urls = [];
     for (const [,i] of html.matchAll(pattern)) counts.set(+i,(counts.get(+i)||0)+1);
@@ -160,7 +153,7 @@ function createManagedImages(cache) {
       const [,name,hash] = match;
       if (names[i] !== '.assets/'+name || !origins.has(name) || files.get(name)!==hash) return;
       const ext = path.extname(name).slice(1);
-      const head = imageFormats.dataPrefix(ext);
+      const head = dataPrefix(ext);
       // Base64 consumes four characters per started three-byte group.
       const limit = Math.floor((budget/count-head.length)/4)*3;
       const bytes = await verifiedImage(folder(origins.get(name)),name,hash,limit,valid);

@@ -380,19 +380,26 @@
     };
   }
 
-  function abbreviateRefDefUrl(url) {
-    var u = String(url || '');
-    if (/^data:image\//i.test(u) && u.length > 96) {
-      return u.slice(0, 34) + '…' + u.slice(-8);
-    }
-    return u;
+  // Only a generated ellipsis can stand for hidden source. Reference
+  // definitions also show a suffix so similar images can be told apart.
+  function foldImageUrl(url, keepTail = false) {
+    if (!url || url.length <= 96 || !/^data:image\//i.test(url) || url.includes('…')) return url;
+    return keepTail ? url.slice(0,34)+'…'+url.slice(-8) : url.slice(0,32)+'…';
   }
 
-  function renderRefDefSyntaxHtml(parts, displayUrl, fallbackText) {
+  // An edit to the label or title can reuse the previous projection.
+  function refDefImage(parts, previous) {
+    if (!parts) return null;
+    if (previous && parts.url === previous.url) return previous;
+    const short = foldImageUrl(parts.url,true);
+    return short === parts.url ? null : {url:parts.url, short};
+  }
+
+  function renderRefDefSyntaxHtml(parts, fallbackText, image = refDefImage(parts)) {
     if (!parts) {
       return '<span class="mf-refdef-syntax-raw">' + esc(fallbackText || '') + '</span>';
     }
-    var urlText = displayUrl != null ? displayUrl : abbreviateRefDefUrl(parts.url);
+    const urlText = image?.short ?? parts.url;
     var html = '<span class="mf-refdef-delim mf-refdef-delim-open">' + esc(parts.open) + '</span>' +
       '<span class="mf-refdef-label-body">' + esc(parts.label) + '</span>' +
       '<span class="mf-refdef-delim mf-refdef-delim-sep">' + esc(parts.sep) + '</span>' +
@@ -474,7 +481,7 @@
       ? li.text.slice(start, start + Math.min(sourceLength, limit))
       : b.raw.slice(0, limit);
     var parts = refDefPartsFromBlock(li, b);
-    var syntaxHtml = renderRefDefSyntaxHtml(parts, parts ? abbreviateRefDefUrl(parts.url) : null, prefix);
+    var syntaxHtml = renderRefDefSyntaxHtml(parts,prefix);
     var ariaLabel = 'Base64 图片引用 [' + esc(b.label) + ']（' + esc(meta) + '），点击展开';
     return '<div class="mf-refdef mf-refdef-data" contenteditable="false" data-mf-refdef-mime="' + esc(b.mime) + '" data-mf-refdef-size="' + esc(size) + '">' +
            '<div class="mf-refdef-chip" role="button" tabindex="0" aria-expanded="false" aria-label="' + ariaLabel + '">' +
@@ -693,10 +700,10 @@
   MF.clipboardBlocks = (...args) => MF.work.finish(clipboardSteps(...args));
   MF.renderDocument = renderDocument;
   MF.renderLines = renderLines;
-  MF.formatDataSize = dataSize;
+  MF.foldImageUrl = foldImageUrl;
+  MF.refDefImage = refDefImage;
   MF.imagePreviewInfo = imagePreviewInfo;
   MF.parseRefDefParts = parseRefDefParts;
-  MF.abbreviateRefDefUrl = abbreviateRefDefUrl;
   MF.renderRefDefSyntaxHtml = renderRefDefSyntaxHtml;
 
 })(typeof window !== 'undefined' ? window : globalThis);

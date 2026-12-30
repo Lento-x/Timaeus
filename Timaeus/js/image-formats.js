@@ -14,6 +14,13 @@
   // Keep existing .jpeg asset names valid. Never use an unchecked IPC
   // value as a suffix, even when an earlier renderer supplied a subtype.
   const extensions = [...Object.keys(types),'jpeg'];
+  // The native picker offers the formats already supported there. Retain
+  // other existing assets for paste, undo, Save As and portable export.
+  const pickerExtensions = extensions.filter(ext => ext !== 'tiff' && ext !== 'ico');
+  // A matching name alone never grants access to an image on disk.
+  const assetNames = new RegExp('\\.assets/(timaeus-([a-f0-9]{64})\\.(?:'+extensions.join('|')+'))','g');
+  const managedImage = new RegExp('^(?:\\./)?'+assetNames.source+'(?:[?#].*)?$');
+
   function assetExtension(value) {
     const ext = typeof value === 'string' ? value.toLowerCase() : '';
     if (ext === 'svg+xml' || ext === 'svgxml') return 'svg';
@@ -63,7 +70,8 @@
   }
 
   const formats = {
-    extensions,assetExtension,fileExtension,dataPrefix,base64Prefix,base64Info,isRasterData,
+    pickerExtensions,assetNames,managedImage,assetExtension,fileExtension,
+    dataPrefix,base64Prefix,base64Info,isRasterData,
     isSvgData: url => /^data:image\/svg\+/i.test(url) && base64Info(url)?.ext === 'svg'
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = formats;

@@ -6,6 +6,7 @@ const fsp = fs.promises;
 const path = require('path');
 const { pathToFileURL } = require('node:url');
 const { relativeParts } = require('../js/file-paths');
+const { pickerExtensions } = require('../js/image-formats');
 const { registerExportIPC } = require('./export');
 const os = require('os');
 const { randomUUID } = require('crypto');
@@ -373,7 +374,7 @@ async function scanMarkdownDir(rootDir, cancelled) {
     const defaultDir = docPath ? path.dirname(docPath) : undefined;
     const r = await dialog.showOpenDialog(senderWin(e), {
       title: '选择图片', defaultPath: defaultDir,
-      filters: [{ name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp'] }],
+      filters: [{ name: '图片文件', extensions: pickerExtensions }],
       properties: ['openFile']
     });
     if (r.canceled || !r.filePaths[0]) return null;

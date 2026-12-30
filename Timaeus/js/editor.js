@@ -339,7 +339,7 @@
   if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
     MF.commands = require('./commands.js');
     require('./source-format.js');
-    require('./inline.js');
+    require('./serializer.js');
     require('./editor-transaction.js');
     require('./editor-caret.js');
     require('./editor-events.js');

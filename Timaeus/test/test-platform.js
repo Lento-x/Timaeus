@@ -32,6 +32,15 @@ function browser(overrides = {}) {
 test('dropped image types round-trip through canonical file names and browser data URLs', async () => {
   const {PF,context} = browser();
   const images = context.MF.imageFormats;
+  assert.deepEqual([...images.pickerExtensions].sort(),['avif','bmp','gif','jpeg','jpg','png','svg','webp']);
+  for (const ext of images.pickerExtensions) {
+    const file = 'timaeus-'+'a'.repeat(64)+'.'+ext;
+    assert.equal(images.managedImage.exec('./.assets/'+file+'#图')?.[1],file);
+    assert.equal(images.managedImage.test('../.assets/'+file),false);
+    assert.equal(images.managedImage.test('.assets/'+file+'.html'),false);
+    assert.equal(images.fileExtension({name:file}),ext);
+    assert.ok(images.dataPrefix(ext));
+  }
   for (const [type,ext,mime] of [
     ['image/svg+xml','svg','svg+xml'],['IMAGE/SVG+XML; charset=utf-8','svg','svg+xml'],
     ['image/png','png','png'],['image/jpeg','jpg','jpeg'],['image/tiff','tiff','tiff'],

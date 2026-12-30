@@ -737,10 +737,8 @@
     if (!plan) { this.toastUnusedPastedImage(saved); return false; }
     var first = this.doc.getBlock(start), last = this.doc.getBlock(end);
     var prefix = plan.prefix, suffix = plan.suffix;
-    var alt = plan.source ? '' : '图片';
-    // The Markdown image parser treats whitespace and parentheses as delimiters.
-    var src = saved.src.replace(/[\s<>]/g, encodeURIComponent).replace(/\(/g, '%28').replace(/\)/g, '%29');
-    var marker = '![' + alt + '](' + src + ')';
+    const alt = plan.source ? '' : '图片';
+    const marker = MF.newImageMarkdown(saved.src,alt);
     var separatePrefix = !plan.source && prefix &&
       (!this.isRichBlock(first) || first.type === 'table' || first.type === 'hr');
     const gap = plan.nl + plan.nl;
@@ -771,7 +769,7 @@
       });
     });
     if (!ok) this.toastUnusedPastedImage(saved);
-    else if (!plan.source) this.ui.toast('已插入图片 ' + saved.src);
+    else if (!plan.source) this.toastInsertedImage(saved.src);
     return ok;
   };
 

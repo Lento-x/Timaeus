@@ -15,6 +15,22 @@ const image = { type: 'image/jpeg' };
 const src = '.assets/pasted.jpg';
 const original = 'alpha\n\nbeta\n\ngamma';
 
+test('source and live paste choose the first supported clipboard file, including XML-typed SVG', () => {
+  const text = {type:'text/plain',name:'content.txt'};
+  const svg = {type:'application/xml',name:'渡口.SVG'};
+  const items = [text,svg,image].map(file => ({kind:'file',getAsFile:() => file}));
+  assert.equal(MF.Editor.clipboardImage({files:[text,svg,image]}),svg);
+  assert.equal(MF.Editor.clipboardImage({files:[],items}),svg);
+  assert.equal(MF.Editor.clipboardImage({files:[text],items:[{kind:'string'}]}),undefined);
+  assert.equal(MF.Editor.clipboardImage(null),undefined);
+});
+
+test('new file markers escape Markdown delimiters without double encoding a path', () => {
+  assert.equal(MF.newImageMarkdown('图 1(修订)%23.svg','图[一]'),
+    '![图\\[一\\]](图%201%28修订%29%23.svg)');
+  assert.equal(MF.newImageMarkdown('目录/<图>.png'),'![](目录/%3C图%3E.png)');
+});
+
 test('image origins ignore apparent destinations inside image labels', async () => {
   const {createManagedImages} = require('../electron/managed-images');
   const managed = createManagedImages(process.cwd());
@@ -236,6 +252,19 @@ for (const mode of ['live', 'source']) {
     assert.equal(f.doc.serialize(), expected);
   });
 }
+
+test('cross-block paste keeps Base64 in the undoable document and out of the notification', async t => {
+  const f = fixture(t);
+  const url = 'data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
+  const pending = f.paste();
+  await f.finishRead();
+  (await f.saving).resolve({src:url});
+  assert.equal(await pending,true);
+  assert.equal(f.doc.serialize(),'![图片]('+url+')');
+  assert.deepEqual(f.toasts,[['已插入图片']]);
+  assert.ok(f.doc.undo());
+  assert.equal(f.doc.serialize(),original);
+});
 
 test('direct image drop still inserts at the active raw caret', async t => {
   const f = fixture(t, 'source');

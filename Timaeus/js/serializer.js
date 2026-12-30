@@ -108,7 +108,14 @@
       literal.has(i) && i+1 < alt.length && !/[\\[\]]/.test(alt[i+1]) ? ch : '\\'+ch);
   }
 
-  MF.imageAltSource = alt => /[\[\]]/.test(alt) ? alt.replace(/[\\[\]]/g,'\\$&') : alt;
+  const imageAltSource = alt => /[\[\]]/.test(alt) ? alt.replace(/[\\[\]]/g,'\\$&') : alt;
+
+  // Encode delimiters only for a newly inserted file. Existing Markdown
+  // keeps its exact spelling, including reference labels and angle brackets.
+  MF.newImageMarkdown = function (src,alt = '') {
+    const url = src.replace(/[\s<>()]/g, ch => ch === '(' ? '%28' : ch === ')' ? '%29' : encodeURIComponent(ch));
+    return '!['+imageAltSource(alt)+']('+url+')';
+  };
 
   // Both the marker bar and the writer show the author's spelling.
   // An alt attribute alone cannot distinguish a typed slash from an escape.
@@ -117,7 +124,7 @@
     const raw = el.getAttribute('data-mf-alt-source');
     if (raw != null && (ref ? MF.inline.referenceAlt(raw) : MF.inline.directAlt(raw)) === alt) return raw;
     if (ref) return referenceImageText(el,alt);
-    return MF.imageAltSource(alt);
+    return imageAltSource(alt);
   };
 
   // After a real opening marker, the first word of a style or caption
