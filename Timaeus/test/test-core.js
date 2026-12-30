@@ -789,7 +789,48 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   const nonBase64Def = MF.lex('[encoded]: ' + nonBase64Image).blocks[0];
   ok('only Base64 images get Base64 metadata', nonBase64Def.isDataUri && !nonBase64Def.isDataImg &&
     nonBase64Def.dataBytes === 0 && I.safeUrl(nonBase64Image) === nonBase64Image);
-  for (const url of ['javascript:alert(1)', 'vbscript:alert(1)', 'data:image/svg+xml;base64,AAAA',
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8"><title>渡口</title>'+
+    '<path d="M2 2h10v4H2z"/></svg>');
+  for (const head of ['data:image/svg+xml;base64,','DATA:IMAGE/SVG+XML;charset=UTF-8;BASE64,']) {
+    const url = head+svg.toString('base64');
+    const raw = '[舟]:\r\n  <'+url+'>  "渡口"';
+    const {li,blocks} = MF.lex(raw), def = blocks[0];
+    const opts = {live:true,refs:MF.collectRefDefs(li,blocks),baseUrl:'file:///D:/notes/'};
+    ok('Base64 SVG metadata measures the original bytes '+head,
+      MF.isDataImageUrl(url) && def.isDataImg && def.mime === 'SVG' && def.dataBytes === svg.length &&
+      def.url === url && MF.blockText(li,def) === raw);
+    const card = MF.renderBlock(li,def,opts);
+    ok('SVG uses the same folded image definition and full-source editor '+head,
+      card.includes('SVG · '+svg.length+' B') && card.includes('data-refdef-edit="1"') &&
+      card.split('src="'+url+'"').length === 3 && !card.includes('<svg'));
+    for (const token of ['![渡口](<'+url+'> "原图")','![渡口][舟]','![舟][]','![舟]']) {
+      for (const surface of ['live','forExport','forClipboard']) {
+        const rendered = I.render(token,{...opts,[surface]:true});
+        ok('SVG stays an image on '+surface+' '+token.slice(0,9),
+          rendered.startsWith('<img ') && rendered.includes('src="'+url+'"') &&
+          !rendered.includes('<svg') && (surface==='live' || !rendered.includes('data-mf-')));
+      }
+    }
+    const blocked = I.render('[正文]('+url+') [舟][] [标题][舟]',opts);
+    ok('SVG source survives as text without turning into a navigable URL '+head,
+      I.safeUrl(url) === '#' && I.resolveUrl(url,opts) === '#' &&
+      !blocked.includes('href="'+url) && blocked.split('href="#"').length === 4 &&
+      blocked.includes('data-mf-link-source="('+url+')"') && I.render('<'+url+'>') === '&lt;'+url+'&gt;');
+    for (const attr of ['href','src','poster','xlink:href']) {
+      eq('raw HTML does not inherit the image exception '+attr,
+        I.sanitizeAttrs('<img '+attr+'="'+url+'">',opts),'<img '+attr+'="#">');
+    }
+    const set = '<source srcset="'+url+' 1x, pic.svg 2x">';
+    eq('raw srcset keeps its own allow-list',I.sanitizeAttrs(set,{forExport:true}),
+      '<source srcset="# 1x, pic.svg 2x">');
+  }
+  eq('Base64 padding is excluded from the displayed size',MF.imageFormats.base64Info('data:image/png;base64,YQ==').dataBytes,1);
+  eq('local SVG files are still ordinary relative images',
+    I.resolveUrl('./图/渡口.svg',{baseUrl:'file:///D:/notes/'},true),'file:///D:/notes/图/渡口.svg');
+  for (const url of ['javascript:alert(1)', 'vbscript:alert(1)', 'data:image/svg+xml,%3Csvg/%3E',
+    'data:image/svg+xml;base64,','data:image/svg+xml;base64,A','data:image/svg+xml;base64,AAAA===',
+    'data:image/svg+xml;base64,AA=A','data:image/svg+xml;base64,AA$A','data:image/svg+xml;base64,AAAA#x',
+    'data:image/svg+xml;base64;foo,AAAA','data:image/svg+xml-extra;base64,AAAA','data:image/svg;base64,AAAA',
     'data:image/png-extra;base64,AAAA', 'data:text/html;base64,AAAA']) {
     const badDoc = MF.lex('[unsafe]: ' + url);
     const badDef = badDoc.blocks[0];

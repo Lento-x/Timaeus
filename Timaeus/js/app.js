@@ -691,8 +691,9 @@
     this.dom.content.addEventListener('click', function (e) {
       var a = e.target.closest && e.target.closest('a.mf-link');
       if (!a || (!e.ctrlKey && !e.metaKey && !(e.isTrusted && e.detail === 0 && a === document.activeElement))) return;
-      var custom = a.getAttribute('data-mf-url');
-      var href = custom !== null ? custom : (a.getAttribute('href') || '');
+      // Only follow the resolved link. Editing metadata also holds original
+      // source for destinations that are deliberately non-navigable.
+      var href = a.getAttribute('href') || '';
       if (!href) return;
       e.preventDefault();
       if (href.charAt(0) === '#') {

@@ -11,7 +11,7 @@ function source(name) {
   return fs.readFileSync(path.join(__dirname, '..', 'js', name), 'utf8');
 }
 
-const platform = source('math-sheet.js') + '\n' + source('platform.js');
+const platform = source('math-sheet.js') + '\n' + source('image-formats.js') + '\n' + source('platform.js');
 const documentModule = source('app-document.js');
 
 function browser(overrides = {}) {
@@ -72,7 +72,7 @@ function deferred() {
 function appFor(context) {
   function App() {}
   App._internal = { FENCE: '```' };
-  context.MF = { App };
+  context.MF.App = App;
   vm.runInContext(source('lexer.js'), context);
   vm.runInContext(source('document-session.js'), context);
   vm.runInContext(source('app-save.js'), context);

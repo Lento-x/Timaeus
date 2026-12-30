@@ -13,6 +13,7 @@
   'use strict';
 
   var MF = global.MF || (global.MF = {});
+  if (typeof module !== 'undefined' && module.exports) MF.imageFormats = require('./image-formats.js');
 
   function escapeHtml(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -22,7 +23,7 @@
 
   function isBlockedUrl(url) {
     return /^(?:javascript|vbscript|livescript):/i.test(url) ||
-           (/^data:/i.test(url) && !/^data:(?:font|video|audio)\//i.test(url) && !MF.isDataImageUrl(url));
+           (/^data:/i.test(url) && !/^data:(?:font|video|audio)\//i.test(url) && !MF.imageFormats.isRasterData(url));
   }
 
   function safeUrl(u) {
@@ -39,15 +40,16 @@
         if (opts?.exportAnchors && (/^id$/i.test(name) || (/^name$/i.test(name) && /^<a[\s/>]/i.test(s)))) {
           opts.exportAnchors.reserve((dq ?? sq ?? bare ?? '').replace(textEntities,decodeEntity));
         }
-        const candidates = (opts?.forExport || (isLiveRich(opts) && opts.baseUrl != null)) &&
+        const candidates = (sanitize || opts?.forExport || (isLiveRich(opts) && opts.baseUrl != null)) &&
           /^srcset$/i.test(name) && /^<(?:img|source)(?=[\s/>])/i.test(s);
         if (!candidates && !/^(?:href|src|xlink:href|formaction|action|background|poster)$/i.test(name)) return full;
         var val = dq !== undefined ? dq : sq !== undefined ? sq : bare;
         if (val === undefined) return full;
         if (candidates) {
-          const original = decodeBasicEntities(val);
-          const set = mapSrcset(original,url => resolveUrl(url,opts,true));
-          const spelling = isLiveRich(opts) && set !== original ? ' data-mf-srcset="'+escapeHtml(original)+'"' : '';
+          const original = val.replace(textEntities,decodeEntity);
+          const set = resolveSrcset(original,opts);
+          if (set === original) return full;
+          const spelling = isLiveRich(opts) ? ' data-mf-srcset="'+escapeHtml(original)+'"' : '';
           return ' srcset="'+escapeHtml(set)+'"'+spelling;
         }
         var decoded = val.replace(/&#x([0-9a-f]+);?/gi, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })
@@ -112,8 +114,14 @@
     return !!url && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(url);
   }
 
+  // Raw HTML keeps its own URL policy, including each candidate in srcset.
+  function resolveSrcset(value,opts) {
+    return mapSrcset(value,url => /^data:/i.test(url) ? safeUrl(url) : resolveUrl(url,opts,true));
+  }
+
   /** Resolve a relative reference against the document folder when known. */
   function resolveUrl(u, opts, image = false) {
+    if (image && MF.imageFormats.isSvgData(u)) return u;
     var s = safeUrl(u);
     if (s !== '#' && typeof u === 'string' && u.includes(' ')) s = safeUrl(u.replace(/ /g,'%20'));
     if (!image && s.startsWith('#') && opts?.anchorUrl) return opts.anchorUrl(s);
@@ -221,7 +229,7 @@
   function refreshUrls(root,opts,unavailable,repasted) {
     for (const el of root.querySelectorAll(':is(img,source)[data-mf-srcset]')) {
       if (repasted && !el.dataset.mfSrcset.includes(repasted)) continue;
-      const set = mapSrcset(el.dataset.mfSrcset,url => resolveUrl(url,opts,true));
+      const set = resolveSrcset(el.dataset.mfSrcset,opts);
       if (el.getAttribute('srcset') !== set) el.setAttribute('srcset',set);
       if (el.tagName==='IMG' && !el.getAttribute('src')) el.classList.toggle('mf-img-empty',!set.trim());
     }
@@ -660,7 +668,7 @@
         target = target.replace(/\n/g,c => c+(opts.indents[++row] || ''));
         if (title?.includes('\n')) title = parseLinkTarget(target)?.title ?? title;
       }
-      if (target !== '('+url+')' || (!img && /^(?:\.\/|file:)/i.test(url))) {
+      if (target !== '('+url+')' || (!img && (/^(?:\.\/|file:)/i.test(url) || isBlockedUrl(url)))) {
         source = ' data-mf-link-source="'+escapeHtml(target)+'"';
       }
     }

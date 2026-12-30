@@ -5,8 +5,6 @@
   const {rawBody,parseCodeRaw,restoreRawSeparators,isContainedRawType,currentLineSlice,
     analyzeRawBlockBoundary,sanitizeRawSrcInsertion} = MF.blockSyntax;
 
-  var REFDEF_DATA_IMG_RE = /^data:image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|tiff?);base64,/i;
-
   // Use the normal draft, save and history paths. Only this block changes
   // surface, so tables, fences and nonprinting delimiters have a local editor.
   Editor.prototype.toggleBlockSource = function (idx,hit) {
@@ -46,38 +44,31 @@
     return true;
   };
 
-  function updateRefDefCardPreview(card, fullSource, parts, opts) {
+  function updateRefDefCardPreview(card, fullSource, parts) {
     if (!card) return;
-    var codeEl = card.querySelector('.mf-refdef-code');
-    if (codeEl) codeEl.textContent = fullSource.slice(0, 600);
-    var preview = card.querySelector('.mf-refdef-preview');
-    var metaFull = card.querySelector('.mf-refdef-meta-full');
-    var truncEl = card.querySelector('.mf-refdef-truncated');
-    if (parts) {
-      var resolved = MF.inline && MF.inline.resolveUrl ? MF.inline.resolveUrl(parts.url, opts) : parts.url;
-      if (preview && resolved && resolved !== '#') {
-        if (preview.getAttribute('src') !== resolved) preview.setAttribute('src', resolved);
-        preview.setAttribute('alt', parts.label);
-      }
-      var m = REFDEF_DATA_IMG_RE.exec(parts.url);
-      if (m && metaFull) {
-        var mime = m[1].toUpperCase();
-        if (mime === 'JPG') mime = 'JPEG';
-        if (mime === 'TIF') mime = 'TIFF';
-        if (mime === 'X-ICON' || mime === 'VND.MICROSOFT.ICON') mime = 'ICO';
-        var bytes = Math.round((parts.url.length - m[0].length) * 3 / 4);
-        var sizeStr = MF.formatDataSize ? MF.formatDataSize(bytes) : (bytes + ' B');
-        metaFull.textContent = 'Base64 内嵌图片 · ' + mime + ' · ' + sizeStr;
-        if (truncEl) {
-          if (fullSource.length > 600) {
-            truncEl.textContent = '仅显示源码前 600 字符 · 共 ' + sizeStr;
-            truncEl.style.display = '';
-          } else {
-            truncEl.style.display = 'none';
-          }
-        }
-      }
+    const preview = card.querySelector('.mf-refdef-preview');
+    const meta = card.querySelector('.mf-refdef-meta-full');
+    // A half-written definition must not keep showing the previous picture
+    // or start fetching a new, possibly remote, address on every keystroke.
+    const image = parts && MF.imageFormats.base64Info(parts.url);
+    if (image) {
+      if (preview.getAttribute('src') !== parts.url) preview.setAttribute('src',parts.url);
+      preview.alt = parts.label;
+    } else {
+      preview.removeAttribute('src');
+      preview.alt = '';
     }
+    const {limit,summary,notice} = MF.imagePreviewInfo(image,fullSource.length);
+    card.querySelector('.mf-refdef-code').textContent = fullSource.slice(0,limit);
+    meta.textContent = summary;
+    let trunc = card.querySelector('.mf-refdef-truncated');
+    if (notice && !trunc) {
+      trunc = document.createElement('span');
+      trunc.className = 'mf-refdef-truncated';
+      meta.after(trunc);
+    }
+    if (notice) trunc.textContent = notice;
+    else trunc?.remove();
   }
 
   Editor.prototype.expandRefDef = function (card) {
@@ -286,7 +277,7 @@
     try {
       this.reportDraftChange(ta.value !== st.initialSource);
       restoreSelection(this,syntaxEl,replay ? origin : {offset:clampedCaret});
-      updateRefDefCardPreview(el.querySelector('.mf-refdef-data'), full, parts, this.ui.getRenderOpts());
+      updateRefDefCardPreview(el.querySelector('.mf-refdef-data'), full, parts);
       this.viewport.invalidate(this.editing);
     } catch (error) {
       console.error('Reference field refresh failed',error);

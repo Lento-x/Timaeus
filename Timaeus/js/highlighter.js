@@ -320,7 +320,7 @@
     return out.join('');
   }
 
-  var DATA_IMAGE_PREFIX = /data:image\/[a-z0-9.+-]{1,40};base64,/i;
+  var DATA_IMAGE_PREFIX = /data:image\/[a-z0-9.+-]{1,40}(?:;charset=utf-?8)?;base64,/i;
   function highlightSource(md) {
     if (md.length <= 4000 || !DATA_IMAGE_PREFIX.test(md)) return highlightSourceTokens(md);
 

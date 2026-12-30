@@ -145,8 +145,10 @@
     return f.side === 'cross';
   };
 
+  const imageFoldHint = '图片地址中间已折叠。按 F2 或按住 Alt 单击图片，可在此处编辑完整源码。';
+
   Editor.prototype.explainImageFold = function () {
-    this.ui.toast('图片地址中间已折叠。请在源码模式修改完整地址，或选中整个地址替换。');
+    this.ui.toast(imageFoldHint);
   };
 
   function imageFieldSource(display,field,accepted) {
@@ -165,6 +167,8 @@
       }
       delete field._imageFold;
       field.removeAttribute('data-mf-url-abbreviated');
+      field.removeAttribute('title');
+      field.removeAttribute('aria-description');
       return display;
     }
     const hidden = f.full.slice(f.gap,f.gap+f.full.length-f.display.length+1);
@@ -455,6 +459,8 @@
         const field = spans.rawImg || spans.url;
         field._imageFold = fold;
         field.dataset.mfUrlAbbreviated = '1';
+        field.title = imageFoldHint;
+        field.setAttribute('aria-description',imageFoldHint);
       }
       owner.before(bar);
     } else if (kind === 'heading') {

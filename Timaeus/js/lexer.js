@@ -17,7 +17,10 @@
   'use strict';
 
   var MF = global.MF || (global.MF = {});
-  if (typeof module !== 'undefined' && module.exports) require('./work.js');
+  if (typeof module !== 'undefined' && module.exports) {
+    require('./work.js');
+    MF.imageFormats = require('./image-formats.js');
+  }
 
   /* ====================================================================== *
    * Line index - offset table instead of an array of line strings
@@ -94,9 +97,6 @@
     return String(label || '').trim().replace(/\s+/g, ' ').toLowerCase();
   }
 
-  var RASTER_IMAGE_TYPE = 'png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\\.microsoft\\.icon|tiff?';
-  var DATA_IMAGE_URI = new RegExp('^data:image/(?:' + RASTER_IMAGE_TYPE + ')(?:;[^,]*)?,', 'i');
-  var BASE64_IMAGE_URI = new RegExp('^data:image/(' + RASTER_IMAGE_TYPE + ');base64,', 'i');
   var REF_LABEL = /^ {0,3}\[((?:\\[^\r\n]|[^\[\]\\\r\n])+)\]:/;
   var REF_BARE_URL = /[^\s<>]+/y;
 
@@ -163,16 +163,12 @@
 
     var url = dest.url;
     var isDataUri = /^data:/i.test(url);
-    var image = isDataUri ? BASE64_IMAGE_URI.exec(url) : null;
-    var mime = image ? image[1].toUpperCase() : '';
-    if (mime === 'JPG') mime = 'JPEG';
-    if (mime === 'TIF') mime = 'TIFF';
-    if (mime === 'X-ICON' || mime === 'VND.MICROSOFT.ICON') mime = 'ICO';
+    var image = isDataUri ? MF.imageFormats.base64Info(url) : null;
     return {
       end: end,
       label: label, labelKey: labelKey, url: url, title: dest.title,
       isDataUri: isDataUri, isDataImg: !!image,
-      mime: mime, dataBytes: image ? Math.round((url.length - image[0].length) * 3 / 4) : 0
+      mime: image?.mime || '', dataBytes: image?.dataBytes || 0
     };
   }
 
@@ -990,7 +986,7 @@
   MF.lex = lex;
   MF.normalizeRefLabel = normalizeRefLabel;
   MF.collectRefDefs = collectRefDefs;
-  MF.isDataImageUrl = function (url) { return DATA_IMAGE_URI.test(url); };
+  MF.isDataImageUrl = url => MF.imageFormats.isRasterData(url) || MF.imageFormats.isSvgData(url);
   MF.lexChunked = lexChunked;
   MF.lexSteps = lexSteps;
   MF.relex = relex;

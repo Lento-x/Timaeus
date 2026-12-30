@@ -446,6 +446,15 @@
     };
   }
 
+  function imagePreviewInfo(image,length) {
+    const limit = 600;
+    const size = image && dataSize(image.dataBytes);
+    const meta = image && image.mime+' · '+size;
+    const summary = image ? 'Base64 内嵌图片 · '+meta : '图片地址尚不完整';
+    const notice = length > limit ? '仅显示源码前 '+limit+' 字符'+(size ? ' · 共 '+size : '') : '';
+    return {limit,size,meta,summary,notice};
+  }
+
   function renderRefDef(li, b, opts) {
     if (opts && (opts.forExport || opts.forClipboard)) return '';
 
@@ -457,24 +466,20 @@
              esc(b.url) + '</a>' + title + '</div>';
     }
 
-    var url = esc(inline.resolveUrl(b.url, opts));
-    var codeLimit = 600;
+    var url = esc(inline.resolveUrl(b.url, opts, true));
     var sourceLength = MF.blockCharLen(li, b);
+    const {limit,size,meta,summary,notice} = imagePreviewInfo(b,sourceLength);
     var start = li.lineStart(b.start);
     var prefix = b.raw == null
-      ? li.text.slice(start, start + Math.min(sourceLength, codeLimit))
-      : b.raw.slice(0, codeLimit);
-    var sizeText = dataSize(b.dataBytes);
-    var metaText = esc(b.mime) + ' · ' + sizeText;
+      ? li.text.slice(start, start + Math.min(sourceLength, limit))
+      : b.raw.slice(0, limit);
     var parts = refDefPartsFromBlock(li, b);
     var syntaxHtml = renderRefDefSyntaxHtml(parts, parts ? abbreviateRefDefUrl(parts.url) : null, prefix);
-    var notice = sourceLength > codeLimit
-      ? '<span class="mf-refdef-truncated">仅显示源码前 600 字符 · 共 ' + sizeText + '</span>' : '';
-    var ariaLabel = 'Base64 图片引用 [' + esc(b.label) + ']（' + metaText + '），点击展开';
-    return '<div class="mf-refdef mf-refdef-data" contenteditable="false" data-mf-refdef-mime="' + esc(b.mime) + '" data-mf-refdef-size="' + esc(sizeText) + '">' +
+    var ariaLabel = 'Base64 图片引用 [' + esc(b.label) + ']（' + esc(meta) + '），点击展开';
+    return '<div class="mf-refdef mf-refdef-data" contenteditable="false" data-mf-refdef-mime="' + esc(b.mime) + '" data-mf-refdef-size="' + esc(size) + '">' +
            '<div class="mf-refdef-chip" role="button" tabindex="0" aria-expanded="false" aria-label="' + ariaLabel + '">' +
            '<img class="mf-refdef-thumb" src="' + url + '" alt="">' + label +
-           '<span class="mf-refdef-meta">' + metaText + '</span>' +
+           '<span class="mf-refdef-meta">' + esc(meta) + '</span>' +
            '<span class="mf-refdef-chevron" aria-hidden="true"></span>' +
            '</div>' +
            '<div class="mf-refdef-panel">' +
@@ -486,7 +491,8 @@
            '<img class="mf-refdef-preview" src="' + url + '" alt="' + esc(b.label) + '">' +
            '<pre class="mf-refdef-code">' + esc(prefix) + '</pre>' +
            '<div class="mf-refdef-foot">' +
-           '<span class="mf-refdef-meta-full">Base64 内嵌图片 · ' + metaText + '</span>' + notice +
+           '<span class="mf-refdef-meta-full">' + esc(summary) + '</span>' +
+           (notice ? '<span class="mf-refdef-truncated">' + esc(notice) + '</span>' : '') +
            '<button type="button" class="mf-refdef-edit" data-refdef-edit="1">编辑完整源码</button>' +
            '</div></div></div></div>';
   }
@@ -688,6 +694,7 @@
   MF.renderDocument = renderDocument;
   MF.renderLines = renderLines;
   MF.formatDataSize = dataSize;
+  MF.imagePreviewInfo = imagePreviewInfo;
   MF.parseRefDefParts = parseRefDefParts;
   MF.abbreviateRefDefUrl = abbreviateRefDefUrl;
   MF.renderRefDefSyntaxHtml = renderRefDefSyntaxHtml;
