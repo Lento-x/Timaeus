@@ -37,6 +37,7 @@ For a working example, copy `示例笔记库` from beside the executable, select
 - **Inline text.** Type `**bold**`, `*italic*`, `~~deleted~~`, `==marked==`, `` `code` ``, `$x$`, `[text](url)`, or `![alt](url)`. Complete syntax is typeset. Move the caret into it to edit the delimiters. Unmatched brackets stay as written.
 - **Footnotes.** Press `Ctrl+Shift+F` to insert a reference. Click its marker to edit it. Hover to read the opening paragraph. Choose **展开阅读** to expand a long note. From the keyboard, select the marker with `Tab` and press `Space`. Press `Esc` to close. Hold `Ctrl` and click the marker or preview to visit the definition. Click the number at the definition, or press `Left` at the start of its text, to edit `[^1]:`, indentation, and spaces. Changing a definition leaves references elsewhere as written. Press `Alt+Left` to return.
 - **Headings, links, and images.** Inspect the original opening and closing hashes, Setext underlines, angle brackets, URL, optional title, quote marks, and spaces in place.
+- **Full image source.** Click an image and press `F2`, or hold `Alt` and click it, to edit the block's complete Markdown. The ellipsis in a long image address is for display only. For `![description][map]`, expand the `[map]:` definition and choose **编辑完整源码** to edit the entire Base64 payload.
 - **One block at a time.** Press `F2`, hold `Alt` and click, or choose **编辑此区块源码** in the context menu. Check a code fence, table alignment row, list prefix, or other syntax with no ordinary text position. You can click a horizontal rule directly in single-click mode. Press `F2` or `Ctrl+Enter` again or click away to commit. Press `Esc` to cancel uncommitted block edits. Undo and redo remain available.
 - **HTML comments.** Inline comments collapse to an icon and a short excerpt. An empty comment keeps an icon so you can place the caret between the delimiters.
 
@@ -110,6 +111,10 @@ In the replacement box, Enter replaces the current match. `Ctrl+Enter` shows the
 5. **Saving.** Contiguous unchanged source blocks are sliced together. After undo or merge operations, the text must still match the original range before reuse. Snapshots larger than 4,194,304 UTF-16 code units cross the process boundary in chunks. File writing starts after the full snapshot arrives. Later edits remain in the window for the next save.
 
 ## Save As with images
+
+Use `![Ferry](images/ferry.svg)` for an SVG file. To keep the image in the Markdown file itself, put the full address starting with `data:image/svg+xml;base64,` in the image destination or its reference definition. Timaeus displays embedded SVG as an image and blocks navigation to the same data URL from ordinary links. Other readers may restrict embedded images.
+
+On desktop, dropping or pasting an SVG file preserves its bytes and inserts a relative path under `.assets/`, just as for PNG. The image goes at the active caret. If you have just opened a document, drop the image into the target paragraph.
 
 When you save to another folder, Timaeus finds pasted images referenced by the Markdown in that save. Both direct links and reference definitions work. Identical pictures need one copy. Code examples, unused definitions, ordinary links, raw HTML, and remote pictures do not trigger a copy. An image pasted during Save As goes with the next save that includes it.
 

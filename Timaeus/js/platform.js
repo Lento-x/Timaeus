@@ -237,7 +237,8 @@
     openFolder: async function () { return null; },
     listFolder: async function () { return null; },
     saveImage: async function (_docPath, dataBase64, ext) {
-      return { src: 'data:image/' + (ext || 'png') + ';base64,' + dataBase64 };
+      const head = global.MF.imageFormats.dataPrefix(ext || 'png');
+      return head && dataBase64 ? {src:head+dataBase64} : {error:'不支持的图片格式或图片为空。'};
     },
     pickImage: async function () { return null; },
     pathForFile: function (f) { return f.name; },

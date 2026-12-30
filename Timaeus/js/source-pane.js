@@ -147,7 +147,7 @@
         if (this.active && !this.loading) app.updateScrollStatus();
       });
       cm.on('paste', (_, event) => {
-        const image = Array.from(event.clipboardData?.files || []).find(f => /^image\//i.test(f.type));
+        const image = Array.from(event.clipboardData?.files || []).find(MF.imageFormats.fileExtension);
         if (!image || event.defaultPrevented) return;
         event.preventDefault();
         this.pasteImage(image);

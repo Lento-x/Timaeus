@@ -391,9 +391,9 @@
   function readPasteData(cd) {
     var items = cd.items || [];
     for (var i = 0; i < items.length; i++) {
-      if (items[i].kind === 'file' && /^image\//i.test(items[i].type)) {
+      if (items[i].kind === 'file') {
         var file = items[i].getAsFile();
-        if (file) return {file};
+        if (file && MF.imageFormats.fileExtension(file)) return {file};
       }
     }
     const types = cd.types;
@@ -596,7 +596,7 @@
           if (tag === 'BR') { out += inTableCell ? ' ' : '<br>'; continue; }
           if (tag === 'HR') { out += inTableCell ? ' ' : '<hr>'; continue; }
           if (tag === 'IMG') {
-            var src = MF.inline.safeUrl(n.getAttribute('src') || '');
+            var src = MF.inline.resolveUrl(n.getAttribute('src') || '',null,true);
             var alt = n.getAttribute('alt') || '';
             if (src && src !== '#') out += '<img class="mf-img" src="' + MF.escapeHtml(src) + '" alt="' + MF.escapeHtml(alt) + '">';
             continue;
@@ -724,6 +724,27 @@
     return this.placeBlocks({first,draft},{prefix,suffix,value,nl,terminal});
   };
 
+  Editor.prototype.dropImageFile = function (file,event) {
+    if (this.composing || this.ui.isModalOpen()) return false;
+    // Keep an existing insertion point. In reading view use a collapsed
+    // range at the drop, never a stale selection from another paragraph.
+    if (this.editing < 0) {
+      const point = this.viewport.getScroller().contains(event.target) &&
+        this.resolveSelectionPoint(event.clientX,event.clientY);
+      const idx = point && this.docPointFromDom(point.node,point.offset)?.blockIdx;
+      if (!point || idx == null || !this.isRichBlock(this.doc.getBlock(idx))) {
+        this.ui.toast('请将图片拖到正文中，或先把光标放在要插入的位置。');
+        return false;
+      }
+      const range = document.createRange();
+      range.setStart(point.node,point.offset);
+      range.collapse(true);
+      this.enter(idx,{range});
+      if (this.editing !== idx || !this.rich) return false;
+    }
+    return this.pasteImageFile(file);
+  };
+
   Editor.prototype.pasteImageFile = async function (file, bounds, sourceTarget) {
     var editor = this;
     var block = editor.doc.getBlock(editor.editing);
@@ -731,6 +752,11 @@
     const isCurrent = editor.insertionCheck(sourceTarget?.isCurrent,bounds);
     const filePath = editor.window.getFilePath();
     if (!isCurrent()) return false;
+    const ext = MF.imageFormats.fileExtension(file);
+    if (!ext || file.size === 0) {
+      editor.ui.toast('不支持的图片格式或图片为空。','error');
+      return false;
+    }
 
     var saved;
     try {
@@ -748,7 +774,6 @@
         if (editor.window.isCurrentEditor(editor)) editor.ui.toast('插入位置已改变，未插入图片。');
         return false;
       }
-      var ext = (file.type && file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
       saved = await editor.window.saveImage(filePath, base64, ext);
     } catch (err) {
       if (isCurrent()) editor.ui.toast('保存图片失败：' + (err && err.message || err), 'error');
@@ -770,7 +795,7 @@
 
     if (editor.rich) {
       if (!editor.insertImage(saved.src)) return false;
-      editor.ui.toast('已插入图片 ' + saved.src);
+      editor.ui.toast(/^data:/i.test(saved.src) ? '已插入图片' : '已插入图片 ' + saved.src);
       return true;
     }
     var el = editor.viewport.getMountedElement(editor.editing);

@@ -79,6 +79,25 @@ async function fixture(t) {
   return {root,cache,images,backup,call,app,state,saveAs,messages,embedImages,sender};
 }
 
+test('SVG drops retain exact bytes through IPC, first save and Save As',async t=>{
+  const {call,images,root,app} = await fixture(t);
+  assert.ok(await app.openText('原稿','图册.md',null));
+  const source = Buffer.from('\ufeff<?xml version="1.0"?>\r\n<!-- 水色 -->\r\n'+bytes.toString()+'\r\n');
+  const write = ext=>call('doc:saveImage',{docPath:null,dataBase64:source.toString('base64'),ext});
+  const saved = await write(MF.imageFormats.fileExtension({type:'image/svg+xml'}));
+  assert.match(saved.src,/^\.assets\/timaeus-[a-f0-9]{64}\.svg$/);
+  for (const alias of ['SVG','svg+xml','svgxml']) assert.equal((await write(alias)).src,saved.src);
+  for (const ext of ['..\\图.svg','svg.html','svg+xml;','__proto__',['svg']]) {
+    await assert.rejects(images.paste(null,source,ext),/不支持/);
+  }
+  const first = path.join(root,'草稿','图册.md'), next = path.join(root,'清稿','图册.md');
+  await images.prepare(null,first,'![原图]('+saved.src+')');
+  await images.prepare(first,next,'![水][图]\r\n\r\n[图]: <./'+saved.src+'> "图名"');
+  for (const file of [saved.path,...[first,next].map(md=>path.join(path.dirname(md),saved.src))]) {
+    assert.deepEqual(await fs.readFile(file),source);
+  }
+});
+
 test('optional recovery metadata never blocks access to the only copy of the text',async t=>{
   const {backup,app,messages,saveAs} = await fixture(t);
   const text = '旧渡口\r\n\r\n水深 3 尺。\n末页🌙';

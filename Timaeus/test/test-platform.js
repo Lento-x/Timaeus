@@ -29,6 +29,30 @@ function browser(overrides = {}) {
   return { PF: context.PF, state, context };
 }
 
+test('dropped image types round-trip through canonical file names and browser data URLs', async () => {
+  const {PF,context} = browser();
+  const images = context.MF.imageFormats;
+  for (const [type,ext,mime] of [
+    ['image/svg+xml','svg','svg+xml'],['IMAGE/SVG+XML; charset=utf-8','svg','svg+xml'],
+    ['image/png','png','png'],['image/jpeg','jpg','jpeg'],['image/tiff','tiff','tiff'],
+    ['image/vnd.microsoft.icon','ico','x-icon'],['image/webp','webp','webp']
+  ]) {
+    assert.equal(images.fileExtension({type,name:'图'}),ext);
+    const {src} = await PF.saveImage(null,'YWJj',ext);
+    assert.equal(src,'data:image/'+mime+';base64,YWJj');
+    assert.equal(images.base64Info(src).dataBytes,3);
+  }
+  for (const type of ['','text/xml','application/xml','application/octet-stream']) {
+    assert.equal(images.fileExtension({type,name:'渡口.新.SVG'}),'svg');
+    assert.equal(images.fileExtension({type,name:'渡口.svg.xml'}),'');
+  }
+  for (const type of ['text/html','image/svg+xml-extra','application/javascript']) {
+    assert.equal(images.fileExtension({type,name:'渡口.svg'}),'');
+  }
+  assert.equal((await PF.saveImage(null,'YWJj','svg+xml')).src,'data:image/svg+xml;base64,YWJj');
+  assert.ok((await PF.saveImage(null,'YWJj','html')).error);
+});
+
 class Handle {
   constructor(text, name = 'note.md') {
     Object.assign(this, { name, text, mtime: 100, writes: [], opens: 0, aborts: 0 });

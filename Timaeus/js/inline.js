@@ -107,7 +107,7 @@
 
   // A spelling can request verification. Only the document owner can
   // decide whether the image belongs to this manuscript.
-  const assetName = /\.assets\/(timaeus-([a-f0-9]{64})\.(?:png|jpe?g|gif|bmp|webp|avif|svg|tiff|ico))/;
+  const assetName = new RegExp('\\.assets/(timaeus-([a-f0-9]{64})\\.(?:'+MF.imageFormats.extensions.join('|')+'))');
   const managedImage = new RegExp('^(?:\\./)?'+assetName.source+'(?:[?#].*)?$');
 
   function isRelative(url) {

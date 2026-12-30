@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
+const imageFormats = require('../js/image-formats');
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 // Use the renderer's spelling, including ./ and a possible fragment.
@@ -105,10 +106,11 @@ function createManagedImages(cache) {
     return used.length ? used : undefined;
   }
   async function paste(file, bytes, extension) {
-    if (!bytes.length || !/^(png|jpeg|jpg|gif|bmp|webp|avif|svg|svgxml|tiff|ico)$/i.test(extension)) {
+    const ext = imageFormats.assetExtension(extension);
+    if (!bytes.length || !ext) {
       throw new Error('不支持的图片格式或图片为空。');
     }
-    const name = 'timaeus-' + digest(bytes) + '.' + extension.toLowerCase().replace('svgxml', 'svg');
+    const name = 'timaeus-' + digest(bytes) + '.' + ext;
     const dir = folder(file);
     await publish(dir, name, bytes);
     return { src: '.assets/' + name, path: path.join(dir,name), assetBase: pathToFileURL(path.dirname(dir) + path.sep).href };
@@ -158,8 +160,7 @@ function createManagedImages(cache) {
       const [,name,hash] = match;
       if (names[i] !== '.assets/'+name || !origins.has(name) || files.get(name)!==hash) return;
       const ext = path.extname(name).slice(1);
-      const mime = ({svg:'svg+xml',jpg:'jpeg',ico:'x-icon'})[ext] || ext;
-      const head = 'data:image/'+mime+';base64,';
+      const head = imageFormats.dataPrefix(ext);
       // Base64 consumes four characters per started three-byte group.
       const limit = Math.floor((budget/count-head.length)/4)*3;
       const bytes = await verifiedImage(folder(origins.get(name)),name,hash,limit,valid);

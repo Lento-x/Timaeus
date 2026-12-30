@@ -632,9 +632,10 @@
       var files = e.dataTransfer && e.dataTransfer.files; if (!files || !files.length) return;
       e.preventDefault(); depth = 0; document.body.classList.remove('dragging-file');
       var f = files[0];
-      if (files.length === 1 && /^image\//i.test(f.type || '') && self.blocks.length) {
-        if (self.sourcePane?.active) self.sourcePane.pasteImage(f);
-        else self.editor.pasteImageFile(f);
+      if (files.length === 1 && MF.imageFormats.fileExtension(f)) {
+        if (!self.blocks.length) self.toast('请先打开或新建文稿，再拖入图片。');
+        else if (self.sourcePane?.active) self.sourcePane.pasteImage(f);
+        else self.editor.dropImageFile(f,e);
         return;
       }
       var mdFiles = Array.prototype.filter.call(files, function (item) {

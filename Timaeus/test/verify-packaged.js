@@ -296,7 +296,14 @@ async function runChecks(send, shot, document) {
   await require('./content-boundaries')(flow);
   await require('./editing-phases')(flow);
   await require('./block-paste')(flow);
-  await require('./svg-images')(flow);
+  await require('./svg-images')({...flow,profile:path.dirname(document),
+    async dragFile(file,point) {
+      const data = {items:[],files:[file],dragOperationsMask:1};
+      for (const type of ['dragEnter','dragOver','drop']) {
+        await send('Input.dispatchDragEvent',{type,...point,data});
+      }
+    }
+  });
   await require('./save-transfer')(flow);
   await require('./search-objects')({...flow,...require('./search-fixture')(flow)});
   await flow.run('__app.finder.close(false)');

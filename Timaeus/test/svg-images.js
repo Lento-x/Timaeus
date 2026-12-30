@@ -2,8 +2,35 @@
 
 // Exercise the editor's real fields, decoder and export. The script in the
 // picture would turn the sample pixel red in a scriptable SVG document.
-module.exports = async function ({run,rec,sendChars}) {
+module.exports = async function ({run,rec,sendChars,profile,dragFile}) {
+  const fs = require('node:fs'), path = require('node:path');
   const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
+  const dir = profile && fs.mkdtempSync(path.join(profile,'svg-'));
+  async function open(raw,name) {
+    const file = dir && path.join(dir,name+'.md');
+    if (file) fs.writeFileSync(file,raw,{flag:'wx'});
+    await call(async (raw,file) => {
+      const a = __app;
+      await a.setMode('live');
+      if (file) {
+        if (!await a.openDoc(await PF.read(file)) || a.filePath!==file) throw Error('Wrong SVG fixture');
+      } else await a.openText(raw,'渡口.md',null);
+    },raw,file);
+    return file;
+  }
+  async function save(file,expected) {
+    if (!file) return;
+    const reopened = await call(async file => {
+      const a = __app;
+      if (a.filePath!==file || !await a.save()) return false;
+      if (!await a.openDoc(await PF.read(file))) return false;
+      const img = a.dom.content.querySelector('img.mf-img');
+      await img.decode();
+      return img.naturalWidth===54 && img.naturalHeight===29 && !a.dirty;
+    },file);
+    rec(path.basename(file)+' saved byte-for-byte and reopened with a decoded SVG',
+      reopened && fs.readFileSync(file).equals(Buffer.from(expected)));
+  }
   const svg = fill => '<svg xmlns="http://www.w3.org/2000/svg" width="54" height="29">'+
     '<title>渡口</title><!--'+'水'.repeat(260)+'-->'+
     '<rect id="paper" width="54" height="29" fill="'+fill+'"/>'+
@@ -20,10 +47,9 @@ module.exports = async function ({run,rec,sendChars}) {
   for (const ref of [false,true]) {
     const raw = content(before,ref), expected = content(after,ref);
     const kind = ref ? 'SVG reference' : 'inline SVG';
+    const file = await open(raw,kind);
     const opened = await call(async (raw,ref,before,left,right) => {
       const a = __app, e = a.editor;
-      await a.setMode('live');
-      await a.openText(raw,'渡口.md',null);
       const q = selector => a.dom.content.querySelector(selector);
       const img = q('img.mf-img');
       await img.decode();
@@ -78,5 +104,58 @@ module.exports = async function ({run,rec,sendChars}) {
     rec(kind+' hidden bytes can be edited, undone, redone, exported and reopened in both views',
       edited.changed && edited.undo && edited.redo && edited.saved && edited.exported &&
       edited.source && edited.live && edited.pixel.join(',')==='66,113,49,255',edited);
+    await save(file,expected);
+  }
+
+  // Use real FileReader, drop/paste listeners and, on desktop, image IPC.
+  // No access to the system clipboard or the user's Markdown is needed.
+  const data = svg('#286070');
+  const digest = require('node:crypto').createHash('sha256').update(data).digest('hex');
+  const src = await run('PF.isElectron') ? '.assets/timaeus-'+digest+'.svg' : before;
+  for (const [where,type] of [['reading','image/svg+xml'],['writing',''],['source','application/xml'],['paste','image/svg+xml']]) {
+    const raw = '首段。\r\n\r\n舟行。\n';
+    const token = '!['+(where==='source' ? '' : '图片')+']('+src+')';
+    const expected = where==='reading' ? raw.replace('行。','行。'+token) : raw.replace('首','首'+token);
+    const file = await open(raw,where);
+    if (where==='reading' && dragFile) {
+      // Chromium reads the file and chooses its MIME type. This covers the
+      // actual dragenter/dragover/drop path without moving the OS pointer.
+      const graphic = path.join(dir,'江上 有月 #1.SVG');
+      fs.writeFileSync(graphic,data,{flag:'wx'});
+      const point = await call(() => {
+        const r = __app.dom.content.querySelector('.mf-block[data-idx="2"] p').getBoundingClientRect();
+        return {x:r.right-2,y:r.top+r.height/2};
+      });
+      await dragFile(graphic,point);
+    } else await call(async (where,type,data) => {
+      const a = __app, transfer = new DataTransfer();
+      transfer.items.add(new File([data],'水位图.SVG',{type}));
+      if (where==='source') {
+        await a.setMode('source');
+        a.sourcePane.cm.setCursor({line:0,ch:1});
+        a.sourcePane.cm.focus();
+      } else if (where!=='reading') a.editor.enter(0,{caretOffset:1});
+      const target = where==='reading' ? a.dom.content.querySelector('.mf-block[data-idx="2"] p') : document.activeElement;
+      const r = target.getBoundingClientRect(), opts = {bubbles:true,cancelable:true};
+      const event = where==='paste' ? new ClipboardEvent('paste',{...opts,clipboardData:transfer})
+        : new DragEvent('drop',{...opts,dataTransfer:transfer,clientX:r.right-2,clientY:r.top+r.height/2});
+      if (target.dispatchEvent(event)) throw Error('Image event was not handled');
+    },where,type,data);
+    const result = await call(async (raw,expected) => {
+      const a = __app;
+      for (let i=0; i<150 && a.readDraft()===raw; i++) await new Promise(done=>setTimeout(done,20));
+      const exact = a.readDraft()===expected;
+      if (!exact) return {exact,chars:a.readDraft().length,toast:a.dom.toast.textContent.slice(0,100)};
+      const undo = a.undo() && a.readDraft()===raw;
+      const redo = a.redo() && a.readDraft()===expected;
+      await a.setMode('live');
+      const img = a.dom.content.querySelector('img.mf-img');
+      await img.decode();
+      return {exact,undo,redo,width:img.naturalWidth,clear:!document.body.classList.contains('dragging-file')};
+    },raw,expected);
+    rec('SVG '+where+' insertion keeps its position, format and undo history',
+      result.clear && result.exact && result.undo && result.redo && result.width===54,result);
+    await save(file,expected);
+    if (dir) rec('SVG '+where+' preserves vector bytes',fs.readFileSync(path.join(dir,src)).equals(Buffer.from(data)));
   }
 };
