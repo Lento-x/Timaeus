@@ -10,7 +10,7 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const { fileURLToPath } = require('node:url');
 const { APP_DIR, outputFromArgs } = require('../tools/pack');
 
-const fixture = path.join(__dirname, 'fixtures', 'stress-1MB.md');
+const stressDocument = require('./stress-document');
 
 async function debuggingPort() {
   const server = net.createServer().listen(0, '127.0.0.1');
@@ -121,13 +121,13 @@ async function runChecks(send, expectedName, expectedText, attempts = 30) {
 async function main() {
   const out = outputFromArgs([]);
   const exe = await fs.realpath(process.env.TIMAEUS_PACK_EXE || path.join(out, APP_DIR, 'Timaeus.exe'));
-  const fixtureBytes = await fs.readFile(fixture);
+  const expected = stressDocument(1);
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'timaeus-clean-'));
   let child;
   try {
     const port = await debuggingPort();
-    const document = path.join(profile, path.basename(fixture));
-    await fs.writeFile(document, fixtureBytes);
+    const document = path.join(profile, 'stress-1MB.md');
+    await fs.writeFile(document, expected);
     const env = { ...process.env, APPDATA: profile, LOCALAPPDATA: profile };
     delete env.ELECTRON_RUN_AS_NODE;
     require('./window-origin')(path.join(profile, 'user-data'));
@@ -138,7 +138,7 @@ async function main() {
     await once(child, 'spawn');
     const index = path.join(path.dirname(exe), 'resources', 'app', 'index.html');
     const page = await findPage(child, port, index);
-    await verifyPage(page, document, fixtureBytes.toString('utf8'), path.join(profile, '15-clean-env.png'));
+    await verifyPage(page, document, expected, path.join(profile, '15-clean-env.png'));
   } finally {
     await stopApp(child);
     await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });

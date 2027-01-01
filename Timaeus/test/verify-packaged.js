@@ -9,7 +9,8 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const { fileURLToPath } = require('node:url');
 
 const ROOT = path.join(__dirname, '..');
-const fixture = path.join(ROOT, 'test', 'fixtures', 'stress-5MB.md');
+const stressDocument = require('./stress-document');
+const fixtureName = 'stress-5MB.md';
 
 function executableFromArgs(args) {
   if (!args.length) {
@@ -102,11 +103,11 @@ async function runChecks(send, shot, document) {
   for (let attempt = 0; attempt < 30; attempt++) {
     const evaluation = await send('Runtime.evaluate', { expression: metricsExpression, returnByValue: true });
     metrics = JSON.parse(evaluation.result.value);
-    if (metrics.app && metrics.blocks > 0 && metrics.nodes > 0 && metrics.name === path.basename(fixture) && metrics.roundTrip) break;
+    if (metrics.app && metrics.blocks > 0 && metrics.nodes > 0 && metrics.name === fixtureName && metrics.roundTrip) break;
     await sleep(500);
   }
   console.log('PACKAGED_METRICS ' + JSON.stringify(metrics));
-  if (!metrics.app || !metrics.blocks || !metrics.nodes || metrics.name !== path.basename(fixture) || !metrics.roundTrip) return 9;
+  if (!metrics.app || !metrics.blocks || !metrics.nodes || metrics.name !== fixtureName || !metrics.roundTrip) return 9;
   const screenshot = await send('Page.captureScreenshot', { format: 'png' });
   const image = Buffer.from(screenshot.data, 'base64');
   if (!image.length) throw new Error('Packaged screenshot is empty');
@@ -389,9 +390,8 @@ async function main() {
     delete env.ELECTRON_RUN_AS_NODE;
     const userData = path.join(profile, 'user-data');
     require('./window-origin')(userData);
-    const document = path.join(profile, path.basename(fixture));
-    if (fs.existsSync(fixture)) fs.copyFileSync(fixture, document);
-    else fs.writeFileSync(document, '# Packaged verification\n\n' + 'A paragraph loaded from the command line. '.repeat(100).concat('\n\n').repeat(1250));
+    const document = path.join(profile, fixtureName);
+    fs.writeFileSync(document, stressDocument(5));
     // The paper checks wait for a real animation frame even if another window covers this test.
     child = spawn(exe, [
       '--no-sandbox', '--disable-gpu', '--disable-backgrounding-occluded-windows', '--remote-debugging-port=' + port,

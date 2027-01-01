@@ -7,6 +7,9 @@ release/
 # Generated stress fixtures (recreate with: npm run bench)
 Timaeus/test/fixtures/stress-*.md
 
+# Desktop screenshots, temporary manuscripts and test results
+Timaeus/test/shots/
+
 # Logs
 *.log
 npm-debug.log*

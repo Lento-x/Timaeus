@@ -9,16 +9,12 @@ require('../js/render.js');
 const MF = globalThis.MF;
 const fs = require('fs');
 const path = require('path');
-const BT = String.fromCharCode(96), F = BT + BT + BT;
-const unit = ['## Section heading', '', 'A paragraph of **prose** with a [link](https://e.com), some ' + BT + 'inline code' + BT + ' and a trailing clause that keeps the line a plausible length.', '',
-  '- first bullet item', '- second bullet item', '  - a nested item', '', F + 'js', 'const total = items.reduce((n, x) => n + x.value, 0);', F, '',
-  '| column a | column b |', '|---|---|', '| value | value |', '', '> A quoted note spanning one line.', ''].join('\n');
-function makeDoc(bytes) { let s = ''; while (s.length < bytes) s += unit; return s; }
+const stressDocument = require('./stress-document');
 const dir = path.join(__dirname, 'fixtures');
 fs.mkdirSync(dir, { recursive: true });
 console.log('  size      blocks     lex(ms)   roundtrip(ms)   edit1block(ms)   render1block(ms)');
 for (const mb of [1, 5, 10, 20]) {
-  const text = makeDoc(mb * 1048576);
+  const text = stressDocument(mb);
   let t0 = Date.now(); const r = MF.lex(text); const lexMs = Date.now() - t0;
   t0 = Date.now(); const rebuilt = r.blocks.map(b => MF.blockRaw(r.li, b)).join(''); const rtMs = Date.now() - t0;
   const ok = rebuilt === text;

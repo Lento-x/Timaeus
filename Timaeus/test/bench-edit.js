@@ -50,7 +50,7 @@ async function benchmarkRenderer({ warmups, samples, profile, trace, lookup }) {
     observer.observe({type:'longtask'});
   }
 
-  // Match the deterministic unit in bench-large.js. Importing that script writes fixtures.
+  // Match stress-document.js inside this standalone renderer function.
   const BT = String.fromCharCode(96), F = BT + BT + BT;
   const paragraph = 'A paragraph of **prose** with a [link](https://e.com), some ' + BT + 'inline code' + BT + ' and a trailing clause that keeps the line a plausible length.';
   const unit = ['## Section heading', '', paragraph, '',
