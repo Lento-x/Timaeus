@@ -1,6 +1,6 @@
-# Timaeus v5.0.1
+# Timaeus v5.1.0
 
-[简体中文](README.md) · English　|　[Download for Windows x64 and read the bilingual release notes](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.1)
+[简体中文](README.md) · English　|　[Download for Windows x64 and read the bilingual release notes](https://github.com/Lento-x/Timaeus/releases/tag/v5.1.0)
 
 Timaeus is a local Markdown reader and editor for Windows. Click a sentence to revise it on the page. Move the caret to a link to see exactly what you wrote, or click the title in the margin to read the linked passage. The margin stays out of the Markdown file.
 

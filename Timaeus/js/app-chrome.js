@@ -1142,7 +1142,7 @@
   App.prototype.about = async function () {
     const info = await PF.info();
     const runtime = info.electron ? 'Electron ' + info.electron : info.platform;
-    const version = info.version || '5.0.1';
+    const version = info.version || '5.1.0';
     this.toast('Timaeus v' + version + ' · ' + runtime);
   };
   App.prototype.aboutLarge = function () { this.toast('虚拟化渲染：仅渲染可视区块（约40个节点）；Fenwick 树增量管理高度；编辑只重排当前区块。'); };

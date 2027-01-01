@@ -1,6 +1,6 @@
-# Timaeus v5.0.1
+# Timaeus v5.1.0
 
-简体中文 · [English](README.en.md)　|　[下载 Windows x64 版](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.1) · [更新说明](CHANGELOG.md) · [使用指南](Timaeus/README.md)
+简体中文 · [English](README.en.md)　|　[下载 Windows x64 版](https://github.com/Lento-x/Timaeus/releases/tag/v5.1.0) · [更新说明](CHANGELOG.md) · [使用指南](Timaeus/README.md)
 
 [Timaeus](Timaeus/)（原 MarkFlow）是 Windows 上的本地 Markdown 阅读器和编辑器。打开短文就能读，读长书时可以从脚注、大纲或查找结果回到原句。需要改稿时，在正文中直接编辑，或用 `Ctrl+/` 切换到连续源码。
 
@@ -15,7 +15,13 @@
 - **核对原稿**　查找隐藏的链接地址时，正文会标出相应的对象，查找栏下方显示待替换的原稿片段。等待读取粘贴内容时换了选区，迟到的内容不会覆盖新选择。
 - **写作辅助**　多窗口、大纲与文件树、专注和打字机模式、截图粘贴、批量替换预览，以及随主题导出 HTML 和 PDF。
 
-## v5.0.1 的变化
+## v5.1.0 的变化
+
+- **在长文中往返。** `[回到雨季](#rain)` 可以指向 `<a id="rain"></a>`。锚点显示为小书签。按住 `Ctrl` 单击链接定位，按 `Alt+←` 返回。查找和跳转也能展开折叠的补记。
+- **在正文中校订。** 使用注音、修订、图题、定义列表和折叠内容。HTML 注释收起为一个小气泡，单击可修改整条源码。其他未支持的标签和属性保留为淡色文字。脚本和自定义样式不运行。
+- **查阅写法。** 按 `F1` 打开「Markdown 写法」或「HTML 写法」，搜索并复制示例。按 `F2` 可以就地修改区块源码。
+
+## 图片与 SVG
 
 - **在正文里阅读 SVG。** 用 `![渡口](插图/渡口.svg)` 指向文件，也可以把以 `data:image/svg+xml;base64,` 开头的完整地址写进行内图片或引用定义。
 - **直接修改完整源码。** 点图片后按 `F2`，或按住 `Alt` 单击图片。引用式图片可展开定义，点「编辑完整源码」。长地址中的省略号只用于显示。
@@ -29,7 +35,7 @@
 
 ## 下载
 
-前往 [Timaeus v5.0.1](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.1) 下载 Windows x64 便携版压缩包和同名 `.sha256` 校验文件。升级前请保存文稿并退出旧版。完整解压到独立目录，运行其中的 `Timaeus.exe`，请保留相邻文件和子目录。无需安装 Node.js。
+前往 [Timaeus v5.1.0](https://github.com/Lento-x/Timaeus/releases/tag/v5.1.0) 下载 Windows x64 便携版压缩包和同名 `.sha256` 校验文件。升级前请保存文稿并退出旧版。完整解压到独立目录，运行其中的 `Timaeus.exe`，请保留相邻文件和子目录。无需安装 Node.js。
 
 想先试读，可以把程序旁的 `示例笔记库` 复制到自己的文稿目录。在偏好设置中启用笔记关联，选择复制后的文件夹，再打开 `40_旁注/等一场雨.md`。试着单击「嘱咐」旁的篇名，读完后回到页末点一下脚注编号。
 
@@ -44,6 +50,7 @@ npm start       # 启动桌面应用
 npm test        # 核心引擎、文档模型、文件保存与恢复、窗口生命周期和打包测试
 npm run bench   # 生成 1/5/10/20MB 基准文档并测量性能
 npm run smoke   # 真实 Electron 窗口端到端验证 + 界面截图
+npm run smoke:markup  # 在隐藏窗口验证写作指南、文稿标记与导出
 npm run pack    # 打包 Windows 便携版到 release/Timaeus-win32-x64/
 ```
 

@@ -1,6 +1,48 @@
+# Timaeus v5.1.0
+
+[简体中文](#简体中文) · [English](#english)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.1.0) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.1.0/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.1.0/Timaeus/README.en.md)
+
+## 简体中文
+
+**v5.1.0 为 Markdown 文稿补上了页内定位、可折叠的补记和两份写作指南。** 打开含有 HTML 标记的旧稿就能阅读，原文件无需转换。
+
+### 阅读与校订
+
+- **从目录回到原文。** `[回到雨季](#rain)` 可以跳到 `<a id="rain"></a>`。同样支持旧式 `name` 锚点和指向本文的 `<a href="#rain">雨季</a>`。按住 `Ctrl` 单击跳转，按 `Alt+←` 返回。跨文件链接仍用普通 Markdown。
+- **折叠补记。** 在 `<details>` 中用 `<summary>` 写标题，下面可以写多段 Markdown。查找和跳转能展开目标所在的层级。阅读时开合不改原稿。导出的网页按源码中的 `open` 决定初始状态，PDF 与打印会展开正文。
+- **核对注释。** `Ctrl+Alt+/` 可插入 HTML 注释。收起时只留一个小气泡。单击或将光标移近，就能编辑注释和两端的符号。复制排好的正文和导出页面会省去注释。原文件、直接复制的注释文字和用于无损粘贴的 Markdown 仍包含这些内容。
+
+### 标记与源码
+
+- 支持上下标、强调、下划线、修订、注音、行内代码、换行和分隔线，也支持定义列表、图片与图题。`<img>` 可以指定整数像素宽高，沿用 Markdown 图片的路径和 Base64 支持。
+- **从旧版升级时请留意**　未列入支持范围的标签或属性以淡色源码显示。独立的原始 HTML 区块保留缩进和换行。文稿中的脚本、事件属性和自定义样式不运行。原来的 HTML 相关选项收敛为「HTML 文稿标记」，关闭后可以直接看到标记。
+- 按 `F1` 查看 **Markdown 写法** 和 **HTML 写法**，或从「偏好设置 → Markdown 语法」进入。示例可复制。按 `F2` 编辑当前区块的源码，按 `Ctrl+/` 切换全文源码。
+
+**升级**　保存文稿并退出旧版。下载 `Timaeus-win32-x64-v5.1.0.zip`，可用同名 `.sha256` 文件核对。完整解压到新目录，保留相邻文件和子目录，运行 `Timaeus.exe`。如果曾在示例笔记库里写作，请先另存自己的稿件。此 Windows x64 便携版未签名。
+
+## English
+
+**Timaeus v5.1.0 adds in-document navigation, collapsible notes and two writing guides.** Open an existing Markdown document with HTML markup directly. No conversion is required.
+
+### Reading and editing
+
+- **Follow an anchor and return.** `[Back to Rain](#rain)` can jump to `<a id="rain"></a>`. Legacy `name` anchors and local links such as `<a href="#rain">Rain</a>` also work. Hold `Ctrl` and click to follow the link. Press `Alt+Left` to return. Use Markdown links for other files.
+- **Fold a note.** Give a `<details>` section a `<summary>` and write Markdown paragraphs inside. Search and navigation can reveal nested matches. Opening or closing a section leaves the file untouched. HTML export follows the original `open` attribute. PDF and print expand the text.
+- **Review comments.** Press `Ctrl+Alt+/` to insert an HTML comment. Click its small marker or move the caret next to it to edit the text and both delimiters. Copies of rendered prose and rendered exports omit comments. The original file, explicitly copied comment text and the Markdown clipboard format retain them.
+
+### Markup and source
+
+- Use superscripts, subscripts, emphasis, underlining, revisions, ruby annotations, inline code, line breaks, horizontal rules, definition lists, figures and captions. An `<img>` can specify integer pixel dimensions and uses the same paths and Base64 image support as Markdown images.
+- **When upgrading**, expect unsupported tags and attributes to appear as muted source. Raw HTML blocks preserve indentation and line breaks. Document scripts, event handlers and custom styles stay inactive. Turn off **HTML 文稿标记** to view the supported tags as source as well.
+- Press `F1` for **Markdown 写法** and **HTML 写法**, or open them from **偏好设置 → Markdown 语法**. The examples are selectable. Press `F2` to edit one block or `Ctrl+/` to switch to the full source.
+
+**Upgrade**　Save your documents and quit the previous version. Download `Timaeus-win32-x64-v5.1.0.zip` and optionally verify it with the matching `.sha256` file. Extract the entire archive to a new folder and run `Timaeus.exe` with its neighboring files and subfolders in place. Keep a separate copy of your own notes from the sample library. This Windows x64 portable build is unsigned. The interface, built-in guides and sample notes are in Chinese.
+
+---
+
 # Timaeus v5.0.1
 
-[简体中文](#简体中文) · [English](#english)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.1) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.0.1/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.0.1/Timaeus/README.en.md)
+[简体中文](#简体中文-1) · [English](#english-1)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.1) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.0.1/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.0.1/Timaeus/README.en.md)
 
 ## 简体中文
 
@@ -40,7 +82,7 @@
 
 # Timaeus v5.0.0
 
-[简体中文](#简体中文-1) · [English](#english-1)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.0) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.en.md)
+[简体中文](#简体中文-2) · [English](#english-2)　|　[Windows x64](https://github.com/Lento-x/Timaeus/releases/tag/v5.0.0) · [使用指南](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.md) · [User guide](https://github.com/Lento-x/Timaeus/blob/v5.0.0/Timaeus/README.en.md)
 
 ## 简体中文
 
