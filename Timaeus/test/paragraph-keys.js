@@ -406,16 +406,24 @@ module.exports = async function ({run,sendKey,rec}) {
     },body);
     rec('preserve code span on reopen '+body,result.raw === '前'+expected+'后' && result.value === body,result);
   }
-  const preview = await call(async () => {
-    const a = window.__app, e = a.editor;
-    await a.openText('前<!--甲乙丙丁戊👩‍💻人-->后','comment.md',null);
-    const find = () => a.dom.content.querySelector('.mf-comment')?.dataset.mfPreview;
-    const first = find();
+  const comment = await call(async () => {
+    const a = window.__app, e = a.editor, body = '甲乙丙丁戊👩‍💻人';
+    const source = '前<!--'+body+'-->后';
+    await a.openText(source,'comment.md',null);
+    const find = () => a.dom.content.querySelector('.mf-comment');
+    const intact = () => find()?.querySelector('.mf-comment-body')?.textContent === body &&
+      !find().hasAttribute('data-mf-preview') && !find().hasAttribute('title');
+    const quiet = intact() && find().getAttribute('aria-label') === 'HTML 注释，点击展开';
     e.enter(0);
-    return [first,find(),a.readDraft()];
+    const editing = intact();
+    e.expandComment(find(),{focus:true,silent:true});
+    const opened = intact() && find().classList.contains('mf-comment-expanded') &&
+      getComputedStyle(find().querySelector('.mf-comment-body')).display !== 'none';
+    e.commit(false);
+    return {quiet,editing,opened,unchanged:a.readDraft()===source && !a.dirty};
   });
-  rec('comment label keeps the last grapheme intact before and during edit',
-    preview[0] === '甲乙丙丁戊👩‍💻…' && preview[1] === preview[0] && preview[2].includes('👩‍💻人'),preview);
+  rec('comment preserves complete graphemes without exposing a preview before, during or after editing',
+    comment.quiet && comment.editing && comment.opened && comment.unchanged,comment);
   for (const [name,joined,split] of [
     ['prose','甲乙','甲\n\n乙'],
     ['quote','> 甲乙','> 甲\n>\n> 乙'],
