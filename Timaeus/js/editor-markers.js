@@ -73,10 +73,6 @@
   };
 
   var ASCII_PUNCT = /^[!-/:-@[-\x60{-~]$/;
-  var RAW_HTML_SINGLE_EXACT_RE = /^<\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s>]|\/>)(?:"[^"]*"|'[^']*'|[^>"'])*>$/;
-  var RAW_HTML_OPEN_EXACT_RE = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>$/;
-  var RAW_HTML_CLOSE_EXACT_RE = /^<\/([a-zA-Z][a-zA-Z0-9-]*)[ \t]*>$/;
-  var RAW_HTML_IMG_EXACT_RE = /^<img(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*>$/i;
 
   /* ====================================================================== *
    * Owner Predicates & Helpers
@@ -561,7 +557,7 @@
       } else if (kind === 'rawHtml') {
         const open = value('open'), close = value('close'), tag = owner.tagName.toLowerCase();
         if (MF.htmlSyntax.wrapper(open,owner.parentElement?.localName==='ruby')?.name !== tag ||
-            RAW_HTML_CLOSE_EXACT_RE.exec(close)?.[1].toLowerCase() !== tag || /\/\s*>$/.test(open)) continue;
+            MF.htmlSyntax.close.exec(close)?.[1].toLowerCase() !== tag) continue;
         if (open !== owner.dataset.mfRawOpen) {
           owner.dataset.mfRawOpen = defaults.open = open;
           applyHtmlAttributes(owner,open,this.ui.getRenderOpts());
@@ -570,7 +566,6 @@
         else owner.removeAttribute('data-mf-raw-close');
       } else if (kind === 'rawImg') {
         const raw = value('rawImg');
-        if (!RAW_HTML_IMG_EXACT_RE.test(raw)) continue;
         const full = imageFieldSource(raw,spans.rawImg,editedField === spans.rawImg);
         if (full !== owner.dataset.mfRawHtml && MF.htmlSyntax.tag(full)?.name === 'img') {
           owner.dataset.mfRawHtml = full;
@@ -1077,7 +1072,7 @@
 
   MF.markers = Object.freeze({clearMarkerDefaults,holdColumnWidths,
     cleanDelimiterVal,markerText,isPairedInlineOwner,inlineDefaultDelimiters,
-    ASCII_PUNCT,RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
+    ASCII_PUNCT,
     isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeEscapeSpan,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,
     imageFieldSource,applyHtmlAttributes,restoreViewFocus,setCollapsedCaret,caretOffsetInElement,
     mergeAdjacentRawDelims,cleanTextOnly,placeCaretAtLinearOffset,buildUnwrappedFootnoteNodes

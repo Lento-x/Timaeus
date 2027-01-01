@@ -4,7 +4,6 @@
   const MF = global.MF, Editor = MF.Editor;
   const {STRUCTURAL_HISTORY} = MF.editSession;
   const {cleanDelimiterVal,markerText,isPairedInlineOwner,ASCII_PUNCT,
-    RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
     isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,
     imageFieldSource,applyHtmlAttributes,makeEscapeSpan,restoreViewFocus,setCollapsedCaret,
     caretOffsetInElement,mergeAdjacentRawDelims,cleanTextOnly,placeCaretAtLinearOffset} = MF.markers;
@@ -184,6 +183,36 @@
     if (view) this.updateContext();
     return true;
   };
+
+  // A browser can insert prose on either edge of a visible tag. Put
+  // that text on the proper side of the owner, keeping the caret with it.
+  function spillTagText(editor, view, owner, span, value, opening) {
+    const part = MF.htmlSyntax.field(value);
+    if (!part || part.close || !!part.before === !!part.after) return false;
+    const text = part.before || part.after;
+    if (/[<>]/.test(text)) return false;
+    const tag = opening ? MF.htmlSyntax.wrapper(part.head,owner.parentElement?.localName==='ruby')?.name
+                        : MF.htmlSyntax.close.exec(part.head)?.[1].toLowerCase();
+    if (tag !== owner.localName) return false;
+    span.textContent = part.head;
+    if (opening === !!part.before) {
+      const node = document.createTextNode(text);
+      if (opening) span.before(node);
+      else span.after(node);
+      setCollapsedCaret(node,text.length);
+    } else {
+      let node = opening ? owner.firstChild : owner.lastChild;
+      if (node?.nodeType !== 3) {
+        node = document.createTextNode('');
+        if (opening) owner.prepend(node);
+        else owner.append(node);
+      }
+      node.data = opening ? text + node.data.replace(/^\u200b+/,'') : node.data.replace(/\u200b+$/,'') + text;
+      setCollapsedCaret(node,opening ? text.length : node.length);
+    }
+    editor.normalizeLevel1Input(view,text);
+    return true;
+  }
 
   Editor.prototype.reconcileExtendedMarkers = function (view, group) {
     if (!group || !group.kind) return null;
@@ -420,15 +449,9 @@
       var oVal = markerText(oSp);
       var cVal = markerText(cSp);
       var curTagLow = owner.tagName.toLowerCase();
-      var om = RAW_HTML_OPEN_EXACT_RE.exec(oVal);
-      var cm = RAW_HTML_CLOSE_EXACT_RE.exec(cVal);
-      var validOpen = !!(om && !/\/\s*>$/.test(oVal));
-      var validClose = !!cm;
-
-      // 1. Valid matching open + close phrasing HTML tags -> live update attributes (or swap tag)!
-      if (validOpen && validClose && om[1].toLowerCase() === cm[1].toLowerCase() &&
-          MF.htmlSyntax.wrapper(oVal,owner.parentElement?.localName==='ruby')) {
-        var newTag = om[1].toLowerCase();
+      const newTag = MF.htmlSyntax.wrapper(oVal,owner.parentElement?.localName==='ruby')?.name;
+      const closing = MF.htmlSyntax.close.exec(cVal)?.[1].toLowerCase();
+      if (newTag && newTag === closing) {
         if (newTag === curTagLow) {
           if (oVal !== owner.getAttribute('data-mf-raw-open')) {
             owner.setAttribute('data-mf-raw-open', oVal);
@@ -465,62 +488,9 @@
         return true;
       }
 
-      // 2. 4-way edge spillover: typing plain text before '<tag>', after '>', before '</tag>', or after '</tag>'
-      if (validClose && cm[1].toLowerCase() === curTagLow && oSp) {
-        var preSpill = /^([^<>]+)(<[a-zA-Z][a-zA-Z0-9-]*(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>)$/.exec(oVal);
-        if (preSpill && !/\/\s*>$/.test(preSpill[2])) {
-          oSp.textContent = preSpill[2];
-          var preTn = document.createTextNode(preSpill[1]);
-          oSp.parentNode.insertBefore(preTn, oSp);
-          setCollapsedCaret(preTn, preSpill[1].length);
-          this.normalizeLevel1Input(view, preSpill[1]);
-          return true;
-        }
-        var inStartSpill = /^(<[a-zA-Z][a-zA-Z0-9-]*(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>)([^<>]+)$/.exec(oVal);
-        if (inStartSpill && !/\/\s*>$/.test(inStartSpill[1])) {
-          oSp.textContent = inStartSpill[1];
-          var firstCh = owner.firstChild;
-          if (firstCh && firstCh.nodeType === 3) {
-            firstCh.nodeValue = inStartSpill[2] + firstCh.nodeValue.replace(/^\u200b+/, '');
-            setCollapsedCaret(firstCh, inStartSpill[2].length);
-          } else {
-            var inStartTn = document.createTextNode(inStartSpill[2]);
-            owner.insertBefore(inStartTn, firstCh);
-            setCollapsedCaret(inStartTn, inStartSpill[2].length);
-          }
-          this.normalizeLevel1Input(view, inStartSpill[2]);
-          return true;
-        }
-      }
-      if (validOpen && om[1].toLowerCase() === curTagLow && cSp) {
-        var postSpill = /^(<\/[a-zA-Z][a-zA-Z0-9-]*[ \t]*>)([^<>]+)$/.exec(cVal);
-        if (postSpill) {
-          cSp.textContent = postSpill[1];
-          var postTn = document.createTextNode(postSpill[2]);
-          cSp.parentNode.insertBefore(postTn, cSp.nextSibling);
-          setCollapsedCaret(postTn, postSpill[2].length);
-          this.normalizeLevel1Input(view, postSpill[2]);
-          return true;
-        }
-        var inEndSpill = /^([^<>]+)(<\/[a-zA-Z][a-zA-Z0-9-]*[ \t]*>)$/.exec(cVal);
-        if (inEndSpill) {
-          cSp.textContent = inEndSpill[2];
-          var lastCh = owner.lastChild;
-          if (lastCh && lastCh.nodeType === 3) {
-            var baseV = lastCh.nodeValue.replace(/\u200b+$/, '');
-            lastCh.nodeValue = baseV + inEndSpill[1];
-            setCollapsedCaret(lastCh, lastCh.nodeValue.length);
-          } else {
-            var inEndTn = document.createTextNode(inEndSpill[1]);
-            owner.appendChild(inEndTn);
-            setCollapsedCaret(inEndTn, inEndSpill[1].length);
-          }
-          this.normalizeLevel1Input(view, inEndSpill[1]);
-          return true;
-        }
-      }
+      if (closing === curTagLow && oSp && spillTagText(this,view,owner,oSp,oVal,true) ||
+          newTag === curTagLow && cSp && spillTagText(this,view,owner,cSp,cVal,false)) return true;
 
-      // 3. Broken / deleted / mismatched delimiter -> unwrap owner cleanly!
       // Intact surviving tag stays muted .mf-inline-html-raw; broken tag becomes muted .mf-raw-delim '<' + dark text.
       var selH = global.getSelection();
       var caretRegion = 'body', caretLocalOff = null;
@@ -539,7 +509,7 @@
       var riSp = group.spans.rawImg && group.spans.rawImg.isConnected ? group.spans.rawImg : null;
       var riVal = markerText(riSp);
       const fullTag = imageFieldSource(riVal,riSp);
-      if (RAW_HTML_IMG_EXACT_RE.test(riVal) && MF.htmlSyntax.tag(fullTag)?.name === 'img') {
+      if (fullTag === owner.dataset.mfRawHtml || MF.htmlSyntax.tag(fullTag)?.name === 'img') {
         if (fullTag !== owner.getAttribute('data-mf-raw-html')) {
           owner.setAttribute('data-mf-raw-html', fullTag);
           applyHtmlAttributes(owner, fullTag, this.ui.getRenderOpts());
@@ -554,7 +524,7 @@
       var parentI = owner.parentNode;
       this.syncRichHistoryCaret(view);
       this.removeMarkerGroup(group);
-      var brokenNodes = RAW_HTML_SINGLE_EXACT_RE.test(fullBroken) ? [makeInlineHtmlRaw(fullBroken)] : buildUnwrappedTagNodes(fullBroken);
+      var brokenNodes = MF.htmlSyntax.single(fullBroken) ? [makeInlineHtmlRaw(fullBroken)] : buildUnwrappedTagNodes(fullBroken);
       var afterRefI = owner.nextSibling;
       if (brokenNodes.length) {
         var fragI = document.createDocumentFragment();
@@ -640,12 +610,12 @@
     var parent = owner.parentNode;
     var openNodes = [];
     if (openTxt) {
-      if (RAW_HTML_SINGLE_EXACT_RE.test(openTxt)) openNodes.push(makeInlineHtmlRaw(openTxt));
+      if (MF.htmlSyntax.single(openTxt)) openNodes.push(makeInlineHtmlRaw(openTxt));
       else openNodes = buildUnwrappedTagNodes(openTxt);
     }
     var closeNodes = [];
     if (closeTxt) {
-      if (RAW_HTML_SINGLE_EXACT_RE.test(closeTxt)) closeNodes.push(makeInlineHtmlRaw(closeTxt));
+      if (MF.htmlSyntax.single(closeTxt)) closeNodes.push(makeInlineHtmlRaw(closeTxt));
       else closeNodes = buildUnwrappedTagNodes(closeTxt);
     }
 

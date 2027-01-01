@@ -135,10 +135,10 @@ module.exports = async function (flow) {
   const {win,run,wait,shot,rec,sendKey} = flow;
   const call = (fn,...args) => run('('+fn+')(...'+JSON.stringify(args)+')');
   const web = win.webContents, zoom = web.getZoomFactor(), size = win.getContentSize();
+  const resize=require('./renderer-size').bind(null,flow);
   const original = await call(()=>__app.settings.theme);
   try {
-    web.setZoomFactor(1);
-    win.setContentSize(1208,818);
+    await resize(1208,818,1);
     await checkInk({...flow,moveAside:()=>web.sendInputEvent({type:'mouseMove',x:3,y:4})});
     await call(()=>__app.setTheme('night'));
     await shot('paper-night');
@@ -147,9 +147,7 @@ module.exports = async function (flow) {
     await shot('paper-menu');
     await sendKey('Escape');
     await call(()=>__app.setTheme('ivory'));
-    web.setZoomFactor(2);
-    win.setContentSize(720,522);
-    await wait(245);
+    await resize(720,522,2);
     await call(()=>__app.toggleTheme());
     await wait(160);
     const narrow=await call(()=>{
@@ -164,8 +162,7 @@ module.exports = async function (flow) {
     await shot('paper-menu-zoom');
     await sendKey('Escape');
   } finally {
-    web.setZoomFactor(zoom);
-    win.setContentSize(...size);
+    await resize(...size,zoom);
     await call(t=>{__app.closeMenus();__app.setTheme(t);},original);
     await wait(160);
   }

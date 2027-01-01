@@ -90,6 +90,20 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait}
   },source);
   rec('A comment inside nested details opens the correct source field and preserves CRLF',caret&&changed,{caret,changed});
 
+  const implicit='<details>\n\n补记\n\n</details>';
+  await open(implicit);
+  await click('details');
+  const reading=()=>call(source=>{
+    const a=__app;
+    return {open:a.dom.content.querySelector('details')?.open,
+      clean:!a.dirty&&a.readDraft()===source&&a.editor.editing===-1};
+  },implicit);
+  const expanded=await reading();
+  await sendKey('Space');
+  const collapsed=await reading();
+  rec('The built-in title toggles details without entering the manuscript when summary is absent',
+    expanded.clean&&expanded.open&&collapsed.clean&&collapsed.open===false,{expanded,collapsed});
+
   const line='甲乙<br />丙丁<a id="舟"></a>戊己<!-- 甲 -->庚辛<ruby>行<rp>（</rp><rt>háng</rt><rp>）</rp></ruby>末';
   await open(line);
   const edges=await call(src=>{
@@ -114,4 +128,68 @@ module.exports = async function ({run,rec,sendKey,sendChars,sendMouseClick,wait}
   },line);
   rec('Both edges expose raw breaks, addresses and comments and ruby retains its delimiters without rewriting',
     edges.seen.every(Boolean)&&edges.ruby>=2&&edges.clean,edges);
+
+  const note='等<!-- 很长的一行注释。这是一个测试，换行时不能只剩下一个按钮。-->下文';
+  await open(note);
+  await click('.mf-comment');
+  const orphan=await call(()=>{
+    const sample=document.querySelector('#write .mf-comment-expanded').parentElement.cloneNode(true);
+    sample.style.cssText='position:fixed;left:-5000px;top:0';
+    document.body.append(sample);
+    try {
+      const end=sample.querySelector('.mf-comment-close'), button=sample.querySelector('.mf-comment-toggle');
+      const middle=el=>{const r=el.getBoundingClientRect();return r.top+r.height/2;};
+      for (const size of [12,18,32]) {
+        sample.style.fontSize=size+'px';
+        for (let width=112;width<600;width+=7) {
+          sample.style.width=width+'px';
+          if (Math.abs(middle(end)-middle(button))>size/2 || sample.scrollWidth>width+1 ||
+              button.getBoundingClientRect().left<end.getBoundingClientRect().right-.5) return {size,width};
+        }
+      }
+    } finally {sample.remove();}
+  });
+  await click('.mf-comment-toggle');
+  const intact=await call(s=>!__app.dirty&&__app.readDraft()===s&&
+    !__app.dom.content.querySelector('.mf-comment-expanded'),note);
+  rec('The comment closing delimiter and collapse button wrap together at every text size',
+    !orphan&&intact,{orphan,intact});
+
+  for (const row of [
+    ['mixed pair','<SuP></sUp>','.mf-inline-html-raw','></','>3</'],
+    ['address','<A ID="Ra>in"></a>','[data-mf-anchor]','Ra>in','雨'],
+    ['break','<br />','[data-mf-html-kind="break"]','br','BR'],
+    ['literal','<span title="x > y">走</span>','.mf-inline-html-raw','x','甲'],
+    ['attribute','<em>正文</em>','.mf-delimiter-open','em','em style="color:red"'],
+    ['closing case','<EM>正文</Em >','.mf-delimiter-close','Em','EM'],
+    ['address link','<a href="#rain">读</a>','.mf-delimiter-open','rain','舟'],
+    ['comment','<!-- 译校 -->','.mf-comment-body','校','者'],
+    ['ruby','<ruby>行<rt>xíng</rt></ruby>','rt','xíng','háng'],
+    ['before open','<EM>字</Em>','.mf-delimiter-open','<EM>','河<EM>'],
+    ['after open','<EM>字</Em>','.mf-delimiter-open','<EM>','<EM>河'],
+    ['before close','<EM>字</Em>','.mf-delimiter-close','</Em>','河</Em>'],
+    ['after close','<EM>字</Em>','.mf-delimiter-close','</Em>','</Em>河']
+  ]) {
+    const result=await call(async ([name,token,selector,from,to])=>{
+      const raw='甲'+token+'乙', changed='甲'+token.replace(from,to)+'乙';
+      const a=__app, e=a.editor;
+      await a.openText(raw,'书页.md',null);
+      e.enter(0);
+      const v=e.activeView(),sel=getSelection();
+      sel.collapse(v.querySelector('p').firstChild,1);
+      e.updateContext();
+      const node=v.querySelector(selector)?.firstChild, at=node?.data?.indexOf(from);
+      if(!(at>=0))return {name,missing:selector};
+      sel.setBaseAndExtent(node,at,node,at+from.length);
+      e.syncRichHistoryCaret(v);
+      const typed=document.execCommand('insertText',false,to) && a.readDraft()===changed;
+      const inert=!v.querySelector('em[style],a[id],a[name]');
+      const undo=a.undo() && a.readDraft()===raw;
+      const redo=a.redo() && a.readDraft()===changed;
+      e.commit(false);
+      return {name,typed,inert,undo,redo,saved:a.doc.serialize()===changed};
+    },row);
+    rec('Edit, undo and redo HTML source in prose — '+row[0],
+      result.typed&&result.inert&&result.undo&&result.redo&&result.saved,result);
+  }
 };

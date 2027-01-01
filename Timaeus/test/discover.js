@@ -3,6 +3,7 @@
 module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
   const call=(fn,...args)=>run('('+fn+')(...'+JSON.stringify(args)+')');
   const web=win.webContents, size=win.getContentSize(), zoom=web.getZoomFactor();
+  const resize=require('./renderer-size').bind(null,{win,run,wait});
   const key=(k,...mods)=>sendKey(k,mods);
   const raw='江边的轻舟靠岸。\r\n\r\n尾声。  \n';
   try {
@@ -143,8 +144,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     });
     rec('a settings write failure remains in preferences until a confirmed retry',
       !fail.ack&&fail.failed&&fail.retried&&fail.cleared,fail);
-    web.setZoomFactor(2);win.setContentSize(1400,510);
-    await wait(180);
+    await resize(1400,510,2);
     await key('End');
     const last=await call(()=>{
       const tab=document.activeElement,r=tab.getBoundingClientRect(),p=tab.parentElement.getBoundingClientRect();
@@ -181,8 +181,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     });
     rec('an immediate arrow uses the displayed column even before the orientation event',
       firstArrow.axis==='vertical'&&firstArrow.active==='settings-tab-reading',firstArrow);
-    web.setZoomFactor(1.5);win.setContentSize(740,650);
-    await wait(200);
+    await resize(740,650,1.5);
     await key('End');
     await wait(190);
     const privacy=await call(()=>{
@@ -191,8 +190,9 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
       const tab=document.activeElement;
       const view=document.getElementById(tab.getAttribute('aria-controls'));
       const tabs=[...list.querySelectorAll('[role=tab]:not([hidden])')];
-      return {tab:tab.id,singleRow:list.getAttribute('aria-orientation')==='horizontal'&&
-        tabs.every(t=>Math.abs(t.getBoundingClientRect().top-tab.getBoundingClientRect().top)<1),
+      const axis=list.getAttribute('aria-orientation'), tops=tabs.map(t=>t.getBoundingClientRect().top);
+      return {tab:tab.id,width:innerWidth,axis,tops,singleRow:axis==='horizontal'&&
+        tops.every(y=>Math.abs(y-tab.getBoundingClientRect().top)<1),
         fit:list.scrollWidth<=list.clientWidth+1&&body.scrollWidth<=body.clientWidth+1&&
         el.querySelector('.settings-done').getBoundingClientRect().bottom<=innerHeight+1,
         text:view?.innerText};
@@ -200,8 +200,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     rec('narrow settings allow keyboard access to recovery limits and history controls',
       privacy.tab==='settings-tab-privacy'&&privacy.singleRow&&privacy.fit&&['明文','8 MiB','64 MiB','管理恢复草稿'].every(s=>privacy.text.includes(s)),privacy);
     await shot('privacy-small');
-    win.setContentSize(560,470);web.setZoomFactor(2);
-    await wait(190);
+    await resize(560,470,2);
     const labels=await call(()=>{
       const list=document.querySelector('.settings-tabs'), r=document.createRange();
       const wrapped=[];
@@ -217,8 +216,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     });
     rec('visible tab labels including keyboard shortcuts stay on one line at double zoom',
       labels.width>0&&labels.scroll<=labels.width+1&&!labels.wrapped.length,labels);
-    web.setZoomFactor(1.5);win.setContentSize(740,650);
-    await wait(190);
+    await resize(740,650,1.5);
     await key('Left');
     await key('Tab');
     const trigger=await call(()=>document.activeElement.dataset.act);
@@ -226,7 +224,7 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     const helpOnly=await call(()=>!__app.isSettingsOpen()&&document.activeElement===__app.dom.helpFilter);
     rec('the auxiliary help action opens a single focused panel',trigger==='help'&&helpOnly,{trigger,helpOnly});
     await key('Escape');
-    web.setZoomFactor(2);
+    await resize(740,650,2);
     await key('F1');
     await key('A','control');
     await key('Backspace');
@@ -262,8 +260,6 @@ module.exports = async function({run,rec,sendKey,sendChars,wait,win,shot}) {
     rec('reading help and inspecting preferences preserve the source',await current()===raw);
   } finally {
     await call(()=>{__app.closeHelp();__app.closeSettings()});
-    web.setZoomFactor(zoom);
-    win.setContentSize(...size);
-    await wait(200);
+    await resize(...size,zoom);
   }
 };

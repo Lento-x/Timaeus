@@ -56,7 +56,7 @@
           // Keep active resources and presentation attributes on the full
           // fallback path. Never reconstruct a tag by parsing its source.
           const authored = attributed && n.hasAttribute('data-mf-raw-open');
-          if (authored ? !MF.inline.PHRASING_HTML.test(n.tagName) : !supported.test(n.tagName)) return false;
+          if (authored ? !MF.htmlSyntax.phrasing.test(n.tagName) : !supported.test(n.tagName)) return false;
           const attrs = [];
           markup += n.tagName.length*2 + 5;
           const formula = attributed && formulaCopy(n);

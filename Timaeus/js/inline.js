@@ -311,8 +311,6 @@
     return title == null ? '' : ' title="' + escapeHtml(title) + '"';
   }
 
-  const PHRASING_HTML = syntax.phrasing;
-
   const namedEntities = typeof module !== 'undefined' && module.exports
     ? require('./character-entities.js') : MF.characterEntities;
   const entity = /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/;
@@ -365,10 +363,9 @@
         if (opts?.math !== false && inlineMath.test(src)) marks.lastIndex = inlineMath.lastIndex;
         continue;
       }
-      htmlToken.lastIndex = at;
-      const raw = htmlToken.exec(src)?.[0];
+      const raw = syntax.tokenAt(src,at);
       if (!raw) continue;
-      marks.lastIndex = htmlToken.lastIndex;
+      marks.lastIndex = at + raw.length;
       const close = syntax.close.exec(raw);
       if (close) {
         const name = close[1].toLowerCase();
@@ -437,8 +434,21 @@
   }
 
   const emptyClose = /[ \t]*<\/([a-zA-Z][a-zA-Z0-9-]*)[ \t]*>/y;
+  // A token that consumes a newline also owns the continuation indent
+  // normally restored by lineBreak. Keep offsets in the parser's input.
+  function afterLines(opts,text) {
+    if (!opts?.indents || !text.includes('\n')) return opts;
+    return {...opts,row:(opts.row || 0)+text.match(/\n/g).length};
+  }
+
+  function sourceLines(text,opts) {
+    if (!opts?.indents || !text.includes('\n')) return text;
+    let row = opts.row || 0;
+    return text.replace(/\n/g,c=>c+(opts.indents[++row] || ''));
+  }
+
   function htmlHit(src,at,match,opts,context) {
-    const raw = match[0], end = at+raw.length, live = isLiveRich(opts);
+    const raw = sourceLines(match[0],opts), end = at+match[0].length, live = isLiveRich(opts);
     function hit(html,stop=end) { return {name:'html',html,end:stop,match}; }
     if (raw.startsWith('<!--')) {
       if (opts?.forClipboard || opts?.forExport || opts?.forPlainText) return hit('');
@@ -456,10 +466,10 @@
         const body = src.slice(end,close.start);
         if (spec?.anchor && !body.trim()) {
           match.anchor = spec.anchor;
-          return hit(renderAnchor(src.slice(at,close.end),spec.anchor,opts),close.end);
+          return hit(renderAnchor(sourceLines(src.slice(at,close.end),opts),spec.anchor,opts),close.end);
         }
         if (opaque || !body.trim()) {
-          const pair = src.slice(at,close.end);
+          const pair = sourceLines(src.slice(at,close.end),opts);
           const html = opaque && pair.includes('<!--') ?
             '<span class="mf-inline-html-raw"'+(live ? ' data-mf-html-kind="token"'+literalSpacing(pair) : '')+'>'+
               syntax.literal(pair,opts)+'</span>' : literalTag(pair,opaque && live ? 'token' : '',null,live);
@@ -467,12 +477,13 @@
         }
         const wrapper = spec && syntax.wrapper(raw,opts?.inRuby);
         if (wrapper && (opts?.htmlDepth || 0) < 24 && !(opts?.inLink && name === 'a')) {
-          const inner = {...opts,htmlDepth:(opts?.htmlDepth || 0)+1,
+          const inner = {...afterLines(opts,raw),htmlDepth:(opts?.htmlDepth || 0)+1,
             inRuby:name === 'ruby',inLink:opts?.inLink || name === 'a'};
           match.wrapper = wrapper;
           match.close = close.raw;
-          const content = name === 'code' ? prose(body,opts) : render(body,inner);
-          return hit(htmlWrapper(wrapper,raw,close.raw,opts)+content+'</'+name+'>',close.end);
+          const content = name === 'code' ? prose(sourceLines(body,inner),inner) : render(body,inner);
+          const endTag = close.raw.includes('\n') ? sourceLines(close.raw,afterLines(inner,body)) : close.raw;
+          return hit(htmlWrapper(wrapper,raw,endTag,opts)+content+'</'+name+'>',close.end);
         }
       }
     }
@@ -679,11 +690,8 @@
     let source = '';
     if (isLiveRich(opts)) {
       let target = m[0].slice(m[1].length+(img ? 3 : 2));
-      // A newline inside the destination is consumed by this token, so
-      // lineBreak() never gets to put back the following line's indent.
       if (opts.indents && target.includes('\n')) {
-        let row = (opts.row || 0) + (m[1].match(/\n/g)?.length || 0);
-        target = target.replace(/\n/g,c => c+(opts.indents[++row] || ''));
+        target = sourceLines(target,afterLines(opts,m[1]));
         if (title?.includes('\n')) title = parseLinkTarget(target)?.title ?? title;
       }
       if (target !== '('+url+')' || (!img && (/^(?:\.\/|file:)/i.test(url) || isBlockedUrl(url)))) {
@@ -1134,7 +1142,7 @@
       }
       if (!hit && m[0] === '<' && src.startsWith('<!--',pos)) {
         const raw = src.slice(pos);
-        hit = {name:'html',match:[raw],html:incompleteComment(raw,opts),end:src.length};
+        hit = {name:'html',match:[raw],html:incompleteComment(sourceLines(raw,opts),opts),end:src.length};
       }
       if (!hit && isLiveRich(opts) && !onToken) {
         var unclosed = matchUnclosedDelimiter(src, pos, opts);
@@ -1224,7 +1232,7 @@
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentLabel,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     strikeRanges, renderCommentSpan: renderCommentSpan,
-    renderRawHtmlImg, incompleteComment, htmlWrapper, decodeReferences, PHRASING_HTML,
+    renderRawHtmlImg, incompleteComment, htmlWrapper, decodeReferences,
 
     ENTITY_EXACT_RE: ENTITY_EXACT_RE, ENTITY_SPACE_RE: ENTITY_SPACE_RE, ENTITY_ZW_RE: ENTITY_ZW_RE, decodeEntity: decodeEntity,
     parseAngleLinkTarget: parseAngleLinkTarget, parseBareLinkTarget: parseBareLinkTarget

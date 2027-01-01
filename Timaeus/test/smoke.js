@@ -501,6 +501,7 @@ async function runSmoke() {
     dialog.showSaveDialog = dialog.showOpenDialog = async()=>({canceled:true});
     dialog.showMessageBox = async(_win,options)=>{throw Error('Unexpected dialog '+options?.title);};
     const flow={run,rec,sendKey,sendChars,sendMouseClick,wait,shot,win,dialog,dir:SHOTS,moveExport};
+    await require('./discover')(flow);
     await checkGfmEditing();
     for (const name of ['writing-guide','html-manuscript','history-comment-tail','history-literals',
         'svg-images','reading-ink','resource-paths','export','export-links']) {

@@ -126,7 +126,7 @@ Use `![Ferry](images/ferry.svg)` for an SVG file. To keep the image in the Markd
 
 On desktop, dropping or pasting an SVG file preserves its bytes and inserts a relative path under `.assets/`, just as for PNG. The image goes at the active caret. If you have just opened a document, drop the image into the target paragraph.
 
-When you save to another folder, Timaeus finds pasted images referenced by the Markdown in that save. Both direct links and reference definitions work. Identical pictures need one copy. Code examples, unused definitions, ordinary links, raw HTML, and remote pictures do not trigger a copy. An image pasted during Save As goes with the next save that includes it.
+When you save to another folder, Timaeus finds pasted images referenced by the Markdown in that save. Inline and reference-style images both work. With **HTML 文稿标记** enabled, Timaeus also checks supported `<img>` tags. Identical pictures need one copy. Code examples, unused definitions, ordinary links, HTML shown only as source, and remote pictures do not trigger a copy. An image pasted during Save As goes with the next save that includes it.
 
 Handwritten relative paths keep their spelling. For example, `![Gauge](figures/gauge.png)` will read from `figures` in the new location. Move self-managed pictures with the manuscript or edit the paths. If saving stops midway, pictures already copied remain available. Supply missing files and retry.
 
@@ -172,7 +172,7 @@ If you export HTML elsewhere on the same drive, ordinary relative links and imag
 
 PDF keeps resolvable jumps within the page and web links. Local file links are shown as text. PDF and print wait for pictures and fonts. Check the output after a timeout or resource warning. Printing omits folded front matter.
 
-The desktop app reports missing pictures, failed math or diagrams, and certain unclosed HTML tags before export. Cancel is the default. HTML export checks locatable local and embedded pictures individually. If the check cannot finish in five seconds, you see a warning. It skips downloads from the web and shared folders during this check. If you proceed with an unclosed HTML tag in an HTML block, the remainder of that block from the affected tag may be omitted. Your manuscript is unchanged. After export, use the bottom of the export menu to locate the last output for that document.
+The desktop app reports missing pictures, failed math or diagrams, and certain unclosed HTML tags before export. Cancel is the default. HTML export checks locatable local and embedded pictures individually. If the check cannot finish in five seconds, you see a warning. It skips downloads from the web and shared folders during this check. If you proceed, unfinished ordinary HTML tags remain visible as source. An unfinished HTML comment is omitted from `<!--` through the end of its paragraph or HTML block. Your manuscript is unchanged. After export, use the bottom of the export menu to locate the last output for that document.
 
 Export cannot overwrite an open Timaeus document. If the target changes after selection, Timaeus stops and asks you to check it or choose a different name.
 

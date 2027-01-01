@@ -409,10 +409,13 @@ body.focus-mode #write .mf-block:hover{opacity:1}
 .mf-comment:first-child:not(.mf-comment-expanded){margin-left:0}
 .mf-comment:not(.mf-comment-expanded)>*{display:none}
 .mf-comment:not(.mf-comment-expanded)::before{content:"";display:block;width:1em;height:1em;background:currentColor;mask:url(#comment-mark)}
-.mf-comment-delim{font:400 .84em var(--mono-font);font-variant-ligatures:none;color:var(--syntax-ink)}
+.mf-comment-delim{font:400 .84em var(--mono-font);font-variant-ligatures:none;color:var(--syntax-ink);white-space:nowrap}
+/* Reserve the collapse button's width on the closing mark so they
+   wrap together even in a narrow column. 1.5 × .84em = 1.26em. */
+.mf-comment-close:has(+ .mf-comment-toggle){margin-inline-end:1.5em}
 .mf-comment-body{font-size:.94em;color:color-mix(in srgb,var(--fg) 73%,#aa8a4a)}
 .mf-comment-toggle{
-  display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;margin-inline:.14em;
+  display:inline-flex;align-items:center;justify-content:center;width:1.26em;height:1em;margin-inline-start:-1.26em;
   border:0;color:inherit;cursor:pointer;user-select:none;vertical-align:-.06em
 }
 .mf-comment-toggle::before{content:"";width:5px;height:5px;margin-top:2px;border-top:1.3px solid;border-right:1.3px solid;transform:rotate(-45deg)}

@@ -310,7 +310,8 @@
     var rawOpen = el.getAttribute && el.getAttribute('data-mf-raw-open');
     if (rawOpen !== null) {
       var rawClose = el.getAttribute('data-mf-raw-close');
-      var rawContent = tag === 'CODE' ? commentNodeText(el) : inlineChildren(el,rawOpen ? afterOpening(ctx) : ctx);
+      const inner = tag === 'A' ? {...ctx,inLink:true} : ctx;
+      var rawContent = tag === 'CODE' ? commentNodeText(el) : inlineChildren(el,rawOpen ? afterOpening(inner) : inner);
       return rawOpen + rawContent + (rawClose ?? '</' + tag.toLowerCase() + '>');
     }
     if (tag === 'CODE') {

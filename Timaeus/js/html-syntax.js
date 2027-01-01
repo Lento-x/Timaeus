@@ -76,10 +76,30 @@
     return spec;
   }
 
-  function anchor(raw) {
-    const end = /<\/a[ \t]*>$/i.exec(raw);
-    if (!end) return;
-    return tag(raw.slice(0,end.index).trimEnd())?.anchor;
+  function tokenAt(src,at) {
+    token.lastIndex = at;
+    return token.exec(src)?.[0];
+  }
+
+  function single(raw) {
+    return /^<\/?[a-zA-Z]/.test(raw) && tokenAt(raw,0) === raw;
+  }
+
+  // An editable field may now include prose typed at either edge. Use
+  // the reader's token boundary even for a quoted '>' or mixed-case pair.
+  function field(src) {
+    for (let at=src.indexOf('<'); at>=0; at=src.indexOf('<',at+1)) {
+      const head = tokenAt(src,at);
+      if (!head) continue;
+      const before = src.slice(0,at), after = src.slice(at+head.length);
+      const name = open.exec(head)?.[1].toLowerCase();
+      if (name && after.includes('</') && !head.endsWith('/>') && !/^(?:img|br|hr)$/.test(name)) {
+        const tail = new RegExp('</'+name+'[ \\t\\r\\n]*>', 'i').exec(after);
+        if (tail) return {before,head,body:after.slice(0,tail.index),close:tail[0],
+          after:after.slice(tail.index+tail[0].length)};
+      }
+      return {before,head,after};
+    }
   }
 
   // Markdown code spans can contain apparent tags. Share this linear
@@ -106,8 +126,7 @@
     const m = blockStart.exec(first);
     if (!m) return;
     const name = m[1].toLowerCase(), indent = first.indexOf('<');
-    token.lastIndex = indent;
-    const head = token.exec(first)?.[0], spec = head && tag(head);
+    const head = tokenAt(first,indent), spec = head && tag(head);
     if (!head || head.endsWith('/>') && name!=='hr') return;
     const after = indent+head.length;
     if (name === 'hr') return !spec || first.slice(after).trim() ? null : {name,end:start+1,parts:[]};
@@ -168,13 +187,12 @@
         }
         if (marker[0] !== '<') continue;
         const pos = marker.index;
-        token.lastIndex = pos;
-        const raw = token.exec(line)?.[0];
+        const raw = tokenAt(line,pos);
         if (!raw) {
           if (line.startsWith('<!--',pos)) { comment = true; break; }
           continue;
         }
-        at = token.lastIndex;
+        at = pos + raw.length;
         const closing = close.exec(raw);
         const key = (closing || open.exec(raw))?.[1].toLowerCase();
         if (!key) continue;
@@ -256,5 +274,5 @@
     });
   }
 
-  MF.htmlSyntax = {rememberFold,prepareReading,literal,nextTicks,verbatim,structure,blockStart,token,phrasing,containers,open,close,tag,wrapper,anchor};
+  MF.htmlSyntax = {rememberFold,prepareReading,literal,nextTicks,verbatim,structure,blockStart,token,tokenAt,phrasing,containers,open,close,tag,wrapper,field,single};
 })(typeof window !== 'undefined' ? window : globalThis);

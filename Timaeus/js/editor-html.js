@@ -579,198 +579,102 @@
   /* ====================================================================== *
    * In-Place Rich Raw Inline HTML Tag Editing (.mf-inline-html-raw)
    * ====================================================================== */
-  var RAW_HTML_EMPTY_PAIR_WRAP = /^([\s\S]*?)(<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>[ \t]*<\/\3[ \t]*>)([\s\S]*)$/;
-  var RAW_HTML_FILLED_PAIR_WRAP = /^([\s\S]*?)(<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>)([\s\S]+?)(<\/\3[ \t]*>)([\s\S]*)$/;
-  var RAW_HTML_SINGLE_WRAP = /^([\s\S]*?)(<\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s>]|\/>)(?:"[^"]*"|'[^']*'|[^>"'])*>)([\s\S]*)$/;
+  // Only markup the reader would accept can become an element here.
+  // Parse in a detached template so elements rejected below load nothing.
+  function renderedField(raw,opts,sp,pair) {
+    if (opts.html === false) return;
+    const syntax = MF.htmlSyntax;
+    const spec = pair.close ? syntax.wrapper(pair.head,sp.parentElement?.localName==='ruby') : syntax.tag(pair.head);
+    if (!spec || (!pair.close && spec.name!=='img') || (spec.name==='a' && sp.closest('a'))) return;
+    const holder = document.createElement('template');
+    holder.innerHTML = MF.inline.render(raw,opts);
+    const child = holder.content.firstChild;
+    if (child && !child.nextSibling && child.localName===spec.name) return child;
+  }
 
   Editor.prototype.reconcileInlineHtmlRaw = function (root) {
-    var result = { mutated: false, spilled: false, unwrapped: false };
-    if (!root) return result;
-    var spans = root.querySelectorAll('.mf-inline-html-raw:not([data-mf-html-kind^="comment"])');
-    if (!spans.length) return result;
-    var sel = global.getSelection();
-    var opts = Object.assign({}, this.ui.getRenderOpts(), { live: true, autolink: false });
-
-    for (var i = 0; i < spans.length; i++) {
-      var sp = spans[i];
-      if (!sp.isConnected) continue;
-      var caretInside = !!(sel && sel.rangeCount && sel.isCollapsed && sp.contains(sel.anchorNode));
-      var absOff = caretInside ? commentCaretOffset(sp, { anchorNode: sel.anchorNode, anchorOffset: sel.anchorOffset }) : -1;
-      var full = commentFullText(sp);
-
+    const result = {mutated:false,spilled:false,unwrapped:false};
+    const fields = root?.querySelectorAll('.mf-inline-html-raw:not([data-mf-html-kind^="comment"])');
+    if (!fields?.length) return result;
+    const sel = global.getSelection();
+    const opts = {...this.ui.getRenderOpts(),live:true,autolink:false};
+    const syntax = MF.htmlSyntax;
+    for (const sp of fields) {
+      if (!sp.isConnected || sp.closest('.mf-html')) continue;
+      const offset = sel?.isCollapsed ? commentCaretOffset(sp,sel) : -1;
+      const full = commentFullText(sp), parent = sp.parentNode;
       if (!full) {
-        var prevS = sp.previousSibling, nextS = sp.nextSibling;
+        const prev = sp.previousSibling, next = sp.nextSibling;
         sp.remove();
-        if (caretInside) {
-          if (prevS && prevS.nodeType === 3) setCollapsedCaret(prevS, prevS.nodeValue.length);
-          else if (nextS && nextS.nodeType === 3) setCollapsedCaret(nextS, 0);
+        if (offset>=0) {
+          if (prev?.nodeType===3) setCollapsedCaret(prev,prev.length);
+          else if (next?.nodeType===3) setCollapsedCaret(next,0);
         }
         result.mutated = true;
         continue;
       }
+      if (sp.dataset.mfHtmlKind === 'token' ||
+          sp.dataset.mfHtmlKind === 'break' && syntax.tag(full)?.name === 'br') continue;
 
-      if (sp.dataset.mfHtmlKind === 'token') continue;
-      if (sp.dataset.mfHtmlKind === 'break' && MF.htmlSyntax.tag(full)?.name === 'br') continue;
-
-      // 1. Empty paired tag (e.g. <div></div>, <a id="k"></a>) with optional edge spill
-      var mEmpty = RAW_HTML_EMPTY_PAIR_WRAP.exec(full);
-      if (mEmpty && !/\/\s*>$/.test(mEmpty[2])) {
-        var epPre = mEmpty[1], epPair = mEmpty[2], epSuf = mEmpty[4];
-        const anchor = opts.html !== false && MF.htmlSyntax.anchor(epPair);
-        if (anchor) {
-          sp.dataset.mfAnchor = anchor;
-          sp.dataset.mfHtmlKind = 'anchor';
-        } else {
-          delete sp.dataset.mfAnchor;
-          delete sp.dataset.mfHtmlKind;
-        }
-        if (!epPre && !epSuf && sp.childNodes.length === 1 && sp.firstChild.nodeType === 3 && sp.firstChild.nodeValue === epPair) {
-          continue;
-        }
-        var epParent = sp.parentNode;
-        var epNodes = [];
-        if (epPre) {
-          var epPreNode = document.createTextNode(epPre);
-          epParent.insertBefore(epPreNode, sp);
-          epNodes.push(epPreNode);
-          result.spilled = true;
-        }
-        sp.textContent = epPair;
-        epNodes.push(sp);
-        if (epSuf) {
-          var epSufNode = document.createTextNode(epSuf);
-          epParent.insertBefore(epSufNode, sp.nextSibling);
-          epNodes.push(epSufNode);
-          result.spilled = true;
-        }
-        if (caretInside && absOff >= 0) placeCaretAtLinearOffset(epNodes, absOff);
-        result.mutated = true;
+      const field = syntax.field(full);
+      if (!field) {
+        const nodes = buildUnwrappedTagNodes(full);
+        sp.replaceWith(...nodes);
+        if (offset>=0) placeCaretAtLinearOffset(nodes,offset);
+        mergeAdjacentRawDelims(parent);
+        result.mutated = result.unwrapped = true;
         continue;
       }
 
-      delete sp.dataset.mfAnchor;
-      delete sp.dataset.mfHtmlKind;
-
-      // 2. Non-whitespace text typed inside an empty pair (e.g. <span style="...">红</span> or <div>文</div>)
-      var mFilled = RAW_HTML_FILLED_PAIR_WRAP.exec(full);
-      if (mFilled && !/\/\s*>$/.test(mFilled[2])) {
-        var fpPre = mFilled[1], fpOpen = mFilled[2], fpTag = mFilled[3], fpBody = mFilled[4], fpClose = mFilled[5], fpSuf = mFilled[6];
-        var fpParent = sp.parentNode;
-        if (opts.html !== false && MF.htmlSyntax.wrapper(fpOpen,sp.parentElement?.localName==='ruby')) {
-          var holder = document.createElement('div');
-          holder.innerHTML = MF.inline.render(fpOpen + fpBody + fpClose, opts);
-          var promoted = holder.firstElementChild;
-          if (promoted) {
-            var preNodeP = fpPre ? document.createTextNode(fpPre) : null;
-            var sufNodeP = fpSuf ? document.createTextNode(fpSuf) : null;
-            if (preNodeP) fpParent.insertBefore(preNodeP, sp);
-            while (holder.firstChild) fpParent.insertBefore(holder.firstChild, sp);
-            if (sufNodeP) fpParent.insertBefore(sufNodeP, sp);
-            sp.remove();
-            if (caretInside && absOff >= 0) {
-              var bodyStart = fpPre.length + fpOpen.length;
-              var bodyEnd = bodyStart + fpBody.length;
-              if (preNodeP && absOff <= fpPre.length) setCollapsedCaret(preNodeP, absOff);
-              else if (sufNodeP && absOff >= bodyEnd + fpClose.length) setCollapsedCaret(sufNodeP, absOff - (bodyEnd + fpClose.length));
-              else {
-                var innerOff = Math.max(0, Math.min(fpBody.length, absOff - bodyStart));
-                placeCaretAtLinearOffset([promoted], innerOff);
-              }
-            }
-            if (fpPre || fpSuf) result.spilled = true;
-            result.mutated = true;
-            continue;
-          }
-        }
-        // Non-phrasing / dangerous pair -> split into muted open + dark body + muted close
-        var splitNodes = [];
-        if (fpPre) { splitNodes.push(document.createTextNode(fpPre)); result.spilled = true; }
-        splitNodes.push(makeInlineHtmlRaw(fpOpen));
-        splitNodes.push(document.createTextNode(fpBody));
-        splitNodes.push(makeInlineHtmlRaw(fpClose));
-        if (fpSuf) { splitNodes.push(document.createTextNode(fpSuf)); result.spilled = true; }
-        var fpFrag = document.createDocumentFragment();
-        for (var fi = 0; fi < splitNodes.length; fi++) fpFrag.appendChild(splitNodes[fi]);
-        fpParent.replaceChild(fpFrag, sp);
-        if (caretInside && absOff >= 0) placeCaretAtLinearOffset(splitNodes, absOff);
-        result.mutated = true;
-        continue;
+      const {before,head,body,close,after} = field;
+      const raw = full.slice(before.length,full.length-after.length);
+      const filled = body?.trim();
+      const address = !filled && close && opts.html!==false && syntax.tag(head)?.anchor;
+      if (address) {
+        if (sp.dataset.mfAnchor!==address) sp.dataset.mfAnchor = address;
+        if (sp.dataset.mfHtmlKind!=='anchor') sp.dataset.mfHtmlKind = 'anchor';
+      } else {
+        delete sp.dataset.mfAnchor;
+        delete sp.dataset.mfHtmlKind;
       }
 
-      // 3. Single complete HTML tag (e.g. <shifou>, </div>, <script>, <img ...>, or broken empty pair <div></div)
-      var mSingle = RAW_HTML_SINGLE_WRAP.exec(full);
-      if (mSingle) {
-        var sgPre = mSingle[1], sgTag = mSingle[2], sgSuf = mSingle[3];
-        var tmSg = /^<(\/?)\s*([a-zA-Z][a-zA-Z0-9-]*)/.exec(sgTag);
-        var sgTagLow = tmSg ? tmSg[2].toLowerCase() : '';
-        var sgIsClose = !!(tmSg && tmSg[1]);
-
-        // Live promote if edited into an HTML <img> tag
-        if (opts.html !== false && !sgIsClose && sgTagLow === 'img' && MF.inline.renderRawHtmlImg) {
-          var imgHolder = document.createElement('div');
-          imgHolder.innerHTML = MF.inline.renderRawHtmlImg(sgTag, opts);
-          var imgEl = imgHolder.firstElementChild;
-          if (imgEl && imgEl.tagName === 'IMG') {
-            var sgParentI = sp.parentNode;
-            if (sgPre) { sgParentI.insertBefore(document.createTextNode(sgPre), sp); result.spilled = true; }
-            sgParentI.insertBefore(imgEl, sp);
-            var afterImgNode = sgSuf ? document.createTextNode(sgSuf) : document.createTextNode('\u200b');
-            sgParentI.insertBefore(afterImgNode, sp);
-            if (sgSuf) result.spilled = true;
-            sp.remove();
-            if (caretInside) setCollapsedCaret(afterImgNode, sgSuf ? sgSuf.length : 1);
-            result.mutated = true;
-            continue;
-          }
-        }
-
-        if (!sgPre && !sgSuf && sp.childNodes.length === 1 && sp.firstChild.nodeType === 3 && sp.firstChild.nodeValue === sgTag) continue;
-
-        var sgParent = sp.parentNode;
-        var sgNodes = [];
-        if (sgPre) {
-          var preNodeS = document.createTextNode(sgPre);
-          sgParent.insertBefore(preNodeS, sp);
-          sgNodes.push(preNodeS);
-          if (sgPre.indexOf('>') >= 0) result.unwrapped = true;
-          else result.spilled = true;
-        }
-        sp.textContent = sgTag;
-        sgNodes.push(sp);
-        if (sgSuf) {
-          if (/^<\/[a-zA-Z]/.test(sgSuf) && sgSuf.indexOf('>') < 0 && caretInside && absOff > sgPre.length + sgTag.length) {
-            // Broken closing tag from an empty pair (e.g. '<div></div') -> muted '<' + dark '/div'
-            var brokenTail = buildUnwrappedTagNodes(sgSuf);
-            var insertRef = sp.nextSibling;
-            for (var bt = 0; bt < brokenTail.length; bt++) {
-              sgParent.insertBefore(brokenTail[bt], insertRef);
-              sgNodes.push(brokenTail[bt]);
-            }
-            result.unwrapped = true;
-          } else {
-            var sufNodeS = document.createTextNode(sgSuf);
-            sgParent.insertBefore(sufNodeS, sp.nextSibling);
-            sgNodes.push(sufNodeS);
-            result.spilled = true;
-          }
-        }
-        if (caretInside && absOff >= 0) placeCaretAtLinearOffset(sgNodes, absOff);
-        result.mutated = true;
-        continue;
+      const candidate = filled || !close && /^<img\b/i.test(head);
+      if (!candidate && raw===full && sp.childNodes.length===1 && sp.firstChild.data===raw) continue;
+      const promoted = candidate && renderedField(raw,opts,sp,field);
+      const image = promoted?.localName==='img';
+      const nodes = [];
+      if (before) {
+        nodes.push(document.createTextNode(before));
+        if (before.includes('>')) result.unwrapped = true;
+        else result.spilled = true;
       }
 
-      // 4. Broken tag (no valid <tag> remains, e.g. '<shifou' or 'shifou>') -> unwrap to muted '<' + dark text!
-      var uParent = sp.parentNode;
-      var uNodes = buildUnwrappedTagNodes(full);
-      var uFrag = document.createDocumentFragment();
-      for (var ui = 0; ui < uNodes.length; ui++) uFrag.appendChild(uNodes[ui]);
-      uParent.replaceChild(uFrag, sp);
-      if (caretInside && absOff >= 0) placeCaretAtLinearOffset(uNodes, absOff);
-      mergeAdjacentRawDelims(uParent);
+      if (promoted) nodes.push(promoted);
+      else if (filled) {
+        // Keep an unsupported pair visible, with the body in ordinary prose.
+        nodes.push(makeInlineHtmlRaw(head),document.createTextNode(body),makeInlineHtmlRaw(close));
+      } else {
+        if (raw===full && sp.childNodes.length===1 && sp.firstChild.data===raw) continue;
+        sp.textContent = raw;
+        nodes.push(sp);
+      }
+
+      if (!image && after && /^<\/[a-zA-Z][^>]*$/.test(after) && offset>full.length-after.length) {
+        nodes.push(...buildUnwrappedTagNodes(after));
+        result.unwrapped = true;
+      } else if (after || image) {
+        nodes.push(document.createTextNode(after || '\u200b'));
+        if (after) result.spilled = true;
+      }
+      sp.replaceWith(...nodes);
       result.mutated = true;
-      result.unwrapped = true;
+      if (offset<0) continue;
+      if (image) setCollapsedCaret(nodes.at(-1),after.length || 1);
+      else if (!promoted) placeCaretAtLinearOffset(nodes,offset);
+      else if (before && offset<=before.length) setCollapsedCaret(nodes[0],offset);
+      else if (after && offset>=full.length-after.length) setCollapsedCaret(nodes.at(-1),offset-full.length+after.length);
+      else placeCaretAtLinearOffset([promoted],Math.max(0,Math.min(body.length,offset-before.length-head.length)));
     }
-
     return result;
   };
 

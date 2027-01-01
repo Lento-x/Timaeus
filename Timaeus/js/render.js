@@ -258,8 +258,7 @@
     // unsupported tags. An incomplete comment is omitted from public copies.
     if (!comment) {
       const start = raw.indexOf('<');
-      syntax.token.lastIndex = start;
-      if (start >= 0 && !syntax.token.test(raw)) at = start;
+      if (start >= 0 && !syntax.tokenAt(raw,start)) at = start;
     }
     if (at >= 0) {
       const first = raw.slice(0,at).split('\n').length, last = raw.split('\n').length;

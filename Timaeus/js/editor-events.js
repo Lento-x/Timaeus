@@ -10,6 +10,13 @@
     return STRUCTURAL_HISTORY;
   }
 
+  // Without an authored summary Chromium retargets the built-in title's
+  // pointer events to the details element itself.
+  function isDisclosureTitle(target) {
+    return target.closest('.mf-html details > summary') ||
+      target.matches('.mf-html details:not(:has(> summary))');
+  }
+
   function isShiftSelection(e) {
     return e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
   }
@@ -264,7 +271,7 @@
         return;
       }
       if (target.closest('.mf-comment-toggle, .mf-refdef-toggle')) { e.preventDefault(); return; }
-      if (target.closest('[data-copy], [data-refdef-edit], .mf-refdef-chip, .mf-refdef-syntax, .mf-refdef > summary, .mf-frontmatter > summary, .mf-html details > summary, .mf-task, .mf-fn-back, button, input, textarea, select')) return;
+      if (isDisclosureTitle(target) || target.closest('[data-copy], [data-refdef-edit], .mf-refdef-chip, .mf-refdef-syntax, .mf-refdef > summary, .mf-frontmatter > summary, .mf-task, .mf-fn-back, button, input, textarea, select')) return;
       self.ui.hideFloatingBar();
 
       self.mouseSelecting = true;
@@ -313,7 +320,7 @@
     c.addEventListener('click', function (e) { self.onClick(e); });
     c.addEventListener('dblclick', function (e) {
       if (isShiftSelection(e) || self._shiftClicked) return;
-      if (e.target.closest('.mf-frontmatter > summary, .mf-html details > summary, .mf-refdef-data, .mf-refdef-url')) return;
+      if (isDisclosureTitle(e.target) || e.target.closest('.mf-frontmatter > summary, .mf-refdef-data, .mf-refdef-url')) return;
       var mathInline = e.target && e.target.closest ? e.target.closest('.mf-view .katex, .mf-view .mf-math-inline') : null;
       if (mathInline && !e.target.closest('.mf-math-block')) {
         e.preventDefault();
@@ -597,7 +604,7 @@
       return;
     }
 
-    if (e.target.closest('.mf-html details > summary') && !e.target.closest('a.mf-link')) return;
+    if (isDisclosureTitle(e.target) && !e.target.closest('a.mf-link')) return;
     const nestedHtml = e.target.closest('.mf-html');
     if (nestedHtml && !e.ctrlKey && !e.metaKey && !e.shiftKey && !this.dragged &&
         !e.target.closest('button,.mf-fnref,.mf-fn-back,[data-copy]') &&
