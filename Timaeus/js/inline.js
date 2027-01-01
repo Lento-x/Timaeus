@@ -5,21 +5,22 @@
  * are consulted only at candidate positions. Strikethrough indexes delimiter
  * runs once when the first eligible tilde is reached.
  *
- * Raw HTML is passed through but sanitised: scriptable elements are escaped and
- * event-handler / script-URL attributes are stripped. This matters because a
- * .md file is untrusted input the moment it is downloaded or opened from a repo.
+ * Document HTML has a closed set of meanings. Clipboard import is a
+ * separate conversion step and never grants privileges to a manuscript.
  */
 (function (global) {
   'use strict';
 
   var MF = global.MF || (global.MF = {});
-  if (typeof module !== 'undefined' && module.exports) MF.imageFormats = require('./image-formats.js');
+  if (typeof module !== 'undefined' && module.exports) {
+    MF.imageFormats = require('./image-formats.js');
+    require('./html-syntax.js');
+  }
+  const syntax = MF.htmlSyntax;
 
   function escapeHtml(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
-
-  var DANGEROUS = /^(?:script|iframe|object|embed|applet|link|meta|base|form|input|button|textarea|select|style|frame|frameset|portal|svg|math|noscript|title|xmp|noembed|noframes|plaintext)$/i;
 
   function isBlockedUrl(url) {
     return /^(?:javascript|vbscript|livescript):/i.test(url) ||
@@ -31,93 +32,8 @@
     return isBlockedUrl(t) ? '#' : t;
   }
 
-  function sanitizeAttrs(s,opts) {
-    return s.replace(/[\s/]+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
-      function (full, name, dq, sq, bare, offset) {
-        if (offset < 2) return full;
-        const sanitize = opts?.sanitize !== false;
-        if (sanitize && /^on[a-z]/i.test(name)) return '';
-        if (opts?.exportAnchors && (/^id$/i.test(name) || (/^name$/i.test(name) && /^<a[\s/>]/i.test(s)))) {
-          opts.exportAnchors.reserve((dq ?? sq ?? bare ?? '').replace(textEntities,decodeEntity));
-        }
-        const candidates = (sanitize || opts?.forExport || (isLiveRich(opts) && opts.baseUrl != null)) &&
-          /^srcset$/i.test(name) && /^<(?:img|source)(?=[\s/>])/i.test(s);
-        if (!candidates && !/^(?:href|src|xlink:href|formaction|action|background|poster)$/i.test(name)) return full;
-        var val = dq !== undefined ? dq : sq !== undefined ? sq : bare;
-        if (val === undefined) return full;
-        if (candidates) {
-          const original = val.replace(textEntities,decodeEntity);
-          const set = resolveSrcset(original,opts);
-          if (set === original) return full;
-          const spelling = isLiveRich(opts) ? ' data-mf-srcset="'+escapeHtml(original)+'"' : '';
-          return ' srcset="'+escapeHtml(set)+'"'+spelling;
-        }
-        var decoded = val.replace(/&#x([0-9a-f]+);?/gi, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })
-                         .replace(/&#([0-9]+);?/g, function (_, d) { return String.fromCharCode(parseInt(d, 10)); })
-                         .replace(/&colon;/g, ':').replace(/&(?:Tab|NewLine);/g, '')
-                         .replace(/[\u0000-\u0020]/g, '');
-        if (isBlockedUrl(decoded)) {
-          // HTML on the clipboard is converted to Markdown. Keep only an
-          // IMG's data source for that conversion, never a link or raw SVG.
-          if (opts?.fromClipboard && /^src$/i.test(name) && /^<img(?=[\s/>])/i.test(s) &&
-              MF.imageFormats.isSvgData(val)) return full;
-          return sanitize ? ' ' + name + '="#"' : full;
-        }
-        if (opts && /^(?:src|href)$/i.test(name) && /^<(?:img|a)(?=[\s/>])/i.test(s)) {
-          const url = decodeBasicEntities(val).trim().replace(/ /g,'%20');
-          if (isRelative(url)) return ' ' + urlAttribute(name.toLowerCase(),url,opts);
-        }
-        return full;
-      });
-  }
-
-  function sanitizeFragment(html,opts) {
-    return html.replace(/<!--[\s\S]*?-->|<\/?\s*([a-z][a-z0-9-]*)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*>/gi,
-      function (tag, name) {
-        if (!name) return tag;
-        if (DANGEROUS.test(name)) return opts?.sanitize === false ? tag : escapeHtml(tag);
-        return sanitizeAttrs(tag,opts);
-      });
-  }
-
-  // A comma inside an image URL (notably data:) is not a separator.
-  // Only map the URL token, preserving whitespace and density/width hints.
-  function mapSrcset(value,map) {
-    const parts = [];
-    let i = 0, last = 0;
-    while (i < value.length) {
-      while (i < value.length && /[,\t\n\f\r ]/.test(value[i])) i++;
-      const start = i;
-      while (i < value.length && !/[\t\n\f\r ]/.test(value[i])) i++;
-      let end = i;
-      while (end > start && value[end-1] === ',') end--;
-      if (end === i) {
-        let paren = false;
-        while (i < value.length) {
-          const ch = value[i++];
-          if (ch === '(') paren = true;
-          if (ch === ')') paren = false;
-          if (ch === ',' && !paren) break;
-        }
-      }
-      if (end > start) {
-        const url = map(value.slice(start,end));
-        parts.push(value.slice(last,start),url);
-        // Removing just the URL would turn its 2x or 640w into a URL.
-        last = url === '' ? i : end;
-      }
-    }
-    parts.push(value.slice(last));
-    return parts.join('');
-  }
-
   function isRelative(url) {
     return !!url && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(url);
-  }
-
-  // Raw HTML keeps its own URL policy, including each candidate in srcset.
-  function resolveSrcset(value,opts) {
-    return mapSrcset(value,url => /^data:/i.test(url) ? safeUrl(url) : resolveUrl(url,opts,true));
   }
 
   /** Resolve a relative reference against the document folder when known. */
@@ -231,12 +147,6 @@
 
   const resource = ':is(a,img):is([data-mf-relative],[data-mf-url])';
   function refreshUrls(root,opts,unavailable,repasted) {
-    for (const el of root.querySelectorAll(':is(img,source)[data-mf-srcset]')) {
-      if (repasted && !el.dataset.mfSrcset.includes(repasted)) continue;
-      const set = resolveSrcset(el.dataset.mfSrcset,opts);
-      if (el.getAttribute('srcset') !== set) el.setAttribute('srcset',set);
-      if (el.tagName==='IMG' && !el.getAttribute('src')) el.classList.toggle('mf-img-empty',!set.trim());
-    }
     for (const el of root.querySelectorAll(resource)) {
       const name = el.tagName === 'IMG' ? 'src' : 'href';
       if (repasted && name!=='src') continue;
@@ -338,9 +248,9 @@
 
   // Track the source spellings of nested styles in the live editor.
   // New wrappers created by the browser carry no source marker.
-  function styleBody(src,opts,parents,stack) {
+  function styleBody(src,opts,parents) {
     if (isLiveRich(opts) && /[*_~]/.test(src)) opts = {...opts,styleParents:{...opts.styleParents,...parents}};
-    return render(src,opts,null,stack);
+    return render(src,opts);
   }
 
   function styled(kind,body,marker,opts,preserve = isLiveRich(opts)) {
@@ -388,10 +298,12 @@
     return raw.includes('\u200b') ? ' data-mf-spacing="\u200b"' : '';
   }
 
-  function literalTag(raw,sanitized=false) {
-    const kind = sanitized ? ' data-mf-html-kind="sanitized"' : '';
-    return '<span class="mf-inline-html-raw"'+kind+literalSpacing(raw)+'>'+escapeHtml(raw)+'</span>';
+  function literalTag(raw,kind,anchor,live=false) {
+    const meta = kind ? ' data-mf-html-kind="'+kind+'"' : '';
+    const address = anchor ? ' data-mf-anchor="'+escapeHtml(anchor)+'"' : '';
+    return '<span class="mf-inline-html-raw"'+meta+address+(live ? literalSpacing(raw) : '')+'>'+escapeHtml(raw)+'</span>';
   }
+
 
   function renderCommentSpan(raw) {
     raw = String(raw ?? '');
@@ -413,7 +325,8 @@
     return title == null ? '' : ' title="' + escapeHtml(title) + '"';
   }
 
-  var PHRASING_HTML = /^(?:a|abbr|b|bdi|bdo|big|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|q|rp|rt|ruby|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var)$/i;
+  const PHRASING_HTML = syntax.phrasing;
+
   const namedEntities = typeof module !== 'undefined' && module.exports
     ? require('./character-entities.js') : MF.characterEntities;
   const entity = /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/;
@@ -439,51 +352,149 @@
     const cp = raw[2].toLowerCase()==='x' ? parseInt(raw.slice(3,-1),16) : Number(m[1]);
     return cp>=128 && cp<160 ? c1[cp-128] : codePoint(cp);
   }
-  var VOID_HTML = /^(?:br|hr|img|wbr)$/i;
+  const decodeReferences = text => text.replace(textEntities,decodeEntity);
 
-  function findMatchingCloseTag(src, from, tagName) {
-    var re = /<(\/?)\s*([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*>/g;
-    re.lastIndex = from;
-    var target = tagName.toLowerCase();
-    var depth = 1, tm;
-    while ((tm = re.exec(src)) !== null) {
-      if (tm[2].toLowerCase() !== target) continue;
-      if (tm[1]) {
-        depth--;
-        if (depth === 0) return { start: tm.index, end: re.lastIndex, raw: tm[0] };
-      } else if (!/\/\s*>$/.test(tm[0])) {
-        depth++;
+
+  // Match tag boundaries once per paragraph. Quotes, comments, escaped
+  // punctuation, code spans and Markdown destinations own their contents.
+  function htmlPairs(src,opts) {
+    const pairs = new Map(), stack = [];
+    const marks = /\\[\s\S]|\x60+|[<$]|\]\(/g;
+    let m, ticks;
+    while ((m = marks.exec(src))) {
+      const at = m.index, ch = m[0][0];
+      if (ch === '\\') continue;
+      if (ch === '\x60') {
+        const end = (ticks ??= nextTicks(src)).get(at);
+        if (end !== undefined) marks.lastIndex = end + m[0].length;
+        continue;
+      }
+      if (ch === ']') {
+        const link = targetAt(src,at+1);
+        if (link) marks.lastIndex = at+1+link[0].length;
+        continue;
+      }
+      if (ch === '$') {
+        inlineMath.lastIndex = at;
+        if (opts?.math !== false && inlineMath.test(src)) marks.lastIndex = inlineMath.lastIndex;
+        continue;
+      }
+      htmlToken.lastIndex = at;
+      const raw = htmlToken.exec(src)?.[0];
+      if (!raw) continue;
+      marks.lastIndex = htmlToken.lastIndex;
+      const close = syntax.close.exec(raw);
+      if (close) {
+        const name = close[1].toLowerCase();
+        if (stack.at(-1)?.name === name) pairs.set(stack.pop().at,{start:at,end:marks.lastIndex,raw});
+        continue;
+      }
+      const name = syntax.open.exec(raw)?.[1].toLowerCase();
+      if (!name || raw.endsWith('/>')) continue;
+      if (opaqueHtml.test(name) || name === 'code') {
+        // An unmatched tag in an example or active-content block cannot
+        // intercept its outer close and turn a string inside into a link.
+        const ending = new RegExp('</'+name+'[ \\t\\r\\n]*>', 'ig');
+        ending.lastIndex = marks.lastIndex;
+        const stop = ending.exec(src);
+        if (stop) {
+          pairs.set(at,{start:stop.index,end:ending.lastIndex,raw:stop[0]});
+          marks.lastIndex = ending.lastIndex;
+          continue;
+        }
+        if (name!=='code') {
+          pairs.set(at,{start:src.length,end:src.length,raw:''});
+          break;
+        }
+      }
+      if (syntax.phrasing.test(name)) stack.push({at,name});
+    }
+    return pairs;
+  }
+
+  const {nextTicks,verbatim:opaqueHtml} = syntax;
+  function htmlWrapper(spec,raw,close,opts) {
+    const {name,attrs} = spec;
+    let extra = '';
+    if (name === 'a') extra = ' class="mf-link" ' + urlAttribute('href',attrs.href,opts);
+    if (name === 'code') extra = ' class="mf-code"';
+    if (isLiveRich(opts) && !(raw === '<u>' && close === '</u>')) {
+      extra += ' data-mf-raw-open="'+escapeHtml(raw)+'"';
+      if (close !== '</'+name+'>') extra += ' data-mf-raw-close="'+escapeHtml(close)+'"';
+    }
+    return '<'+name+extra+'>';
+  }
+
+  function renderRawHtmlImg(raw,opts,spec = syntax.tag(raw)) {
+    if (opts?.html === false || spec?.name !== 'img') return literalTag(raw);
+    const {src,alt,title,width,height} = spec.attrs;
+    const size = (width ? ' width="'+width+'"' : '') + (height ? ' height="'+height+'"' : '');
+    const original = isLiveRich(opts) ? ' data-mf-raw-html="'+escapeHtml(raw)+'"' : '';
+    return image(alt || '',src,title,opts,null,size+original);
+  }
+
+  function renderAnchor(raw,anchor,opts) {
+    if (isLiveRich(opts)) return literalTag(raw,'anchor',anchor,true);
+    if (opts?.forClipboard || opts?.forPlainText) return '';
+    if (opts?.exportAnchors?.reserve(anchor) === false) return literalTag(raw);
+    return '<a id="'+escapeHtml(anchor)+'"></a>';
+  }
+
+  function incompleteComment(raw,opts) {
+    if (!isLiveRich(opts)) {
+      opts?.incompleteComment?.();
+      return '';
+    }
+    return '<span class="mf-inline-html-raw" data-mf-html-kind="comment"'+literalSpacing(raw)+
+      ' data-mf-error="注释缺少 --&gt;，本段剩余部分将从导出和复制的正文中省略。">'+escapeHtml(raw)+'</span>';
+  }
+
+  function htmlHit(src,at,match,opts,context) {
+    const raw = match[0], end = at+raw.length, live = isLiveRich(opts);
+    function hit(html,stop=end) { return {name:'html',html,end:stop,match}; }
+    if (raw.startsWith('<!--')) {
+      if (opts?.forClipboard || opts?.forExport || opts?.forPlainText) return hit('');
+      if (opts?.html === false || raw.length < 7) return hit(literalTag(raw,live ? 'token' : ''));
+      return hit(live ? renderCommentSpan(raw) : '');
+    }
+    if (raw[1] === '!' || raw[1] === '?') return hit(literalTag(raw,live ? 'token' : ''));
+    const name = syntax.open.exec(raw)?.[1].toLowerCase();
+    if (!name) return hit(literalTag(raw,null,null,live));
+    const spec = opts?.html === false ? null : syntax.tag(raw);
+    const opaque = opaqueHtml.test(name);
+    if (opaque || syntax.phrasing.test(name)) {
+      const close = (context.pairs ??= htmlPairs(src,opts)).get(at);
+      if (close) {
+        const body = src.slice(end,close.start);
+        if (spec?.anchor && !body.trim()) {
+          match.anchor = spec.anchor;
+          return hit(renderAnchor(src.slice(at,close.end),spec.anchor,opts),close.end);
+        }
+        if (opaque || !body.trim()) return hit(literalTag(src.slice(at,close.end),live ? 'token' : ''),close.end);
+        const wrapper = spec && syntax.wrapper(raw,opts?.inRuby);
+        if (wrapper && (opts?.htmlDepth || 0) < 24 && !(opts?.inLink && name === 'a')) {
+          const inner = {...opts,htmlDepth:(opts?.htmlDepth || 0)+1,
+            inRuby:name === 'ruby',inLink:opts?.inLink || name === 'a'};
+          match.wrapper = wrapper;
+          match.close = close.raw;
+          const content = name === 'code' ? prose(body,opts) : render(body,inner);
+          return hit(htmlWrapper(wrapper,raw,close.raw,opts)+content+'</'+name+'>',close.end);
+        }
       }
     }
-    return null;
-  }
-
-  function decodeBasicEntities(s) {
-    return String(s == null ? '' : s)
-      .replace(/&amp;/g, '&')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'");
-  }
-
-  function renderRawHtmlImg(rawTag, opts) {
-    var safe = sanitizeFragment(rawTag,opts);
-    if (safe.charAt(safe.length - 1) !== '>') return '<span class="mf-inline-html-raw">' + escapeHtml(rawTag) + '</span>';
-    var selfClose = /\/\s*>$/.test(safe);
-    var body = selfClose ? safe.replace(/\/\s*>$/, '') : safe.slice(0, -1);
-    const src = /\s+src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i.exec(body);
-    const url = src && (src[1] ?? src[2] ?? src[3]);
-    const candidates = /\ssrcset="([^"]*)"/i.exec(body);
-    if ((!url || url === '#') && !candidates?.[1].trim()) {
-      if (/\sclass\s*=\s*"([^"]*)"/i.test(body)) {
-        body = body.replace(/(\sclass\s*=\s*")([^"]*)"/i, '$1$2 mf-img-empty"');
-      } else if (/\sclass\s*=\s*'([^']*)'/i.test(body)) {
-        body = body.replace(/(\sclass\s*=\s*')([^']*)'/i, "$1$2 mf-img-empty'");
-      } else {
-        body += ' class="mf-img-empty"';
-      }
+    if (spec?.name === 'br') {
+      match.break = true;
+      return hit(live ? '<br data-mf-raw-br="'+escapeHtml(raw)+'">' : '<br>');
     }
-    return body + ' data-mf-raw-html="' + escapeHtml(rawTag) + '">';
+    if (spec?.name === 'img') {
+      match.image = spec.attrs;
+      return hit(renderRawHtmlImg(raw,opts,spec));
+    }
+    // Unsupported tags remain text. Their surrounding Markdown is still
+    // parsed by the parent, including links inside an ordinary span.
+    return hit(literalTag(raw,null,null,live));
   }
+
 
   // A failed preview still represents a formula. KaTeX's error span has
   // neither the TeX annotation nor the semantics needed by the editor.
@@ -550,7 +561,8 @@
   const simpleLabel = /\[[^\[\]\\\x60<$]*\]/y;
   const refTail = /\[((?:\\[\s\S]|[^\[\]\\])*)\]/y;
   const labelPart = /\\[\s\S]|\x60+|[\[\]$<]/g;
-  const htmlToken = /<!--[\s\S]*?-->|<\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s>]|\/>)(?:"[^"]*"|'[^']*'|[^>"'])*>/y;
+  const htmlToken = syntax.token;
+
 
   function pairedLabels(src,at,opts,unmatched) {
     const pairs = unmatched ? null : new Map(), stack = [];
@@ -746,26 +758,8 @@
    * Order is significant: code spans must win over emphasis, images over links.
    * ---------------------------------------------------------------------- */
   var TILDE_OR_CODE = /\\[\\~\x60]|~+|\x60+/g;
-  var BACKTICKS = /\x60+/g;
   var PUNCT = /[\p{P}\p{S}]/u;
   var SPACE = /\s/;
-
-  // Index delimiter pairs once. Unmatched runs and code spans never cause
-  // rescans of the remaining text, even in a long paragraph full of tildes.
-  function nextTicks(src) {
-    var runs = new Map(), nextTick = new Map();
-    if (src.includes('\x60')) {
-      BACKTICKS.lastIndex = 0;
-      var ticks = [], tick;
-      while ((tick = BACKTICKS.exec(src))) ticks.push(tick);
-      for (var k = ticks.length - 1; k >= 0; k--) {
-        var length = ticks[k][0].length;
-        nextTick.set(ticks[k].index, runs.get(length));
-        runs.set(length, ticks[k].index);
-      }
-    }
-    return nextTick;
-  }
 
   function strikeRanges(src) {
     const nextTick = nextTicks(src);
@@ -968,80 +962,8 @@
 
     { n: 'br', re: /\n/y, break: true },
 
-    { n: 'emptyHtml', re: /<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>[ \t]*<\/\1[ \t]*>/y,
-      guard: function (src, at, m, opts) {
-        return isLiveRich(opts) && (!opts || opts.html !== false) && !VOID_HTML.test(m[1]) && !DANGEROUS.test(m[1]);
-      },
-      fn: function (m) {
-        return literalTag(m[0]);
-      } },
+    { n: 'html', re: htmlToken }
 
-    { n: 'html', re: htmlToken,
-      fn: function (m, src, at, opts, htmlStack) {
-        if (opts && opts.html === false) {
-          var literal = escapeHtml(m[0]);
-          if (opts.forClipboard || opts.forExport || opts.forPlainText) return literal;
-          return '<span data-mf-html-source="' + escapeHtml(JSON.stringify(m[0])) + '"'+literalSpacing(m[0])+'>' + literal + '</span>';
-        }
-        if (opts && opts.forClipboard && m[0].slice(0, 4) === '<!--') return '';
-        if (isLiveRich(opts)) {
-          if (m[0].slice(0, 4) === '<!--') {
-            return renderCommentSpan(m[0]);
-          }
-          var tm = /^<(\/?)\s*([a-zA-Z][a-zA-Z0-9-]*)/.exec(m[0]);
-          if (tm) {
-            var isClose = !!tm[1];
-            var tagName = tm[2];
-            var tagLower = tagName.toLowerCase();
-            var selfClosing = /\/\s*>$/.test(m[0]);
-            if (DANGEROUS.test(tagName)) {
-              if (opts.sanitize === false) return m[0];
-              return literalTag(m[0],true);
-            }
-            if (VOID_HTML.test(tagName)) {
-              if (isClose) return literalTag(m[0]);
-              if (tagLower === 'wbr') return literalTag(m[0]);
-              if (tagLower === 'br') {
-                var afterBr = src.slice(at + m[0].length).replace(/<br\s*\/?>/gi, '').trim();
-                if (!afterBr) return literalTag(m[0]);
-                return '<br data-mf-raw-br="' + escapeHtml(m[0]) + '">';
-              }
-              if (tagLower === 'img') return renderRawHtmlImg(m[0], opts);
-              return opts.sanitize === false ? m[0] : sanitizeFragment(m[0]);
-            }
-            if (!PHRASING_HTML.test(tagName) || selfClosing) {
-              return literalTag(m[0]);
-            }
-            if (!isClose) {
-              var matchClose = findMatchingCloseTag(src, at + m[0].length, tagName);
-              if (!matchClose) {
-                return literalTag(m[0]);
-              }
-              if (htmlStack) htmlStack.push(tagLower);
-              if (/^<u>$/i.test(m[0])) return m[0];
-              var safeOpen = sanitizeFragment(m[0],opts);
-              if (safeOpen.charAt(safeOpen.length - 1) === '>') {
-                var closeAttr = matchClose.raw !== ('</' + tagLower + '>')
-                  ? ' data-mf-raw-close="' + escapeHtml(matchClose.raw) + '"' : '';
-                return safeOpen.slice(0, -1) + ' data-mf-raw-open="' + escapeHtml(m[0]) + '"' + closeAttr + '>';
-              }
-              return safeOpen;
-            } else {
-              if (htmlStack) {
-                var stackIdx = htmlStack.lastIndexOf(tagLower);
-                if (stackIdx < 0) return literalTag(m[0]);
-                htmlStack.splice(stackIdx, 1);
-              } else {
-                var openRe = new RegExp('<' + tagName + '(?:[\\s>])', 'i');
-                if (!openRe.test(src.slice(0, at))) {
-                  return literalTag(m[0]);
-                }
-              }
-            }
-          }
-        }
-        return sanitizeFragment(m[0],opts);
-      } }
   ];
 
   // Single and double runs between ASCII letters or digits cannot open
@@ -1097,9 +1019,6 @@
       return { name: 'rawDelim', html: '<span class="mf-raw-delim">' + escapeHtml(src.slice(pos, end)) + '</span>', end: end };
     }
     if (ch === '<') {
-      if (src.slice(pos, pos + 4) === '<!--') {
-        return { name: 'rawDelim', html: '<span class="mf-raw-delim">&lt;!--</span>', end: pos + 4 };
-      }
       return { name: 'rawDelim', html: '<span class="mf-raw-delim">&lt;</span>', end: pos + 1 };
     }
     if (ch === '[' && (!opts || opts.footnotes !== false) && src.charAt(pos + 1) === '^') {
@@ -1147,7 +1066,7 @@
     return {name,start,end,html};
   }
 
-  function tryRules(src, at, opts, htmlStack) {
+  function tryRules(src, at, opts, context) {
     for (var i = 0; i < RULES.length; i++) {
       var r = RULES[i];
       if (opts) {
@@ -1162,13 +1081,14 @@
       if (r.guard && !r.guard(src, at, m, opts)) continue;
       const end = at + m[0].length;
       if (r.break) return lineBreak(src,at,end,r.n,opts);
-      var html = r.fn(m, src, at, opts, htmlStack);
+      if (r.n === 'html') return htmlHit(src,at,m,opts,context);
+      var html = r.fn(m, src, at, opts);
       if (html !== null) return {html,end,name:r.n,match:m};
     }
     return null;
   }
 
-  function render(src, opts, onToken, _htmlStack) {
+  function render(src, opts, onToken) {
     src = String(src == null ? '' : src);
     if (!src) return '';
     var out = [];
@@ -1176,7 +1096,7 @@
     var allowLinks = !opts || (opts.autolink !== false && !opts.inLink);
     var candidates = allowLinks ? SPECIAL_LINKS : SPECIAL;
     let labels,skipUntil;
-    var htmlStack = (isLiveRich(opts) && !onToken) ? (_htmlStack || []) : null;
+    let htmlContext;
     var strikes;
     var m;
     candidates.lastIndex = 0;
@@ -1188,19 +1108,19 @@
         var strike = strikes.get(pos);
         if (strike) {
           var delim = '~'.repeat(strike.size);
-          const body = styleBody(src.slice(pos+strike.size,strike.end-strike.size),opts,{strike:delim},htmlStack);
+          const body = styleBody(src.slice(pos+strike.size,strike.end-strike.size),opts,{strike:delim});
           hit = {name:'strike',html:styled('strike',body,delim,opts,!opts?.forClipboard && !opts?.forExport),end:strike.end};
         }
       }
       if (!hit && allowLinks && (m[0].length > 1 || src.charAt(pos + 1) === '@')) hit = bareLink(src, pos, opts);
       if (!hit) {
         const pairs = PAIRS[src.charAt(pos)];
-        hit = pairs ? pairedToken(src,pos,opts,pairs,skipUntil ??= {}) : tryRules(src,pos,opts,htmlStack);
+        hit = pairs ? pairedToken(src,pos,opts,pairs,skipUntil ??= {}) : tryRules(src,pos,opts,m[0] === '<' ? htmlContext ??= {} : null);
       }
       if (!hit && ((m[0] === '[' && !opts?.inLink) || (m[0] === '!' && src[pos+1] === '['))) {
         hit = linkToken(src,pos,opts,labels ??= {});
       }
-      if (!hit && !onToken && opts?.noteLinks && !opts.inLink && isLiveRich(opts) && !htmlStack?.length &&
+      if (!hit && !onToken && opts?.noteLinks && !opts.inLink && isLiveRich(opts) &&
           src.startsWith('[[',pos) && !/[!\[]/.test(src.charAt(pos-1))) {
         // Keep every typed bracket in the editable text. This span only
         // distinguishes an explicit, unescaped example from plain prose.
@@ -1209,6 +1129,10 @@
             MF.inlineTree?.(wiki[0],{...opts,noteLinks:false,live:false,katex:false}).every(n=>n.type==='text')) {
           hit = {html:'<span class="mf-wiki">'+escapeHtml(wiki[0])+'</span>',end:pos+wiki[0].length};
         }
+      }
+      if (!hit && m[0] === '<' && src.startsWith('<!--',pos)) {
+        const raw = src.slice(pos);
+        hit = {name:'html',match:[raw],html:incompleteComment(raw,opts),end:src.length};
       }
       if (!hit && isLiveRich(opts) && !onToken) {
         var unclosed = matchUnclosedDelimiter(src, pos, opts);
@@ -1297,13 +1221,12 @@
     definition, setReference, literalBrackets, referenceId, referenceAlt, directAlt, completeCaption, captionEscapes, isReferencePair, linkParts, parseLinkTarget, wordUnderscore, originalWordRun,
     formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
-    sanitizeAttrs: sanitizeAttrs, mapSrcset, strikeRanges: strikeRanges, renderCommentSpan: renderCommentSpan,
-    renderRawHtmlImg: renderRawHtmlImg, findMatchingCloseTag: findMatchingCloseTag,
-    PHRASING_HTML: PHRASING_HTML, DANGEROUS: DANGEROUS, VOID_HTML: VOID_HTML,
+    strikeRanges, renderCommentSpan: renderCommentSpan,
+    renderRawHtmlImg, incompleteComment, htmlWrapper, decodeReferences, PHRASING_HTML,
+
     ENTITY_EXACT_RE: ENTITY_EXACT_RE, ENTITY_SPACE_RE: ENTITY_SPACE_RE, ENTITY_ZW_RE: ENTITY_ZW_RE, decodeEntity: decodeEntity,
     parseAngleLinkTarget: parseAngleLinkTarget, parseBareLinkTarget: parseBareLinkTarget
   };
-  MF.sanitizeFragment = sanitizeFragment;
   MF.renderInline = render;
   MF.escapeHtml = escapeHtml;
 

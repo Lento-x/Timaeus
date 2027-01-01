@@ -105,14 +105,14 @@
       u.before===row.before && u.after===row.after);
     return exact.length===1 ? exact[0] : null;
   }
-  // Indexing skips the children of raw HTML. Keep ordinary link activation
-  // independent while using the same subset for margins and return jumps.
+  // Inert markup is text. Links in safe phrasing and structural elements
+  // use the same occurrence order as the Markdown index.
   function indexedLink(app,node) {
-    if (!node || node.closest('.mf-raw-editing,.mf-refdef,.mf-html,.mf-comment,[data-mf-raw-open],[data-mf-autolink]')) return null;
+    if (!node || node.closest('.mf-raw-editing,.mf-refdef,.mf-html-source,.mf-comment,[data-mf-autolink]')) return null;
     return linkFor(app,node);
   }
   function linkFor(app,node) {
-    if (!node || node.closest('.mf-html, .mf-code, .mf-fnref, .mf-fn-back')) return null;
+    if (!node || node.closest('.mf-html-source, .mf-code, .mf-fnref, .mf-fn-back')) return null;
     if (node.classList.contains('mf-wiki')) {
       const use = links.analyze(node.textContent,app.settings).uses[0];
       return use?.kind==='wiki' ? use : null;
@@ -145,13 +145,14 @@
   }
   function locate(app,target,mark) {
     const {fragment} = target;
-    let row = target.row, idx = 0, note;
+    let row = target.row, idx = 0, note, anchorPoint;
     if (row) {
       row = currentUse(app,row);
       if (!row) { app.toast('引用内容已变化，未能确定原句。'); return false; }
       idx = app.doc.sourceLines.indexAt(row.line);
     } else if (fragment) {
-      const h = links.heading(links.headingTable(MF.outline.headings(app.doc)),fragment,
+      anchorPoint = MF.authoredAnchor(app,fragment);
+      const h = anchorPoint || links.heading(links.headingTable(MF.outline.headings(app.doc)),fragment,
         anchor=>target.localAnchor ? {idx:MF.elementAnchorIndex(app,anchor),element:true} : null);
       idx = h?.idx ?? -1;
       note = h?.element && /^fn(?:ref)?-/.test(fragment);
@@ -161,7 +162,7 @@
       }
     }
     if (app.sourcePane?.active) {
-      const point = note ? notePosition(app,idx,fragment) : row;
+      const point = note ? notePosition(app,idx,fragment) : row || anchorPoint;
       const pane = app.sourcePane, line = point?.line ?? app.doc.sourceLineOf(idx)-1;
       pane.goto(line,true,point?.ch ?? 0);
       const handle = pane.cm.addLineClass(line,'background','note-landed');
@@ -170,16 +171,17 @@
       clearSelection(app);
       const container = app.virt.scrollToIndex(idx,row?'center':'start');
       let highlight = container;
-      if (note) {
-        highlight = MF.footnoteElement(container,fragment) || container;
-        highlight?.scrollIntoView({block:'nearest'});
+      if (note || anchorPoint) {
+        const found = note ? MF.footnoteElement(container,fragment) : MF.anchorElement(container,fragment);
+        highlight = found || container;
+        MF.revealTarget(found);
       }
       if (row && container) {
         const nodes = [...container.querySelectorAll(row.kind==='wiki'?'.mf-wiki':'a.mf-link')];
         const found = nodes.filter(n=>indexedLink(app,n)?.url===row.url)[row.ordinal||0];
         if (found) {
           highlight = found;
-          found.scrollIntoView({block:'nearest'});
+          MF.revealTarget(found);
         }
       }
       if (highlight && (row || fragment)) {
@@ -347,15 +349,15 @@
         if (text==null) return;
         const local = use.url?.startsWith('#') && target.fragment;
         const facts = target.fragment && links.analyze(text,app.settings,true,local);
-        const h = facts && links.heading(facts.headings,target.fragment,anchor=>{
+        const h = facts?.htmlAnchors?.get(target.fragment) || facts && links.heading(facts.headings,target.fragment,anchor=>{
           if (!local) return null;
           if (facts.noteAnchors?.has(anchor)) return {line:facts.noteAnchors.get(anchor)};
           if (!anchor.startsWith('h-') || session.hasDraft(app)) return null;
           const idx = MF.elementAnchorIndex(app,anchor);
           return idx<0 ? null : {line:app.doc.sourceLineOf(idx)-1};
         });
-        const start = h ? new MF.LineIndex(text).lineStart(h.line) : 0;
-        result = !h && target.fragment ? {problem:'section'} : {text:text.slice(start,start+550)};
+        const start = h ? h.offset ?? new MF.LineIndex(text).lineStart(h.line) : 0;
+        result = !h && target.fragment ? {problem:'section'} : {text:links.excerpt(text,app.settings,start)};
       } else result = await notes.request('preview',{file:target.path,fragment:target.fragment,url:use.url},true);
       if (!result || token!==hover || !node.isConnected || result.problem && result.problem!=='section') return;
       peek = element('aside','note-preview');

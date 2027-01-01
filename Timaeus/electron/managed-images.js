@@ -45,15 +45,16 @@ async function references(text,syntax) {
     const match = managedImage.exec(url);
     if (match) files.set(match[1],match[2]);
   };
+  const hasImage = src => src.includes('![') || opts.html && /<img[\s/>]/i.test(src);
   function* visit() {
     for (let i=0;i<blocks.length;i++) {
       if (i && !(i%512)) yield;
       const b = blocks[i];
-      if (!b.commentTrailing && !/^(paragraph|heading|list|quote|table|footnote|math)$/.test(b.type)) continue;
+      if (!b.commentTrailing && !b.htmlContainer && !/^(paragraph|heading|list|quote|table|footnote|math)$/.test(b.type)) continue;
       const raw = MF.blockText(li,b);
-      if (!raw.includes('![')) continue;
+      if (!hasImage(raw)) continue;
       const {runs} = MF.containers.inlineMap(b,raw.replace(/\r?\n$/,''),opts);
-      for (const run of runs) if (run?.src.includes('![')) MF.inline.render(run.src,opts);
+      for (const run of runs) if (run && hasImage(run.src)) MF.inline.render(run.src,opts);
     }
     return files;
   }

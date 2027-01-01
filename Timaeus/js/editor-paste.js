@@ -361,7 +361,7 @@
     const guarded = editor.tryPasteInGuardedSpan(view,range,text,markdown ? text : '');
     if (guarded.handled) return true;
     const node = guarded.range.startContainer, el = node.nodeType === 1 ? node : node.parentElement;
-    if (!markdown || el.closest('code:not([data-mf-raw-open]),pre')) editor.insertSmartPlainText(view,text);
+    if (!markdown || el.closest('code,pre')) editor.insertSmartPlainText(view,text);
     else if (el.closest('td,th') || !isBlockLevelMarkdown(text)) return editor.insertInlineMarkdown(view,text);
     else editor.pasteMarkdownBlocks(text,false);
     return true;
@@ -504,7 +504,7 @@
       this.pasteMarkdownBlocks(mfMd);
       return;
     }
-    if (mfInlineMd && !(pasteStartEl && pasteStartEl.closest && pasteStartEl.closest('code:not([data-mf-raw-open]),pre'))) {
+    if (mfInlineMd && !(pasteStartEl && pasteStartEl.closest && pasteStartEl.closest('code,pre'))) {
       e.preventDefault();
       this.insertInlineMarkdown(view, mfInlineMd);
       return;
@@ -574,10 +574,13 @@
   Editor.prototype.cleanPastedHtml = function (html, fallbackPlain, inlineContext, inTableCell) {
     try {
       var fragment = extractHtmlFragment(html);
-      var doc = new DOMParser().parseFromString(MF.sanitizeFragment(fragment,{fromClipboard:true}), 'text/html');
+      // A template is inert. No source element or attribute is adopted:
+      // scrub builds only the editing vocabulary and checks each URL.
+      const template = document.createElement('template');
+      template.innerHTML = fragment;
       const blockTags = /^(P|H[1-6]|UL|OL|LI|BLOCKQUOTE|PRE|TABLE|THEAD|TBODY|TR|TH|TD)$/;
       var plainStr = String(fallbackPlain || '');
-      matchClipboardSpaces(doc.body,plainStr);
+      matchClipboardSpaces(template.content,plainStr);
       const keepZero = plainStr.includes('\u200b'), keepNbsp = plainStr.includes('\u00a0');
       function scrub(root, active) {
         var out = '';
@@ -592,7 +595,8 @@
           }
           if (n.nodeType !== 1) continue;
           var tag = n.tagName;
-          if (/^(SCRIPT|STYLE|META|LINK|HEAD|SVG)$/.test(tag)) continue;
+          if (n.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+              /^(SCRIPT|STYLE|META|LINK|HEAD|TITLE|IFRAME|OBJECT|EMBED|TEMPLATE|NOSCRIPT)$/.test(tag)) continue;
           if (isEditorChromeElement(n)) continue;
           if (tag === 'SUP' && n.classList && n.classList.contains('mf-fnref')) {
             var fnId = sanitizeFootnoteId(n.textContent || n.getAttribute('data-fn-id') || '');
@@ -625,7 +629,7 @@
         }
         return out;
       }
-      var res = scrub(doc.body, {}).replace(/^[\r\n]+|[\r\n]+$/g, '');
+      var res = scrub(template.content, {}).replace(/^[\r\n]+|[\r\n]+$/g, '');
       if (inTableCell) res = res.replace(/[ \t]*\r?\n[ \t\r\n]*/g, ' ').replace(/ {2,}/g, ' ');
       if (inlineContext) {
         var singleP = /^<p>([\s\S]*)<\/p>$/i.exec(res);

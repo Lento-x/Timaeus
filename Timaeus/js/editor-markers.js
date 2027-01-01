@@ -211,30 +211,23 @@
     return nodes;
   }
 
-  function applySanitizedRawAttrs(el, rawTag, opts) {
-    if (!el || !rawTag) return false;
-    var safe = MF.sanitizeFragment(rawTag,opts);
-    var probe = document.createElement('div');
-    probe.innerHTML = safe;
-    var parsed = probe.firstElementChild;
-    if (!parsed || parsed.tagName !== el.tagName) return false;
-    var keepMarkers = el.classList.contains('mf-has-markers');
-    var keepContext = el.classList.contains('mf-inline-context');
-    var existing = Array.prototype.slice.call(el.attributes);
-    for (var i = 0; i < existing.length; i++) {
-      var nm = existing[i].name;
-      if (nm === 'data-mf-inline-id' || nm === 'data-mf-raw-open' || nm === 'data-mf-raw-close' || nm === 'data-mf-raw-html') continue;
-      el.removeAttribute(nm);
+  // Rebuild attributes from the same reader grammar as initial render.
+  // A template keeps resources inert until approved attributes move.
+  function applyHtmlAttributes(el,raw,opts) {
+    const spec = MF.htmlSyntax.tag(raw);
+    if (!spec || spec.name !== el.localName || spec.anchor) return false;
+    const template = document.createElement('template');
+    const live = {...opts,live:true};
+    template.innerHTML = spec.name === 'img' ? MF.inline.renderRawHtmlImg(raw,live,spec) :
+      MF.inline.htmlWrapper(spec,raw,'</'+spec.name+'>',live);
+    const source = template.content.firstElementChild;
+    if (source?.tagName !== el.tagName) return false;
+    const keep = ['mf-has-markers','mf-inline-context'].filter(c=>el.classList.contains(c));
+    for (const {name} of Array.from(el.attributes)) {
+      if (!/^data-mf-(?:inline-id|raw-(open|close|html))$/.test(name) && !source.hasAttribute(name)) el.removeAttribute(name);
     }
-    for (const attr of parsed.attributes) el.setAttribute(attr.name,attr.value);
-    if (el.tagName === 'IMG') {
-      var srcVal = parsed.getAttribute('src');
-      el.classList.toggle('mf-img-empty', (!srcVal || srcVal === '#') && !parsed.getAttribute('srcset')?.trim());
-    } else if (el.tagName === 'A' && el.hasAttribute('href')) {
-      el.classList.add('mf-link');
-    }
-    if (keepMarkers) el.classList.add('mf-has-markers');
-    if (keepContext) el.classList.add('mf-inline-context');
+    for (const {name,value} of source.attributes) if (el.getAttribute(name) !== value) el.setAttribute(name,value);
+    el.classList.add(...keep);
     return true;
   }
 
@@ -567,11 +560,11 @@
         }
       } else if (kind === 'rawHtml') {
         const open = value('open'), close = value('close'), tag = owner.tagName.toLowerCase();
-        if (RAW_HTML_OPEN_EXACT_RE.exec(open)?.[1].toLowerCase() !== tag ||
+        if (MF.htmlSyntax.wrapper(open,owner.parentElement?.localName==='ruby')?.name !== tag ||
             RAW_HTML_CLOSE_EXACT_RE.exec(close)?.[1].toLowerCase() !== tag || /\/\s*>$/.test(open)) continue;
         if (open !== owner.dataset.mfRawOpen) {
           owner.dataset.mfRawOpen = defaults.open = open;
-          applySanitizedRawAttrs(owner,open,this.ui.getRenderOpts());
+          applyHtmlAttributes(owner,open,this.ui.getRenderOpts());
         }
         if (close !== defaults.close) owner.dataset.mfRawClose = close;
         else owner.removeAttribute('data-mf-raw-close');
@@ -579,9 +572,9 @@
         const raw = value('rawImg');
         if (!RAW_HTML_IMG_EXACT_RE.test(raw)) continue;
         const full = imageFieldSource(raw,spans.rawImg,editedField === spans.rawImg);
-        if (full !== owner.dataset.mfRawHtml) {
+        if (full !== owner.dataset.mfRawHtml && MF.htmlSyntax.tag(full)?.name === 'img') {
           owner.dataset.mfRawHtml = full;
-          applySanitizedRawAttrs(owner,full,this.ui.getRenderOpts());
+          applyHtmlAttributes(owner,full,this.ui.getRenderOpts());
         }
       } else if (kind === 'image') {
         if (!spans.url?.isConnected) continue;
@@ -1086,7 +1079,7 @@
     cleanDelimiterVal,markerText,isPairedInlineOwner,inlineDefaultDelimiters,
     ASCII_PUNCT,RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
     isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeEscapeSpan,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,
-    imageFieldSource,applySanitizedRawAttrs,restoreViewFocus,setCollapsedCaret,caretOffsetInElement,
+    imageFieldSource,applyHtmlAttributes,restoreViewFocus,setCollapsedCaret,caretOffsetInElement,
     mergeAdjacentRawDelims,cleanTextOnly,placeCaretAtLinearOffset,buildUnwrappedFootnoteNodes
   });
 })(typeof window !== 'undefined' ? window : globalThis);

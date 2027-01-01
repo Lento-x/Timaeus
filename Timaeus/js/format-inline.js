@@ -21,9 +21,10 @@
     function plain(end) {
       if (end > at) add('text', src.slice(at, end), src.slice(at, end));
     }
-    function wrap(type, raw, open, close) {
+    function wrap(type, raw, open, close, html) {
       const body = raw.slice(open.length, -close.length);
-      const nested = type === 'link' ? { ...opts, inLink: true } : opts;
+      const nested = type === 'link' ? {...opts,inLink:true} : !html ? opts :
+        {...opts,inRuby:html.name==='ruby',inLink:opts?.inLink || html.name==='a',htmlDepth:(opts?.htmlDepth || 0)+1};
       const children = parse(body, nested, pos, depth + 1);
       return add(type, raw, '', open, close, children);
     }
@@ -48,31 +49,22 @@
           if (name === 'link') node.destination = MF.inline.linkParts(match.groups);
           else node.ref = MF.normalizeRefLabel(match[2] || match[1]);
         }
-      } else if (name === 'html' && opts.html !== false) {
-        const openTag = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s>])(?:"[^"]*"|'[^']*'|[^>"'])*>$/.exec(raw);
-        if (openTag && !/\/\s*>$/.test(raw) && MF.inline.PHRASING_HTML && MF.inline.PHRASING_HTML.test(openTag[1]) && MF.inline.findMatchingCloseTag) {
-          const close = MF.inline.findMatchingCloseTag(src, end, openTag[1]);
-          if (close && close.start > end) {
-            at = close.end;
-            if (/^<u>$/i.test(raw) && /^<\/u>$/i.test(close.raw)) {
-              wrap('underline', src.slice(i, at), raw, close.raw);
-            } else {
-              wrap('rawHtml', src.slice(i, at), raw, close.raw);
-            }
-            return;
+      } else if (name === 'html') {
+        const {wrapper,close,image,anchor} = match;
+        if (wrapper) {
+          if (wrapper.name === 'code') add('atom',raw,raw.slice(match[0].length,-close.length),match[0],close);
+          else {
+            const kind = match[0] === '<u>' && close === '</u>' ? 'underline' : 'rawHtml';
+            const node = wrap(kind,raw,match[0],close,wrapper);
+            if (wrapper.name === 'a') node.href = wrapper.attrs.href;
           }
+        } else if (match.break) add('break',raw,'\n');
+        else if (image) add('atom',raw,image.alt || '\ufffc');
+        else {
+          const atom = add('atom',raw,raw);
+          if (anchor) atom.anchor = anchor;
         }
-        if (/^<br(?=[\s/>])/i.test(raw) && html && /^<br\b/i.test(html)) {
-          add('break', raw, '\n');
-          return;
-        }
-        if (/^<img(?=[\s/>])/i.test(raw)) {
-          const altM = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i.exec(raw);
-          const altVal = altM ? (altM[1] ?? altM[2] ?? altM[3] ?? '') : '';
-          add('atom', raw, altVal || '\ufffc');
-          return;
-        }
-        add('atom', raw, raw);
+
       } else if (name === 'code') {
         const ticks = raw.match(/^\x60+/)[0];
         const {value,before,after} = MF.inline.codeBody(raw.slice(ticks.length,-ticks.length));

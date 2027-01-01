@@ -338,6 +338,7 @@
     if (blockType === 'refdef') {
       return ins.replace(/[ \t]*\n[ \t\n]*/g, ' ');
     }
+    if (blockType === 'html' && MF.htmlSyntax.blockStart.test(text)) return ins;
     // Open HTML block or unclosed frontmatter: never allow blank-line splits.
     ins = ins.replace(/\n(?:[ \t]*\n)+/g, '\n');
     if (start > 0 && text.charAt(start - 1) === '\n') ins = ins.replace(/^\n+/, '');

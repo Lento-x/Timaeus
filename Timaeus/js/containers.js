@@ -286,7 +286,7 @@
   // of one in code, a link label or an HTML attribute. Use the same
   // container boundaries and inline tokens as the reader.
   function visitFootnotes(li,block,opts,definition,reference) {
-    if (opts?.footnotes===false || (!block.commentTrailing &&
+    if (opts?.footnotes===false || (!block.commentTrailing && !block.htmlContainer &&
         !/^(paragraph|heading|list|quote|table|footnote|math)$/.test(block.type))) return;
     const raw = MF.blockText(li,block);
     if (!raw.includes('[^')) return;
@@ -310,7 +310,7 @@
 
   // Runs address text. Objects describe the structure around it, including
   // objects with no editable text. Both use the same source coordinates.
-  function textMap(block, raw, opts, onQuote, readInline = false) {
+  function textMap(block, raw, opts, onQuote, readInline = false, level = 0) {
     const index = new MF.LineIndex(raw), runs = [], objects = [];
     function walk(b, lines, base, depth, owner, parent) {
       const lineStart = row => index.lineEnd(base+row) - lines[row].length;
@@ -396,7 +396,38 @@
             return {start,end:start+line.length};
           })));
         }
-        if (readInline && b.isComment && opts?.html !== false) {
+        if (readInline && b.htmlContainer && opts?.html !== false && depth < MAX_DEPTH) {
+          // Keep the block indivisible for editing. Its readable parts
+          // still contribute real links, anchors, images and footnotes.
+          const outer = textRun(raw,lines.map((line,n)=>({start:lineStart(n),end:lineStart(n)+line.length})));
+          const sub = new MF.LineIndex(outer.src);
+          const group = MF.htmlSyntax.structure(sub,0,sub.count);
+          function include(src,from,child) {
+            let pos = 0;
+            const cell = !!child?.cell;
+            const ranges = src.split(cell ? '|' : '\n').map(text=>{
+              const start = outer.toRaw(from+(child ? child.toRaw(pos) : pos));
+              pos += text.length+1;
+              return {start,end:start+text.length};
+            });
+            const run = textRun(raw,ranges,cell);
+            run.htmlContainer = true;
+            runs.push(run);
+          }
+          if (group && !group.invalid) for (const {from,to,markdown} of group.parts) {
+            const src = outer.src.slice(from,to);
+            if (!markdown) { include(src,from); continue; }
+            const fragment = parseLines(src.split('\n'),opts);
+            for (const child of fragment.blocks) {
+              if (child.type === 'blank') continue;
+              const text = MF.blockText(fragment.li,child).replace(/\n$/,'');
+              const at = from + fragment.li.lineStart(child.start);
+              const inner = textMap(child,text,opts,null,true,depth+1);
+              for (const run of inner.runs) if (run) include(run.src,at,run);
+            }
+          }
+        }
+        if (readInline && b.isComment) {
           // A comment without prose still occupies a p.mf-p slot. Never
           // shift a following link onto the wrong paragraph in Find.
           const parts = b.commentTrailing && commentParts(lines.join('\n'),b);
@@ -413,7 +444,7 @@
         objects.push(object);
       }
     }
-    walk(block, raw.split(/\r?\n/), 0, 0);
+    walk(block, raw.split(/\r?\n/), 0, level);
     return {type:block.type,lines:index,runs,objects};
   }
 

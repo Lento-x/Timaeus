@@ -103,7 +103,7 @@ test('display switches keep authored anchors stable across navigation, captions 
       assert.equal(a.landed,where.idx);
       const out=a.buildExportHtml();
       assert.ok(out.includes('href="#h-'+where.id+'"'));
-      assert.ok(out.includes(html?'<em>甲</em>':'&lt;em&gt;甲&lt;/em&gt;'));
+      assert.ok(out.includes(html?'<em>甲</em>':'<span class="mf-inline-html-raw">&lt;em&gt;</span>甲<span class="mf-inline-html-raw">&lt;/em&gt;</span>'));
     }
     a._olT=null;
     assert.equal(a.doc.serialize(),raw);

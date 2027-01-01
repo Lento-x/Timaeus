@@ -307,19 +307,7 @@
     if (b.type === 'blank') { el.innerHTML = ''; return; }
     var html = b.empty ? '<p class="mf-p"><br></p>' : MF.renderBlock(this.li, b, this.renderOpts(), 0);
     el.innerHTML = '<div class="mf-view">' + html + '</div>';
-    if (b.type === 'html') {
-      var htmlBox = el.querySelector('.mf-view > .mf-html:not(.mf-html-source)');
-      if (htmlBox && !(htmlBox.textContent || '').trim() &&
-          !htmlBox.querySelector('img,svg,canvas,video,audio,iframe,hr,input,button,select,textarea,table,details,object,embed,progress,meter')) {
-        htmlBox.classList.add('mf-html-source');
-        htmlBox.setAttribute('data-mf-html-fallback', '1');
-        var pre = document.createElement('pre');
-        pre.className = 'mf-html-source-code';
-        pre.textContent = MF.blockText(this.li, b).replace(/\r?\n$/, '');
-        htmlBox.textContent = '';
-        htmlBox.appendChild(pre);
-      }
-    }
+    if (b.htmlContainer || html.includes('<details')) MF.htmlSyntax.restoreFolds(b,el);
     if (b.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el, b);
   };
 

@@ -264,7 +264,7 @@
         return;
       }
       if (target.closest('.mf-comment-toggle, .mf-refdef-toggle')) { e.preventDefault(); return; }
-      if (target.closest('[data-copy], [data-refdef-edit], .mf-refdef-chip, .mf-refdef-syntax, .mf-refdef > summary, .mf-frontmatter > summary, .mf-task, .mf-fn-back, button, input, textarea, select')) return;
+      if (target.closest('[data-copy], [data-refdef-edit], .mf-refdef-chip, .mf-refdef-syntax, .mf-refdef > summary, .mf-frontmatter > summary, .mf-html details > summary, .mf-task, .mf-fn-back, button, input, textarea, select')) return;
       self.ui.hideFloatingBar();
 
       self.mouseSelecting = true;
@@ -313,7 +313,7 @@
     c.addEventListener('click', function (e) { self.onClick(e); });
     c.addEventListener('dblclick', function (e) {
       if (isShiftSelection(e) || self._shiftClicked) return;
-      if (e.target.closest('.mf-frontmatter > summary, .mf-refdef-data, .mf-refdef-url')) return;
+      if (e.target.closest('.mf-frontmatter > summary, .mf-html details > summary, .mf-refdef-data, .mf-refdef-url')) return;
       var mathInline = e.target && e.target.closest ? e.target.closest('.mf-view .katex, .mf-view .mf-math-inline') : null;
       if (mathInline && !e.target.closest('.mf-math-block')) {
         e.preventDefault();
@@ -414,7 +414,13 @@
     c.addEventListener('toggle', function (e) {
       var details = e.target;
       if (!details || details.tagName !== 'DETAILS') return;
-      if (details.classList.contains('mf-frontmatter')) {
+      if (details.closest('.mf-html')) {
+        const idx = self.blockIndexFrom(details);
+        if (idx >= 0) {
+          MF.htmlSyntax.rememberFold(self.doc.getBlock(idx),details);
+          self.viewport.invalidate(idx);
+        }
+      } else if (details.classList.contains('mf-frontmatter')) {
         var dIdx = self.blockIndexFrom(details);
         if (dIdx >= 0) self.viewport.invalidate(dIdx);
       }
@@ -576,6 +582,7 @@
       return;
     }
 
+    if (e.target.closest('.mf-html details > summary') && !e.target.closest('a.mf-link')) return;
     var summary = e.target.closest('.mf-frontmatter > summary');
     if (summary) {
       var fIdx = this.blockIndexFrom(summary);

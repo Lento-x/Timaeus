@@ -27,7 +27,8 @@ test('standalone and destination-aware HTML never confuse the reader base with t
     assert.doesNotMatch(moved,/file:|timaeus-/);
     const links = [...moved.matchAll(/ href="([^"]+)"/g)].map(m=>m[1]);
     const prefix = '../'+encodeURIComponent(path.basename(folder))+'/';
-    assert.equal(links.filter(l=>l===prefix+'附录%20一.md?版=1&amp;序=二#北岸').length,3);
+    assert.equal(links.filter(l=>l===prefix+'附录%20一.md?版=1&amp;序=二#北岸').length,2);
+    assert.ok(moved.includes('&lt;a HREF=&quot;./附录 一.md?版=1&amp;amp;序=二#北岸&quot;&gt;原生&lt;/a&gt;'));
     assert.ok(links.includes('#节') && links.includes('https://example.org/test.md'));
     assert.ok(moved.includes('原文中写出的 ./附录%20一.md'));
   }
@@ -59,17 +60,13 @@ test('a moved HTML page must still read the chosen document and image, even in a
   }
 });
 
-test('picture candidates preserve data commas, descriptors, spacing, query and fragment', () => {
+test('picture candidates remain exact, inert text without URL rewriting or asset lookups', () => {
   const value = '免改.png,\tdata:image/png;base64,AAAA 1x,  甲,乙.png 2x, 原图%20A.png?q=1&x=2#图 800w';
-  const urls = [];
-  assert.equal(MF.inline.mapSrcset(value,u=>{urls.push(u);return u;}),value);
-  assert.deepEqual(urls,['免改.png','data:image/png;base64,AAAA','甲,乙.png','原图%20A.png?q=1&x=2#图']);
   const tag = '<SOURCE SRCSET="'+value.replace('&','&amp;')+'">';
-  const rendered = MF.inline.sanitizeAttrs(tag,{forExport:true,baseUrl:marker});
-  assert.equal(rendered,'<SOURCE srcset="'+marker+'免改.png,\tdata:image/png;base64,AAAA 1x,  '+
-    marker+'甲,乙.png 2x, '+marker+'原图%20A.png?q=1&amp;x=2#图 800w">');
-  assert.equal(MF.inline.sanitizeAttrs(tag,{live:true}),tag);
-  assert.equal(MF.inline.mapSrcset(', ,,  ',() => assert.fail()),', ,,  ');
+  for (const opts of [{live:true},{forExport:true,baseUrl:marker},{forClipboard:true}]) {
+    const html = MF.renderInline(tag,{...opts,onImage:()=>assert.fail()});
+    assert.equal(html,'<span class="mf-inline-html-raw">'+MF.escapeHtml(tag)+'</span>');
+  }
 });
 
 test('separate Windows volumes cannot turn rebased local hyperlinks into private absolute paths',
@@ -92,13 +89,13 @@ test('unbased pictures never fall back to the application or a print folder, inc
   const set = relative+' 640w, data:image/gif;base64,R0lGODlh 1x, ../高.png 2x';
   const tag = '<source srcset="'+set+'">';
   const live = {live:true,baseUrl:''};
-  const filtered = MF.inline.sanitizeAttrs(tag,live);
-  assert.match(filtered,/srcset=" data:image\/gif;base64,R0lGODlh 1x, "/);
-  assert.ok(filtered.includes('data-mf-srcset="'+set+'"'));
+  assert.doesNotMatch(MF.renderInline(tag,live),/<source\b/);
   const observed = [];
   const pdf = {forExport:true,baseUrl:'',unbasedImage(src) { observed.push(src); return ''; }};
-  assert.equal(MF.inline.sanitizeAttrs(tag,pdf),'<source srcset=" data:image/gif;base64,R0lGODlh 1x, ">');
-  assert.deepEqual(observed,[relative,'../高.png']);
+  assert.doesNotMatch(MF.renderInline(tag,pdf),/<source\b/);
+  assert.deepEqual(observed,[]);
+  MF.renderInline('<img src="'+relative+'">',pdf);
+  assert.deepEqual(observed,[relative]);
   const raw = '![原文]('+relative+')';
   const liveImage = MF.renderInline(raw,live);
   assert.ok(liveImage.includes('data-mf-url="'+relative+'"') && liveImage.includes('src=""'));
@@ -145,10 +142,10 @@ test('ambiguous chapter links cannot fall through to a footnote, whose own contr
 });
 
 test('generated targets yield to raw IDs while each note, return and explicit link keeps its intended target',async()=>{
-  const raw = ['<span id="fnref-x">示例</span> <a href="#fnref-x">原生</a>',
+  const raw = ['<a id="fnref-x"></a>示例 <a href="#fnref-x">原生</a>',
     '> 甲[^x]。','> [^x]: 说明。','乙[^x]。',
-    '[原句](#fnref-x) [说明](#fn-x)','<div ID="fn&#45;x">例</div>',
-    '<span id="fnref:2:x">末尾示例</span>'].join('\r\n\r\n');
+    '[原句](#fnref-x) [说明](#fn-x)','<a ID="fn&#45;x"></a>例',
+    '<a name="fnref:2:x"></a>末尾示例'].join('\r\n\r\n');
   for (const enabled of [true,false]) {
     const a = manuscript(raw,enabled), html = await page(a);
     const refs = matches(html,/<sup class="mf-fnref" id="([^"]+)"/g);
@@ -156,15 +153,15 @@ test('generated targets yield to raw IDs while each note, return and explicit li
     assert.equal(refs.length,2);
     assert.equal(defs.length,1);
     assert.equal(new Set(['fnref-x','fnref:2:x','fn-x',...refs,...defs]).size,6);
-    assert.deepEqual(hrefs(html),['fnref-x',...defs,...refs,...defs,refs[0],...defs]);
-    assert.ok(html.includes('<span id="fnref-x">示例</span>') && html.includes('ID="fn&#45;x"'));
+    assert.deepEqual(hrefs(html),['fnref-x',...defs,...refs,...defs,'fnref-x','fn-x']);
+    assert.ok(html.includes('<a id="fnref-x"></a>示例') && html.includes('<a id="fn-x"></a>'));
     assert.equal(await page(a),html);
     assert.equal(a.doc.serialize(),raw);
   }
 });
 
 test('an empty first definition remains reachable and a missing note cannot borrow a raw ID',async()=>{
-  const raw = '正文[^x]和[^未定]。\n\n[^x]:\n\n[^x]: 次定义。\n\n<span id="fn-未定">示例</span>';
+  const raw = '正文[^x]和[^未定]。\n\n[^x]:\n\n[^x]: 次定义。\n\n<a id="fn-未定"></a>示例';
   const html = await page(manuscript(raw));
   const definitions = matches(html,/<div class="mf-footnote-def" id="([^"]+)"/g);
   assert.equal(definitions[0],'fn-x');
@@ -184,7 +181,7 @@ test('heading collisions, quoted note labels and reserved names stay inside thei
   const label = 'q"&%<>', spelling = MF.escapeHtml(label);
   const a = manuscript('# 标题\n\n[章节](#标题) 正文[^'+label+']\n\n[^'+label+']: 注文。\n\n尾句。');
   const id = 'h-'+a.outline[0].id;
-  const raw = '<span id="'+id+'">原文</span> <span id="fn-'+spelling+'">示例</span>';
+  const raw = '<a id="'+id+'"></a>原文 <a id="fn-'+spelling+'"></a>示例';
   a.doc.applyEdit(a.doc.blockCount()-1,raw);
   const html = await page(a), heading = matches(html,/<h1 [^>]* id="([^"]+)"/g)[0];
   assert.ok(html.includes(raw) && heading && heading!==id);

@@ -210,7 +210,7 @@
     if (!node) return '';
     if (node.nodeType === 3) return MF.editContent.sourceText(node.nodeValue,node);
     if (node.nodeType !== 1) return '';
-    if (node.classList && node.classList.contains('mf-comment-toggle')) return '';
+    if (node.classList && (node.classList.contains('mf-comment-toggle') || node.classList.contains('mf-delimiter'))) return '';
     if (node.tagName === 'BR') return '\n';
     var out = '';
     for (var i = 0; i < node.childNodes.length; i++) out += commentNodeText(node.childNodes[i]);
@@ -292,14 +292,6 @@
       const text = MF.editContent.sourceText(el.textContent,el);
       if (MF.inline.isReferencePair(text)) return text;
     }
-    var htmlSource = el.getAttribute('data-mf-html-source');
-    if (htmlSource !== null) {
-      // Text shown while the HTML switch is off can round-trip through a rich edit.
-      try {
-        var rawTag = JSON.parse(htmlSource);
-        if (el.textContent === rawTag) return rawTag;
-      } catch (err) { /* A pasted attribute is not necessarily editor metadata. */ }
-    }
     const spacing = el.getAttribute('data-mf-spacing');
     if (spacing) {
       if (tag === 'BR') return spacing;
@@ -318,7 +310,7 @@
     var rawOpen = el.getAttribute && el.getAttribute('data-mf-raw-open');
     if (rawOpen !== null) {
       var rawClose = el.getAttribute('data-mf-raw-close');
-      var rawContent = inlineChildren(el,rawOpen ? afterOpening(ctx) : ctx);
+      var rawContent = tag === 'CODE' ? commentNodeText(el) : inlineChildren(el,rawOpen ? afterOpening(ctx) : ctx);
       return rawOpen + rawContent + (rawClose ?? '</' + tag.toLowerCase() + '>');
     }
     if (tag === 'CODE') {
@@ -957,7 +949,10 @@
       if (el.classList.contains('mf-math-block') || el.hasAttribute('data-mf-math')) {
         return (el.dataset.mfOpen ?? '$$\n') + mathText(el) + (el.dataset.mfClose ?? '\n$$') + '\n\n';
       }
-      if (el.classList.contains('mf-html')) return (el.classList.contains('mf-html-source') ? el.textContent : el.innerHTML) + '\n\n';
+      if (el.classList.contains('mf-html')) {
+        const source = el.getAttribute('data-mf-block-html');
+        return (source ? JSON.parse(source) : el.textContent) + '\n\n';
+      }
       var hasBlock = false;
       for (var i = 0; i < el.children.length; i++) if (BLOCK_TAGS[el.children[i].tagName]) { hasBlock = true; break; }
       if (hasBlock) return blockChildren(el, ctx);

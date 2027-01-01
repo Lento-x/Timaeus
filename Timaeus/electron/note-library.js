@@ -16,7 +16,6 @@ const signature = st => [st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join('/');
 const collate = new Intl.Collator('zh-CN',{numeric:true});
 const compare = (a,b) => collate.compare(a.rel,b.rel);
 const normalize = str => str.normalize('NFC').toLowerCase();
-const maxPreview = 550;
 
 // A directory junction may also lead to a path whose upper-case spelling
 // happens to match. Check every component before accepting a case variant.
@@ -414,6 +413,11 @@ class Library {
       if (this.names.get(possibleName(doc.name))?.size>1) result.directory = slash(path.dirname(doc.rel));
     }
     if (fragment) {
+      const point = doc.htmlAnchors?.get(fragment);
+      if (point) {
+        if (caption) result.chapter = {anchor:fragment,text:fragment,line:point.line,parents:[]};
+        return result;
+      }
       const h = heading(doc.headings,fragment,anchor=>{
         if (target.localAnchor) {
           if (doc.noteAnchors?.has(anchor)) return {local:true};
@@ -573,22 +577,22 @@ function outline(text,syntax) {
   return headings.map((h,i) => {
     const start = lines.lineStart(h.line+1) ?? text.length;
     const end = headings[i+1] ? lines.lineStart(headings[i+1].line) : text.length;
-    return {...h,hint:text.slice(start,Math.min(start+108,end)).trim().replace(/\s+/g,' ').slice(0,58)};
+    return {...h,hint:links.excerpt(text,syntax,start,Math.min(start+108,end)).replace(/\s+/g,' ').slice(0,58)};
   });
 }
 
 function preview(text,syntax,fragment) {
   let start=0,end=text.length,section;
   if (fragment) {
-    const headings = analyze(text,syntax,true).headings;
-    section = heading(headings,fragment);
+    const {headings,htmlAnchors} = analyze(text,syntax,true);
+    section = htmlAnchors.get(fragment) || heading(headings,fragment);
     if (!section) return {problem:'section'};
     const li = new MF.LineIndex(text);
-    start = li.lineStart(section.line);
-    const next = headings[headings.indexOf(section)+1];
+    start = section.offset ?? li.lineStart(section.line);
+    const next = section.offset == null && headings.find(h=>h.line>section.line);
     if (next) end = li.lineStart(next.line);
   }
-  return {text:text.slice(start,Math.min(start+maxPreview,end)).trim(),section};
+  return {text:links.excerpt(text,syntax,start,end),section};
 }
 
 module.exports = {Library,inside,checkedPath,snapshot,unchanged,outline,preview};

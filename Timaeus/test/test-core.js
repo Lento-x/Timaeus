@@ -469,8 +469,8 @@ eq('clipboard frontmatter', plainBlock('---\nname: demo\n---\n'), 'name: demo');
 eq('clipboard horizontal rule', plainBlock('* * *\n'), '---');
 eq('clipboard blank', plainBlock('\n\n'), '');
 const htmlBlock = '<div>Hi &amp; <b>there</b><br>next</div>\n';
-eq('clipboard HTML block', plainBlock(htmlBlock), 'Hi & there\nnext');
-eq('clipboard disabled HTML retains source', plainBlock(htmlBlock, { html: false }), htmlBlock);
+eq('clipboard keeps boundary-only block source', plainBlock(htmlBlock), htmlBlock.trimEnd());
+eq('clipboard disabled HTML retains source', plainBlock(htmlBlock, { html: false }), htmlBlock.trimEnd());
 const clipOpts = { forClipboard: true, katex: false };
 eq('clipboard code HTML excludes editor controls', MF.renderBlock(r.li, code, clipOpts),
   '<pre><code>' + MF.escapeHtml(MF.blockToPlainText(r.li, code)) + '</code></pre>');
@@ -631,13 +631,16 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
 
   /* security: untrusted .md must not become executable */
   ok('script escaped', !/<script/i.test(I.render('<script>alert(1)</script>')), I.render('<script>alert(1)</script>'));
-  ok('onerror stripped', !/onerror/i.test(I.render('<img src=x onerror=alert(1)>')), I.render('<img src=x onerror=alert(1)>'));
+  const eventSource = '<img src=x onerror=alert(1)>';
+  ok('an image with extra attributes remains inert source', !/<img/i.test(I.render(eventSource)) &&
+    I.htmlToText(I.render(eventSource)) === eventSource);
   ok('js: url neutralised', !/javascript:/i.test(I.render('[x](javascript:alert(1))')));
-  ok('html entity js: url neutralised', !/javascript|&#x6a;/i.test(I.render('<a href="&#x6a;avascript:alert(1)">x</a>')), I.render('<a href="&#x6a;avascript:alert(1)">x</a>'));
+  ok('a scheme hidden in character references cannot create a link',
+    !/<a\s/i.test(I.render('<a href="&#x6a;avascript:alert(1)">x</a>')));
   ok('data:image/svg+xml neutralised', I.safeUrl('data:image/svg+xml,<svg onload=alert(1)>') === '#');
   ok('data:image/png allowed', I.safeUrl('data:image/png;base64,AAAA') !== '#');
   ok('iframe escaped', !/<iframe/i.test(I.render('<iframe src=x></iframe>')));
-  ok('benign div survives', I.render('<div class="k">v</div>').includes('<div class="k">'));
+  ok('an ordinary div stays source', I.render('<div class="k">v</div>').includes('&lt;div class=&quot;k&quot;&gt;'));
   ok('baseUrl resolves relative img',
      I.render('![a](img/p.png)', { baseUrl: 'file:///D:/docs/' }).includes('file:///D:/docs/img/p.png'));
 
@@ -782,7 +785,7 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   for (const mime of ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'x-icon', 'vnd.microsoft.icon', 'tif', 'tiff']) {
     const url = 'data:image/' + mime + ';base64,AAAA';
     ok('raster MIME accepted consistently: ' + mime,
-      I.safeUrl(url) === url && I.sanitizeAttrs('<img src="' + url + '">').includes(url) &&
+      I.safeUrl(url) === url && I.render('<img src="' + url + '">').includes('src="'+url+'"') &&
       MF.lex('[x]: ' + url).blocks[0].isDataImg);
   }
   const nonBase64Image = 'data:image/png,%00';
@@ -817,19 +820,15 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       !blocked.includes('href="'+url) && blocked.split('href="#"').length === 4 &&
       blocked.includes('data-mf-link-source="('+url+')"') && I.render('<'+url+'>') === '&lt;'+url+'&gt;');
     for (const attr of ['href','src','poster','xlink:href']) {
-      eq('raw HTML does not inherit the image exception '+attr,
-        I.sanitizeAttrs('<img '+attr+'="'+url+'">',opts),'<img '+attr+'="#">');
+      const out = I.render('<img '+attr+'="'+url+'">',opts);
+      eq('only the src of a passive HTML image accepts SVG '+attr,
+        out.includes('<img '),attr==='src');
     }
-    const paste = {fromClipboard:true};
-    eq('clipboard conversion keeps the image without handlers',
-      MF.sanitizeFragment('<img onload="void 0" src="'+url+'">',paste),'<img src="'+url+'">');
-    eq('clipboard conversion never grants a link the same permission',
-      MF.sanitizeFragment('<a href="'+url+'">图</a>',paste),'<a href="#">图</a>');
-    eq('other clipboard sources stay restricted',
-      MF.sanitizeFragment('<video src="'+url+'">',paste),'<video src="#">');
-    const set = '<source srcset="'+url+' 1x, pic.svg 2x">';
-    eq('raw srcset keeps its own allow-list',I.sanitizeAttrs(set,{forExport:true}),
-      '<source srcset="# 1x, pic.svg 2x">');
+    for (const raw of ['<img onload="void 0" src="'+url+'">','<a href="'+url+'">图</a>',
+        '<video src="'+url+'">','<source srcset="'+url+' 1x, pic.svg 2x">']) {
+      ok('non-image contexts and handlers stay inert '+raw.slice(0,12),
+        !/<(?:img|a|video|source)\b/.test(I.render(raw,{forExport:true,sanitize:false})));
+    }
   }
   eq('Base64 padding is excluded from the displayed size',MF.imageFormats.base64Info('data:image/png;base64,YQ==').dataBytes,1);
   eq('local SVG files are still ordinary relative images',
@@ -843,13 +842,13 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     const badDef = badDoc.blocks[0];
     const badOpts = { refs: MF.collectRefDefs(badDoc.li, badDoc.blocks) };
     ok('unsafe definition destination is neutralized: ' + url,
-      !badDef.isDataImg && I.safeUrl(url) === '#' && I.sanitizeAttrs('<img src="' + url + '">') === '<img src="#">' &&
+      !badDef.isDataImg && I.safeUrl(url) === '#' && !I.render('<img src="' + url + '">').includes('<img ') &&
       I.render('[x][unsafe] ![x][unsafe]', badOpts).includes('href="#"') &&
       I.render('![x][unsafe]', badOpts).includes('src="#"') &&
       MF.renderBlock(badDoc.li, badDef, {}).includes('href="#"'));
   }
   eq('named character references cannot hide an unsafe scheme',
-    I.sanitizeAttrs('<a href="java&Tab;script&colon;alert(1)">'), '<a href="#">');
+    I.render('<a href="java&Tab;script&colon;alert(1)">图</a>').includes('<a '), false);
 
   const dataCard = MF.renderBlock(refDoc.li, refImage, refOpts);
   ok('data definition is collapsed by default and includes media chip, editable syntax delimiters, toggle, and preview',
@@ -1011,8 +1010,8 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
 
   /* raw html block is sanitised */
   const rawHtml = R('<div onclick="x()">hi</div>\n');
-  ok('benign html kept', rawHtml.includes('<div'), rawHtml);
-  ok('html onclick stripped', !/onclick/i.test(rawHtml), rawHtml);
+  ok('unknown element remains readable',rawHtml.includes('&lt;div onclick='),rawHtml);
+  ok('no live onclick attribute', !/<[^>]+onclick=/i.test(rawHtml),rawHtml);
   const entityJsHtml = R('<a href="&#106;avascript:alert(1)">click</a>\n');
   ok('html block entity js: neutralised', !/&#106;|javascript/i.test(entityJsHtml), entityJsHtml);
   const scriptHtml = R('<script>alert(1)</script>\n');
@@ -1076,9 +1075,9 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
   ok('autolink flag off', !/<a /.test(MF.inline.render('see https://e.com now', { autolink: false })));
   ok('frontmatter off shows raw', Ropt('---\ntitle: x\n---\n', { frontmatter: false }).includes('mf-frontmatter-raw'));
   ok('frontmatter on collapses', Ropt('---\ntitle: x\n---\n', {}).includes('<details'));
-  ok('html off escapes block', !/<div/.test(Ropt('<div>hi</div>\n', { html: false })));
+  ok('html off escapes block', !/<div>hi/.test(Ropt('<div>hi</div>\n', { html: false })));
   ok('html off escapes inline', !/<div/.test(MF.inline.render('<div>hi</div>', { html: false })));
-  ok('html on renders block', Ropt('<div>hi</div>\n', {}).includes('<div'));
+  ok('ordinary blocks are inert in both modes',Ropt('<div>hi</div>\n',{}).includes('&lt;div&gt;hi&lt;/div&gt;'));
 
   /* GFM structure, nested source mapping, and independent inline switches. */
   const gfmTable = [
@@ -1179,10 +1178,10 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     const safeHtml = R(src, { html: true, sanitize: true });
     ok('one sanitizer filters the GFM tag set in ' + (src === tags + ' ' + safeTag ? 'block' : 'inline') + ' HTML',
       tagNames.every(tag => safeHtml.includes('&lt;' + tag + '&gt;') && !safeHtml.includes('<' + tag + '>')) &&
-      !safeHtml.includes('onclick=') && safeHtml.includes('title="on display"'), safeHtml);
+      !/<[^>]+onclick=/.test(safeHtml) && safeHtml.includes('title=&quot;on display&quot;'),safeHtml);
   }
   const unfiltered = R('行内 ' + safeTag, { html: true, sanitize: false });
-  ok('raw HTML and sanitize are independent', unfiltered.includes('onclick=""') &&
+  ok('old unsafe setting cannot allow an attribute', !/<[^>]+onclick=/.test(unfiltered) &&
     R('行内 ' + safeTag, { html: false, sanitize: false }).includes('&lt;span'));
 
   /* ============ 7d. Additional rendering types ============ */
@@ -1531,19 +1530,24 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       hNonBlank[2].type === 'paragraph' &&
       MF.renderBlock(htmlCases.li, hNonBlank[2], { live: true }, 0).includes('mf-raw-delim') &&
       hNonBlank[3].type === 'html' &&
-      !MF.renderBlock(htmlCases.li, hNonBlank[3], { live: true }, 0).includes('mf-html-source') &&
+      MF.renderBlock(htmlCases.li, hNonBlank[3], { live: true }, 0).includes('mf-html-source') &&
       MF.renderBlock(htmlCases.li, hNonBlank[3], { live: true }, 0).includes('可见内容') &&
       hNonBlank[4].type === 'html' &&
       MF.renderBlock(htmlCases.li, hNonBlank[4], { live: true }, 0).includes('mf-html-source') &&
       hNonBlank[5].type === 'html' &&
       MF.renderBlock(htmlCases.li, hNonBlank[5], { live: true }, 0).includes('mf-html-source') &&
       !MF.renderBlock(htmlCases.li, hNonBlank[0], { live: true, forExport: true }, 0).includes('mf-comment') &&
-      MF.renderBlock(htmlCases.li, hNonBlank[0], { live: true, forExport: true }, 0).trim() === '<!-- 块注释 -->');
-    ok('inline comments render as boxless mf-comment while unknown/empty/unclosed inline tags render as mf-inline-html-raw and paired span renders richly',
-      MF.inline.render('前<!-- 注 -->中<shifou>后<a id="k"></a>与<span class="u">未闭', { live: true }).includes('mf-comment-body') &&
-      MF.inline.render('前<!-- 注 -->中<shifou>后<a id="k"></a>与<span class="u">未闭', { live: true }).match(/mf-inline-html-raw/g).length === 3 &&
-      MF.inline.render('前<span style="color:red">红字</span>后', { live: true }).includes('<span style="color:red" data-mf-raw-open=') &&
-      MF.inline.render('前<span style="color:red">红字</span>后', { live: true, forExport: true }) === '前<span style="color:red">红字</span>后');
+      MF.renderBlock(htmlCases.li, hNonBlank[0], { live: true, forExport: true }, 0).trim() === '');
+    const mixed = MF.inline.render('前<!-- 注 -->中<shifou>后<a id="k"></a>与<span class="u">未闭',{live:true});
+    ok('inline comments, anchors and unknown tags have distinct editing roles',
+      mixed.includes('mf-comment-body') && mixed.includes('data-mf-anchor="k"') &&
+      mixed.match(/mf-inline-html-raw/g).length === 3);
+    for (const opts of [{live:true},{forExport:true}]) {
+      const raw = '前<span style="color:red">红字</span>后';
+      const result = MF.renderInline(raw,opts);
+      ok('unsupported inline attributes survive only in text',MF.inline.htmlToText(result)===raw &&
+        !result.includes('<span style=') && result.includes('</span>红字<span'));
+    }
     // Step 1 + Step 2 non-comment HTML taxonomy checks
     const nonCommentHtmlDoc = MF.lex([
       '<shifou>',
@@ -1569,19 +1573,24 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('Step 1+2 lexer lifts unknown, orphan close, empty-pair+prose, unclosed open, standalone <br>, and <img> to paragraph while keeping closed block HTML and <hr>',
       ncBlocks.map(b => b.type).join(','),
       'paragraph,paragraph,paragraph,paragraph,paragraph,paragraph,paragraph,html,html');
-    ok('Step 1+2 live inline renderer handles standalone vs mid-line <br>, <wbr>, sanitized dangerous tags, paired phrasing HTML data-mf-raw-open, native <u>, orphan close, and raw HTML <img>',
-      MF.inline.render('<br>', { live: true }) === '<span class="mf-inline-html-raw">&lt;br&gt;</span>' &&
-      MF.inline.render('结尾<br>', { live: true }) === '结尾<span class="mf-inline-html-raw">&lt;br&gt;</span>' &&
-      MF.inline.render('甲<br>乙', { live: true }) === '甲<br data-mf-raw-br="&lt;br&gt;">乙' &&
-      MF.inline.render('<wbr>', { live: true }) === '<span class="mf-inline-html-raw">&lt;wbr&gt;</span>' &&
-      MF.inline.render('行内<script>x</script>', { live: true }).includes('data-mf-html-kind="sanitized"') &&
-      MF.inline.render('<kbd>Ctrl</kbd><sup>2</sup><sub>2</sub><b>粗</b><i>斜</i><a href="https://e.com" class="btn">链</a><u>下</u>', { live: true }) ===
-        '<kbd data-mf-raw-open="&lt;kbd&gt;">Ctrl</kbd><sup data-mf-raw-open="&lt;sup&gt;">2</sup><sub data-mf-raw-open="&lt;sub&gt;">2</sub><b data-mf-raw-open="&lt;b&gt;">粗</b><i data-mf-raw-open="&lt;i&gt;">斜</i><a href="https://e.com" class="btn" data-mf-raw-open="&lt;a href=&quot;https://e.com&quot; class=&quot;btn&quot;&gt;">链</a><u>下</u>' &&
-      MF.inline.render('<span>甲</span></span>', { live: true }) ===
-        '<span data-mf-raw-open="&lt;span&gt;">甲</span><span class="mf-inline-html-raw">&lt;/span&gt;</span>' &&
-      MF.inline.render('<img src="a.png" width="200">', { live: true, baseUrl: 'file:///d:/doc/' }) ===
-        '<img src="file:///d:/doc/a.png" data-mf-relative="a.png" width="200" data-mf-raw-html="&lt;img src=&quot;a.png&quot; width=&quot;200&quot;&gt;">' &&
-      MF.inline.render('<img alt="空">', { live: true }).includes('mf-img-empty'));
+    for (const raw of ['<br>','结尾<br>','甲<br>乙']) {
+      eq('all HTML breaks retain their exact spelling',MF.renderInline(raw,{live:true}),
+        raw.replace('<br>','<br data-mf-raw-br="&lt;br&gt;">'));
+    }
+    for (const raw of ['<wbr>','<script>x</script>','<kbd>Ctrl</kbd>','<a href="https://e.com" class="btn">链</a>','</div>','<img alt="空">']) {
+      const html = MF.renderInline(raw,{live:true});
+      ok('boundary tag never becomes an element '+raw,html.includes('mf-inline-html-raw') &&
+        !/<(?:script|wbr|kbd|a |img)/.test(html) && MF.inline.htmlToText(html)===raw,html);
+    }
+    for (const tag of ['sup','sub','b','i','em','strong','mark','s','del','ins']) {
+      eq('supported '+tag,MF.renderInline('<'+tag+'>字</'+tag+'>',{live:true}),
+        '<'+tag+' data-mf-raw-open="&lt;'+tag+'&gt;">字</'+tag+'>');
+    }
+    eq('canonical underline',MF.renderInline('<u>下</u>',{live:true}),'<u>下</u>');
+    const img = MF.renderInline('<img src="a.png" width="200">',{live:true,baseUrl:'file:///d:/doc/'});
+    ok('HTML image uses shared URL handling and preserves exact spelling',
+      img.startsWith('<img ') && img.includes('src="file:///d:/doc/a.png"') && img.includes('width="200"') &&
+      img.includes('data-mf-raw-html="&lt;img src=&quot;a.png&quot; width=&quot;200&quot;&gt;"'));
     // Serializer lossless round-trip for raw HTML <img>, <br data-mf-raw-br>, and [data-mf-raw-open] tags (including <b>, <i>, <code>, <a>)
     function mkEl(tag, attrs, children) {
       return {
@@ -2952,9 +2961,9 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
     eq('unclosed HTML comment falls through to paragraph with muted <!-- and never swallows prose or later comment',
       c3.blocks.filter(b => b.type !== 'blank').map(b => b.type + (b.isComment ? '(c)' : '') + ':' + MF.blockRaw(c3.li, b).trim()).join(' | '),
       'paragraph:<!-- 未闭合 | paragraph:正文 | html(c):<!-- 注释2 -->');
-    ok('unclosed <!-- renders entire <!-- token as persistent muted mf-raw-delim and escapes safely on export',
-      MF.inline.render('<!-- 未闭合', { live: true }) === '<span class="mf-raw-delim">&lt;!--</span> 未闭合' &&
-      MF.inline.render('<!-- 未闭合', { live: true, forExport: true }) === '&lt;!-- 未闭合');
+    ok('unclosed comment keeps the whole tail editable but excludes it from published prose',
+      MF.inline.render('<!-- 未闭合', { live: true }).includes('data-mf-html-kind="comment"') &&
+      MF.inline.render('<!-- 未闭合', { live: true, forExport: true }) === '');
 
     const c4 = MF.lex('<style>p{color:red}</style>\n段落1\n\n<?xml version="1.0"?>\n段落2\n\n<!DOCTYPE html>\n段落3\n\n<![CDATA[x]]>\n段落4\n');
     eq('HTML block Types 1/3/4/5 close on their closing line without swallowing following paragraphs',
@@ -3001,15 +3010,15 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
 
     /* Audit #5 & #12: inlineStylePlan HTML awareness & MF.startsHtmlBlock export */
     for (const planOpts of [{}, { live: true }]) {
-      const spanPlan = MF.inlineStylePlan('<span style="color:red">红字</span>', 'bold', planOpts, 0, 2);
-      eq('inlineStylePlan bolds whole paired <span> while preserving attributes ' + JSON.stringify(planOpts),
-        spanPlan.length + '|' + spanPlan.build(false), '2|**<span style="color:red">红字</span>**');
-      const spanPart = MF.inlineStylePlan('<span style="color:red">红字</span>', 'bold', planOpts, 0, 1);
-      eq('inlineStylePlan bolds partial text inside paired <span> ' + JSON.stringify(planOpts),
-        spanPart.build(false), '<span style="color:red">**红**字</span>');
-      const kbdPlan = MF.inlineStylePlan('<kbd>Ctrl</kbd> 键', 'bold', planOpts, 0, 6);
-      eq('inlineStylePlan bolds across <kbd> and prose ' + JSON.stringify(planOpts),
-        kbdPlan.length + '|' + kbdPlan.build(false), '6|**<kbd>Ctrl</kbd> 键**');
+      const spanPlan = MF.inlineStylePlan('<i>红字</i>', 'bold', planOpts, 0, 2);
+      eq('inlineStylePlan bolds whole paired <i> while preserving attributes ' + JSON.stringify(planOpts),
+        spanPlan.length + '|' + spanPlan.build(false), '2|**<i>红字</i>**');
+      const spanPart = MF.inlineStylePlan('<i>红字</i>', 'bold', planOpts, 0, 1);
+      eq('inlineStylePlan bolds partial text inside paired <i> ' + JSON.stringify(planOpts),
+        spanPart.build(false), '<i>**红**字</i>');
+      const kbdPlan = MF.inlineStylePlan('<sup>Ctrl</sup> 键', 'bold', planOpts, 0, 6);
+      eq('inlineStylePlan bolds across <sup> and prose ' + JSON.stringify(planOpts),
+        kbdPlan.length + '|' + kbdPlan.build(false), '6|**<sup>Ctrl</sup> 键**');
       const imgPlan = MF.inlineStylePlan('前<img src="a.png" width="80">后', 'bold', planOpts, 0, 3);
       eq('inlineStylePlan matches DOM offset length for native <img> without alt ' + JSON.stringify(planOpts),
         imgPlan.length + '|' + imgPlan.build(false), '3|**前**<img src="a.png" width="80">**后**');
@@ -3019,11 +3028,11 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       const brPlan = MF.inlineStylePlan('甲<br>乙', 'bold', planOpts, 0, 3);
       eq('inlineStylePlan preserves mid-line <br> across bold ' + JSON.stringify(planOpts),
         brPlan.length + '|' + brPlan.build(false), '3|**甲**<br>**乙**');
-      const codeOnSpan = MF.inlineStylePlan('<span style="color:red">红字</span>', 'code', planOpts, 0, 2);
-      eq('inlineStylePlan refuses lossy inline code over paired <span> ' + JSON.stringify(planOpts),
+      const codeOnSpan = MF.inlineStylePlan('<i>红字</i>', 'code', planOpts, 0, 2);
+      eq('inlineStylePlan refuses lossy inline code over paired <i> ' + JSON.stringify(planOpts),
         codeOnSpan.build(false), null);
-      const codeOnNestedSpan = MF.inlineStylePlan('**<span style="color:red">红字</span>**', 'code', planOpts, 0, 2);
-      eq('inlineStylePlan refuses lossy inline code over nested paired <span> ' + JSON.stringify(planOpts),
+      const codeOnNestedSpan = MF.inlineStylePlan('**<i>红字</i>**', 'code', planOpts, 0, 2);
+      eq('inlineStylePlan refuses lossy inline code over nested paired <i> ' + JSON.stringify(planOpts),
         codeOnNestedSpan.build(false), null);
     }
     ok('MF.startsHtmlBlock is exported and distinguishes raw HTML openers from plain prose',

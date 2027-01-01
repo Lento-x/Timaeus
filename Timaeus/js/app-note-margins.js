@@ -38,7 +38,7 @@
       button.append(path);
     }
     if (chapter) {
-      const sign = element('span','margin-sign','§');
+      const sign = element('span','margin-sign',chapter.anchor?'#':'§');
       sign.setAttribute('aria-hidden','true');
       button.append(sign,typeset(element('span','margin-section'),chapter.text));
     }

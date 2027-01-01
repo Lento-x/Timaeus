@@ -6,9 +6,9 @@
   const {cleanDelimiterVal,markerText,isPairedInlineOwner,ASCII_PUNCT,
     RAW_HTML_SINGLE_EXACT_RE,RAW_HTML_OPEN_EXACT_RE,RAW_HTML_CLOSE_EXACT_RE,RAW_HTML_IMG_EXACT_RE,
     isEscapeOwner,isEntityOwner,isRawHtmlOwner,makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,
-    imageFieldSource,applySanitizedRawAttrs,makeEscapeSpan,restoreViewFocus,setCollapsedCaret,
+    imageFieldSource,applyHtmlAttributes,makeEscapeSpan,restoreViewFocus,setCollapsedCaret,
     caretOffsetInElement,mergeAdjacentRawDelims,cleanTextOnly,placeCaretAtLinearOffset} = MF.markers;
-  const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE,PHRASING_HTML:RAW_HTML_PHRASING_RE,graphemeStep:step,cutEdge} = MF.inline;
+  const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE,graphemeStep:step,cutEdge} = MF.inline;
 
   /* ====================================================================== *
    * Unescape & Extended Delimiter Reconciliation (Level 2)
@@ -426,13 +426,14 @@
       var validClose = !!cm;
 
       // 1. Valid matching open + close phrasing HTML tags -> live update attributes (or swap tag)!
-      if (validOpen && validClose && om[1].toLowerCase() === cm[1].toLowerCase() && RAW_HTML_PHRASING_RE.test(om[1])) {
+      if (validOpen && validClose && om[1].toLowerCase() === cm[1].toLowerCase() &&
+          MF.htmlSyntax.wrapper(oVal,owner.parentElement?.localName==='ruby')) {
         var newTag = om[1].toLowerCase();
         if (newTag === curTagLow) {
           if (oVal !== owner.getAttribute('data-mf-raw-open')) {
             owner.setAttribute('data-mf-raw-open', oVal);
             group.defaults.open = oVal;
-            applySanitizedRawAttrs(owner, oVal, this.ui.getRenderOpts());
+            applyHtmlAttributes(owner, oVal, this.ui.getRenderOpts());
           }
           if (cVal !== '</' + newTag + '>') owner.setAttribute('data-mf-raw-close', cVal);
           else owner.removeAttribute('data-mf-raw-close');
@@ -449,7 +450,7 @@
         if (cVal !== '</' + newTag + '>') nextEl.setAttribute('data-mf-raw-close', cVal);
         if (owner.classList.contains('mf-has-markers')) nextEl.classList.add('mf-has-markers');
         if (owner.classList.contains('mf-inline-context')) nextEl.classList.add('mf-inline-context');
-        applySanitizedRawAttrs(nextEl, oVal, this.ui.getRenderOpts());
+        applyHtmlAttributes(nextEl, oVal, this.ui.getRenderOpts());
         while (owner.firstChild) nextEl.appendChild(owner.firstChild);
         owner.parentNode.replaceChild(nextEl, owner);
         group.owner = nextEl;
@@ -537,23 +538,23 @@
     if (group.kind === 'rawImg') {
       var riSp = group.spans.rawImg && group.spans.rawImg.isConnected ? group.spans.rawImg : null;
       var riVal = markerText(riSp);
-      if (RAW_HTML_IMG_EXACT_RE.test(riVal)) {
-        var fullTag = imageFieldSource(riVal,riSp);
+      const fullTag = imageFieldSource(riVal,riSp);
+      if (RAW_HTML_IMG_EXACT_RE.test(riVal) && MF.htmlSyntax.tag(fullTag)?.name === 'img') {
         if (fullTag !== owner.getAttribute('data-mf-raw-html')) {
           owner.setAttribute('data-mf-raw-html', fullTag);
-          applySanitizedRawAttrs(owner, fullTag, this.ui.getRenderOpts());
+          applyHtmlAttributes(owner, fullTag, this.ui.getRenderOpts());
         }
         return false;
       }
       // Broken or deleted <img ...> delimiter -> unwrap to muted '<' + dark text!
       var selI = global.getSelection();
       var riOff = riSp && selI && selI.rangeCount && riSp.contains(selI.anchorNode) ? caretOffsetInElement(riSp, selI) : riVal.length;
-      var fullBroken = imageFieldSource(riVal,riSp);
+      var fullBroken = fullTag;
       if (riSp?._imageFold && riOff > riSp._imageFold.gap) riOff += fullBroken.length-riVal.length;
       var parentI = owner.parentNode;
       this.syncRichHistoryCaret(view);
       this.removeMarkerGroup(group);
-      var brokenNodes = buildUnwrappedTagNodes(fullBroken);
+      var brokenNodes = RAW_HTML_SINGLE_EXACT_RE.test(fullBroken) ? [makeInlineHtmlRaw(fullBroken)] : buildUnwrappedTagNodes(fullBroken);
       var afterRefI = owner.nextSibling;
       if (brokenNodes.length) {
         var fragI = document.createDocumentFragment();

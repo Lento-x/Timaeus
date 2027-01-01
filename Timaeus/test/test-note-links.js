@@ -101,10 +101,11 @@ test('only literal openings in prose may initiate completion',()=>{
   assert.equal(links.analyze(beforeLink).uses[0].label,'don');
   const protectedName = '[[10\\_概念/赠予';
   assert.equal(inspect(protectedName,protectedName.length,protectedName.length,true).query,'10_概念/赠予');
-  for (const text of ['\\[[','![[','`[[`','$[[$','[已有](./[[.md)','[文[[字](./x.md)','<!-- [[ -->','<span>[[</span>','[已有](./[[']) {
+  for (const text of ['\\[[','![[','`[[`','$[[$','[已有](./[[.md)','[文[[字](./x.md)','<!-- [[ -->','<code>[[</code>','<span title="[[">字</span>','[已有](./[[']) {
     const pos = text.indexOf('[[')+2;
     assert.ok(!inspect(text,pos,pos,true),text);
   }
+  assert.equal(inspect('<span>[[</span>',8,8,true).query,'');
   const raw = '这里 [[10_概念/赠予#辨析|don';
   const slot = inspect(raw,raw.length,raw.length,true);
   assert.equal(slot.alias,'don');
@@ -317,7 +318,7 @@ test('the closing line of an HTML comment exposes only its prose to note analysi
       assert.equal(use.line,2);
       assert.doesNotMatch(use.before+use.after,/私注|私末|乙|丙/);
     }
-    assert.deepEqual(links.analyze(text,{html:false}).uses,[]);
+    assert.deepEqual(links.analyze(text,{html:false}).uses,uses);
   }
 });
 
@@ -336,7 +337,7 @@ test('note label and nearby prose omit real comments, including nested and multi
   assert.doesNotMatch(links.analyze(table).uses[0].before,/私稿/);
   const example='示例 \x60<!-- 原样 -->\x60 [岸](岸.md)';
   assert.match(links.analyze(example).uses[0].before,/原样/);
-  assert.match(links.analyze(raw,{html:false}).uses[0].label,/私甲/);
+  assert.deepEqual(links.analyze(raw,{html:false}).uses,uses);
 });
 
 
@@ -347,7 +348,7 @@ test('a nested unfinished HTML comment stays out of both plain and rich reading 
       const opts = {html,sanitize:true,forClipboard:true}, {li,blocks} = MF.lex(source,opts);
       const plain = MF.blockToPlainText(li,blocks[0],opts);
       const rich = MF.inline.htmlToText(MF.renderBlock(li,blocks[0],opts,1));
-      assert.equal(plain,html?'正文':'<div>正文<!-- 私注\n</div>');
+      assert.equal(plain,'<div>正文');
       assert.ok(rich.endsWith(plain));
       assert.equal(MF.blockText(li,blocks[0]),source);
     }

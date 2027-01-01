@@ -283,6 +283,24 @@ test('previews are a bounded plain string, exact chapter only, no document rende
   assert.ok(result.text.length<=550);
 });
 
+test('explicit IDs are local destinations without becoming outline chapters',async t=>{
+  const notes = sample(), url = '../日记.md#春';
+  const text = '# 春\n\n同名标题\n\n<a name="春"></a>\n\n## 雨\n\n<!-- 校样 -->写在雨中。\n\n<a id="春"></a>';
+  notes['日记.md'] = text;
+  notes[card] = '<sup>[一]('+url+')</sup>';
+  const {lib,file} = await fixture(t,notes);
+  await lib.start();
+  const use = {url,kind:'inline'}, caption = lib.caption(file(card),use);
+  assert.deepEqual(caption.chapter,{anchor:'春',text:'春',line:4,parents:[]});
+  const {target} = await lib.readNote(file(card),use,caption);
+  assert.deepEqual(target.chapter,caption.chapter);
+  const peek = preview(text,{},'春');
+  assert.match(peek.text,/写在雨中/);
+  assert.doesNotMatch(peek.text,/校样|同名标题|<a/);
+  assert.equal(outline(text,{}).length,2);
+  assert.equal(lib.relations(file('日记.md')).incoming.length,1);
+});
+
 test('margin labels use the actual file, heading hierarchy and use, without reading any files',async t=>{
   const notes = sample();
   notes['日记.md'] = '# 《日记》\n\n## 一九六三年 › 四月\n\n#### 春\n\n###### 谷雨\n\n'+

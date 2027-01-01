@@ -280,6 +280,26 @@
     return block.querySelector(tag+'[data-fn-id]#'+CSS.escape(anchor));
   };
 
+  // A written fragment can address an exact, case-sensitive ID. Synthetic
+  // footnote and outline controls use their own IDs, even on a collision.
+  MF.authoredAnchor = function (app,name) {
+    const point = MF.noteLinks?.documentAnchors?.(app.doc,app.settings)?.get(name);
+    if (point?.duplicate) app.toast('锚点“'+name+'”重名，已定位到第一处。');
+    return point;
+  };
+
+  MF.anchorElement = function (block,name) {
+    return block?.querySelector('[data-mf-anchor="'+CSS.escape(name)+'"]');
+  };
+
+  MF.revealTarget = function (node) {
+    if (!node) return;
+    for (let p=node.parentElement; p; p=p.parentElement) {
+      if (p.localName==='details') p.open = true;
+    }
+    node.scrollIntoView({block:'nearest'});
+  };
+
   function headingIndex(app,anchor) {
     let name;
     try { name = MF.headingSlug(decodeURIComponent(anchor)); } catch (_) { return -1; }
@@ -304,9 +324,10 @@
     }
     const origin = this.beginNavigation(anchor);
     if (!origin) return false;
-    // A typed link names a heading first. Footnote controls already
-    // identify their target, even beside a chapter with the same name.
-    let idx = fromLink ? headingIndex(this,anchor) : -1;
+    let name;
+    try { name = decodeURIComponent(anchor); } catch (_) { /* ignore malformed fragments */ }
+    const point = fromLink && name && MF.authoredAnchor(this,name);
+    let idx = point ? point.idx : fromLink ? headingIndex(this,anchor) : -1;
     const named = idx >= 0;
     if (!named) idx = MF.elementAnchorIndex(this,anchor);
     const note = !named && /^fn(ref)?-/.test(anchor);
@@ -318,7 +339,8 @@
     if (named) origin.target = null;
     this.rememberOrigin(origin);
     const block = this.virt.scrollToIndex(idx,note ? 'center' : 'start');
-    if (note) MF.footnoteElement(block,anchor)?.scrollIntoView({block:'nearest'});
+    if (point) MF.revealTarget(MF.anchorElement(block,name));
+    if (note) MF.revealTarget(MF.footnoteElement(block,anchor));
     this.dom.scroller.focus({preventScroll:true});
     return true;
   };

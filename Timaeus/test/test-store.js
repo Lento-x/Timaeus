@@ -645,7 +645,12 @@ test('only Markdown images in the saved syntax travel with a copy',async t=>{
     ['ordinary link','[岸]('+src+')',false],
     ['frontmatter','---\nexample: '+direct+'\n---\n',false],
     ['missing sample','\x60'+lost+'\x60\n\n~~~\n'+lost+'\n~~~',false],
-    ['raw source','<img src="'+src+'">',false],
+    ['html image','<img src="'+src+'">',true],
+    ['disabled image','<img src="'+src+'">',false,{html:false}],
+    ['unknown image attributes','<img src="'+src+'" loading="lazy">',false],
+    ['inert example','<pre><img src="'+src+'"></pre>',false],
+    ['figure','<figure>\n<img alt="岸" src="'+src+'" width="540">\n<figcaption>岸</figcaption>\n</figure>',true],
+    ['folded','<details><summary>图</summary>\n\n'+direct+'\n\n</details>',true],
     ['math','$'+direct+'$',false,{math:true}],
     ['disabled math','$'+direct+'$',true,{math:false}],
     ['disabled block math','$$\n'+direct+'\n$$',true,{math:false}],
@@ -742,27 +747,23 @@ test('a multiline HTML comment protects its body but not the Markdown on its clo
     const {li,blocks} = MF.lex(text,syntax);
     const opts = {html,refs:MF.collectRefDefs(li,blocks)};
     const live = MF.renderBlock(li,blocks[0],{...opts,live:true});
-    assert.equal(live.includes('class="mf-img"'),html,label);
+    assert.equal(live.includes('class="mf-img"'),true,label);
     const dest = path.join(root,label+'-'+html,'副本.md');
     await images.prepare(source,dest,text,syntax);
     const pic = path.join(path.dirname(dest),src);
-    if (html) assert.deepEqual(await fs.readFile(pic),bytes,label);
-    else await assert.rejects(fs.stat(pic),{code:'ENOENT'},label);
+    assert.deepEqual(await fs.readFile(pic),bytes,label);
     const exported = MF.renderDocument(li,blocks,opts);
     const copy = MF.clipboardBlocks({li,getBlock:i=>blocks[i],serialize:()=>text},0,blocks.length,{...opts,forClipboard:true},0);
     assert.equal(copy.markdown,text);
-    for (const output of [exported,copy.html]) assert.equal(output.includes('class="mf-img"'),html,label);
-    if (html) {
-      if (label==='top') assert.ok(exported.startsWith(comment));
-      for (const output of [copy.html,copy.text]) {
-        assert.match(output,/正文/);
-        assert.doesNotMatch(output,/私注|校样|藏/);
-      }
-      assert.doesNotMatch(copy.text,/\.assets|!\[/);
+    for (const output of [exported,copy.html,copy.text]) {
+      assert.match(output,/正文/);
+      assert.doesNotMatch(output,/私注|校样|藏/);
     }
+    for (const output of [exported,copy.html]) assert.ok(output.includes('class="mf-img"'),label);
+    assert.doesNotMatch(copy.text,/\.assets|!\[/);
     const [hit] = findInText(body,compileMatcher('正文'));
     const run = MF.containers.inlineMap(blocks[0],body,opts).runs.find(r=>r?.src.includes('正文'));
-    assert.equal(!!run,html,label);
+    assert.ok(run,label);
     if (run) assert.equal(run.toRaw(run.src.indexOf('正文')),hit.offset,label);
     assert.ok(!MF.containers.textMap(blocks[0],body,opts).runs.some(Boolean));
   }
@@ -795,11 +796,11 @@ test('a second comment on the closing line cannot grant a read or leak into publ
     assert.equal(live.includes('data-mf-error'),unfinished,label);
     assert.ok(!live.includes(hidden) || !live.includes('src="'+hidden+'"'));
     let warnings = 0;
-    const html = MF.renderDocument(li,blocks,{...opts,isolateHtml(s){ warnings++; return s; }});
+    const html = MF.renderDocument(li,blocks,{...opts,incompleteComment(){ warnings++; }});
     assert.equal(warnings,Number(unfinished),label);
     const copy = MF.clipboardBlocks({li,getBlock:i=>blocks[i],serialize:()=>text},0,blocks.length,{...opts,forClipboard:true},0);
     assert.equal(copy.markdown,text);
-    for (const prose of [copy.text,copy.html,html.replace(/<!--[\s\S]*?-->/g,'')]) {
+    for (const prose of [copy.text,copy.html,html]) {
       assert.doesNotMatch(prose,/私稿|保密|密\.md|藏/);
       assert.match(prose,/正文[\s\S]*舟[\s\S]*另段/);
     }

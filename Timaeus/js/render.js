@@ -208,77 +208,46 @@
 
   /* --------------------------- raw html block --------------------------- */
 
-  var HTML_VISUAL_TAG = /<(?:img|svg|canvas|video|audio|iframe|hr|input|button|select|textarea|table|details|object|embed|progress|meter)(?:[\s/>]|$)/i;
-  var HTML_NONVISUAL_BLOCK = /<(style|script|template|head|noscript)(?:[\s>][^>]*)?>[\s\S]*?<\/\1\s*>/gi;
-  var HTML_COMPLETE_TOKEN = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![A-Za-z][^>]*>|<\/?[a-zA-Z][a-zA-Z0-9-]*(?:"[^"]*"|'[^']*'|[^>"'])*>/g;
-
-  // Preserve offsets while skipping complete tokens, including quoted '>'.
-  // An open comment or attribute can absorb later blocks in a single HTML page.
-  function unfinishedHtml(raw) {
-    const at = raw.replace(HTML_COMPLETE_TOKEN,t=>' '.repeat(t.length)).search(/<[a-zA-Z/!?]/);
-    if (at < 0) return null;
-    const line = raw.slice(0,at).split('\n').length;
-    const last = raw.trimEnd().split('\n').length;
-    return {at,where:'第 '+line+' 行'+(last>line?'至第 '+last+' 行':'')};
-  }
-
-  function isZeroVisualHtml(rendered) {
-    if (HTML_VISUAL_TAG.test(rendered)) return false;
-    var visibleText = rendered
-      .replace(HTML_NONVISUAL_BLOCK, '')
-      .replace(HTML_COMPLETE_TOKEN, '')
-      .replace(/&nbsp;/gi, ' ')
-      .trim();
-    return visibleText.length === 0;
-  }
-
-  function renderHtml(li, b, opts) {
-    var raw = MF.blockText(li, b);
-    if (opts && opts.html === false) return '<pre class="mf-html-raw">' + esc(raw) + '</pre>';
+  // Unknown blocks stay text in every surface, including an exported
+  // page. Only dedicated constructs re-enter the Markdown parser.
+  function renderHtml(li,b,opts,depth) {
+    let raw = MF.blockText(li,b).replace(/\r?\n$/,'');
+    const live = inline.isLiveRich(opts);
+    const sharing = opts?.forExport || opts?.forClipboard || opts?.forPlainText;
     if (b.isComment) {
-      if (b.commentTrailing && (opts?.forClipboard || opts?.forExport)) {
-        const body = raw.replace(/\r?\n$/,'');
-        const parts = MF.containers.commentParts(body,b);
-        if (parts) {
-          const tail = inline.render(parts[3],opts);
-          const html = opts.forClipboard ? tail : parts[1]+parts[2]+tail+raw.slice(body.length);
-          return parts.unclosed && opts.isolateHtml ? opts.isolateHtml(html) : html;
-        }
+      const cm = MF.containers.commentParts(raw.replace(/\r\n?/g,'\n'),b);
+      if (!cm) return sharing ? '' : literalBlock(raw);
+      let tail = cm[3] ? inline.render(cm[3],opts) : '';
+      if (cm.unclosed) tail += inline.incompleteComment(cm.unclosed,opts);
+      return live ? '<p class="mf-p mf-comment-block">'+esc(cm[1])+inline.render(cm[2],opts)+tail+'</p>' : tail;
+    }
+    if (b.htmlContainer && opts?.html !== false && depth < MAX_DEPTH) {
+      const lines = new MF.LineIndex(raw);
+      const group = MF.htmlSyntax.structure(lines,0,lines.count);
+      if (group && !group.invalid && group.end === lines.count) {
+        if (group.name === 'hr') return opts?.forPlainText ? '---' : '<hr class="mf-hr">';
+        const {name,attrs,parts} = group;
+        const open = name === 'details' && (attrs.open || opts?.expandDetails) ? ' open' : '';
+        const result = parts.map(({from,to,tag,markdown})=>{
+          const body = raw.slice(from,to);
+          let content;
+          if (markdown) {
+            const lines = body.split(/\r?\n/);
+            content = opts?.forPlainText ? esc(plainLines(parseLines(lines,opts),opts,depth+1,'\n')) :
+              renderLines(lines,opts,depth+1,false);
+          } else content = inline.render(body,opts);
+          return tag ? '<'+tag+'>'+content+'</'+tag+'>' : content;
+        });
+        const source = live && depth ? ' data-mf-block-html="'+esc(JSON.stringify(raw))+'"' : '';
+        return '<div class="mf-html"'+source+'><'+name+open+'>'+result.join('\n')+'</'+name+'></div>';
       }
-      if (opts && opts.forClipboard) return '';
-      var liveComment = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText);
-      if (liveComment) {
-        var trimmedRaw = raw.replace(/\r?\n$/, '').replace(/\r\n?/g, '\n');
-        var cm = MF.containers.commentParts(trimmedRaw,b);
-        if (cm) {
-          var tail = cm[3] ? inline.render(cm[3], opts) : '';
-          if (cm.unclosed) {
-            const spacing = cm.unclosed.includes('\u200b') ? ' data-mf-spacing="\u200b"' : '';
-            tail += '<span class="mf-inline-html-raw mf-html-source" data-mf-html-kind="comment"'+spacing+
-              ' data-mf-error="注释缺少 --&gt;，下方文字将从导出和复制的正文中省略。">'+esc(cm.unclosed)+'</span>';
-          }
-          return '<p class="mf-p mf-comment-block">' + esc(cm[1]) + inline.renderCommentSpan(cm[2]) + tail + '</p>';
-        }
-      }
-      return opts && opts.sanitize === false ? raw : MF.sanitizeFragment(raw);
     }
-    const issue = unfinishedHtml(raw);
-    if (issue && (opts?.forExport || opts?.forClipboard)) {
-      // Never turn a private comment into visible prose. Omit just the
-      // unfinished tail of this block, and keep the Markdown intact.
-      raw = raw.slice(0,issue.at);
-    }
-    var rendered = MF.sanitizeFragment(raw,opts);
-    if (issue && opts?.isolateHtml) rendered = opts.isolateHtml(rendered);
-    var liveRich = !!(opts && opts.live && !opts.forClipboard && !opts.forExport && !opts.forPlainText);
-    var sanitizedOnly = (!opts || opts.sanitize !== false) &&
-      /^ {0,3}<(?:script|style|textarea)(?:[\s>]|$)/i.test(raw) && !/<[a-zA-Z]/.test(rendered);
-    if (liveRich && (issue || sanitizedOnly || isZeroVisualHtml(rendered))) {
-      const warning = issue ? ' data-mf-error="HTML 区块'+issue.where+'有未闭合的标签或注释"' : '';
-      return '<div class="mf-html mf-html-source" data-mf-html-fallback="1"'+warning+'><pre class="mf-html-source-code">' +
-             esc(raw.replace(/\r?\n$/, '')) + '</pre></div>';
-    }
-    return '<div class="mf-html">' + rendered + '</div>';
+    if (sharing && raw.includes('<!--')) raw = MF.htmlSyntax.withoutComments(raw,opts);
+    return literalBlock(raw);
+  }
+
+  function literalBlock(raw) {
+    return '<div class="mf-html mf-html-source"><pre class="mf-html-source-code">'+esc(raw)+'</pre></div>';
   }
 
   /* ----------------------------- frontmatter ---------------------------- */
@@ -580,7 +549,7 @@
       case 'table':       return renderTable(li, b, opts);
       case 'math': return opts?.math === false ?
         '<p class="mf-p">'+inline.render(MF.blockSyntax.rawBody(MF.blockText(li,b)),opts)+'</p>' : renderMath(li,b,opts);
-      case 'html':        return renderHtml(li, b, opts);
+      case 'html':        return renderHtml(li,b,opts,depth);
       case 'frontmatter': return (opts && opts.frontmatter === false) ? '<pre class="mf-frontmatter-raw">' + MF.escapeHtml(MF.blockText(li, b)) + '</pre>' : renderFrontmatter(li, b, opts);
       case 'hr':          return '<hr class="mf-hr">';
       default:            return '';
@@ -627,19 +596,7 @@
           return cells.map(function (cell) { return inlineText(cell, opts).trim(); }).join('\t');
         }).join('\n');
       }
-      case 'html': {
-        var raw = MF.blockText(li, b);
-        if (opts.html === false) return raw;
-        var html = raw.replace(/\r?\n$/, '');
-        if (b.commentTrailing) {
-          const parts = MF.containers.commentParts(html,b);
-          if (parts) return inlineText(parts[3],opts);
-        }
-        // The same unfinished tail is omitted by renderHtml for rich copies.
-        const issue = unfinishedHtml(html);
-        if (issue) html = html.slice(0,issue.at);
-        return htmlToText(opts.sanitize === false ? html : MF.sanitizeFragment(html));
-      }
+      case 'html': return htmlToText(renderHtml(li,b,opts,depth),opts);
       default: return '';
     }
   }

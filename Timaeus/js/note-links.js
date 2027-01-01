@@ -209,7 +209,7 @@
 
   // The editor has already separated escapes, images, math, code, raw HTML
   // and ordinary Markdown. Only the remaining literal text may contain Wiki links.
-  function inlineUses(src,opts,defs,add) {
+  function inlineUses(src,opts,defs,add,anchor) {
     const tree = MF.inlineTree(src,opts);
     // The context appears in both directions of the relationship panel.
     // Use the parser's comment ranges, never a search for angle brackets in
@@ -222,38 +222,44 @@
         start += n.raw.length;
       }
     }
-    if (opts.html!==false && src.includes('<!--')) comments(tree,0);
+    if (src.includes('<!--')) comments(tree,0);
     let index = 0, left = 0;
-    function emit(start,end,url,label,kind,at) {
+    function emit(start,end,url,label,kind,at,labelAt=start+1,length=url.length) {
       while (index<hidden.length && hidden[index][1]<=start) left = hidden[index++][1];
       if (index<hidden.length && hidden[index][0]<end) {
-        let text = '', pos = start+1;
+        let text = '', pos = labelAt;
         while (index<hidden.length && hidden[index][0]<end) {
           const [from,to] = hidden[index++];
           text += src.slice(pos,from);
           pos = to;
         }
-        label = text+src.slice(pos,start+1+label.length);
+        label = text+src.slice(pos,labelAt+label.length);
       }
-      add(start,end,url,label,kind,at,left,hidden[index]?.[0] ?? src.length);
+      add(start,end,url,label,kind,at,left,hidden[index]?.[0] ?? src.length,length);
       if (index && hidden[index-1][1]>start) left = end;
     }
     function walk(nodes,start) {
       for (const n of nodes) {
         const end = start+n.raw.length;
-        if (n.type==='link') {
+        if (n.anchor) anchor?.(n.anchor,start);
+        else if (n.href && add) {
+          const attr = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(n.open);
+          const written = attr[1] ?? attr[2] ?? attr[3];
+          const at = start+attr.index+attr[0].length-written.length-(attr[3] == null ? 1 : 0);
+          emit(start,end,n.href,n.raw.slice(n.open.length,-n.close.length),'html',at,start+n.open.length,written.length);
+        } else if (n.type==='link' && add) {
           const url = n.destination?.url ?? opts.refs[n.ref]?.url;
           const at = n.destination ? end-n.close.length+1+n.destination.prefix.length : defs.get(n.ref);
           if (at!=null && isNoteUrl(url)) {
             emit(start,end,url,n.raw.slice(1,n.raw.length-n.close.length),n.ref?'reference':'inline',at);
           }
-        } else if (n.type==='text' && n.raw.includes('[[')) {
+        } else if (add && n.type==='text' && n.raw.includes('[[')) {
           for (const m of n.raw.matchAll(/(?<![!\[])\[\[([^\[\]\r\n|]+)(?:\|([^\[\]\r\n]*))?\]\](?!\])/g)) {
             if (m[1].includes('#^') || !m[1].trim()) continue;
             const from = start+m.index;
             emit(from,from+m[0].length,m[1],m[2] || m[1],'wiki',from+2);
           }
-        } else if (n.children && n.type!=='rawHtml') walk(n.children,start+n.open.length);
+        } else if (n.children && n.type!=='link' && !n.href) walk(n.children,start+n.open.length);
         start = end;
       }
     }
@@ -288,9 +294,58 @@
     return notes;
   }
 
+  // A hover reads only a short passage. Keep real comments and Base64
+  // payloads out of snippets, without rendering or indexing another page.
+  function excerpt(text,syntax,start=0,end=text.length) {
+    let raw = text.slice(start,Math.min(start+550,end));
+    if (!raw.includes('<') && !/data:image\//i.test(raw)) return raw.trim();
+    const data = raw.search(/data:image\//i);
+    if (data >= 0) raw = raw.slice(0,data);
+    if (typeof module !== 'undefined' && module.exports) require('./render');
+    const {li,blocks} = MF.lex(raw,syntax);
+    return blocks.map(b=>MF.blockToPlainText(li,b,syntax)).join('\n').trim().slice(0,550);
+  }
+
+  const possibleAnchor = /<a\s+(?:id|name)\s*=/i;
+  const hasInline = b => b.commentTrailing || b.htmlContainer || /^(paragraph|heading|list|quote|table|footnote|math)$/.test(b.type);
+
+  // Keep explicit IDs separate from headings. The first definition is the
+  // same one used for export. A duplicate remains visible to the author.
+  function register(map,key,point) {
+    const earlier = map.get(key);
+    if (earlier) earlier.duplicate = true;
+    else map.set(key,point);
+  }
+
+  const indexed = new WeakMap();
+  function documentAnchors(doc,syntax) {
+    if (!doc || !doc.blocks || syntax?.html === false) return;
+    const cached = indexed.get(doc);
+    if (cached && cached.rev === doc.revision && cached.epoch === doc.partitionEpoch &&
+        cached.li === doc.li && cached.blocks === doc.blocks && cached.syntax === doc.syntax) return cached.map;
+    const map = new Map(), opts = {...syntax,refs:doc.refs,katex:false,forPlainText:true,noteTokens:true};
+    for (let idx=0; idx<doc.blocks.length;idx++) {
+      const block = doc.blocks[idx];
+      if (!hasInline(block)) continue;
+      const source = MF.blockText(doc.li,block);
+      if (!possibleAnchor.test(source)) continue;
+      const raw = source.replace(/\r?\n$/,'');
+      const positions = new MF.LineIndex(raw);
+      for (const run of MF.containers.inlineMap(block,raw,opts).runs) {
+        if (!run || !possibleAnchor.test(run.src)) continue;
+        inlineUses(run.src,opts,null,null,(key,at)=>{
+          const pos = positions.position(run.toRaw(at));
+          register(map,key,{idx,line:doc.sourceLineOf(idx)-1+pos.line,ch:pos.ch});
+        });
+      }
+    }
+    indexed.set(doc,{rev:doc.revision,epoch:doc.partitionEpoch,li:doc.li,blocks:doc.blocks,syntax:doc.syntax,map});
+    return map;
+  }
+
   function analyze(text,syntax={},onlyHeadings=false,localFragment) {
     const {li,blocks} = MF.lex(text,syntax);
-    const items = [], uses = [], contexts = new Map(), addresses = new Map();
+    const items = [], uses = [], contexts = new Map(), addresses = new Map(), htmlAnchors = new Map();
     let refs = onlyHeadings ? null : MF.collectRefDefs(li,blocks);
     const opts = {...syntax,live:false,katex:false,noteLinks:true,noteTokens:true,refs};
     const defs = !onlyHeadings && definitions(li,blocks,refs);
@@ -299,21 +354,23 @@
         if (b.refHeading) refs ??= MF.collectRefDefs(li,blocks);
         items.push({...MF.headingLabel(b,refs,syntax),level:b.level,line:b.start});
       }
-      if (onlyHeadings || (!b.commentTrailing && !/^(paragraph|heading|list|quote|table|footnote|math)$/.test(b.type))) continue;
+      if (!hasInline(b)) continue;
       const raw = MF.blockText(li,b);
-      if (!raw.includes('[')) continue;
-      const blockText = raw.replace(/\r?\n$/,'');
+      const findHtml = opts.html !== false && (onlyHeadings ? possibleAnchor : /<a\s/i).test(raw);
+      if (!findHtml && (onlyHeadings || !raw.includes('['))) continue;
+      if (findHtml && !opts.refs) opts.refs = refs = MF.collectRefDefs(li,blocks);
       const base = li.lineStart(b.start);
       const ordinals = new Map();
-      const clip = opts.html!==false && blockText.includes('<!--');
+      const blockText = raw.replace(/\r?\n$/,'');
+      const clip = blockText.includes('<!--');
       for (const run of MF.containers.inlineMap(b,blockText,opts).runs) {
-        if (!run?.src.includes('[')) continue;
-        inlineUses(run.src,opts,defs,(start,end,url,label,kind,at,publicStart,publicEnd) => {
+        if (!run || (!findHtml && !run.src.includes('['))) continue;
+        inlineUses(run.src,opts,defs,onlyHeadings ? null : (start,end,url,label,kind,at,publicStart,publicEnd,length) => {
           const left = run.toRaw(start), right = run.toRaw(end);
           if (left==null || right==null) return;
           const from = base+left, to = base+right;
           const addressStart = kind==='reference' ? at : base+run.toRaw(at);
-          const addressEnd = kind==='reference' ? at+url.length : base+run.toRaw(at+url.length);
+          const addressEnd = kind==='reference' ? at+length : base+run.toRaw(at+length);
           const {line,ch} = li.position(from);
           const leftEdge = clip ? base+run.toRaw(publicStart) : 0;
           const rightEdge = clip ? base+run.toRaw(publicEnd) : text.length;
@@ -333,13 +390,16 @@
           if (earlier) use.repeatedContext = earlier.repeatedContext = true;
           else contexts.set(context,use);
           uses.push(use);
+        },(key,at)=>{
+          const source = base+run.toRaw(at);
+          register(htmlAnchors,key,{...li.position(source),offset:source});
         });
       }
     }
     const noteAnchors = localNotes(li,blocks,opts,uses,localFragment);
-    return {headings:headingTable(items),uses,noteAnchors};
+    return {headings:headingTable(items),uses,noteAnchors,htmlAnchors};
   }
 
-  MF.noteLinks = {address,promptAddress,inside,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,headingLookup,chapter,sameTitle,analyze};
+  MF.noteLinks = {address,promptAddress,inside,resolve,basename,key,markdown,slash,native,literal,isNoteUrl,headingTable,heading,headingLookup,chapter,sameTitle,analyze,documentAnchors,excerpt};
   if (typeof module !== 'undefined' && module.exports) module.exports = MF.noteLinks;
 })(typeof window !== 'undefined' ? window : globalThis);

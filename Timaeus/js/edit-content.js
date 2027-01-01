@@ -23,7 +23,7 @@
     if (!el.classList.length) el.removeAttribute('class');
   }
   const objects = 'img,input,svg,math,video,audio,canvas,a[href],a[data-mf-ref],[data-mf-empty-link],' +
-    '[data-mf-raw-open],[data-mf-html-source],.mf-math,.mf-math-inline,.mf-math-block,.katex,.mf-fnref,' +
+    '[data-mf-raw-open],.mf-math,.mf-math-inline,.mf-math-block,.katex,.mf-fnref,' +
     '.mf-entity,.mf-comment,.mf-inline-html-raw,.mf-code-wrap,.mf-mermaid,.mf-html,.mf-frontmatter,.mf-refdef,.mf-footnote-def';
   const structures = /^(?:H[1-6]|UL|OL|LI|BLOCKQUOTE|TABLE|PRE|HR|DETAILS)$/;
   const contentText = /[^\u200b]/;

@@ -2,11 +2,11 @@
 (function (global) {
   'use strict';
   const MF = global.MF, Editor = MF.Editor;
-  const {ASCII_PUNCT,RAW_HTML_OPEN_EXACT_RE,isEscapeOwner,makeRawDelim,makeInlineHtmlRaw,makeEscapeSpan,
+  const {ASCII_PUNCT,isEscapeOwner,makeRawDelim,makeInlineHtmlRaw,makeEscapeSpan,
     setCollapsedCaret,caretOffsetInElement,mergeAdjacentRawDelims,cleanTextOnly} = MF.markers;
-  const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE,PHRASING_HTML:RAW_HTML_PHRASING_RE} = MF.inline;
+  const {ENTITY_EXACT_RE,ENTITY_SPACE_RE,ENTITY_ZW_RE} = MF.inline;
 
-  var LEVEL2_SKIP_SELECTOR = '.mf-delimiter, .mf-quote-marker, .mf-raw-delim, .mf-inline-html-raw, [data-mf-ref-literal], .mf-fnref, .mf-fn-label, a[data-mf-autolink], code:not([data-mf-raw-open]), pre, .katex, .mf-math-inline, .mf-math-block, .mf-table-tools';
+  var LEVEL2_SKIP_SELECTOR = '.mf-delimiter, .mf-quote-marker, .mf-raw-delim, .mf-inline-html-raw, [data-mf-ref-literal], .mf-fnref, .mf-fn-label, a[data-mf-autolink], code, pre, .katex, .mf-math-inline, .mf-math-block, .mf-table-tools';
   var SENTINEL_BASE = 0xE100;
   function visibleIndexInNode(nodeValue, rawOffset) {
     return nodeValue.slice(0, rawOffset).replace(/\u200b/g, '').length;
@@ -547,7 +547,7 @@
     const start = end-data.length, el = node.parentElement;
     const comparable = s => s.replace(/[\t\u00a0]/g,' ');
     if (start<0 || comparable(node.data.slice(start,end))!==comparable(data)) return false;
-    if (el.closest('.mf-delimiter,.mf-comment,.mf-inline-html-raw,.mf-raw-delim,[data-mf-ref-literal],[data-mf-html-source]')) {
+    if (el.closest('.mf-delimiter,.mf-comment,.mf-inline-html-raw,.mf-raw-delim,[data-mf-ref-literal]')) {
       if (data.includes('\u200b')) el.dataset.mfSpacing = '\u200b';
       node.replaceData(start,data.length,data);
       sel?.collapse(node,end);
@@ -1076,50 +1076,14 @@
 
     MF.inline.render(buf, opts, function (name, start, end, html) {
       if (hit || name === 'bare' || name === 'br' || name === 'hardbr' || name === 'entity' || name === 'escape' || name === 'rawDelim') return;
-      if (name === 'emptyHtml') {
-        if (opts.html !== false && touchesRawDelim(start, end) && !hasSentinelIn(buf, start, end)) {
-          hit = { name: 'emptyHtml', start: start, end: end, html: html };
-        }
-        return;
-      }
       if (name === 'html') {
-        if (opts.html === false) return;
-        var tok = buf.slice(start, end);
-        if (tok.slice(0, 4) === '<!--' && tok.slice(-3) === '-->') {
-          if (touchesRawDelim(start, end) && !hasSentinelIn(buf, start, end)) {
-            hit = { name: 'comment', start: start, end: end, html: html };
-          }
-          return;
-        }
-        // Paired phrasing HTML open tag (including re-closing either side when the other side is .mf-inline-html-raw)
-        var om = RAW_HTML_OPEN_EXACT_RE.exec(tok);
-        if (om && !/\/\s*>$/.test(tok) && RAW_HTML_PHRASING_RE.test(om[1]) && MF.inline.findMatchingCloseTag) {
-          var matchClose = MF.inline.findMatchingCloseTag(buf, end, om[1]);
-          if (matchClose && matchClose.start > end &&
-              touchesRawDelim(start, matchClose.end) &&
-              !hasSentinelIn(buf, start, end) &&
-              !hasSentinelIn(buf, matchClose.start, matchClose.end)) {
-            var innerHtml = MF.inline.render(buf.slice(end, matchClose.start), opts);
-            var tagLow = om[1].toLowerCase();
-            if (/^<u>$/i.test(tok) && /^<\/u>$/i.test(matchClose.raw)) {
-              hit = { name: 'underline', start: start, end: matchClose.end, html: '<u>' + innerHtml + '</u>' };
-            } else {
-              var safeO = MF.sanitizeFragment(tok,opts);
-              var closeAttr = matchClose.raw !== ('</' + tagLow + '>')
-                ? ' data-mf-raw-close="' + MF.escapeHtml(matchClose.raw) + '"' : '';
-              var openHtml = safeO.charAt(safeO.length - 1) === '>'
-                ? safeO.slice(0, -1) + ' data-mf-raw-open="' + MF.escapeHtml(tok) + '"' + closeAttr + '>' : safeO;
-              hit = { name: 'rawHtml', start: start, end: matchClose.end, html: openHtml + innerHtml + '</' + tagLow + '>' };
-            }
-            return;
-          }
-        }
-        // Standalone complete HTML tag (<shifou>, </div>, <img ...>, <br>, <wbr>, <script>, unclosed <span>)
-        if (touchesRawDelim(start, end) && !hasSentinelIn(buf, start, end)) {
-          hit = { name: 'html', start: start, end: end, html: html };
-        }
+        if (!touchesRawDelim(start,end)) return;
+        const comment = buf.startsWith('<!--',start);
+        if (comment && hasSentinelIn(buf,start,end)) return;
+        hit = {name:comment ? 'comment' : name,start,end,html};
         return;
       }
+
       if (!touchesRawDelim(start, end)) return;
       if (RAW_TEXT_ONLY_RULES[name] && hasSentinelIn(buf, start, end)) return;
       if (!pairedRunFits(buf, start, end, name)) return;

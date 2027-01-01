@@ -16,15 +16,19 @@
     const tag = node.localName;
     if (tag === 'img') return document.createTextNode(node.getAttribute('alt') || '〔图片〕');
     if (tag === 'input') return document.createTextNode(node.checked ? '☑ ' : '☐ ');
-    const keep = /^(?:p|br|strong|b|em|i|del|s|u|mark|sup|sub|kbd|code|pre|h[1-6]|blockquote|ol|ul|li|hr|table|thead|tbody|tr|td|th)$/;
-    const copy = keep.test(tag) ? document.createElement(tag) : document.createDocumentFragment();
+    const keep = /^(?:p|br|strong|b|em|i|del|s|u|mark|sup|sub|ins|ruby|rp|rt|kbd|code|pre|dl|dt|dd|figure|figcaption|details|summary|h[1-6]|blockquote|ol|ul|li|hr|table|thead|tbody|tr|td|th)$/;
+    const raw = tag==='span' && node.classList.contains('mf-inline-html-raw');
+    const copy = raw || keep.test(tag) ? document.createElement(tag) : document.createDocumentFragment();
+    if (raw) copy.className = 'mf-inline-html-raw';
+    if (tag==='pre' && node.classList.contains('mf-html-source-code')) copy.className = 'mf-html-source-code';
+    if (tag==='details') copy.open = true;
     if (tag === 'ol' && node.start !== 1) copy.start = node.start;
     for (const child of node.childNodes) copy.append(readingCopy(child));
     return copy;
   }
 
   function readingOptions(app) {
-    return {...app.renderOpts(),live:false,forClipboard:true,katex:false,sanitize:true};
+    return {...app.renderOpts(),live:false,forClipboard:true,katex:false};
   }
 
   function typography(li,block,opts) {
@@ -50,7 +54,8 @@
       const block = source[i];
       if (block.type==='blank' || block.type==='refdef' ||
           opts.html!==false && block.isComment && !block.commentTrailing) continue;
-      if (block.type==='heading' && block.start===chapter?.line) start = blocks.length;
+      if (chapter?.anchor ? block.start<=chapter.line && chapter.line<block.end :
+          block.type==='heading' && block.start===chapter?.line) start = blocks.length;
       if (MF.blockCharLen(li,block)<=65536) {
         blocks.push(block);
         continue;

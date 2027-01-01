@@ -19,6 +19,7 @@
   var MF = global.MF || (global.MF = {});
   if (typeof module !== 'undefined' && module.exports) {
     require('./work.js');
+    require('./html-syntax.js');
     MF.imageFormats = require('./image-formats.js');
   }
 
@@ -567,6 +568,7 @@
     }
     function walk(nodes,at) {
       for (const node of nodes) {
+        if (node.type === 'atom' && node.raw.startsWith('<!--') && !node.raw.endsWith('-->')) return at;
         if (node.type === 'text') {
           const pos = node.raw.indexOf('<!--');
           if (pos >= 0) return at+pos;
@@ -610,6 +612,11 @@
 
   function scanHtml(li, i, hardTo, opts) {
     var first = li.get(i);
+    if (MF.htmlSyntax.blockStart.test(first)) {
+      const container = MF.htmlSyntax.structure(li,i,hardTo);
+      if (container) return {end:container.end,block:mkBlock('html',i,container.end,
+        {htmlContainer:container.invalid ? '' : container.name})};
+    }
     var spec = htmlType15CloseSpec(first);
     if (spec) {
       var cm0 = spec.close.exec(first);

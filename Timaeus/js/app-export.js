@@ -133,14 +133,15 @@ del{color:var(--ui-muted)}
       // A missing name permits an element fallback. A known but ambiguous
       // name must not turn into a link to an unrelated footnote.
       const h = lookup(fragment,()=>undefined);
-      if (h) return mark({to:'h-'+app.doc.getBlock(h.idx).id});
+      if (h) return mark({to:'h-'+app.doc.getBlock(h.idx).id,fragment,url,heading:true});
       if (!/^(?:fn-|fnref[-:]|h-\d+$)/.test(fragment)) return url;
-      return mark({to:fragment,url,ambiguous:h===null});
+      return mark({to:fragment,url,fragment,ambiguous:h===null});
     }
 
     const refs = new Map();
     function finish(body) {
       if (!pending.length) return body;
+      const authored = new Set(used);
       let serial = 0;
       for (const item of pending) {
         if (!item.name) continue;
@@ -159,14 +160,15 @@ del{color:var(--ui-muted)}
           const {label} = pending[back];
           return returnLinks(label,refs.get(label),address);
         }
-        const {name,to,url,ambiguous} = pending[attr];
+        const {name,to,url,ambiguous,fragment} = pending[attr];
+        if (fragment && authored.has(fragment)) return ' href="'+MF.escapeHtml(url)+'"';
         if (name) return ' id="'+MF.escapeHtml(name)+'"';
         if (ambiguous && first.has(to)) return '';
-        const href = address(to,url);
+        const href = address(to,pending[attr].heading ? null : url);
         return href ? ' href="'+MF.escapeHtml(href)+'"' : '';
       });
     }
-    return {id,link,finish,refs,reserve:name=>used.add(name),note:label=>mark({to:'fn-'+label}),
+    return {id,link,finish,refs,reserve:name=>!used.has(name) && !!used.add(name),note:label=>mark({to:'fn-'+label}),
       returns:label=>'<!--'+mark({label})+'-->'};
   }
 
@@ -287,12 +289,8 @@ del{color:var(--ui-muted)}
         return format === 'html' ? url : '';
       },
       portableImage:format==='html' && PF.isElectron ? portableImage : null,
-      isolateHtml(prefix) {
-        incomplete++;
-        // Close earlier open elements (e.g. details) inside their own block.
-        template.innerHTML = prefix;
-        return template.innerHTML;
-      },
+      expandDetails:format!=='html',
+      incompleteComment() { incomplete++; },
       // Read actual output attributes, including raw HTML and reference
       // images. Inert fragments do not make another network request.
       inspect(block) {
@@ -300,10 +298,8 @@ del{color:var(--ui-muted)}
         if (!inspectImages && !block.includes('mf-math-error')) return;
         template.innerHTML = block;
         formulas += template.content.querySelectorAll('.mf-math-error').length;
-        if (inspectImages) for (const img of template.content.querySelectorAll('img,picture source[srcset]')) {
-          const src = img.getAttribute('src'), set = img.getAttribute('srcset');
-          if (img.tagName === 'IMG' && (src || !set)) collectImage(src || '');
-          if (set) MF.inline.mapSrcset(set,collectImage);
+        if (inspectImages) for (const img of template.content.querySelectorAll('img')) {
+          collectImage(img.getAttribute('src') || '');
         }
       },
       diagram:(source,fallback) => later(async () => {
@@ -324,7 +320,7 @@ del{color:var(--ui-muted)}
       : '这份文稿还没有所在文件夹。无法定位的图片将标注为“图片未载入”。可先保存文稿，核对图片后再试。');
     if (failed) report.warnings.push(failed+' 个图表无法绘制，保留源码。');
     if (formulas) report.warnings.push(formulas+' 处公式无法排版，保留源码。');
-    if (incomplete) report.warnings.push(incomplete+' 个 HTML 区块有未闭合标记，将省略从该标记到区块末尾的内容。原稿不变。');
+    if (incomplete) report.warnings.push(incomplete+' 处注释没有写完，已略去该区块内未闭合的注释。原稿不变。');
     if (images.size) await checkHtmlImages(images,base,report,key);
     const result = printing ? await PF.print(html,title,report) : format === 'pdf'
       ? await PF.pdf(html,title,name,report)

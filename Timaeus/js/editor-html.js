@@ -5,7 +5,6 @@
   const {STRUCTURAL_HISTORY} = MF.editSession;
   const {makeRawDelim,makeInlineHtmlRaw,buildUnwrappedTagNodes,setCollapsedCaret,
     mergeAdjacentRawDelims,cleanTextOnly,placeCaretAtLinearOffset} = MF.markers;
-  const {PHRASING_HTML:RAW_HTML_PHRASING_RE,DANGEROUS:RAW_HTML_DANGEROUS_RE} = MF.inline;
 
   function makeCommentToggle() {
     var tog = document.createElement('span');
@@ -586,10 +585,20 @@
         continue;
       }
 
+      if (sp.dataset.mfHtmlKind === 'token') continue;
+
       // 1. Empty paired tag (e.g. <div></div>, <a id="k"></a>) with optional edge spill
       var mEmpty = RAW_HTML_EMPTY_PAIR_WRAP.exec(full);
       if (mEmpty && !/\/\s*>$/.test(mEmpty[2])) {
         var epPre = mEmpty[1], epPair = mEmpty[2], epSuf = mEmpty[4];
+        const anchor = opts.html !== false && MF.htmlSyntax.anchor(epPair);
+        if (anchor) {
+          sp.dataset.mfAnchor = anchor;
+          sp.dataset.mfHtmlKind = 'anchor';
+        } else {
+          delete sp.dataset.mfAnchor;
+          delete sp.dataset.mfHtmlKind;
+        }
         if (!epPre && !epSuf && sp.childNodes.length === 1 && sp.firstChild.nodeType === 3 && sp.firstChild.nodeValue === epPair) {
           continue;
         }
@@ -614,12 +623,15 @@
         continue;
       }
 
+      delete sp.dataset.mfAnchor;
+      delete sp.dataset.mfHtmlKind;
+
       // 2. Non-whitespace text typed inside an empty pair (e.g. <span style="...">红</span> or <div>文</div>)
       var mFilled = RAW_HTML_FILLED_PAIR_WRAP.exec(full);
       if (mFilled && !/\/\s*>$/.test(mFilled[2])) {
         var fpPre = mFilled[1], fpOpen = mFilled[2], fpTag = mFilled[3], fpBody = mFilled[4], fpClose = mFilled[5], fpSuf = mFilled[6];
         var fpParent = sp.parentNode;
-        if (opts.html !== false && RAW_HTML_PHRASING_RE.test(fpTag) && !RAW_HTML_DANGEROUS_RE.test(fpTag)) {
+        if (opts.html !== false && MF.htmlSyntax.wrapper(fpOpen,sp.parentElement?.localName==='ruby')) {
           var holder = document.createElement('div');
           holder.innerHTML = MF.inline.render(fpOpen + fpBody + fpClose, opts);
           var promoted = holder.firstElementChild;
@@ -646,12 +658,11 @@
           }
         }
         // Non-phrasing / dangerous pair -> split into muted open + dark body + muted close
-        var fpKind = RAW_HTML_DANGEROUS_RE.test(fpTag) ? 'sanitized' : null;
         var splitNodes = [];
         if (fpPre) { splitNodes.push(document.createTextNode(fpPre)); result.spilled = true; }
-        splitNodes.push(makeInlineHtmlRaw(fpOpen, fpKind));
+        splitNodes.push(makeInlineHtmlRaw(fpOpen));
         splitNodes.push(document.createTextNode(fpBody));
-        splitNodes.push(makeInlineHtmlRaw(fpClose, fpKind));
+        splitNodes.push(makeInlineHtmlRaw(fpClose));
         if (fpSuf) { splitNodes.push(document.createTextNode(fpSuf)); result.spilled = true; }
         var fpFrag = document.createDocumentFragment();
         for (var fi = 0; fi < splitNodes.length; fi++) fpFrag.appendChild(splitNodes[fi]);
@@ -688,12 +699,7 @@
           }
         }
 
-        var wantSanitized = RAW_HTML_DANGEROUS_RE.test(sgTagLow) && opts.sanitize !== false;
-        if (!sgPre && !sgSuf && sp.childNodes.length === 1 && sp.firstChild.nodeType === 3 && sp.firstChild.nodeValue === sgTag) {
-          if (wantSanitized) sp.setAttribute('data-mf-html-kind', 'sanitized');
-          else sp.removeAttribute('data-mf-html-kind');
-          continue;
-        }
+        if (!sgPre && !sgSuf && sp.childNodes.length === 1 && sp.firstChild.nodeType === 3 && sp.firstChild.nodeValue === sgTag) continue;
 
         var sgParent = sp.parentNode;
         var sgNodes = [];
@@ -705,8 +711,6 @@
           else result.spilled = true;
         }
         sp.textContent = sgTag;
-        if (wantSanitized) sp.setAttribute('data-mf-html-kind', 'sanitized');
-        else sp.removeAttribute('data-mf-html-kind');
         sgNodes.push(sp);
         if (sgSuf) {
           if (/^<\/[a-zA-Z]/.test(sgSuf) && sgSuf.indexOf('>') < 0 && caretInside && absOff > sgPre.length + sgTag.length) {

@@ -151,7 +151,9 @@ test('desktop HTML keeps a verified recovery picture after Save As and Undo with
   const read = t.mock.method(fs,'readFile');
   for (const proposal of [
     {...proof,text:'\x60![]('+image.src+')\x60'},
-    {...proof,text:'<img src="'+image.src+'">'},
+    {...proof,text:'<img src="'+image.src+'" onerror="void 0">'},
+    {...proof,text:'<img src="'+image.src+'">',syntax:{...proof.syntax,html:false}},
+    {...proof,text:'<img src="'+other.src+'">',names:[other.src]},
     {...proof,text:'<!-- ![]('+image.src+') -->'},
     {...proof,text:'![]('+other.src+')',names:[other.src]},
     {...proof,text:'![]('+pathToFileURL(other.path).href+')'},
@@ -393,7 +395,7 @@ test('first folder is an explicit choice for real relative pictures, before copy
 
 test('a late folder confirmation cannot save another document',async t=>{
   const {app,state,root} = await fixture(t);
-  assert.ok(await app.openText('<div><picture><source srcset="图.png 1x, 大图.png 2x"></picture></div>','稿.md',null));
+  assert.ok(await app.openText('<figure><img src="图.png"><figcaption>水尺</figcaption></figure>','稿.md',null));
   state.target = path.join(root,'岸.md');
   state.choice = 1;
   state.onQuestion = ()=>{ state.epoch++; };
@@ -406,6 +408,7 @@ test('examples, remote references, unused definitions and verified images need n
   const {app,state,images,backup,saveAs} = await fixture(t);
   const cached = await images.paste(null,bytes,'svg');
   const text = ['![水]('+cached.src+')','![外](https://example.org/1.png)','[不用]: ./图.png',
+    '<div><picture><source srcset="图.png 1x, 大图.png 2x"></picture></div>',
     '<!-- ![图](图.png) -->','~~~\n<img src="图.png">\n~~~','\x60![图](图.png)\x60','\\![图](图.png)'].join('\n\n');
   assert.ok(await app.restoreDraft(await backup(null,text)));
   const file = await saveAs('证据');
