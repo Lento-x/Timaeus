@@ -40,7 +40,7 @@ async function readPage(file,inspect) {
   } finally { page.destroy(); }
 }
 
-module.exports = async function ({run,rec,dialog,dir,sendChars}) {
+module.exports = async function ({run,rec,dialog,dir,sendChars,moveExport}) {
   const work = fs.mkdtempSync(path.join(dir,'导出 '));
   const root = path.join(work,'初始'), from = path.join(root,'资料 #+% &'), to = path.join(root,'预览');
   fs.mkdirSync(from,{recursive:true});
@@ -108,7 +108,7 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
     rec('healthy export keeps resource terms visible and reveals only the exported file',
       !review&&last.visible&&last.path===html&&last.info.includes('图片')&&revealed===html&&last.source===doc,last);
     const moved = path.join(work,'搬迁后');
-    fs.renameSync(root,moved);
+    await moveExport(root,moved);
     const page = await readPage(path.join(moved,'预览','文章.html'));
     for (const [key,ok] of Object.entries(page)) rec('standalone HTML '+key,ok,page);
 
@@ -236,8 +236,8 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
       let requests=0,reported=0;
       window.Image=class {set src(value){requests++;} async decode(){} removeAttribute(){}};
       a.buildExportHtml=opts=>{
-        opts.inspect('<picture><source srcset="https://example.invalid/a 1x, file://example.invalid/share/b.png 2x">'+
-          '<img src="//example.invalid/c.png"></picture>');
+        opts.inspect('<img src="https://example.invalid/a.png"><img src="file://example.invalid/share/b.png">'+
+          '<img src="//example.invalid/c.png"><span>&lt;img src="https://example.invalid/inert"&gt;</span>');
         return '<!doctype html>';
       };
       PF.export=async(name,text,filters,base,report)=>{reported=report.images.length;return null;};

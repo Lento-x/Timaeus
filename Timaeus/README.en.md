@@ -39,7 +39,17 @@ For a working example, copy `示例笔记库` from beside the executable, select
 - **Headings, links, and images.** Inspect the original opening and closing hashes, Setext underlines, angle brackets, URL, optional title, quote marks, and spaces in place.
 - **Full image source.** Click an image and press `F2`, or hold `Alt` and click it, to edit the block's complete Markdown. The ellipsis in a long image address is for display only. For `![description][map]`, expand the `[map]:` definition and choose **编辑完整源码** to edit the entire Base64 payload.
 - **One block at a time.** Press `F2`, hold `Alt` and click, or choose **编辑此区块源码** in the context menu. Check a code fence, table alignment row, list prefix, or other syntax with no ordinary text position. You can click a horizontal rule directly in single-click mode. Press `F2` or `Ctrl+Enter` again or click away to commit. Press `Esc` to cancel uncommitted block edits. Undo and redo remain available.
-- **HTML comments.** Inline comments collapse to an icon and a short excerpt. An empty comment keeps an icon so you can place the caret between the delimiters.
+- **HTML comments.** A folded comment has a single, quiet marker. Click it or move the caret next to it to edit the complete `<!-- … -->`. Public text, rich text and rendered exports omit comments. The document and the Markdown clipboard format retain them, so review the source before sharing it.
+
+### Writing HTML in Markdown
+
+Press `F1` for **Markdown 写法** and **HTML 写法**, also available under **偏好设置 → Markdown 语法**. Click an example to select its source. Copy and paste it as Markdown with `Ctrl+Alt+V`, or press `F2` to edit a block directly.
+
+- Inline text supports `sup`, `sub`, `em`, `strong`, `i`, `b`, `u`, `s`, `del`, `ins`, `mark`, `code`, `ruby` with `rt` and `rp`, and `br`. Put `<hr>` on its own line.
+- Empty anchors such as `<a id="rain"></a>` and `<a name="rain"></a>` appear as small bookmarks. Link to one with `[Rain](#rain)` or `<a href="#rain">Rain</a>`. For another document, use a Markdown link such as `[Rain](./book.md#rain)`.
+- Images accept `src`, `alt`, `title` and integer pixel dimensions from 1 to 16384, as in `<img src="./rain.svg" alt="Rain" width="360">`. Use `figure` and `figcaption` for captions.
+- Use `dl`, `dt` and `dd` for definitions. Use `details` with `summary` for collapsible sections. Add `open` to start expanded. Reading a section leaves the file untouched. HTML exports follow the source, while print and PDF open the sections.
+- Other tags and tags with unsupported attributes stay visible in muted source text. Markdown still works between ordinary inline tags. Raw HTML blocks retain their literal text. Document scripts and styles stay inert. Turn off **HTML 文稿标记** to see supported tags as source too.
 
 ### Selections and paragraphs
 
@@ -206,6 +216,7 @@ Run the remaining commands from the application directory.
 | `npm run bench:replace` | Compare ordinary word replacements and structural changes. Check the resulting text, undo, and redo. |
 | `npm run bench:edit` | Measure edits in 5 MiB and 20 MiB documents in Electron. The default zoom is 62.5%. Set `TIMAEUS_BENCH_ZOOM=100` for 100%. |
 | `npm run bench` | Generate 1, 5, 10, and 20 MB documents. Measure tokenization, round-trip serialization, and editing one block. |
+| `npm run smoke:markup` | Check the writing guides, HTML, images, relative paths, and HTML/PDF export in a hidden Electron window with a temporary profile. |
 | `npm run smoke` | Run end-to-end Electron tests and capture screenshots under `test/shots/`. Set `TIMAEUS_SMOKE_SHOTS` to a separate directory to preserve earlier screenshots. |
 | `npm run pack` | Build the Windows portable directory at `release/Timaeus-win32-x64/`. Use `npm run pack -- --out release/trial` for a separate build. |
 | `node test/verify-bundle.js HEAD release/trial/Timaeus-win32-x64` | Compare the packaged sources with a Git commit and fingerprint the whole directory. Append the extracted application directory and ZIP path to compare both trees and record the ZIP digest. |

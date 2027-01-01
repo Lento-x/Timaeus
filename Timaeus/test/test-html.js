@@ -86,6 +86,23 @@ test('source blocks, instructions and active-content examples never run their co
   }
 });
 
+test('unfinished boundaries disclose omissions and complete literal examples remain quiet',()=>{
+  const next = '\r\n\r\n## 下一节\r\n\r\n末段';
+  for (const fragment of ['<div>\r\n轻舟<!-- 私注','<div\r\n title="轻舟','<details>\r\n<summary>开头</summary><!-- 私注']) {
+    const messages = [];
+    const result = page(fragment+next,{incompleteHtml:message=>messages.push(message)});
+    assert.match(result.live,/data-mf-error="HTML 区块[^"]*第 2 行/);
+    assert.match(messages[0],/第 2 行/);
+    assert.match(result.published,/<h2\b[^>]*>下一节<\/h2>/);
+    for (const out of [result.published,result.copy.html,result.copy.text]) assert.doesNotMatch(out,/私注/);
+    assert.match(result.copy.markdown,/末段/);
+  }
+  const example = '<div title="<!-- 仅作示例 -->">\n文本\n</div>';
+  const quiet = page(example,{incompleteHtml:()=>assert.fail('unexpected boundary warning')});
+  assert.doesNotMatch(quiet.live,/data-mf-error/);
+  assert.match(quiet.published,/仅作示例/);
+});
+
 test('Markdown examples, escape sequences, addresses, autolinks and entities keep priority',()=>{
   const src = '\x60<sup>3</sup>\x60 \\<sub>2\\</sub> <mail@example.org> <https://example.org> &amp; 2 < 3';
   for (const html of [true,false]) {

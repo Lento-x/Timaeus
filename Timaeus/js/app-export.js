@@ -294,6 +294,7 @@ del{color:var(--ui-muted)}
     };
     const template = document.createElement('template');
     let failed = 0, formulas = 0, incomplete = 0, unbased = false;
+    const boundaries = new Set();
     let html = app.buildExportHtml({
       baseUrl:base?.marker || app.baseUrl,
       relativeExport:!!base,
@@ -304,6 +305,7 @@ del{color:var(--ui-muted)}
       portableImage:format==='html' && PF.isElectron ? portableImage : null,
       expandDetails:format!=='html',
       incompleteComment() { incomplete++; },
+      incompleteHtml(message) { boundaries.add(message); },
       // Read actual output attributes, including raw HTML and reference
       // images. Inert fragments do not make another network request.
       inspect(block) {
@@ -334,6 +336,7 @@ del{color:var(--ui-muted)}
     if (failed) report.warnings.push(failed+' 个图表无法绘制，保留源码。');
     if (formulas) report.warnings.push(formulas+' 处公式无法排版，保留源码。');
     if (incomplete) report.warnings.push(incomplete+' 处注释没有写完，已略去该区块内未闭合的注释。原稿不变。');
+    if (boundaries.size) report.warnings.push(...[...boundaries].slice(0,3));
     if (images.size) await checkHtmlImages(images,base,report,key);
     const result = printing ? await PF.print(html,title,report) : format === 'pdf'
       ? await PF.pdf(html,title,name,report)

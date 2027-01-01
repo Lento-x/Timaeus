@@ -249,7 +249,26 @@
   }
 
   function literalBlock(raw,opts) {
-    return '<div class="mf-html mf-html-source"><pre class="mf-html-source-code">'+MF.htmlSyntax.literal(raw,opts)+'</pre></div>';
+    const syntax = MF.htmlSyntax;
+    let at = -1;
+    const source = syntax.literal(raw,opts,offset=>{at=offset;});
+    const comment = at >= 0;
+    let warning = '';
+    // Diagnose an unfinished token, without imposing a tree grammar on
+    // unsupported tags. An incomplete comment is omitted from public copies.
+    if (!comment) {
+      const start = raw.indexOf('<');
+      syntax.token.lastIndex = start;
+      if (start >= 0 && !syntax.token.test(raw)) at = start;
+    }
+    if (at >= 0) {
+      const first = raw.slice(0,at).split('\n').length, last = raw.split('\n').length;
+      const where = '第 '+first+' 行'+(last>first ? '至第 '+last+' 行' : '');
+      const message = 'HTML 区块'+where+(comment ? '的注释未写完，导出时将略去未闭合的注释。' : '的标记未写完，保留源码。');
+      if (inline.isLiveRich(opts)) warning = ' data-mf-error="'+esc(message)+'"';
+      else opts?.incompleteHtml?.(message);
+    }
+    return '<div class="mf-html mf-html-source"'+warning+'><pre class="mf-html-source-code">'+source+'</pre></div>';
   }
 
   /* ----------------------------- frontmatter ---------------------------- */

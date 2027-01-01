@@ -987,7 +987,7 @@
       tables:s.tables !== false, tasks:s.tasks !== false, strike:s.strike !== false,
       autolink:s.autolink !== false, mark:s.mark !== false, footnotes:s.footnotes !== false,
       math:s.math !== false, frontmatter:s.frontmatter !== false, html:s.html !== false,
-      sanitize:s.sanitize !== false, noteLinks:s.noteLinks === true
+      noteLinks:s.noteLinks === true
     };
   };
   MF.lex = lex;

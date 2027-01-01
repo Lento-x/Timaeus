@@ -6,7 +6,7 @@ const {BrowserWindow, nativeImage} = require('electron');
 
 // A wrong relative base can still point to an existing file. Put a decoy
 // beside each page, move the whole tree and let Chromium resolve the URLs.
-module.exports = async function ({run,rec,dialog,dir}) {
+module.exports = async function ({run,rec,dialog,dir,moveExport}) {
   const work = fs.mkdtempSync(path.join(dir,'搬迁 '));
   const root = path.join(work,'初始'), moved = path.join(work,'交付');
   const from = '原稿 #+% &', to = '单页', appendix = '附录 一.md', image = '候选图.png';
@@ -20,6 +20,7 @@ module.exports = async function ({run,rec,dialog,dir}) {
   const file = path.join(root,from,'原稿.md');
   const raw = '\ufeff'+['[直接](<./附录 一.md#北岸>)。见[间接][册]。',
     '[册]: ./附录%20一.md?q=1&x=2#北岸',
+    '<figure><img alt="候选" src="./候选图.png"><figcaption>[图注](<./附录 一.md#北岸>)</figcaption></figure>',
     '<div><a HREF="./附录 一.md#北岸">内嵌</a></div>',
     '<div><img alt="候选" srcset="./候选图.png 1x"></div>'].join('\r\n\r\n');
   fs.writeFileSync(file,raw);
@@ -39,7 +40,7 @@ module.exports = async function ({run,rec,dialog,dir}) {
       })+')('+JSON.stringify(file)+','+on+')');
       rec('export portable links, note associations '+on,ok && !review && fs.readFileSync(file,'utf8')===raw,review);
     }
-    fs.renameSync(root,moved);
+    await moveExport(root,moved);
     const page = new BrowserWindow({show:false,webPreferences:{
       sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false
     }});
@@ -49,14 +50,16 @@ module.exports = async function ({run,rec,dialog,dir}) {
         const data = await page.webContents.executeJavaScript('('+(async () => {
           const img = document.images[0];
           await img.decode().catch(()=>{});
-          return {width:img.naturalWidth,links:Array.from(document.links,a=>({
+          return {width:img.naturalWidth,images:document.images.length,
+            literal:document.body.textContent.includes('<div><a HREF=')&&document.body.textContent.includes('srcset='),
+            links:Array.from(document.links,a=>({
             href:a.href,relative:!a.getAttribute('href').startsWith('file:'),query:a.search,
             section:decodeURIComponent(a.hash)
           }))};
         })+')()');
         const correct = path.join(moved,from,appendix);
         rec('the moved page resolves all three links and the right picture, associations '+on,
-          data.width===48 && data.links.length===3 && data.links.every((l,i)=>
+          data.width===48 && data.images===1 && data.literal && data.links.length===3 && data.links.every((l,i)=>
             l.relative && fileURLToPath(l.href)===correct && l.section==='#北岸' && l.query===(i===1?'?q=1&x=2':'')),data);
       }
     } finally { page.destroy(); }

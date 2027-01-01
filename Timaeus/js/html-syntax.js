@@ -212,7 +212,7 @@
 
   // Literal blocks are never reparsed as DOM. Identify comments once
   // so even a partial clipboard selection omits a complete private field.
-  function literal(raw,opts) {
+  function literal(raw,opts,unclosed) {
     const escape = MF.escapeHtml;
     if (!raw.includes('<!--')) return escape(raw);
     const live = MF.inline.isLiveRich(opts);
@@ -223,7 +223,10 @@
       if (!part.startsWith('<!--')) continue;
       out += escape(raw.slice(from,match.index));
       if (live) out += '<span class="mf-html-comment-source">'+escape(part)+'</span>';
-      else if (!part.endsWith('-->')) opts?.incompleteComment?.();
+      if (!part.endsWith('-->') && part !== '<!-->') {
+        if (unclosed) unclosed(match.index);
+        else opts?.incompleteComment?.();
+      }
       from = match.index+part.length;
     }
     return out+escape(raw.slice(from));

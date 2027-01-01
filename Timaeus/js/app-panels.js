@@ -26,7 +26,7 @@
   }
 
   function cycleModalFocus(layer,e) {
-    const controls = [...layer.querySelectorAll('button:enabled,input:enabled,select:enabled,[tabindex="0"]')]
+    const controls = [...layer.querySelectorAll('button:enabled,input:enabled,select:enabled,summary,[tabindex="0"]')]
       .filter(el => el.tabIndex >= 0 && el.getClientRects().length && (el.type !== 'radio' || el.checked));
     if (document.activeElement === controls[e.shiftKey ? 0 : controls.length-1] ||
         !controls.includes(document.activeElement)) {
@@ -99,11 +99,22 @@
       tab.tabIndex = tab.ariaSelected === 'true' ? 0 : -1;
       tab.setAttribute('aria-controls',helpBody.id);
     }
+    helpBody.addEventListener('focusin',e=>{
+      if (!e.target.matches('.guide-source:focus-visible')) return;
+      const range = document.createRange();
+      range.selectNodeContents(e.target);
+      const selection = global.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
     bindPanel(this,helpModal,helpFilter,tab => {
       if (tab) markTab(tab);
       this.renderHelp();
     });
     bindPanel(this,settings,byId('settings-filter'),settingsSearch(settings));
+    for (const button of settings.querySelectorAll('[data-guide]')) {
+      button.addEventListener('click',()=>this.openHelp(button));
+    }
     document.addEventListener('focusin',e => {
       const layer = this._panel?.layer;
       if (!layer || this._modalResolve || layer.contains(e.target)) return;
@@ -135,6 +146,13 @@
     const panel = this._panel;
     this._panel = null;
     dismiss(panel);
+    if (panel.guideOrigin) {
+      this._panel = panel.guideOrigin;
+      this._panel.layer.classList.remove('hidden');
+      panel.returnFocus.focus({preventScroll:true});
+      this.updateChrome();
+      return true;
+    }
     byId('app').inert = false;
     this.updateChrome();
     this.restoreChromeFocus(panel.previous);
@@ -152,12 +170,19 @@
     });
   };
   App.prototype.closeSettings = function () { return this.closePanel(this.dom.settings); };
-  App.prototype.openHelp = function () {
+  App.prototype.openHelp = function (button) {
+    const origin = button?.dataset?.guide && this.isSettingsOpen() && this._panel;
+    if (origin) {
+      this.dom.helpFilter.value = '';
+      markTab(this.dom.helpModal.querySelector('[data-help-cat="'+button.dataset.guide+'"]'));
+    }
     this.renderHelp();
-    return this.openPanel(this.dom.helpModal,() => {
+    const opened = this.openPanel(this.dom.helpModal,() => {
       this.dom.helpFilter.focus();
       this.dom.helpFilter.select();
     });
+    if (opened && origin) Object.assign(this._panel,{guideOrigin:origin,returnFocus:button});
+    return opened;
   };
   App.prototype.closeHelp = function () { return this.closePanel(this.dom.helpModal); };
   App.prototype.toggleHelp = function () { return this.closeHelp() || this.openHelp(); };

@@ -19,7 +19,8 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
   });
   const text = [
     '甲乙 [本地](附录.md) [另册](<副册 A.md> "题") ![图](<./'+url+"> '南岸') ![详图][岸]",
-    '<div>旧卷 <img src="./'+url+'"> <a href="副册 A.md">卷二</a></div>',
+    '旧卷 <img src="./'+url+'"> [卷二](<副册 A.md>)',
+    '<div><img src="./不应读取.png"> <a href="不应打开.md">边界</a></div>',
     '[岸]: '+url
   ].join('\r\n\r\n');
   fs.writeFileSync(from,'\ufeff'+text);
@@ -39,8 +40,9 @@ module.exports = async function ({run,rec,sendChars,dialog,dir}) {
     return {widths:images.map(img=>img.naturalWidth),links,base:a.baseUrl,dirty:a.dirty,
       active:e.editing,offset:sel.anchorOffset,raw:a.readDraft()};
   });
-  const check = (s,width) => s.widths.length >= 3 && s.widths.every(w=>w===width) &&
-    s.links.length >= 3 && s.links.every(link=>link.startsWith(s.base)) &&
+  const check = (s,width) => s.widths.length === 3 && s.widths.every(w=>w===width) &&
+    s.links.length === 4 && s.links.every(link=>link.startsWith(s.base)) &&
+    s.links.some(link=>link.endsWith('水位%20图%23.png')) &&
     s.links.some(link=>link.endsWith('副册%20A.md'));
   try {
     await call(async file=>{const a=window.__app;a.setMode('live');await a.openDoc(await PF.read(file));},from);

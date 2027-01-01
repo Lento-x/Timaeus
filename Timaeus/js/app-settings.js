@@ -205,9 +205,7 @@
     }, this);
     this._settingsVersion = receipt.version;
     if (!changed.length) return;
-    var syntaxChanged = changed.some(function (key) {
-      return /^(tables|tasks|strike|autolink|mark|footnotes|math|frontmatter|html|sanitize)$/.test(key);
-    });
+    const syntaxChanged = changed.some(key => extensions.includes(key));
     const apply = () => {
       for (const key of changed) this.settings[key] = previous[key] = settings[key];
       this.applySettings();
@@ -253,7 +251,7 @@
 
   // Both directions use the same keys. Recovery still owns its asynchronous
   // acknowledgement, and syntax changes still go through changeSyntax.
-  const extensions = [...Object.keys(H.EXTENSION_PRESETS.extAll),'sanitize'];
+  const extensions = Object.keys(H.EXTENSION_PRESETS.extAll);
   const switches = {
     'hide-recent':'hideRecent', recovery:'recovery', autosave:'autoSave',
     'smart-paste-spaces':'smartPasteSpaces', focus:'focusMode', typewriter:'typewriter',
@@ -272,9 +270,7 @@
       radio.checked = radio.value === s.clickMode;
     for (const [id,key] of Object.entries(switches))
       byId('set-'+id).checked = s[key] ?? DEFAULTS[key];
-    byId('set-sanitize').disabled = s.html === false;
     this.syncAssociations?.();
-    byId('sanitize-note').textContent = s.html === false ? '开启原始 HTML 渲染后可用。' : '渲染原始 HTML 时过滤不安全的内容。';
     this.syncExtensionPresets();
     this.syncThemeMenu();
     this.updateChrome();

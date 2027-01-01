@@ -14,7 +14,7 @@
     recovery: false, autoSave: false, hideRecent: false, smartPasteSpaces: true, noteLinks: false,
     focusMode: false, typewriter: false, showToolbar: true, compactToolbar: false,
     tables: true, tasks: true, strike: true, autolink: true,
-    mark: true, footnotes: true, math: true, frontmatter: true, html: true, sanitize: true,
+    mark: true, footnotes: true, math: true, frontmatter: true, html: true,
     theme: 'light'
   };
   var EXTENSION_PRESETS = {
@@ -745,6 +745,7 @@
     require('./app-window-bar.js');
     require('./app-panels.js');
     require('./app-settings.js');
+    require('./writing-guide.js');
     require('./app-guide.js');
     require('./app-tips.js');
     require('./app-notes.js');

@@ -92,28 +92,7 @@
         { label: '跳至文档顶部 / 底部', keys: ['Ctrl', 'Home / End'] }
       ]
     },
-    {
-      cat: 'syntax', title: '正文和 Markdown 标记',
-      items: [
-        { label: '直接写正文', code: '*  _  ~  ==  #  >  -  [^1]', note: '在正文中直接输入这些符号时，会按可见文字保留。需要时，源码会自动补上转义符 \\。' },
-        { label: '修改淡色标记', code: '把光标移进格式', note: '靠近粗体、链接或脚注时会显示 Markdown 标记。单击文末脚注编号可编辑完整的 [^1]:。正文引用与文末定义分别修改。' },
-        { label: '取消转义', code: '\\* · \\# · \\~ · \\=', note: '移到符号旁，删除淡色的 \\，这段文字会按 Markdown 重新解析。在符号后按 Backspace 则删除符号本身。' },
-        { label: '调整标题和引用层级', code: '### 标题 · > 引用', note: '进入段落后，在行首增删 # 或 >。删掉前缀可以退回普通段落。' }
-      ]
-    },
-    {
-      cat: 'syntax', title: '常用格式与扩展语法',
-      items: [
-        { label: '行内格式', code: '** 或 __ · * 或 _ · ~~ 或 ~ · == · ` · <u>', note: '修改或删去淡色标记就能更改格式。按 Ctrl+Z 可恢复原标记和光标。' },
-        { label: '超链接和引用式链接', code: '[轻舟](地址) · [轻舟][标签]', note: '可以就地修改链接文字、地址或引用标签。尖括号自动链接会显示 < >，直接写出的网址可按普通文字编辑。' },
-        { label: '图片', code: '![描述](路径) · ![描述][标签]', note: '单击图片或把光标移到旁边，上方会显示源码。删除 ! 可转为链接。PNG、SVG 等图片的长 Base64 地址会折叠，按 F2 可编辑完整源码。引用式图片请展开文末定义，点「编辑完整源码」。' },
-        { label: '脚注引用和定义', code: '[^1] · [^1]: 注文', note: '悬停或用 Tab 选中注号就能读。长注可点「展开阅读」或按空格，按 Esc 收起。要修改正文，Ctrl + 单击或 Enter 跳到定义，Alt + ← 回到原句。' },
-        { label: '有序、无序和任务列表', code: 'Tab · Shift+Tab', note: '用 Tab 或 Ctrl+] 缩进成子列表，用 Shift+Tab 或 Ctrl+[ 减少缩进。' },
-        { label: '编辑表格', code: 'Ctrl+T · 单元格右键菜单', note: '可跨单元格拖选文字加格式。滚动长表格时，表格工具会停在上方。' },
-        { label: '代码、Mermaid 图表和 KaTeX 公式', code: '工具栏 → 插入', note: '可以插入代码块、流程图、行内公式和公式块，也可以插入 HTML 注释、脚注定义和 YAML 前置元数据。' },
-        { label: '给选中文字加括号或引号', code: '【 ( 「 《 “ [', note: '选中文字后按左括号或左引号，成对插入可见符号，保留原有格式。' }
-      ]
-    },
+    ...MF.writingGuide,
     {
       cat: 'tips', title: '侧边栏与大纲',
       items: [
@@ -154,9 +133,10 @@
     {
       cat: 'tips', title: '工具栏与常用操作',
       items: [
+        { label: '给选中文字加括号或引号', code: '【 ( 「 《 “ [', note: '选中文字后按左括号或左引号，成对插入可见符号，保留原有格式。' },
         { label: '精简工具栏', code: '偏好设置 → 阅读与排版', note: '宽窗也可用「更多」展开或收起次要命令。底部「工具栏」控制整行显示。' },
         { label: '用键盘打开右键菜单', keys: ['Shift','F10'], note: '用方向键选择命令，按 Enter 执行，按 Esc 返回原来的选区。' },
-        { label: '打开超链接或跳转到脚注定义', code: 'Ctrl + 单击', note: '悬停时预览注释，单击脚注序号可修改 [^6] 等标记。按住 Ctrl 单击可跳转到对应定义。' },
+        { label: '打开超链接或跳转到脚注定义', code: 'Ctrl + 单击', note: '悬停时预览脚注，单击脚注序号可修改 [^6] 等标记。按住 Ctrl 单击可跳转到对应定义。' },
         { label: '截图自动落盘', code: 'Ctrl + V 粘贴剪贴板图片', note: '自动存入文档同目录的 .assets/ 并插入相对路径' },
         { label: '修改已渲染格式源码或公式', code: '光标移近文本 / 双击行内公式', note: '光标靠近自动浮现源码定界符；双击公式弹窗编辑' },
         { label: '展开或收起表格工具', code: '单击工具栏右端', note: '光标进入表格时，工具栏浮在表格上方。空间不足时会移到下方或视口边缘。点右端箭头临时收起，再点小表格图标展开。离开表格后自动隐藏。' },
@@ -179,6 +159,21 @@
       (note ? '<span class="help-note">'+esc(note)+'</span>' : '')+'</div>';
   }
 
+  const samples = new Map();
+  function exampleRow(item) {
+    const esc = MF.escapeHtml;
+    const {label,note,example,preview} = item;
+    // Only shipped, self-contained examples use the real reader. Search
+    // strings, file paths and the current manuscript never reach it.
+    if (preview && !samples.has(item)) {
+      const {li,blocks} = MF.lex(example);
+      samples.set(item,MF.renderDocument(li,blocks,{forExport:true}));
+    }
+    const demo = preview ? '<div class="guide-reading mf-view" aria-label="排版示例">'+samples.get(item)+'</div>' : '';
+    return '<div class="help-row guide-example"><div><h4>'+esc(label)+'</h4><p>'+esc(note)+'</p></div>'+
+      '<div><pre class="guide-source" tabindex="0" aria-label="'+esc(label)+'的源码"><code>'+esc(example)+'</code></pre>'+demo+'</div></div>';
+  }
+
   App.prototype.renderHelp = function () {
     const {helpModal,helpFilter,helpBody} = this.dom;
     const cat = helpModal.querySelector('[role=tab][aria-selected=true]').dataset.helpCat;
@@ -188,16 +183,18 @@
     for (const group of HELP_GROUPS) {
       if (cat !== 'all' && group.cat !== cat) continue;
       const rows = group.items.filter(it => !query ||
-        [group.title,it.label,it.note,it.code,it.aliases,it.keys?.join('+'),it.altKeys?.join('+')]
+        [group.title,it.label,it.note,it.code,it.example,it.aliases,it.keys?.join('+'),it.altKeys?.join('+')]
           .some(text => text && helpText(text).includes(query)));
       if (!rows.length) continue;
       count += rows.length;
-      groups.push('<section class="help-group"><h3 class="help-group-title">'+MF.escapeHtml(group.title)+'</h3>'+
-        rows.map(helpRow).join('')+'</section>');
+      const writing = group.cat === 'syntax' || group.cat === 'html';
+      groups.push('<section class="help-group'+(writing ? ' guide-group' : '')+'"><h3 class="help-group-title">'+MF.escapeHtml(group.title)+'</h3>'+
+        rows.map(writing ? exampleRow : helpRow).join('')+'</section>');
     }
     byId('help-count').textContent = count+' 项';
     helpBody.scrollTop = 0;
-    helpBody.innerHTML = count ? '<div class="help-grid">'+groups.join('')+'</div>' :
+    const layout = cat === 'syntax' || cat === 'html' ? 'guide-index' : 'help-grid';
+    helpBody.innerHTML = count ? '<div class="'+layout+'">'+groups.join('')+'</div>' :
       '<div class="help-empty">未找到“'+MF.escapeHtml(helpFilter.value.trim())+'”'+
       (cat === 'all' ? '，请换个关键词。' : '，可切换到「全部」继续搜索。')+'</div>';
   };

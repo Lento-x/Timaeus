@@ -534,12 +534,13 @@
             <label class="chk"><input id="set-footnotes" type="checkbox"><span class="chk-label">脚注</span></label>
             <label class="chk" data-search="LaTeX"><input id="set-math" type="checkbox"><span class="chk-label">数学公式（KaTeX）</span></label>
             <label class="chk"><input id="set-frontmatter" type="checkbox"><span class="chk-label">Front matter（YAML）</span></label>
-            <label class="chk"><input id="set-html" type="checkbox"><span class="chk-label">渲染原始 HTML</span></label>
+            <label class="chk" data-search="渲染原始 HTML 锚点 注释 折叠"><input id="set-html" type="checkbox" aria-describedby="html-note"><span class="chk-label">HTML 文稿标记</span></label>
           </div>
-          <section class="settings-safety" aria-label="HTML 安全">
-            <label class="chk"><input id="set-sanitize" type="checkbox" aria-describedby="sanitize-note"><span class="chk-label">净化原始 HTML</span></label>
-            <p class="settings-note" id="sanitize-note">渲染原始 HTML 时过滤不安全的内容。</p>
-          </section>
+          <div class="settings-guides">
+            <p class="settings-note" id="html-note">仅呈现支持的标记，其余以淡色源码显示。关闭后，全部 HTML 以源码显示。</p>
+            <button type="button" data-guide="syntax" data-search="写作指南 语法 示例">Markdown 写法</button>
+            <button type="button" data-guide="html" data-search="写作指南 语法 示例 注释 锚点 折叠">HTML 写法</button>
+          </div>
         </section>
         <section id="settings-association" role="tabpanel" aria-labelledby="settings-tab-association" hidden>
           <label class="chk settings-save" data-search="笔记库 反向链接 反链 双向链接 断链 关联 Wikilinks">
@@ -612,7 +613,8 @@
       <div class="help-tabs" role="tablist" aria-label="指南分类">
         <button type="button" class="help-tab" data-help-cat="all" role="tab" aria-selected="true">全部</button>
         <button type="button" class="help-tab" data-help-cat="shortcuts" role="tab" aria-selected="false">快捷键</button>
-        <button type="button" class="help-tab" data-help-cat="syntax" role="tab" aria-selected="false">实时语法</button>
+        <button type="button" class="help-tab" data-help-cat="syntax" role="tab" aria-selected="false">Markdown<span> 写法</span></button>
+        <button type="button" class="help-tab" data-help-cat="html" role="tab" aria-selected="false">HTML<span> 写法</span></button>
         <button type="button" class="help-tab" data-help-cat="tips" role="tab" aria-selected="false">操作技巧</button>
       </div>
       <span id="help-count" role="status" aria-atomic="true"></span>
@@ -758,6 +760,7 @@
 <script src="js/app-window-bar.js"></script>
 <script src="js/app-panels.js"></script>
 <script src="js/app-settings.js"></script>
+<script src="js/writing-guide.js"></script>
 <script src="js/app-guide.js"></script>
 <script src="js/app-tips.js"></script>
 <script src="js/app-notes.js"></script>

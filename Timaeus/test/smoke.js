@@ -10,7 +10,9 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
-const SHOTS = process.env.TIMAEUS_SMOKE_SHOTS || path.join(__dirname, 'shots');
+const markupOnly = process.argv.includes('--markup');
+const SHOTS = markupOnly ? path.join(app.getPath('userData'),'markup') :
+  process.env.TIMAEUS_SMOKE_SHOTS || path.join(__dirname, 'shots');
 const results = [];
 let win = null;
 function rec(name, ok, detail) { results.push({ name, ok: !!ok, detail }); console.log((ok ? '  PASS ' : '  FAIL ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); }
@@ -20,6 +22,18 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
 // and are tested separately in open-progress.js.
 const afterPaint = () => run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
 async function shot(name) { try { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(SHOTS, name + '.png'), img.toPNG()); return name + '.png'; } catch (e) { return 'shot-error:' + e.message; } }
+// On Windows Chromium may still hold a just-decoded file briefly. We
+// require an actual directory move before checking the exported addresses.
+async function moveExport(root,moved) {
+  for (let attempt=0;;attempt++) {
+    try { return await fs.promises.rename(root,moved); }
+    catch (error) {
+      if (process.platform!=='win32' || !['EPERM','EBUSY','EACCES'].includes(error.code) || attempt>=5) throw error;
+      await wait(40*(2**attempt));
+    }
+  }
+}
+
 function makeDoc(bytes) {
   const unit = ['## Section heading', '', 'A paragraph of **prose** with a [link](https://e.com), some \u0060inline code\u0060 and a trailing clause that keeps the line a plausible length.', '',
     '- first bullet item', '- second bullet item', '  - a nested item', '', '\u0060\u0060\u0060js', 'const total = items.reduce((n, x) => n + x.value, 0);', '\u0060\u0060\u0060', '',
@@ -77,10 +91,9 @@ async function checkGfmEditing() {
     const saved = a._savedRevision;
     const theme = a.settings.theme;
     start();
-    checkbox('sanitize').click();
     preset('extGFM').click();
     const gfm = preset('extGFM').getAttribute('aria-pressed') === 'true' && checkbox('footnotes').checked &&
-      !checkbox('sanitize').checked && noteStructure() && !!write.querySelector('.mf-fnref');
+      checkbox('html').checked && noteStructure() && !!write.querySelector('.mf-fnref');
 
     preset('extCM').click();
     const commonMark = preset('extCM').getAttribute('aria-pressed') === 'true' && !checkbox('footnotes').checked &&
@@ -94,8 +107,7 @@ async function checkGfmEditing() {
     preset('extAll').click();
     const all = preset('extAll').getAttribute('aria-pressed') === 'true' && noteStructure() &&
       a.doc.revision === saved && a._savedRevision === saved && !a.dirty && a.doc.serialize() === original &&
-      a.settings.theme === theme && a.mode === 'live' && !checkbox('sanitize').checked;
-    checkbox('sanitize').click();
+      a.settings.theme === theme && a.mode === 'live' && checkbox('html').checked;
     a.closeSettings();
 
     const idx = a.blocks.findIndex(b => b.footnoteId === '长注');
@@ -212,9 +224,11 @@ async function checkGfmEditing() {
     const tags = blocklist.split(' ').map(tag => '<' + tag + '>占位</' + tag + '>').join(' ');
     await open(tags + '<span onclick="">安全块</span>\n\n行内 ' + tags + '<span onclick="">安全行</span>\n');
     const filter = !write.querySelector(blocklist.replaceAll(' ', ',') + ',[onclick]') &&
-      write.querySelectorAll('.mf-view span:not(.mf-inline-html-raw)').length === 2 && write.textContent.includes('<plaintext>占位</plaintext>');
+      !!write.querySelector('.mf-inline-html-raw') && write.textContent.includes('<plaintext>占位</plaintext>') &&
+      write.textContent.includes('<span onclick="">安全块</span>');
     opt('html', false);
-    const htmlOff = !write.querySelector('.mf-view span:not([data-mf-html-source])') &&
+    const htmlOff = !write.querySelector(blocklist.replaceAll(' ', ',') + ',[onclick]') &&
+      !!write.querySelector('.mf-inline-html-raw') &&
       write.textContent.includes('<span onclick="">安全行</span>');
     const literalIdx = a.blocks.findIndex(b => b.type === 'paragraph');
     a.editor.enter(literalIdx);
@@ -224,9 +238,8 @@ async function checkGfmEditing() {
     const htmlRoundTrip = htmlRaw.includes('新行内 ' + tags + '<span onclick="">安全行</span>');
     opt('html', true);
     await open('行内 <span onclick="">惰性占位</span>\n');
-    opt('sanitize', false);
-    const sanitizeOff = !!write.querySelector('span[onclick]');
-    opt('sanitize', true);
+    const inert = !document.getElementById('set-sanitize') && !write.querySelector('[onclick]') &&
+      write.textContent.includes('<span onclick="">惰性占位</span>');
     await open('前缀\n');
     a.editor.enter(0, { atStart: false });
     document.execCommand('insertText', false, ' ~实时 ' + tick + '内~码' + tick + '~');
@@ -239,12 +252,12 @@ async function checkGfmEditing() {
     const nestedJump = a.scrollToAnchor('fn-嵌套') && a.scrollToAnchor('fnref-嵌套') &&
       !!write.querySelector('blockquote #fn-嵌套');
     return { table: !!(tableLayout && tableBytes && tableEdit && tableOff), taskExact, taskDraft, taskOff,
-      emptyTask, inline, inlineOff, filter, htmlOff, htmlRoundTrip, sanitizeOff, strikeTrigger, nestedJump, draftRaw, tableRaw, inlineRaw, emptyRaw, htmlRaw: htmlRoundTrip ? undefined : htmlRaw };
+      emptyTask, inline, inlineOff, filter, htmlOff, htmlRoundTrip, inert, strikeTrigger, nestedJump, draftRaw, tableRaw, inlineRaw, emptyRaw, htmlRaw: htmlRoundTrip ? undefined : htmlRaw };
   }).toString() + ')()');
   const { table, taskExact, taskDraft, taskOff, emptyTask, inline, inlineOff, filter, htmlOff, htmlRoundTrip,
-    sanitizeOff, strikeTrigger, nestedJump } = extensions;
+    inert, strikeTrigger, nestedJump } = extensions;
   rec('GFM table, nested task, autolink, strike and HTML switches survive rich editing',
-    table && taskExact && taskDraft && taskOff && emptyTask && inline && inlineOff && filter && htmlOff && htmlRoundTrip && sanitizeOff && strikeTrigger && nestedJump, extensions);
+    table && taskExact && taskDraft && taskOff && emptyTask && inline && inlineOff && filter && htmlOff && htmlRoundTrip && inert && strikeTrigger && nestedJump, extensions);
 }
 
 async function checkThemePersistence() {
@@ -445,8 +458,8 @@ async function runSmoke() {
   // Tests await animation frames, including while temporary windows cover
   // this one. Keep the smoke renderer ticking independently of visibility.
   const origin = require('./window-origin');
-  const bounds = origin(app.getPath('userData'), 1200, 820);
-  if (process.env.TIMAEUS_SMOKE_FRAME === '1' && process.platform === 'win32') {
+  const bounds = markupOnly ? {width:1200,height:820} : origin(app.getPath('userData'), 1200, 820);
+  if (!markupOnly && process.env.TIMAEUS_SMOKE_FRAME === '1' && process.platform === 'win32') {
     win = global.__markflowWindows.createWindow();
     await once(win.webContents,'did-finish-load');
     for (let i=0; i<100 && !win.isVisible(); i++) await wait(50);
@@ -454,7 +467,7 @@ async function runSmoke() {
     await require('./window-bar')({win,run,rec,wait,sendKey,sendChars,sendMouseClick,shot});
     return finishSmoke();
   }
-  win = new BrowserWindow({ ...bounds, show: bounds.x === undefined, webPreferences: {
+  win = new BrowserWindow({ ...bounds, show: !markupOnly && bounds.x === undefined, webPreferences: {
     preload: path.join(__dirname, '..', 'electron', 'preload.js'),
     contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false
   } });
@@ -473,14 +486,29 @@ async function runSmoke() {
   console.log('  [diag] ' + JSON.stringify(diag));
   rec('app booted', await run('!!(window.__app && window.__app.virt)'));
   const firstInput = process.env.TIMAEUS_SMOKE_FIRST_INPUT;
-  if (!firstInput) await checkThemePersistence();
-  if (process.env.TIMAEUS_SMOKE_BACKGROUND === '1') {
+  if (!markupOnly && !firstInput) await checkThemePersistence();
+  if (markupOnly || process.env.TIMAEUS_SMOKE_BACKGROUND === '1') {
     // sendInputEvent can reach an inactive textarea while CodeMirror
     // correctly ignores it. Keep DOM focus for this test window only.
     const debug = win.webContents.debugger;
     debug.attach('1.3');
     await debug.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
     console.log('Background smoke with Chromium focus emulation');
+  }
+  if (markupOnly) {
+    // An isolated profile, no native dialogs or visible windows, no OS clipboard.
+    win.webContents.session.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_d,reply)=>reply({cancel:true}));
+    dialog.showSaveDialog = dialog.showOpenDialog = async()=>({canceled:true});
+    dialog.showMessageBox = async(_win,options)=>{throw Error('Unexpected dialog '+options?.title);};
+    const flow={run,rec,sendKey,sendChars,sendMouseClick,wait,shot,win,dialog,dir:SHOTS,moveExport};
+    await checkGfmEditing();
+    for (const name of ['writing-guide','html-manuscript','history-comment-tail','history-literals',
+        'svg-images','reading-ink','resource-paths','export','export-links']) {
+      console.log('  [markup]',name);
+      await require('./'+name)(flow);
+    }
+    rec('markup testing stayed in the background',!win.isVisible());
+    return finishSmoke();
   }
   if (firstInput) {
     await require('./first-input')({run,rec,win,wait,sendKey,shot,scenario:firstInput});
@@ -516,6 +544,7 @@ async function runSmoke() {
     await require('./history-literals')({run,rec});
     await require('./history-comment-tail')({run,rec,sendChars,sendKey});
     await require('./html-manuscript')({run,rec,sendKey,sendChars,sendMouseClick,wait});
+    await require('./writing-guide')({run,rec,sendKey,sendChars,wait});
     await require('./history-reference-pairs')({run,rec});
     await require('./history-words')({run,rec});
     await require('./history-word-runs')({run,rec});
@@ -849,7 +878,7 @@ async function runSmoke() {
     chrome.original === originalActions && chrome.wide === 'list olist quote tasklist' && chrome.missing === 0, chrome);
   rec('toolbar icons use one stroke style', chrome.strokes === 0, chrome);
 
-  const ioTests = {run,rec,sendChars,dialog,dir:SHOTS};
+  const ioTests = {run,rec,sendChars,dialog,dir:SHOTS,moveExport};
   await require('./resource-paths.js')(ioTests);
   await require('./recovery-picture.js')(ioTests);
   await require('./recovery-repaste.js')(ioTests);
@@ -1664,8 +1693,20 @@ async function runSmoke() {
   await wait(150); await shot('11-settings-markdown');
   const extBoxes = await run('["set-tables","set-tasks","set-strike","set-autolink","set-mark","set-footnotes","set-math","set-frontmatter","set-html"].every(function(id){return !!document.getElementById(id);})');
   rec('settings exposes all extension toggles', extBoxes);
-  const optionLogic = await run('(function(){var a=window.__app;a.action("extGFM");var gfm=document.querySelector("[data-act=extGFM]").classList.contains("active");var tables=document.getElementById("set-tables");tables.checked=false;tables.dispatchEvent(new Event("change",{bubbles:true}));var custom=!document.querySelector(".settings-presets .active");var html=document.getElementById("set-html");html.checked=false;html.dispatchEvent(new Event("change",{bubbles:true}));var sanitizeDisabled=document.getElementById("set-sanitize").disabled;var htmlOffCustom=!document.querySelector(".settings-presets .active");a.action("extAll");var restored=document.querySelector("[data-act=extAll]").classList.contains("active")&&!document.getElementById("set-sanitize").disabled&&document.getElementById("set-html").checked;return {gfm:gfm,custom:custom,sanitizeDisabled:sanitizeDisabled,htmlOffCustom:htmlOffCustom,restored:restored};})()');
-  rec('extension presets and sanitize dependency stay in sync', optionLogic.gfm && optionLogic.custom && optionLogic.sanitizeDisabled && optionLogic.htmlOffCustom && optionLogic.restored, optionLogic);
+  const optionLogic = await run('('+(()=>{
+    const a=window.__app, byId=id=>document.getElementById(id);
+    const current=()=>document.querySelector('.settings-presets .active')?.dataset.act;
+    a.action('extGFM');
+    const gfm=current()==='extGFM';
+    byId('set-tables').click();
+    const custom=!current();
+    byId('set-html').click();
+    const htmlOffCustom=!current() && !a.settings.html && !byId('set-sanitize');
+    a.action('extAll');
+    const restored=current()==='extAll' && byId('set-html').checked;
+    return {gfm,custom,htmlOffCustom,restored};
+  })+')()');
+  rec('extension presets have one HTML display setting and no safety bypass',Object.values(optionLogic).every(Boolean),optionLogic);
   await run('window.__app.toggleSettings()');
   await checkGfmEditing();
   const panels = await run('(function(){var a=window.__app;a.openFind();var find=a.dom.settings.classList.contains("hidden")&&!a.dom.findbar.classList.contains("hidden")&&document.getElementById("btn-find").getAttribute("aria-pressed")==="true";a.toggleSettings();var settings=a.dom.findbar.classList.contains("hidden")&&!a.dom.settings.classList.contains("hidden")&&document.getElementById("btn-settings").getAttribute("aria-pressed")==="true";a.closeSettings();return {find:find,settings:settings};})()');
@@ -1777,7 +1818,7 @@ async function runSmoke() {
       select('markdown');
       byId('set-html').click();
       const changed = app.settings.autoSave && app.settings.clickMode === 'double' &&
-        !app.settings.showToolbar && app.settings.compactToolbar && byId('set-sanitize').disabled &&
+        !app.settings.showToolbar && app.settings.compactToolbar && !byId('set-html').checked &&
         byId('fs-val').textContent === '32px' && byId('lw-val').textContent === '1400px';
       const resetButton = layer.querySelector('[data-act="settingsReset"]');
       resetButton.focus();
@@ -1795,7 +1836,7 @@ async function runSmoke() {
       const restored = radio('single').checked && !byId('set-autosave').checked && !byId('set-focus').checked &&
         !byId('set-typewriter').checked && byId('set-toolbar').checked && !byId('set-compact-toolbar').checked &&
         !app.dom.toolbar.matches('.hidden,.compact') &&
-        byId('set-html').checked && byId('set-sanitize').checked && !byId('set-sanitize').disabled &&
+        byId('set-html').checked && !byId('set-sanitize') &&
         layer.querySelector('[data-act="extAll"]').classList.contains('active') &&
         css.getPropertyValue('--font-size').trim() === '16px' && css.getPropertyValue('--line-width').trim() === '740px' &&
         byId('fs-val').textContent === '16px' && byId('lw-val').textContent === '740px';

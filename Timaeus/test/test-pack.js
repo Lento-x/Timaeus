@@ -27,7 +27,7 @@ const ENTRY_SCRIPTS = [
   'js/find-replace.js', 'js/document-session.js', 'js/desktop-requests.js',
   'node_modules/codemirror/lib/codemirror.js', 'node_modules/codemirror/mode/xml/xml.js',
   'node_modules/codemirror/mode/markdown/markdown.js', 'node_modules/codemirror/addon/selection/active-line.js',
-  'js/source-pane.js', 'js/commands.js', 'js/app.js', 'js/document-view.js', 'js/app-save.js', 'js/app-document.js', 'js/app-navigation.js', 'js/app-recovery.js', 'js/outline.js', 'js/app-export.js', 'js/app-status.js', 'js/selection-tools.js', 'js/app-menus.js', 'js/app-window-bar.js', 'js/app-panels.js', 'js/app-settings.js', 'js/app-guide.js', 'js/app-tips.js', 'js/app-notes.js', 'js/app-toolbar.js', 'js/app-chrome.js',
+  'js/source-pane.js', 'js/commands.js', 'js/app.js', 'js/document-view.js', 'js/app-save.js', 'js/app-document.js', 'js/app-navigation.js', 'js/app-recovery.js', 'js/outline.js', 'js/app-export.js', 'js/app-status.js', 'js/selection-tools.js', 'js/app-menus.js', 'js/app-window-bar.js', 'js/app-panels.js', 'js/app-settings.js', 'js/writing-guide.js', 'js/app-guide.js', 'js/app-tips.js', 'js/app-notes.js', 'js/app-toolbar.js', 'js/app-chrome.js',
   'js/file-paths.js', 'js/note-links.js', 'js/note-insert.js', 'js/app-associations.js', 'js/app-note-navigation.js', 'js/app-note-picker.js', 'js/app-note-actions.js',
   'js/app-note-reader.js', 'js/app-note-margins.js', 'js/extra entry.js',
 ];

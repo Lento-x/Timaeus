@@ -45,7 +45,7 @@
     table:'tables', mathinline:'math', mathblock:'math', footnote:'footnotes'
   };
   const optionName = {
-    mark:'高亮', strike:'删除线', html:'渲染原始 HTML', tasks:'任务列表',
+    mark:'高亮', strike:'删除线', html:'HTML 文稿标记', tasks:'任务列表',
     tables:'表格', math:'数学公式', footnotes:'脚注'
   };
   Editor.prototype.formatReason = function (kind, state, opts) {
