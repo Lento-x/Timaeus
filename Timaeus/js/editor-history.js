@@ -343,6 +343,9 @@
     el.removeAttribute('data-mf-find-expanded');
     el.removeAttribute('contenteditable');
     MF.editContent.clearEditingClasses(el,'mf-comment-expanded');
+    // A folded comment has a label. Editing hides it, without changing
+    // the manuscript or the caret at the start of the next undo group.
+    if (el.classList.contains('mf-comment')) el.removeAttribute('aria-label');
     clearMarkerDefaults(el,source);
     // A directory change is not a text change. Recompute these addresses
     // from their authored values when restoring a snapshot.
@@ -529,12 +532,9 @@
       var fComm = fEl && fEl.closest ? fEl.closest('.mf-comment') : null;
       if (aComm && !aComm.classList.contains('mf-comment-expanded')) {
         this.expandComment(aComm, { focus: false, preserveSelection: true, silent: true });
-        if (anchor.node === aComm && anchor.offset >= 2) anchor.offset++;
-        if (focus !== anchor && focus.node === aComm && focus.offset >= 2) focus.offset++;
       }
       if (fComm && fComm !== aComm && !fComm.classList.contains('mf-comment-expanded')) {
         this.expandComment(fComm, { focus: false, preserveSelection: true, silent: true });
-        if (focus.node === fComm && focus.offset >= 2) focus.offset++;
       }
     }
     restoreSelectionPoints(sel, anchor.node, anchor.offset, focus.node, focus.offset);
@@ -817,6 +817,7 @@
       MF.inline.refreshUrls(view,opts);
       view.querySelectorAll(RICH_FIXED_CONTENT).forEach(function (el) { el.contentEditable = 'false'; });
       this.normalizeRichView(view);
+      this.prepareComments(view);
       this.prepareQuoteMarkers(view);
       this.syncEmptyBlockState(idx, view);
       if (focus) {

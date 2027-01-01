@@ -1,31 +1,22 @@
-/* The three reading aids share one target and one lifetime. Neither the
-   transient slip nor a slow lookup is allowed to outlive its manuscript. */
+/* Footnotes and Base64 definitions share one reading tip lifetime. */
 (function (global) {
   'use strict';
   const {App} = global.MF;
   const reference = '.mf-fnref:not(.mf-has-markers) > a';
-  const selector = [reference,'.mf-comment:not(.mf-comment-expanded)', '.mf-comment-toggle',
-    '.mf-refdef-chip', '.mf-refdef-toggle'].join(',');
+  const selector = [reference,'.mf-refdef-chip','.mf-refdef-toggle'].join(',');
   const clamp = (v,min,max) => Math.max(min,Math.min(v,max));
   const gap = 8;
 
-  function label(el) {
-    if (el.matches('.mf-refdef-chip,.mf-refdef-toggle')) return 'Base64 图片';
-    if (el.dataset.mfCommentEmpty === '1') return '空 HTML 注释';
-    const lines = Number(el.dataset.mfCommentLines);
-    return lines > 1 ? 'HTML 注释（'+lines+' 行）' : 'HTML 注释';
-  }
-
-  function commentTip(tip,el) {
+  function imageTip(tip,el) {
     const tag = (kind,value) => {
       const span = document.createElement('span');
       span.className = 'mf-comment-tip-'+kind;
       span.textContent = value;
       return span;
     };
-    const action = el.matches('.mf-refdef-toggle,.mf-comment-toggle') ? '点击收起' : '点击展开';
-    tip.classList.toggle('mf-comment-tip-refdef',el.matches('.mf-refdef-chip,.mf-refdef-toggle'));
-    tip.replaceChildren(tag('id',label(el)),tag('sep','·'),tag('act',action));
+    const action = el.matches('.mf-refdef-toggle') ? '点击收起' : '点击展开';
+    tip.classList.add('mf-comment-tip-refdef');
+    tip.replaceChildren(tag('id','Base64 图片'),tag('sep','·'),tag('act',action));
   }
 
   function noteTip(tip,el,r,note) {
@@ -50,7 +41,7 @@
     if (!r.width || !r.height) return;
     if (note) {
       if (!noteTip(tip,el,r,note)) return;
-    } else commentTip(tip,el);
+    } else imageTip(tip,el);
     const w = tip.offsetWidth, h = tip.offsetHeight;
     const right = r.right+gap, left = r.left-w-gap;
     const flip = right+w > global.innerWidth-gap && left>=gap;

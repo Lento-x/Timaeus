@@ -210,16 +210,23 @@
     }
   }
 
-  function withoutComments(raw,opts) {
-    if (!raw.includes('<!--')) return raw;
-    // Preserve strings inside attribute quotes. Suppress only actual
-    // author comments, not escaped examples or source outside this block.
+  // Literal blocks are never reparsed as DOM. Identify comments once
+  // so even a partial clipboard selection omits a complete private field.
+  function literal(raw,opts) {
+    const escape = MF.escapeHtml;
+    if (!raw.includes('<!--')) return escape(raw);
+    const live = MF.inline.isLiveRich(opts);
     const scanner = new RegExp(token.source+'|<!--[\\s\\S]*$', 'g');
-    return raw.replace(scanner,part=>{
-      if (!part.startsWith('<!--')) return part;
-      if (!part.endsWith('-->')) opts?.incompleteComment?.();
-      return '';
-    });
+    let out = '', from = 0;
+    for (const match of raw.matchAll(scanner)) {
+      const part = match[0];
+      if (!part.startsWith('<!--')) continue;
+      out += escape(raw.slice(from,match.index));
+      if (live) out += '<span class="mf-html-comment-source">'+escape(part)+'</span>';
+      else if (!part.endsWith('-->')) opts?.incompleteComment?.();
+      from = match.index+part.length;
+    }
+    return out+escape(raw.slice(from));
   }
 
   // Reading a disclosure never writes an 'open' attribute to the
@@ -228,11 +235,17 @@
   function rememberFold(block,details) {
     const root = details.closest('.mf-block');
     if (!root || !block) return;
-    const positions = Array.from(root.querySelectorAll('.mf-html details'),item=>item.open);
+    if (!details.open) details.removeAttribute('data-mf-find-expanded');
+    const positions = Array.from(root.querySelectorAll('.mf-html details'),
+      item=>item.open && !item.hasAttribute('data-mf-find-expanded'));
     folds.set(block,positions);
   }
 
-  function restoreFolds(block,root) {
+  function prepareReading(block,root) {
+    const p = root.firstElementChild;
+    if (p?.matches('.mf-p') && p.firstElementChild &&
+        Array.from(p.childNodes).every(node=>node.nodeType===3 ? !node.data.trim() :
+          node.matches?.('[data-mf-anchor],.mf-comment'))) p.classList.add('mf-annotation-line');
     const positions = folds.get(block);
     if (!positions) return;
     root.querySelectorAll('.mf-html details').forEach((item,i)=>{
@@ -240,5 +253,5 @@
     });
   }
 
-  MF.htmlSyntax = {rememberFold,restoreFolds,withoutComments,nextTicks,verbatim,structure,blockStart,token,phrasing,containers,open,close,tag,wrapper,anchor};
+  MF.htmlSyntax = {rememberFold,prepareReading,literal,nextTicks,verbatim,structure,blockStart,token,phrasing,containers,open,close,tag,wrapper,anchor};
 })(typeof window !== 'undefined' ? window : globalThis);

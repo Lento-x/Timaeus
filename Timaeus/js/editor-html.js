@@ -16,14 +16,23 @@
   }
 
   function syncCommentMeta(c,body) {
-    if (!c) return;
-    for (const [name,value] of Object.entries(MF.inline.commentMeta(String(body ?? '')))) {
-      // Even an identical attribute write invalidates the draft layout.
-      if (c.getAttribute(name) === (value || null)) continue;
-      if (value) c.setAttribute(name,value);
-      else c.removeAttribute(name);
+    if (c.classList.contains('mf-comment-expanded')) {
+      c.removeAttribute('aria-label');
+      return;
     }
-    c.removeAttribute('title');
+    const label = MF.inline.commentLabel(body);
+    if (c.getAttribute('aria-label') !== label) c.setAttribute('aria-label',label);
+  }
+
+  function syncToggle(c) {
+    const toggle = c.querySelector(':scope > .mf-comment-toggle');
+    if (c.classList.contains('mf-comment-expanded')) {
+      c.removeAttribute('contenteditable');
+      if (!toggle || toggle !== c.lastChild) c.append(toggle || makeCommentToggle());
+    } else {
+      toggle?.remove();
+      c.contentEditable = 'false';
+    }
   }
 
   function commentFullText(node,field) {
@@ -73,9 +82,9 @@
     var expectedLen = expanded ? 4 : 3;
     if (c.childNodes.length !== expectedLen) return false;
     var o = c.childNodes[0], b = c.childNodes[1];
-    var cl = expanded ? c.childNodes[3] : c.childNodes[2];
+    var cl = c.childNodes[2];
     if (expanded) {
-      var tog = c.childNodes[2];
+      var tog = c.childNodes[3];
       if (!tog || tog.nodeType !== 1 || !tog.classList.contains('mf-comment-toggle')) return false;
     }
     if (o.nodeType !== 1 || !o.classList.contains('mf-comment-open') || o.childNodes.length !== 1 || o.firstChild.nodeType !== 3 || o.firstChild.nodeValue !== openTxt) return false;
@@ -168,8 +177,8 @@
         var closeEl = makeCommentPart('mf-comment-delim mf-comment-close', closeTxt);
         c.appendChild(openEl);
         c.appendChild(bodyEl);
-        if (wasExpanded) c.appendChild(makeCommentToggle());
         c.appendChild(closeEl);
+        if (wasExpanded) c.appendChild(makeCommentToggle());
         syncCommentMeta(c, bodyTxt);
         if (wasExpanded) c.removeAttribute('contenteditable');
         else c.contentEditable = 'false';
@@ -304,17 +313,7 @@
       var c = comments[i];
       var bodyEl = c.querySelector(':scope > .mf-comment-body');
       syncCommentMeta(c, bodyEl ? commentFullText(bodyEl) : '');
-      if (c.classList.contains('mf-comment-expanded')) {
-        c.removeAttribute('contenteditable');
-        var closeChild = c.querySelector(':scope > .mf-comment-close');
-        var existTog = c.querySelector(':scope > .mf-comment-toggle');
-        if (!existTog) c.insertBefore(makeCommentToggle(), closeChild);
-        else if (existTog.nextSibling !== closeChild) c.insertBefore(existTog, closeChild);
-      } else {
-        var tog = c.querySelector(':scope > .mf-comment-toggle');
-        if (tog) tog.remove();
-        if (c.contentEditable !== 'false') c.contentEditable = 'false';
-      }
+      syncToggle(c);
     }
   };
 
@@ -325,11 +324,8 @@
     var view = comment.closest('.mf-view');
     comment.classList.add('mf-comment-expanded');
     comment.removeAttribute('data-mf-find-expanded');
-    comment.removeAttribute('contenteditable');
-    var closeExpandEl = comment.querySelector(':scope > .mf-comment-close');
-    var existExpandTog = comment.querySelector(':scope > .mf-comment-toggle');
-    if (!existExpandTog) comment.insertBefore(makeCommentToggle(), closeExpandEl);
-    else if (existExpandTog.nextSibling !== closeExpandEl) comment.insertBefore(existExpandTog, closeExpandEl);
+    this._closedComment = null;
+    syncToggle(comment);
     var bodyEl = comment.querySelector(':scope > .mf-comment-body');
     syncCommentMeta(comment, bodyEl ? commentFullText(bodyEl) : '');
     if (opts.focus !== false && view) {
@@ -360,12 +356,11 @@
     this.ui.hideTip?.();
     var view = comment.closest('.mf-view');
     var bodyEl = comment.querySelector(':scope > .mf-comment-body');
-    syncCommentMeta(comment, bodyEl ? commentFullText(bodyEl) : '');
-    var tog = comment.querySelector(':scope > .mf-comment-toggle');
-    if (tog) tog.remove();
     comment.classList.remove('mf-comment-expanded');
     comment.removeAttribute('data-mf-find-expanded');
-    comment.contentEditable = 'false';
+    syncToggle(comment);
+    syncCommentMeta(comment, bodyEl ? commentFullText(bodyEl) : '');
+    if (opts.placeCaretAfter) this._closedComment = comment;
     if (opts.placeCaretAfter && comment.parentNode) {
       if (view) {
         try { view.focus({ preventScroll: true }); } catch (_) { view.focus(); }
@@ -387,8 +382,19 @@
     return true;
   };
 
-  Editor.prototype.collapseAllComments = function (root) {
+  function restoreBreaks(root,except) {
+    for (const item of root.querySelectorAll('[data-mf-html-kind="break"]')) {
+      if (except?.has(item)) continue;
+      const br = document.createElement('br');
+      br.dataset.mfRawBr = item.textContent;
+      item.replaceWith(br);
+    }
+  }
+
+  Editor.prototype.closeHtmlFields = function (root) {
     if (!root || !root.querySelectorAll) return false;
+    this._closedComment = null;
+    restoreBreaks(root);
     var expanded = root.querySelectorAll('.mf-comment.mf-comment-expanded');
     if (!expanded.length) return false;
     for (var i = 0; i < expanded.length; i++) {
@@ -397,8 +403,26 @@
     return true;
   };
 
-  Editor.prototype.syncExpandedComments = function (view, sel) {
-    if (!view) return false;
+  // Tags already have a source text node. Only <br> needs a temporary
+  // field: replace the native break while the caret touches either side.
+  Editor.prototype.syncHtmlContact = function (view,sel,contact,marked) {
+    if (this._closedComment && !contact.has(this._closedComment)) this._closedComment = null;
+    restoreBreaks(view,contact);
+    for (const el of contact) {
+      if (el.closest('.mf-html,.mf-refdef')) continue;
+      if (el.matches('.mf-comment')) {
+        if (sel.isCollapsed && this._closedComment!==el && !el.classList.contains('mf-comment-expanded')) {
+          this.expandComment(el,{focus:false,preserveSelection:true,silent:true});
+        }
+      } else if (el.tagName==='BR') {
+        if (!sel.isCollapsed) continue;
+        const source = makeInlineHtmlRaw(el.dataset.mfRawBr,'break');
+        const parent = el.parentNode, offset = sel.anchorNode===parent ? sel.anchorOffset : null;
+        el.replaceWith(source);
+        if (offset != null) setCollapsedCaret(parent,offset);
+        marked.push(source);
+      } else marked.push(el);
+    }
     var expanded = view.querySelectorAll('.mf-comment.mf-comment-expanded');
     if (!expanded.length) return false;
     if (this.mouseSelecting && sel && !sel.isCollapsed) return false;
@@ -406,7 +430,7 @@
     var changed = false;
     for (var i = 0; i < expanded.length; i++) {
       var c = expanded[i];
-      if (!c.isConnected) continue;
+      if (!c.isConnected || contact.has(c) && sel.isCollapsed) continue;
       var keep = false;
       if (range) {
         if (c.contains(range.startContainer) || c.contains(range.endContainer)) {
@@ -424,8 +448,8 @@
   };
 
   Editor.prototype.handleCommentBoundaryKey = function (e, view, sel, anchor, anchorEl, edge) {
-    // 1. Inside .mf-comment: Backspace/Delete/Arrow keys glide smoothly over the internal `.mf-comment-toggle`
-    //    between `.mf-comment-body` and `.mf-comment-close`, and break delimiters at body boundaries.
+    // Delimiters and body are separate caret positions. The collapse
+    // control lives after the closing delimiter, outside the source.
     var inComment = anchorEl && anchorEl.closest ? anchorEl.closest('.mf-comment') : null;
     if (inComment && view.contains(inComment)) {
       var openEl = inComment.querySelector(':scope > .mf-comment-open');
@@ -562,7 +586,7 @@
   Editor.prototype.reconcileInlineHtmlRaw = function (root) {
     var result = { mutated: false, spilled: false, unwrapped: false };
     if (!root) return result;
-    var spans = root.querySelectorAll('.mf-inline-html-raw:not([data-mf-html-kind="comment"])');
+    var spans = root.querySelectorAll('.mf-inline-html-raw:not([data-mf-html-kind^="comment"])');
     if (!spans.length) return result;
     var sel = global.getSelection();
     var opts = Object.assign({}, this.ui.getRenderOpts(), { live: true, autolink: false });
@@ -586,6 +610,7 @@
       }
 
       if (sp.dataset.mfHtmlKind === 'token') continue;
+      if (sp.dataset.mfHtmlKind === 'break' && MF.htmlSyntax.tag(full)?.name === 'br') continue;
 
       // 1. Empty paired tag (e.g. <div></div>, <a id="k"></a>) with optional edge spill
       var mEmpty = RAW_HTML_EMPTY_PAIR_WRAP.exec(full);

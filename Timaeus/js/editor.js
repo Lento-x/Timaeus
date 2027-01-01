@@ -6,7 +6,7 @@
   var RAW_TYPES = { code: 1, math: 1, frontmatter: 1, html: 1, refdef: 1 };
   var STRUCTURAL_HISTORY = { kind: 'structural', forceNew: true };
   var DRAFT_HISTORY_LIMIT = 200;
-  var RICH_FIXED_CONTENT = '.mf-code-bar, .katex, .mf-math-inline, .mf-math-block, .mf-fn-back';
+  var RICH_FIXED_CONTENT = '.mf-html, .mf-code-bar, .katex, .mf-math-inline, .mf-math-block, .mf-fn-back';
 
   function Editor(host) {
     this.doc = host.doc;

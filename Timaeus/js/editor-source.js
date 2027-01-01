@@ -19,14 +19,15 @@
       return true;
     }
     const first = this.doc.sourceLineOf(idx);
-    const chosen = hit && this.docPointFromDom(hit.startContainer,hit.startOffset);
+    const htmlPoint = hit && this.htmlSourcePoint(idx,hit);
+    const chosen = hit && !htmlPoint && this.docPointFromDom(hit.startContainer,hit.startOffset);
     const bookmark = chosen?.blockIdx === idx ? {selection:{start:chosen,end:chosen}} :
       current ? this.livePosition() : null;
     if (!this.commit(false,idx)) return false;
     idx = current ? this.doc.indexAtLine(first) : this.doc.indexOfId(b.id);
     const target = this.doc.getBlock(idx);
     if (!target || target.type === 'blank') return false;
-    const point = bookmark && this.sourcePosition(bookmark);
+    const point = htmlPoint || bookmark && this.sourcePosition(bookmark);
     const base = this.doc.sourceLineOf(idx)-1;
     this.enterKeepingScroll(idx,{blockSource:true,atStart:true});
     const ta = this.editing === idx && this.editTarget()?.ta;

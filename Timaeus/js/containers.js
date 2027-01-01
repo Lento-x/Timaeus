@@ -411,6 +411,7 @@
               return {start,end:start+text.length};
             });
             const run = textRun(raw,ranges,cell);
+            if (child?.commentPrefix) run.commentPrefix = child.commentPrefix;
             run.htmlContainer = true;
             runs.push(run);
           }
@@ -423,7 +424,10 @@
               const text = MF.blockText(fragment.li,child).replace(/\n$/,'');
               const at = from + fragment.li.lineStart(child.start);
               const inner = textMap(child,text,opts,null,true,depth+1);
-              for (const run of inner.runs) if (run) include(run.src,at,run);
+              for (const run of inner.runs) {
+                if (run) include(run.src,at,run);
+                else runs.push(null);
+              }
             }
           }
         }

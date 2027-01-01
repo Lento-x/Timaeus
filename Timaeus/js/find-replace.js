@@ -292,7 +292,7 @@
   // paragraph's inline map only if this query actually hits that paragraph.
   function proseHits(block,raw,matches,view,opts) {
     const {runs} = MF.containers.inlineMap(block,MF.blockSyntax.body(raw),opts);
-    const elements = MF.editContent.proseElements(view);
+    const elements = MF.editContent.proseElements(view,true);
     if (elements.length !== runs.length) return matches.map(match=>({match,element:view}));
     let index = 0, resolve;
     return matches.map(match => {
@@ -1122,18 +1122,11 @@
     // 3. Paint all visible matches + active match (zero selection / focus disruption)
     this.paintHighlights();
 
-    // 3b. Auto-expand collapsed HTML comment when active search match lives inside it
-    var activeComm = null;
-    if (this.activeTarget && this.activeTarget.range && (!this.ui.getMode || this.ui.getMode() !== 'source')) {
-      var aStart = this.activeTarget.range.startContainer;
-      var aEl = aStart && (aStart.nodeType === 1 ? aStart : aStart.parentElement);
-      activeComm = aEl && aEl.closest ? aEl.closest('.mf-comment') : null;
-    }
-    this.collapseFindComment(activeComm);
-    if (activeComm && !activeComm.classList.contains('mf-comment-expanded')) {
-      activeComm.setAttribute('data-mf-find-expanded', '1');
-      activeComm.classList.add('mf-comment-expanded');
-      this._findExpandedComment = activeComm;
+    // A search hit may live inside a collapsed fold, a compact address,
+    // or both. Only reveal the path to this occurrence.
+    const node = this.activeTarget?.range?.startContainer || this.activeTarget?.element;
+    const target = node?.nodeType === 1 ? node : node?.parentElement;
+    if (this.revealFindPath(target)) {
       viewport.invalidate(idx);
       viewport.scrollToIndex(idx, 'center');
       this.paintHighlights();
@@ -1219,6 +1212,38 @@
     }
   };
 
+  FindReplace.prototype.revealFindPath = function (target) {
+    const path = new Set();
+    const mark = target?.closest('[data-mf-anchor]');
+    if (mark) path.add(mark);
+    for (let el=target; el; el=el.parentElement) {
+      if (el.matches('.mf-html details') && !el.querySelector(':scope > summary')?.contains(target)) path.add(el);
+    }
+    let changed = false;
+    for (const el of this._findPath || []) {
+      if (path.has(el) || !el.hasAttribute('data-mf-find-expanded')) continue;
+      el.removeAttribute('data-mf-find-expanded');
+      if (el.localName === 'details') el.open = false;
+      changed = true;
+    }
+    this._findPath = path;
+    for (const el of path) {
+      if (el.open || el.hasAttribute('data-mf-find-expanded')) continue;
+      el.setAttribute('data-mf-find-expanded','1');
+      if (el.localName === 'details') el.open = true;
+      changed = true;
+    }
+    const comment = target?.closest('.mf-comment');
+    this.collapseFindComment(comment);
+    if (comment && !comment.classList.contains('mf-comment-expanded')) {
+      comment.setAttribute('data-mf-find-expanded', '1');
+      comment.classList.add('mf-comment-expanded');
+      this._findExpandedComment = comment;
+      changed = true;
+    }
+    return changed;
+  };
+
   FindReplace.prototype.collapseFindComment = function (keepEl) {
     var prev = this._findExpandedComment;
     if (!prev || prev === keepEl) return;
@@ -1243,7 +1268,7 @@
   FindReplace.prototype.clearHighlights = function () {
     this.ui.describeMatch?.(null);
     this.setActiveTarget(null);
-    this.collapseFindComment(null);
+    this.revealFindPath(null);
     this.editor?.source?.()?.clearHits();
     if (this._supportsHighlight) {
       try {

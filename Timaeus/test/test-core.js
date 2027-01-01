@@ -2930,13 +2930,10 @@ ok('crlf line has no CR', crlf.li.get(0) === '# a', JSON.stringify(crlf.li.get(0
       c1Html.includes('mf-comment-open') && c1Html.includes('mf-comment-body') && c1Html.includes('mf-comment-close') &&
       c1Html.includes('contenteditable="false"') && !c1Html.includes('mf-comment-expanded') &&
       c1Html.includes('aria-label="HTML 注释，点击展开"') && !c1Html.includes(' title=') && !c1Html.includes('mf-html-source'));
-    ok('empty, short, long, and multi-line HTML comments carry trimmed preview snippet & metadata directly on .mf-comment',
-      MF.inline.render('<!---->', { live: true }).includes('data-mf-comment-empty="1"') &&
-      !MF.inline.render('<!---->', { live: true }).includes('data-mf-preview=') &&
-      MF.inline.render('<!-- 行内注 -->', { live: true }).includes('data-mf-preview="行内注"') &&
-      MF.inline.render('<!-- 这是一段需要折叠的长注释文本 -->', { live: true }).includes('data-mf-preview="这是一段需要…"') &&
-      MF.inline.render('<!-- 行1\n行2\n行3 -->', { live: true }).includes('data-mf-comment-lines="3"') &&
-      MF.inline.render('<!-- 行1\n行2\n行3 -->', { live: true }).includes('data-mf-preview="行1…"'));
+    ok('collapsed HTML comments use one quiet mark with no excerpt attributes',
+      MF.inline.render('<!---->', { live: true }).includes('aria-label="空 HTML 注释，点击展开"') &&
+      !MF.inline.render('<!-- 行内注 -->', { live: true }).includes('data-mf-preview') &&
+      MF.inline.render('<!-- 行1\n行2\n行3 -->', { live: true }).includes('aria-label="HTML 注释（3 行），点击展开"'));
 
     const cMix = MF.lex('<!-- 注释 -->紧跟**加粗**\n');
     eq('single-line comment followed by trailing prose lexes as a normal rich paragraph',

@@ -119,7 +119,7 @@ async function checkInk({run,rec,wait,moveAside,sendKey,sendChars,sendMouseClick
   }
 
   await load();
-  await click('#write .mf-comment[data-mf-comment-empty]');
+  await click('#write .mf-comment[aria-label^="空"]');
   await sendChars('中');
   const written=await current();
   await sendKey('Z',['control']);

@@ -307,7 +307,9 @@
     if (b.type === 'blank') { el.innerHTML = ''; return; }
     var html = b.empty ? '<p class="mf-p"><br></p>' : MF.renderBlock(this.li, b, this.renderOpts(), 0);
     el.innerHTML = '<div class="mf-view">' + html + '</div>';
-    if (b.htmlContainer || html.includes('<details')) MF.htmlSyntax.restoreFolds(b,el);
+    if (b.htmlContainer || html.includes('data-mf-anchor') || html.includes('mf-comment') || html.includes('<details')) {
+      MF.htmlSyntax.prepareReading(b,el.firstElementChild);
+    }
     if (b.type === 'code' && b.lang === 'mermaid') this.renderMermaid(el, b);
   };
 

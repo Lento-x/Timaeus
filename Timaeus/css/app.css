@@ -385,34 +385,35 @@ body.focus-mode #write .mf-block:hover{opacity:1}
 .mf-delimiter:focus{outline:none;color:var(--ui-accent)}
 .mf-raw-delim{font-family:var(--mono-font);font-size:.92em;font-weight:400;font-style:normal;color:var(--syntax-ink);text-decoration:none}
 .mf-view[contenteditable="true"] span[data-mf-spacing=" "]{white-space:break-spaces}
-.mf-inline-html-raw{font-family:var(--mono-font);font-size:.86em;font-weight:400;font-style:normal;color:var(--syntax-ink);background:none;border:0;padding:0;text-decoration:none}
+.mf-inline-html-raw,.mf-html-source-code{
+  font:400 .86em/1.55 var(--mono-font);font-variant-ligatures:none;color:var(--syntax-ink);
+  background:none;border:0;border-radius:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;
+  letter-spacing:normal;text-decoration:none;cursor:text
+}
+.mf-inline-html-raw.mf-inline-context{color:var(--fg)}
+.mf-view .mf-inline-html-raw[data-mf-html-kind="break"]::after{content:"\a";white-space:pre}
+/* An address has a small point of contact. Its spelling stays in the
+   original text node so a caret, a search or a selection can reveal it. */
+.mf-inline-html-raw[data-mf-anchor]:not(.mf-inline-context,[data-mf-find-expanded]){
+  position:relative;display:inline-block;vertical-align:-.09em;width:1em;height:1em;
+  overflow:hidden;white-space:nowrap;text-indent:100%;user-select:text
+}
+.mf-inline-html-raw[data-mf-anchor]:not(.mf-inline-context,[data-mf-find-expanded])::before{
+  content:"";position:absolute;inset:0;background:currentColor;mask:url(#anchor-mark)
+}
+.mf-p.mf-annotation-line{margin:.18em 0;line-height:1.05}
+.mf-view[contenteditable="true"] .mf-annotation-line{line-height:inherit}
 .mf-comment-block{margin:.42em 0}
-.mf-comment{
-  --ink:color-mix(in srgb,var(--comment-fg) 63%,var(--fg));
-  color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,transparent);border-radius:4px;
-  font:400 1em/var(--line-height) var(--prose-font);text-decoration:none;white-space:pre-wrap
-}
-/* Nothing decorative belongs to the editable text or its offsets. */
-.mf-comment:not(.mf-comment-expanded){
-  display:inline-flex;align-items:baseline;gap:.32em;vertical-align:.045em;margin:0 .22em;padding:.06em .43em .09em;
-  font-size:.85em;line-height:1.44;letter-spacing:normal;white-space:nowrap;cursor:pointer;user-select:none;
-  transition:background-color .14s ease
-}
-.mf-comment-block>.mf-comment:not(.mf-comment-expanded){margin-left:0}
+.mf-comment{font:400 1em/var(--line-height) var(--prose-font);color:var(--syntax-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.mf-comment:not(.mf-comment-expanded){display:inline-block;line-height:1;margin-inline:.14em;vertical-align:-.065em;cursor:pointer;user-select:none}
+.mf-comment:first-child:not(.mf-comment-expanded){margin-left:0}
 .mf-comment:not(.mf-comment-expanded)>*{display:none}
-.mf-comment:not(.mf-comment-expanded)::before{
-  content:"";align-self:center;width:1.06em;height:1.06em;background:currentColor;mask:url(#comment-mark)
-}
-.mf-comment:not(.mf-comment-expanded)[data-mf-preview]::after{content:attr(data-mf-preview)}
-.mf-comment:not(.mf-comment-expanded)[data-mf-comment-empty]{min-height:1.59em;vertical-align:middle}
-.mf-comment:not(.mf-comment-expanded):hover,.mf-comment-toggle:hover{background:color-mix(in srgb,var(--ink) 13%,transparent)}
-.mf-comment-expanded{margin:0 .14em;padding:.08em .42em;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);box-decoration-break:clone}
-.mf-comment-block>.mf-comment-expanded{display:inline-block;max-width:100%;margin:0;padding:4px 10px}
-.mf-comment-delim{font:400 .82em var(--mono-font);font-variant-ligatures:none;color:color-mix(in srgb,var(--ink) 70%,var(--ui-muted))}
-.mf-comment-body{font-size:.92em;line-height:1.62}
+.mf-comment:not(.mf-comment-expanded)::before{content:"";display:block;width:1em;height:1em;background:currentColor;mask:url(#comment-mark)}
+.mf-comment-delim{font:400 .84em var(--mono-font);font-variant-ligatures:none;color:var(--syntax-ink)}
+.mf-comment-body{font-size:.94em;color:color-mix(in srgb,var(--fg) 73%,#aa8a4a)}
 .mf-comment-toggle{
-  display:inline-flex;align-items:center;justify-content:center;width:1.15em;height:1.15em;margin:0 .14em 0 .2em;padding:0;
-  border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer;user-select:none;vertical-align:-.06em
+  display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;margin-inline:.14em;
+  border:0;color:inherit;cursor:pointer;user-select:none;vertical-align:-.06em
 }
 .mf-comment-toggle::before{content:"";width:5px;height:5px;margin-top:2px;border-top:1.3px solid;border-right:1.3px solid;transform:rotate(-45deg)}
 .mf-comment-tip{
@@ -666,11 +667,26 @@ img.mf-img-empty{display:inline-block;min-width:4.5em;min-height:1.5em;padding:0
 .mf-mermaid{text-align:center;padding:8px 4px;margin:.75em 0 .85em;border-radius:var(--radius)}
 .mf-mermaid svg{max-width:100%;height:auto}
 .mf-html{margin:.65em 0 .75em}
-.mf-html-source{margin:.55em 0 .65em;padding:5px 10px;border:1px dashed color-mix(in srgb,var(--border) 82%,transparent);border-radius:var(--radius);background:color-mix(in srgb,var(--panel) 55%,transparent);cursor:text}
-.mf-inline-html-raw.mf-html-source{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
-.mf-html-source-code{margin:0;padding:0;background:transparent;border:0;font-family:var(--mono-font);font-size:.84em;line-height:1.5;color:var(--muted);opacity:.82;white-space:pre-wrap;overflow-wrap:anywhere}
-.mf-html-source[data-mf-error]::before{content:attr(data-mf-error);display:block;font:600 12px/1.6 var(--ui-font);margin-bottom:4px}
-.mf-html-raw,.mf-frontmatter-raw{font-family:var(--mono-font);font-size:.88em;color:var(--muted);background:var(--code-bg);border-radius:var(--radius);padding:.6em;white-space:pre-wrap}
+.mf-html-source{cursor:text}
+.mf-html-source-code{margin:0;overflow:visible}
+.mf-inline-html-raw[data-mf-error]::before{content:attr(data-mf-error);display:block;font:500 12px/1.6 var(--ui-font);margin-bottom:4px}
+.mf-html :is(details,dl,figure){margin:0}
+.mf-html summary{cursor:pointer;font-weight:550;line-height:1.65;overflow-wrap:anywhere}
+.mf-html summary::marker{font-size:.76em;color:var(--syntax-ink)}
+.mf-html summary:focus-visible{outline:1px solid var(--accent);outline-offset:3px;border-radius:var(--radius)}
+.mf-html details[open]>:not(summary){margin-inline-start:1.32em}
+.mf-html dt{font-weight:600}
+.mf-html dt:not(:first-child){margin-top:.72em}
+.mf-html dd{margin:.18em 0 .32em 1.32em}
+.mf-html dd>.mf-p:only-child,.mf-html figure>.mf-p{margin:0}
+.mf-html figure{break-inside:avoid}
+.mf-html figcaption{margin:.4em 0;font-size:.9em;line-height:1.6;color:var(--ui-muted);text-align:center;text-wrap:pretty}
+.mf-view :is(sup,sub):not(.mf-fnref){font-size:.78em;line-height:0}
+.mf-view ruby rt{font-size:.57em}
+.mf-view ruby.mf-inline-context{ruby-position:over}
+.mf-view ruby.mf-inline-context :is(rt,rp),.mf-view ruby.mf-inline-context{display:inline;font-size:inherit}
+.mf-view ins{text-decoration:underline;text-underline-offset:.14em}
+.mf-frontmatter-raw{font-family:var(--mono-font);font-size:.88em;color:var(--muted);background:var(--code-bg);border-radius:var(--radius);padding:.6em;white-space:pre-wrap}
 .mf-frontmatter{margin:.6em 0 1.2em;padding:6px 12px;border:1px solid color-mix(in srgb,var(--border) 72%,transparent);border-radius:var(--radius);background:color-mix(in srgb,var(--panel) 65%,transparent);color:var(--muted);font-size:.86em}
 .mf-frontmatter summary{cursor:pointer;font-weight:580;user-select:none}
 .mf-frontmatter pre{background:transparent;margin:6px 0 2px;padding:4px 0;overflow:auto;font-family:var(--mono-font)}
@@ -1391,7 +1407,7 @@ body:not(.source-mode) #st-position,body.source-mode #statusbar #st-scroll{displ
 @media(forced-colors:active){
   :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible,#source-pane .CodeMirror-focused{outline:2px solid Highlight!important;outline-offset:-2px}
   .ic{color:inherit!important;forced-color-adjust:preserve-parent-color}
-  .mf-comment{outline:1px solid GrayText}
+  .mf-inline-html-raw[data-mf-anchor]:not(.mf-inline-context,[data-mf-find-expanded])::before,
   .mf-comment:not(.mf-comment-expanded)::before{forced-color-adjust:none;background:CanvasText}
   .tb:is(:disabled,[aria-disabled=true]),.mf-tbl-btn[aria-disabled=true]{opacity:1;color:GrayText}
   button:is(.active,[aria-expanded=true],[aria-current=page],[aria-checked=true],[aria-pressed=true],[aria-selected=true]){

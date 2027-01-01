@@ -176,13 +176,14 @@
       }
       editor.cleanupWidgets(el);
       if (rich && view) {
-        editor.collapseAllComments?.(view);
+        editor.closeHtmlFields?.(view);
         view.removeAttribute('contenteditable');
       }
       if (applied) return;
       if (cancel && ta) ta.value = rawBody(edit.oldRaw);
       if (view) {
         view.innerHTML = b.empty ? '<p class="mf-p"><br></p>' : MF.renderBlock(editor.doc.getLi(),b,editor.ui.getRenderOpts(),0);
+        if (!b.empty) MF.htmlSyntax.prepareReading(b,view);
         if (edit?.emptyRich) el.classList.add('mf-empty-block');
         if (!rich && b.type === 'code' && b.lang === 'mermaid') editor.viewport.renderMermaid(el,b);
       }

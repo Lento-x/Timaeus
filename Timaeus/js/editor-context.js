@@ -163,13 +163,15 @@
     if (!view || !this.viewport.getContent().contains(view)) { this.updateInlineMarkers(null, []); this.ui.updateFormatButtons(formats); return; }
 
     var marked = this._marked;
+    const contact = new Set();
     function walk(start) {
       var current = start;
       while (current && current !== view) {
         var tag = current.tagName;
         if (!tag) break;
         var inline = false;
-        if (current.classList.contains('mf-escape')) { inline = true; }
+        if (current.matches('.mf-inline-html-raw,.mf-comment,br[data-mf-raw-br]')) contact.add(current);
+        else if (current.classList.contains('mf-escape')) { inline = true; }
         else if (current.classList.contains('mf-entity') && !current.classList.contains('mf-entity-zw')) { inline = true; }
         else if (current.classList.contains('mf-fnref')) { formats.footnote = true; inline = true; }
         else if (MF.inline.byTag[tag] && !(tag === 'CODE' && current.parentElement?.tagName === 'PRE')) {
@@ -198,6 +200,11 @@
         else if (tag === 'TABLE') formats.table = true;
         else if (tag === 'IMG' && (current.classList.contains('mf-img') || current.hasAttribute('data-mf-raw-html')) && !current.closest('.mf-refdef, .mf-html')) { formats.image = true; inline = true; }
         if (inline && marked.indexOf(current) < 0) marked.push(current);
+        if (tag==='RUBY') {
+          for (const part of current.querySelectorAll(':scope > :is(rt,rp)[data-mf-raw-open]')) {
+            if (!marked.includes(part)) marked.push(part);
+          }
+        }
         current = current.parentElement;
       }
     }
@@ -212,7 +219,7 @@
       if (sibling.classList.contains('mf-delimiter')) {
         const owner2 = MF.editContent.markerOwner(view,sibling);
         if (owner2) walk(owner2);
-      } else if (sibling.hasAttribute('data-mf-raw-open') || sibling.hasAttribute('data-mf-raw-html') ||
+      } else if (sibling.hasAttribute('data-mf-raw-open') || sibling.hasAttribute('data-mf-raw-html') || sibling.hasAttribute('data-mf-raw-br') ||
           MF.inline.byTag[sibling.tagName] || /^(A|SPAN|IMG|SUP)$/.test(sibling.tagName)) walk(sibling);
     }
     if (node && node.nodeType === 1 && (el === view || /^(P|DIV|H[1-6]|LI|TD|TH|BLOCKQUOTE)$/.test(el.tagName))) {
@@ -231,6 +238,7 @@
     const row = preserveRow && previous && sel.isCollapsed && el.closest('tr');
     const top = row && !row.contains(previous) ? row.getBoundingClientRect().top : null;
     this.updateInlineMarkers(view, marked);
+    if (this.rich && this.activeView()===view) this.syncHtmlContact(view,sel,contact,marked);
     if (top != null && row.isConnected) {
       const delta = row.getBoundingClientRect().top - top;
       if (delta) this.viewport.scrollBy(delta);
@@ -238,7 +246,6 @@
     for (var i = 0; i < marked.length; i++) {
       if (!/^H[1-6]$/.test(marked[i].tagName)) marked[i].classList.add('mf-inline-context');
     }
-    if (this.syncExpandedComments) this.syncExpandedComments(view, sel);
     var contextIdx = this.blockIndexFrom(view);
     if (contextIdx >= 0) this.viewport.invalidate(contextIdx);
     formats.inTable = this.tableSelection(sel, contextIdx) && !this.hasMultiBlockDocSelection() &&

@@ -345,6 +345,7 @@
     if (!el || !view) return;
     this.retainDraftRedo();
     this.updateInlineMarkers(null, []);
+    this.closeHtmlFields(view);
     var qMarkers = view.querySelectorAll('.mf-quote-marker');
     for (var q = 0; q < qMarkers.length; q++) qMarkers[q].remove();
     view.removeAttribute('contenteditable');

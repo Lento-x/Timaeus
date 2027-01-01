@@ -276,20 +276,10 @@
   }
 
 
-  function commentMeta(body) {
-    const empty = !body.trim(), lines = empty ? 1 : body.split('\n').length;
-    const label = empty ? '空 HTML 注释，点击展开' :
-      lines > 1 ? 'HTML 注释（'+lines+' 行），点击展开' : 'HTML 注释，点击展开';
-    const first = empty ? '' : body.trimStart().split('\n',1)[0].replace(/\s+/g,' ').trimEnd();
-    let units = 0, head = '';
-    for (const {segment} of graphemes.segment(first)) {
-      units += segment.codePointAt(0) > 0x2e7f ? 2 : 1;
-      if (units > 12) break;
-      head += segment;
-    }
-    const preview = head.trimEnd() + (head.length < first.length || lines > 1 ? '…' : '');
-    return {'data-mf-comment-empty':empty ? '1' : '', 'data-mf-comment-lines':lines > 1 ? String(lines) : '',
-      'data-mf-preview':preview, 'aria-label':label};
+  function commentLabel(body) {
+    if (!body.trim()) return '空 HTML 注释，点击展开';
+    const lines = 1 + (body.match(/\n/g)?.length || 0);
+    return lines > 1 ? 'HTML 注释（'+lines+' 行），点击展开' : 'HTML 注释，点击展开';
   }
 
   // These editable fields have a single text node. Preserve its spelling
@@ -308,11 +298,7 @@
   function renderCommentSpan(raw) {
     raw = String(raw ?? '');
     const open = raw.slice(0,Math.min(4,raw.length-3)), body = raw.slice(4,-3);
-    let attrs = '';
-    for (const [name,value] of Object.entries(commentMeta(body))) {
-      if (value) attrs += ' '+name+'="'+escapeHtml(value)+'"';
-    }
-    return '<span class="mf-comment" contenteditable="false"'+attrs+'><span class="mf-comment-delim mf-comment-open">'+
+    return '<span class="mf-comment" contenteditable="false" aria-label="'+commentLabel(body)+'"><span class="mf-comment-delim mf-comment-open">'+
       escapeHtml(open)+'</span><span class="mf-comment-body"'+literalSpacing(body)+'>'+escapeHtml(body)+'</span>'+
       '<span class="mf-comment-delim mf-comment-close">--&gt;</span></span>';
   }
@@ -360,7 +346,7 @@
   function htmlPairs(src,opts) {
     const pairs = new Map(), stack = [];
     const marks = /\\[\s\S]|\x60+|[<$]|\]\(/g;
-    let m, ticks;
+    let m, ticks, unclosedCode = false;
     while ((m = marks.exec(src))) {
       const at = m.index, ch = m[0][0];
       if (ch === '\\') continue;
@@ -391,7 +377,7 @@
       }
       const name = syntax.open.exec(raw)?.[1].toLowerCase();
       if (!name || raw.endsWith('/>')) continue;
-      if (opaqueHtml.test(name) || name === 'code') {
+      if (opaqueHtml.test(name) || (name === 'code' && !unclosedCode)) {
         // An unmatched tag in an example or active-content block cannot
         // intercept its outer close and turn a string inside into a link.
         const ending = new RegExp('</'+name+'[ \\t\\r\\n]*>', 'ig');
@@ -406,6 +392,7 @@
           pairs.set(at,{start:src.length,end:src.length,raw:''});
           break;
         }
+        unclosedCode = true;
       }
       if (syntax.phrasing.test(name)) stack.push({at,name});
     }
@@ -449,15 +436,16 @@
       ' data-mf-error="注释缺少 --&gt;，本段剩余部分将从导出和复制的正文中省略。">'+escapeHtml(raw)+'</span>';
   }
 
+  const emptyClose = /[ \t]*<\/([a-zA-Z][a-zA-Z0-9-]*)[ \t]*>/y;
   function htmlHit(src,at,match,opts,context) {
     const raw = match[0], end = at+raw.length, live = isLiveRich(opts);
     function hit(html,stop=end) { return {name:'html',html,end:stop,match}; }
     if (raw.startsWith('<!--')) {
       if (opts?.forClipboard || opts?.forExport || opts?.forPlainText) return hit('');
-      if (opts?.html === false || raw.length < 7) return hit(literalTag(raw,live ? 'token' : ''));
+      if (opts?.html === false || raw.length < 7) return hit(literalTag(raw,live ? 'comment-source' : '',null,live));
       return hit(live ? renderCommentSpan(raw) : '');
     }
-    if (raw[1] === '!' || raw[1] === '?') return hit(literalTag(raw,live ? 'token' : ''));
+    if (raw[1] === '!' || raw[1] === '?') return hit(literalTag(raw,live ? 'token' : '',null,live));
     const name = syntax.open.exec(raw)?.[1].toLowerCase();
     if (!name) return hit(literalTag(raw,null,null,live));
     const spec = opts?.html === false ? null : syntax.tag(raw);
@@ -470,7 +458,13 @@
           match.anchor = spec.anchor;
           return hit(renderAnchor(src.slice(at,close.end),spec.anchor,opts),close.end);
         }
-        if (opaque || !body.trim()) return hit(literalTag(src.slice(at,close.end),live ? 'token' : ''),close.end);
+        if (opaque || !body.trim()) {
+          const pair = src.slice(at,close.end);
+          const html = opaque && pair.includes('<!--') ?
+            '<span class="mf-inline-html-raw"'+(live ? ' data-mf-html-kind="token"'+literalSpacing(pair) : '')+'>'+
+              syntax.literal(pair,opts)+'</span>' : literalTag(pair,opaque && live ? 'token' : '',null,live);
+          return hit(html,close.end);
+        }
         const wrapper = spec && syntax.wrapper(raw,opts?.inRuby);
         if (wrapper && (opts?.htmlDepth || 0) < 24 && !(opts?.inLink && name === 'a')) {
           const inner = {...opts,htmlDepth:(opts?.htmlDepth || 0)+1,
@@ -481,6 +475,14 @@
           return hit(htmlWrapper(wrapper,raw,close.raw,opts)+content+'</'+name+'>',close.end);
         }
       }
+    }
+    // Keep an empty pair together so both sides remain reachable while
+    // inserting its first character, including for a source-only tag.
+    if (!spec && !raw.endsWith('/>')) {
+      emptyClose.lastIndex = end;
+      const closing = emptyClose.exec(src);
+      if (closing?.[1].toLowerCase() === name)
+        return hit(literalTag(raw+closing[0],null,null,live),emptyClose.lastIndex);
     }
     if (spec?.name === 'br') {
       match.break = true;
@@ -1219,7 +1221,7 @@
     plainText:inlineText, htmlToText, literalText,
     captionLink:'a.mf-link:not([data-mf-raw-open],[data-mf-autolink])',
     definition, setReference, literalBrackets, referenceId, referenceAlt, directAlt, completeCaption, captionEscapes, isReferencePair, linkParts, parseLinkTarget, wordUnderscore, originalWordRun,
-    formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentMeta,
+    formats, byTag, isLiveRich, typeset, renderMath, renderImage:image, renderFootnoteRef, isWrapper, styleKinds, codeBody, codeMarkers, graphemes, graphemeStep, cutEdge, commentLabel,
     render: render, escapeHtml: escapeHtml, safeUrl: safeUrl, resolveUrl, urlAttribute, sourceUrl, refreshUrls, resource, originalLink,
     strikeRanges, renderCommentSpan: renderCommentSpan,
     renderRawHtmlImg, incompleteComment, htmlWrapper, decodeReferences, PHRASING_HTML,

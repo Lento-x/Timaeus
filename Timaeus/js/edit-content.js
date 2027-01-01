@@ -255,7 +255,11 @@
     if (node.nodeType === 3) return node.nodeValue || '';
     if (node.nodeType !== 1 || isEditorChromeElement(node)) return '';
     const classes = node.classList;
-    if (classes && (classes.contains('mf-inline-html-raw') || classes.contains('mf-html-source') || classes.contains('mf-comment'))) return '';
+    if (classes?.contains('mf-comment') || classes?.contains('mf-html-comment-source')) return '';
+    if (classes?.contains('mf-inline-html-raw')) {
+      if (node.dataset?.mfAnchor || node.dataset?.mfHtmlKind?.startsWith('comment')) return '';
+      if (node.dataset?.mfHtmlKind==='break') return '\n';
+    }
     if (node.tagName === 'BR' || node.tagName === 'IMG' ||
         classes && (classes.contains('katex') || classes.contains('mf-math-inline') || classes.contains('mf-math'))) return atomText(node);
     let out = '';
@@ -290,10 +294,12 @@
 
   // The order must match containers.textMap, including empty cells. A
   // source object such as [](...) can be found even without a caret stop.
-  function proseElements(root) {
-    return [...root.querySelectorAll('p.mf-p,.mf-h,.mf-table th,.mf-table td')].filter(el =>
+  function proseElements(root,includeHtml = false) {
+    const prose = 'p.mf-p,.mf-h,.mf-table th,.mf-table td';
+    const groups = '.mf-html :is(summary,dt,dd,figcaption)';
+    return [...root.querySelectorAll(includeHtml ? prose+','+groups : prose)].filter(el =>
       !emptyMathExit(el) && (el.matches('th,td,[data-mf-quote-empty],li > p,.mf-fn-body > p') ||
-        (!el.closest('table,.mf-html') && !caretParagraph(el))));
+        (!el.closest(includeHtml ? 'table' : 'table,.mf-html') && !caretParagraph(el))));
   }
 
   // Search needs many endpoints at once. Leave holes for objects and BRs

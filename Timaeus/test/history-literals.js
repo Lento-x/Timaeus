@@ -52,9 +52,9 @@ module.exports = async function({run,rec}){
         ['comment-nbsp','<!--水\u00a0尺-->','.mf-comment-body'],
         ['mixed','<!--水'+z+'\u00a0尺-->', '.mf-comment-body'],
         ['raw-nbsp','<custom title="水\u00a0尺">','.mf-inline-html-raw'],
-        ['pair-nbsp','<kbd title="水\u00a0尺">舟</kbd>','kbd'],
-        ['pair-break','<kbd title="水\n尺">舟</kbd>','kbd'],
-        ['pair-break-crlf','<kbd title="水\r\n尺">舟</kbd>','kbd'],
+        ['pair-nbsp','<kbd title="水\u00a0尺">舟</kbd>','.mf-inline-html-raw'],
+        ['pair-break','<kbd title="水\n尺">舟</kbd>','.mf-inline-html-raw'],
+        ['pair-break-crlf','<kbd title="水\r\n尺">舟</kbd>','.mf-inline-html-raw'],
         ['image-z','<img alt="水'+z+'尺" src="'+gif+'">','img'],
         ['image-break','<img alt="水\n尺" src="'+gif+'">','img'],
         ['image-nbsp','<img alt="水\u00a0尺" src="'+gif+'">','img'],
@@ -67,13 +67,14 @@ module.exports = async function({run,rec}){
         ['code-break',tick+tick+' 水'+z+'\r\n🚣尺 '+tick+tick,'code'],
         ['comment','<!--水'+z+'尺-->','.mf-comment-body'],
         ['raw','<custom title="水'+z+'尺">','.mf-inline-html-raw'],
-        ['pair','<kbd title="水'+z+'尺">舟'+z+'影</kbd>','kbd']
+        ['paired-em','<EM>舟'+z+'影</Em>','em'],
+        ['pair','<kbd title="水'+z+'尺">舟'+z+'影</kbd>','.mf-inline-html-raw']
       ]){
         try {
           const raw='甲🚣'+token+'尾',changed='乙🚣'+token+'尾',v=await open(raw);
           const target=v.querySelector(selector);
           if(!target)throw Error('Missing literal target');
-          if(['kbd','a','img'].includes(selector)){
+          if(['em','a','img'].includes(selector)){
             e.updateInlineMarkers(v,[target]);
             e.updateInlineMarkers(v,[]);
           }

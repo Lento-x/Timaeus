@@ -343,6 +343,33 @@
     return a && b && sourceRange(a,b,reversed,y,reading);
   };
 
+  // A structured HTML block is one editable source field. Pair the clicked
+  // paragraph with its source run, even inside another fold or a quotation.
+  // Identical passages must never be located by a whole-document indexOf.
+  Editor.prototype.htmlSourcePoint = function (idx,hit) {
+    const node = hit.startContainer;
+    const parent = node.nodeType === 1 ? node : node.parentElement;
+    if (!parent?.closest('.mf-html')) return;
+    const view = parent.closest('.mf-view');
+    if (!view) return;
+    const block = this.doc.getBlock(idx), opts = this.ui.getRenderOpts();
+    const raw = MF.blockSyntax.body(this.doc.getBlockText(block));
+    const elements = MF.editContent.proseElements(view,true);
+    const i = elements.findIndex(p=>p.contains(node));
+    if (i < 0) return;
+    const {runs} = MF.containers.inlineMap(block,raw,opts);
+    const run = runs[i];
+    if (runs.length !== elements.length || !run?.htmlContainer) return;
+    const pos = this.charOffsetAtPoint(elements[i],node,hit.startOffset) - (run.commentPrefix || 0);
+    const spans = MF.inlineSourceSpans(run.src,opts);
+    const text = spans.find(s=>s.kind==='text' && pos>=s.visible && pos<=s.visible+s.end-s.start);
+    const n = text ? text.start+pos-text.visible : MF.inlinePositions(run.src,opts).toSource(pos);
+    const offset = run.toRaw(n ?? 0);
+    if (offset == null) return;
+    const point = new MF.LineIndex(raw).position(offset,this.doc.sourceLineOf(idx)-1);
+    return sourceRange(point,point,false);
+  };
+
   function sourceRange(a,b,reversed,y,reading) {
     return {source:[reversed ? {anchor:b,head:a} : {anchor:a,head:b}],primary:0,y,reading};
   }

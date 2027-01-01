@@ -51,7 +51,7 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
   const raw = [
     '甲乙。参照[下节](#石阶%20A)和[附录](附录.md?q=1&x=2#结论)。[^岸]',
     '[^岸]: 岸边的零点。','## 石阶 A','- [x] 复核。[^岸]',
-    '![读数][图]','[图]: '+url,'<div><img width="60" alt="内嵌" src="'+url+'"></div>',
+    '![读数][图]','[图]: '+url,'<figure><img width="60" alt="内嵌" src="'+url+'"><figcaption>内嵌的图</figcaption></figure>',
     '$$\nx^2\n$$','~~~mermaid\nflowchart LR\nA[测量] --> B[誊写]\n~~~',
     '~~~js\nconst id = "'+'x'.repeat(220)+'";\n~~~',
     '记录号 | 备注\n--- | ---\n'+Array.from({length:50},(_,i)=>'M'+(100+i)+' | '+(i===21?'A'.repeat(110):'苔痕')).join('\n')
@@ -162,7 +162,7 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
       review=null;
       const result=await call(async text=>{
         const a=__app;await a.openText(text,'未完.md',null);
-        const issue=a.dom.content.querySelector('.mf-html-source')?.dataset.mfError;
+        const issue=a.dom.content.querySelector('[data-mf-error]')?.dataset.mfError;
         return {issue,ok:await a.exportHtml(),clean:!a.dirty&&a.doc.serialize()===text};
       },text);
       const visible=await call(html=>{
@@ -183,6 +183,7 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
     const good='data:image/png;base64,'+fs.readFileSync(image).toString('base64');
     const text=['甲乙。','![直接](./船%20影.png) ![间接][照]','[照]: ./船%20影.png',
       '![内嵌](data:image/png;base64,iVBORw0KGgo=)',
+      '<img src="./船%20影.png" alt="内文图">',
       '<div><img src="'+good+'" srcset="./船%20影.png 2x" alt="候选图"></div>'].join('\r\n\r\n');
     fs.writeFileSync(source,'\ufeff'+text);
     const loaded=await call(async file=>{
@@ -197,7 +198,7 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
     choice=0;review=null;
     const cancelled=await call(()=>__app.exportHtml());
     const detail=review?.detail || '';
-    rec('HTML reviews damaged files, embedded images and candidate URLs before creating a file',
+    rec('HTML reviews real images without promoting srcset inside a literal HTML block',
       loaded&&!cancelled&&!fs.existsSync(pageFile)&&review?.defaultId===0&&review.cancelId===0&&
       detail.includes('4 张图片')&&detail.includes('船 影.png')&&!detail.includes('base64'),
       {loaded,cancelled,reviewed:!!review,count:detail.match(/\d+ 张图片/)?.[0]});
@@ -252,8 +253,8 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
     const saved = await call(async()=>{
       const a=__app, noteLinks=a.settings.noteLinks;
       const raw=['[首处](#fnref-甲) [定义](#fn-甲) [重名](#fn-X) [首章](#fn-x)',
-        '<span id="fnref-甲">示例</span> <span id="fn-甲">示例</span>',
-        '> 正文[^甲]。','> [^甲]: 注文。','文末[^甲]。','<span id="fnref:2:甲">示例</span>',
+        '<a id="fnref-甲"></a>示例 <a name="fn-甲"></a>示例',
+        '> 正文[^甲]。','> [^甲]: 注文。','文末[^甲]。','<a id="fnref:2:甲"></a>示例',
         '# fn-X','# fn-X','[^X]: 同形的注。'].join('\r\n\r\n');
       try {
         a.settings.noteLinks=true;
@@ -276,12 +277,12 @@ module.exports = async function ({run,rec,dialog,dir,sendChars}) {
       for (let i=0;i<refs.length;i++) {
         jumps.push(await check(refs[i].querySelector('a'),def),await check(backs[i],refs[i]));
       }
-      return {unique:new Set(ids).size===ids.length && all('span[id]').length===3,
+      return {unique:new Set(ids).size===ids.length && all('a[id]:not([href])').length===3,
         quiet:ambiguous?.textContent==='重名' && !ambiguous.hasAttribute('href'),
-        links:await check(first,refs[0]) && await check(note,def) && await check(chapter,document.querySelector('h1')),
+        links:await check(first,document.getElementById('fnref-甲')) && await check(note,document.getElementById('fn-甲')) && await check(chapter,document.querySelector('h1')),
         jumps,returns:backs.length};
     });
-    rec('a moved page jumps to the actual definition, each actual reference and the unambiguous heading',
+    rec('a moved page keeps explicit addresses separate from footnotes and ambiguous headings',
       !review && landed?.unique && landed.quiet && landed.links && landed.returns===2 &&
       landed.jumps.length===4 && landed.jumps.every(Boolean),{landed,review});
   } finally {

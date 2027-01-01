@@ -634,16 +634,16 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     invisibleHtml.rects.commentBlock.bodyColor !== invisibleHtml.rects.commentBlock.proseColor &&
     invisibleHtml.rects.emptyDivBlock.boxless && invisibleHtml.rects.emptyDivBlock.h > 10 &&
     invisibleHtml.rects.multiEmptyDivBlock.fallback && invisibleHtml.rects.multiEmptyDivBlock.h > 10 &&
-    !invisibleHtml.rects.visibleDivBlock.fallback && invisibleHtml.rects.visibleDivBlock.text === '可见块' &&
-    invisibleHtml.rects.inlineCommentPresent && invisibleHtml.rects.inlineRawCount === 2 &&
-    invisibleHtml.rects.inlineRawWidths.every(w => w > 10) &&
-    invisibleHtml.rects.richSpanPresent && invisibleHtml.rects.emptyHeadingH > 15 &&
+    invisibleHtml.rects.visibleDivBlock.fallback && invisibleHtml.rects.visibleDivBlock.text === '<div style="color:red">可见块</div>' &&
+    invisibleHtml.rects.inlineCommentPresent && invisibleHtml.rects.inlineRawCount === 4 &&
+    invisibleHtml.rects.inlineRawWidths.every(w => w > 0) && invisibleHtml.rects.inlineRawWidths[1] < 25 &&
+    !invisibleHtml.rects.richSpanPresent && invisibleHtml.rects.emptyHeadingH > 15 &&
     invisibleHtml.rects.emptyLinkAttr === '[](https://example.com)' && invisibleHtml.rects.emptyImgW > 20 &&
     invisibleHtml.editedP6 === '前文<!-- 行内注释 -->中<shifou>后<a id="k"></a>与<span style="color:red">红字</span>尾' &&
-    invisibleHtml.cleanCopyText === '前文中后与红字尾' && invisibleHtml.richCommentEdit,
+    invisibleHtml.cleanCopyText === '前文中<shifou>后与<span style="color:red">红字</span>尾' && invisibleHtml.richCommentEdit,
     invisibleHtml);
 
-  // 16. Unified In-Place Rich HTML Comment Editing (boxless muted delims + soft-blue body)
+  // 16. Unified In-Place Rich HTML Comment Editing (boxless muted delims + subdued body)
   // 16a. `<!-- 注释 -->紧跟正文` renders BOTH visible comment AND rich trailing prose, and Enter at tail of `-->`
   //      creates a clean Level-1 paragraph below without mutating text below!
   await call(async () => {
@@ -918,7 +918,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       shifouRaw: n0.querySelector('.mf-inline-html-raw')?.textContent,
       orphanDivRaw: n2.querySelector('.mf-inline-html-raw')?.textContent,
       emptyPairBold: n4.querySelector('.mf-inline-html-raw')?.textContent + '|' + n4.querySelector('strong')?.textContent,
-      standaloneBrRaw: n6.querySelector('.mf-inline-html-raw')?.textContent,
+      standaloneBrRaw: n6.querySelector('br[data-mf-raw-br]')?.dataset.mfRawBr,
       midBrPresent: !!n8.querySelector('br[data-mf-raw-br]'),
       noScriptEl: !a.dom.content.querySelector('script'),
       sanitizedKind: n10.querySelector('.mf-inline-html-raw')?.getAttribute('data-mf-html-kind'),
@@ -928,7 +928,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
   });
 
   // 17b. Raw tag 4-way anti-trap (spill *字面* to Level-1 dark prose), break '>' -> muted '<' -> live re-promote on '>',
-  //      typing inside empty <span style="color:red"></span> promotes live, and Enter at tail opens clean Level-1 paragraph below
+  //      typing inside empty <span style="color:red"></span> keeps attributes inert, and Enter at tail opens clean Level-1 paragraph below
   await call(async () => {
     const a = window.__app;
     await a.openText('<shifou>\n\n下面的文本\n', 'step1-antitrap.md', null);
@@ -981,7 +981,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     return a.doc.serialize();
   });
 
-  // Typing inside empty <span style="color:red"></span> live-promotes into red <span>!
+  // Typing inside empty <span style="color:red"></span> leaves both tags visible and inert.
   await call(async () => {
     const a = window.__app;
     await a.openText('<span style="color:red"></span>\n', 'step1-fill-empty.md', null);
@@ -992,13 +992,13 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
   });
   await sendChars('红字');
-  const filledPromote = await call(() => {
+  const filledInert = await call(() => {
     const a = window.__app;
     const v = a.editor.activeView();
-    const span = v.querySelector('span[data-mf-raw-open]');
-    const color = span ? getComputedStyle(span).color : '';
+    const tags = Array.from(v.querySelectorAll('.mf-inline-html-raw'), el => el.textContent);
+    const styled = !!v.querySelector('span[style*="color"],[data-mf-raw-open]');
     a.editor.commit(false);
-    return { promoted: !!span, text: span?.textContent, color, md: a.readDraft().trim() };
+    return { tags, styled, md: a.readDraft().trim() };
   });
 
   // Level-1 protection: typing <shifou> from scratch stays dark literal \<shifou>
@@ -1020,20 +1020,20 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     step1Initial.types === 'paragraph,paragraph,paragraph,paragraph,paragraph,paragraph' &&
     step1Initial.noCodeBoxes && step1Initial.shifouRaw === '<shifou>' && step1Initial.orphanDivRaw === '</div>' &&
     step1Initial.emptyPairBold === '<div></div>|加粗' && step1Initial.standaloneBrRaw === '<br>' &&
-    step1Initial.midBrPresent && step1Initial.noScriptEl && step1Initial.sanitizedKind === 'sanitized' &&
+    step1Initial.midBrPresent && step1Initial.noScriptEl && step1Initial.sanitizedKind === 'token' &&
     step1Initial.mdHasMidBr && step1Initial.mdHasScript &&
     rawSpill.rawTxt === '<shifou>' && rawSpill.ems === 0 && rawSpill.md === '<shifou>紧跟\\*字面\\*\n\n下面的文本\n' &&
     rawAfterBreak.rawHtmlCount === 0 && rawAfterBreak.rawDelim === '<' && rawAfterBreak.text === '<shifou' &&
     rawAfterReclose.promoted === '<shifou>' && rawAfterReclose.md === '<shifou>\n\n下面的文本\n' &&
     rawAfterEnter === '<div></div>\n\n\\*字面\\*\n\n下面的文本\n' &&
-    filledPromote.promoted && filledPromote.text === '红字' && filledPromote.md === '<span style="color:red">红字</span>' &&
+    !filledInert.styled && filledInert.tags.join('') === '<span style="color:red"></span>' && filledInert.md === '<span style="color:red">红字</span>' &&
     level1Tag.rawCount === 0 && level1Tag.md === '\\<shifou>',
-    { step1Initial, rawSpill, rawAfterBreak, rawAfterReclose, rawAfterEnter, filledPromote, level1Tag });
+    { step1Initial, rawSpill, rawAfterBreak, rawAfterReclose, rawAfterEnter, filledInert, level1Tag });
 
-  // 18. Step 2: Level-2 muted delimiters & live editing for paired inline HTML (<span style>, <kbd>, <sup>, <sub>, <b>, <a class>) and HTML <img>
+  // 18. Paired HTML can edit internal destinations without losing the original spelling.
   const pairedHtmlRes = await call(async () => {
     const a = window.__app;
-    const src = '前<span style="color:rgb(220, 38, 38)">红字</span>与<kbd>Ctrl</kbd>和X<sup>2</sup>和H<sub>2</sub>O和<b>粗</b>与<a href="https://example.com" class="btn">链</a>后\n';
+    const src = '前<em>红字</em>与<code>Ctrl</code>和X<sup>2</sup>和H<sub>2</sub>O和<b>粗</b>与<a href="#rain">链</a>后\n';
     await a.openText(src, 'step2-paired-html.md', null);
     a.editor.enter(0, { atStart: false });
     const v = a.editor.activeView();
@@ -1050,36 +1050,36 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       };
     }
 
-    const spanDelims = inspectOwner('span[data-mf-raw-open]');
-    const kbdDelims = inspectOwner('kbd[data-mf-raw-open]');
+    const emDelims = inspectOwner('em[data-mf-raw-open]');
+    const codeDelims = inspectOwner('code[data-mf-raw-open]');
     const supDelims = inspectOwner('sup[data-mf-raw-open]');
     const subDelims = inspectOwner('sub[data-mf-raw-open]');
     const boldDelims = inspectOwner('b[data-mf-raw-open]');
     const linkDelims = inspectOwner('a[data-mf-raw-open]');
 
-    // Live attribute edit: change <span style="color:rgb(220, 38, 38)"> -> <span style="color:rgb(37, 99, 235)">
-    const spanEl = v.querySelector('span[data-mf-raw-open]');
-    const colorBefore = getComputedStyle(spanEl).color;
-    const rS = document.createRange(); rS.setStart(spanEl.firstChild, 1); rS.collapse(true);
+    // Edit an allowed destination, including the quotes and fragment delimiter.
+    const linkEl = v.querySelector('a[data-mf-raw-open]');
+    const hrefBefore = linkEl.getAttribute('href');
+    const rS = document.createRange(); rS.setStart(linkEl.firstChild, 1); rS.collapse(true);
     const sS = window.getSelection(); sS.removeAllRanges(); sS.addRange(rS);
     a.editor.updateContext();
     const openSp = v.querySelector('.mf-delimiter-open');
-    openSp.textContent = '<span style="color:rgb(37, 99, 235)">';
+    openSp.textContent = '<a href="#water">';
     openSp.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '>' }));
-    const colorAfter = getComputedStyle(spanEl).color;
+    const hrefAfter = linkEl.getAttribute('href');
     a.editor.commit(false);
     const mdAfterEdit = a.doc.serialize().trim();
 
-    return { spanDelims, kbdDelims, supDelims, subDelims, boldDelims, linkDelims, colorBefore, colorAfter, mdAfterEdit };
+    return { emDelims, codeDelims, supDelims, subDelims, boldDelims, linkDelims, hrefBefore, hrefAfter, mdAfterEdit };
   });
 
-  // 18b. Break </span> on paired <span style="color:red">红字</span> -> unwraps cleanly, then re-type '>' -> live-promotes back!
+  // 18b. Break and re-close an allowed pair.
   await call(async () => {
     const a = window.__app;
-    await a.openText('<span style="color:rgb(220, 38, 38)">红字</span>\n', 'step2-span-break.md', null);
+    await a.openText('<em>红字</em>\n', 'step2-em-break.md', null);
     a.editor.enter(0, { atStart: true });
-    const spanEl = a.editor.activeView().querySelector('span[data-mf-raw-open]');
-    const r = document.createRange(); r.setStart(spanEl.firstChild, 1); r.collapse(true);
+    const emEl = a.editor.activeView().querySelector('em[data-mf-raw-open]');
+    const r = document.createRange(); r.setStart(emEl.firstChild, 1); r.collapse(true);
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
     a.editor.updateContext();
     const closeSp = a.editor.activeView().querySelector('.mf-delimiter-close');
@@ -1087,23 +1087,23 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     s.removeAllRanges(); s.addRange(rc);
   });
   await sendKey('Backspace');
-  const spanAfterBreak = await call(() => {
+  const emAfterBreak = await call(() => {
     const v = window.__app.editor.activeView();
     return {
-      hasPairedSpan: !!v.querySelector('span[data-mf-raw-open]'),
+      hasPairedEm: !!v.querySelector('em[data-mf-raw-open]'),
       openSurvivedRaw: v.querySelector('.mf-inline-html-raw')?.textContent,
       brokenDelim: v.querySelector('.mf-raw-delim')?.textContent,
       text: v.textContent.replace(/\u200b/g, '')
     };
   });
   await sendChars('>');
-  const spanAfterReclose = await call(() => {
+  const emAfterReclose = await call(() => {
     const a = window.__app;
     const v = a.editor.activeView();
-    const sp = v.querySelector('span[data-mf-raw-open]');
-    const color = sp ? getComputedStyle(sp).color : '';
+    const sp = v.querySelector('em[data-mf-raw-open]');
+    const italic = sp && getComputedStyle(sp).fontStyle === 'italic';
     a.editor.commit(false);
-    return { promoted: !!sp, color, md: a.readDraft().trim() };
+    return { promoted: !!sp, italic, md: a.readDraft().trim() };
   });
 
   // 18c. Standalone & inline HTML <img>: boxless rich image + muted <img ...> delimiter bar + live width edit + base64 preservation + break/re-close
@@ -1160,23 +1160,23 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
   });
 
   rec('Step 2: paired inline HTML and native <img> reveal editable muted delimiters with live attribute updates, lossless round-trip, and break/re-close',
-    pairedHtmlRes.spanDelims.open === '<span style="color:rgb(220, 38, 38)">' && pairedHtmlRes.spanDelims.close === '</span>' &&
-    pairedHtmlRes.kbdDelims.open === '<kbd>' && pairedHtmlRes.kbdDelims.close === '</kbd>' &&
+    pairedHtmlRes.emDelims.open === '<em>' && pairedHtmlRes.emDelims.close === '</em>' &&
+    pairedHtmlRes.codeDelims.open === '<code>' && pairedHtmlRes.codeDelims.close === '</code>' &&
     pairedHtmlRes.supDelims.open === '<sup>' && pairedHtmlRes.supDelims.close === '</sup>' &&
     pairedHtmlRes.subDelims.open === '<sub>' && pairedHtmlRes.subDelims.close === '</sub>' &&
     pairedHtmlRes.boldDelims.open === '<b>' && pairedHtmlRes.boldDelims.close === '</b>' &&
-    pairedHtmlRes.linkDelims.open === '<a href="https://example.com" class="btn">' && pairedHtmlRes.linkDelims.close === '</a>' &&
-    pairedHtmlRes.colorBefore === 'rgb(220, 38, 38)' && pairedHtmlRes.colorAfter === 'rgb(37, 99, 235)' &&
-    pairedHtmlRes.mdAfterEdit === '前<span style="color:rgb(37, 99, 235)">红字</span>与<kbd>Ctrl</kbd>和X<sup>2</sup>和H<sub>2</sub>O和<b>粗</b>与<a href="https://example.com" class="btn">链</a>后' &&
-    !spanAfterBreak.hasPairedSpan && spanAfterBreak.openSurvivedRaw === '<span style="color:rgb(220, 38, 38)">' &&
-    spanAfterBreak.brokenDelim === '<' && spanAfterBreak.text === '<span style="color:rgb(220, 38, 38)">红字</span' &&
-    spanAfterReclose.promoted && spanAfterReclose.color === 'rgb(220, 38, 38)' &&
-    spanAfterReclose.md === '<span style="color:rgb(220, 38, 38)">红字</span>' &&
+    pairedHtmlRes.linkDelims.open === '<a href="#rain">' && pairedHtmlRes.linkDelims.close === '</a>' &&
+    pairedHtmlRes.hrefBefore === '#rain' && pairedHtmlRes.hrefAfter === '#water' &&
+    pairedHtmlRes.mdAfterEdit === '前<em>红字</em>与<code>Ctrl</code>和X<sup>2</sup>和H<sub>2</sub>O和<b>粗</b>与<a href="#water">链</a>后' &&
+    !emAfterBreak.hasPairedEm && emAfterBreak.openSurvivedRaw === '<em>' &&
+    emAfterBreak.brokenDelim === '<' && emAfterBreak.text === '<em>红字</em' &&
+    emAfterReclose.promoted && emAfterReclose.italic &&
+    emAfterReclose.md === '<em>红字</em>' &&
     rawImgRes.blockType === 'paragraph' && rawImgRes.noCodeBox && rawImgRes.isAbbreviated &&
     rawImgRes.liveWidth === '240' && rawImgRes.preservesDataUri &&
     imgAfterBreak.imgCount === 0 && imgAfterBreak.rawDelim === '<' && imgAfterBreak.text === '<img src="a.png" width="80"' &&
     imgAfterReclose.promoted && imgAfterReclose.width === '80' && imgAfterReclose.md === '<img src="a.png" width="80">',
-    { pairedHtmlRes, spanAfterBreak, spanAfterReclose, rawImgRes, imgAfterBreak, imgAfterReclose });
+    { pairedHtmlRes, emAfterBreak, emAfterReclose, rawImgRes, imgAfterBreak, imgAfterReclose });
 
   // ============================================================================
   // Suite 19: Audit #1–#12 comprehensive regression tests
@@ -1207,11 +1207,11 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     a.editor.commit(false);
     const urlMd = a.doc.serialize().trim();
 
-    // 2. Paired HTML open delimiter: paste text/html + newline into <span style="color:red">
-    await a.openText('<span style="color:red">红字</span>\n', 'audit1-span.md', null);
+    // 2. Paired HTML open delimiter: paste text/html + newline into <a href="#red">
+    await a.openText('<a href="#red">红字</a>\n', 'audit1-html-link.md', null);
     a.editor.enter(0, { atStart: true });
     v = a.editor.activeView();
-    const sp = v.querySelector('span[data-mf-raw-open]');
+    const sp = v.querySelector('a[data-mf-raw-open]');
     r = document.createRange(); r.setStart(sp.firstChild, 1); r.collapse(true);
     s.removeAllRanges(); s.addRange(r);
     a.editor.updateContext();
@@ -1219,10 +1219,10 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const idx = openSp.firstChild.nodeValue.indexOf('red') + 3;
     r = document.createRange(); r.setStart(openSp.firstChild, idx); r.collapse(true);
     s.removeAllRanges(); s.addRange(r);
-    firePaste(openSp, ';\nfont-weight:bold', '<em>Injected</em>');
+    firePaste(openSp, '-\nrain', '<em>Injected</em>');
     const openNestedHtml = openSp.querySelectorAll('em,b,span').length;
     a.editor.commit(false);
-    const spanMd = a.doc.serialize().trim();
+    const htmlLinkMd = a.doc.serialize().trim();
 
     // 3. Partial selection crossing from .mf-delimiter-open into dark <strong> body -> blocked cleanly
     await a.openText('**粗体**\n', 'audit1-cross.md', null);
@@ -1239,12 +1239,12 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     a.editor.commit(false);
     const crossMd = a.doc.serialize().trim();
 
-    return { urlNestedHtml, urlText, urlMd, openNestedHtml, spanMd, crossMd };
+    return { urlNestedHtml, urlText, urlMd, openNestedHtml, htmlLinkMd, crossMd };
   });
   rec('Audit #1: pasting inside .mf-delimiter flattens newlines, strips HTML, avoids boundary spaces, and blocks cross-boundary paste',
     delimPasteRes.urlNestedHtml === 0 && delimPasteRes.urlText === 'https://new.test/ab' &&
     delimPasteRes.urlMd === '[链接](https://new.test/ab)' &&
-    delimPasteRes.openNestedHtml === 0 && delimPasteRes.spanMd === '<span style="color:red; font-weight:bold">红字</span>' &&
+    delimPasteRes.openNestedHtml === 0 && delimPasteRes.htmlLinkMd === '<a href="#red- rain">红字</a>' &&
     delimPasteRes.crossMd === '**粗体**',
     delimPasteRes);
 
@@ -1359,12 +1359,12 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     commentMergeGuard.md === '前文\n\n<!-- 第一段\n\n第二段 -->\n',
     commentMergeGuard);
 
-  // 19e (#5): Cross-cell table formatting succeeds when cells contain paired HTML (<span>, <kbd>) and preserves tags
+  // 19e (#5): Cross-cell table formatting succeeds when cells contain paired HTML (<a>, <ins>) and preserves tags
   const tableHtmlFormat = await call(async () => {
     const a = window.__app;
-    await a.openText('| <span style="color:red">红字</span> | 普通 |\n| --- | --- |\n| <kbd>Ctrl</kbd> | 尾 |\n', 'audit5-table-html.md', null);
+    await a.openText('| <a href="#rain">红字</a> | 普通 |\n| --- | --- |\n| <ins>Ctrl</ins> | 尾 |\n', 'audit5-table-html.md', null);
     const v = a.virt.nodes.get(0).querySelector('.mf-view');
-    const sp = v.querySelector('span[data-mf-raw-open]');
+    const sp = v.querySelector('a[data-mf-raw-open]');
     const tds = v.querySelectorAll('tbody td');
     const r = document.createRange();
     r.setStart(sp.firstChild, 0);
@@ -1374,9 +1374,9 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     return { md: a.readDraft().trim() };
   });
   rec('Audit #5: cross-cell table formatting works with paired phrasing HTML and preserves attributes',
-    tableHtmlFormat.md.includes('**<span style="color:red">红字</span>**') &&
+    tableHtmlFormat.md.includes('**<a href="#rain">红字</a>**') &&
     tableHtmlFormat.md.includes('**普通**') &&
-    tableHtmlFormat.md.includes('**<kbd>Ctrl</kbd>**') &&
+    tableHtmlFormat.md.includes('**<ins>Ctrl</ins>**') &&
     tableHtmlFormat.md.includes('**尾**'),
     tableHtmlFormat);
 
@@ -1823,7 +1823,8 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     Object.keys(captured).forEach(k => dt.setData(k, captured[k]));
     v2.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     const liveHasComment = !!v2.querySelector('.mf-comment');
-    const liveHasSpanColor = v2.querySelector('span[data-mf-raw-open]') ? getComputedStyle(v2.querySelector('span[data-mf-raw-open]')).color : '';
+    const liveTags = Array.from(v2.querySelectorAll('.mf-inline-html-raw'), el => el.textContent).join('');
+    const styled = !!v2.querySelector('span[style*="color"],span[data-mf-raw-open]');
     const liveHasEntity = !!v2.querySelector('.mf-entity-space');
     const liveHasMath = !!v2.querySelector('.katex, .mf-math-inline');
     a.editor.commit(false);
@@ -1833,13 +1834,13 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       extPlain: captured['text/plain'] || '',
       extHtml: captured['text/html'] || '',
       inlineCh: captured['application/x-timaeus-inline-markdown'] || '',
-      liveHasComment, liveHasSpanColor, liveHasEntity, liveHasMath, p2Md
+      liveHasComment, liveTags, styled, liveHasEntity, liveHasMath, p2Md
     };
   });
   rec('Copy-Paste #1: single-block copy keeps external clipboard clean while lossless-restoring comments, HTML attrs, entities, __bold__, and math internally',
     !inlineCopyRes.extPlain.includes('<!--') && !inlineCopyRes.extHtml.includes('mf-entity') && !inlineCopyRes.extHtml.includes('mf-comment') &&
     inlineCopyRes.inlineCh === '<!-- 注 --><span style="color:rgb(220, 38, 38)">红字</span>&nbsp;__粗__ $x^2$' &&
-    inlineCopyRes.liveHasComment && inlineCopyRes.liveHasSpanColor === 'rgb(220, 38, 38)' &&
+    inlineCopyRes.liveHasComment && !inlineCopyRes.styled && inlineCopyRes.liveTags === '<span style="color:rgb(220, 38, 38)"></span>' &&
     inlineCopyRes.liveHasEntity && inlineCopyRes.liveHasMath &&
     inlineCopyRes.p2Md === '目标甲<!-- 注 --><span style="color:rgb(220, 38, 38)">红字</span>&nbsp;__粗__ $x^2$乙',
     inlineCopyRes);
@@ -2103,16 +2104,16 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       return {
         expanded: c.classList.contains('mf-comment-expanded'),
         ce: c.getAttribute('contenteditable'),
-        hasSummary: cs.borderStyle === 'none' && cs.fontStyle === 'normal' &&
+        hasMarker: cs.borderStyle === 'none' && cs.fontStyle === 'normal' &&
           getComputedStyle(c,'::before').maskImage.includes('#comment-mark') &&
-          cs.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
-          parseFloat(cs.fontSize) < proseFontSize,
+          cs.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+          parseFloat(cs.fontSize) <= proseFontSize,
         delimsHidden: !!(o && cl && getComputedStyle(o).display === 'none' && getComputedStyle(cl).display === 'none'),
         preview: c.getAttribute('data-mf-preview') || '',
         bodyDisplay: b ? getComputedStyle(b).display : '',
         w: Math.round(rect.width),
         h: Math.round(rect.height),
-        emptyAttr: c.getAttribute('data-mf-comment-empty') || ''
+        label: c.getAttribute('aria-label') || ''
       };
     });
     // Entering and typing in paragraph around inline comment must NOT expand it!
@@ -2124,12 +2125,11 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const pMdAfterProseEdit = MF.blockText(a.li, a.blocks[pIdx]).trim();
     return { count: comments.length, states, inlineStillCollapsed, pMdAfterProseEdit };
   });
-  rec('Collapsible Comments #1: collapsed comments hide delimiters, show an upright summary and a comment icon, and stay collapsed during adjacent prose edits',
+  rec('Collapsible Comments #1: collapsed comments hide delimiters, show a single quiet marker without a preview, and stay collapsed during adjacent prose edits',
     collapsedInitRes.count === 4 &&
-    collapsedInitRes.states.every(st => !st.expanded && st.ce === 'false' && st.hasSummary && st.delimsHidden && st.bodyDisplay === 'none' && st.w >= 12 && st.h > 10 && st.h < 42) &&
-    collapsedInitRes.states[0].preview === '第一行…' &&
-    collapsedInitRes.states[1].preview === '行内注释' &&
-    collapsedInitRes.states[3].emptyAttr === '1' && collapsedInitRes.states[3].preview === '' &&
+    collapsedInitRes.states.every(st => !st.expanded && st.ce === 'false' && st.hasMarker && st.delimsHidden && st.bodyDisplay === 'none' && st.w >= 12 && st.h > 10 && st.h < 42) &&
+    collapsedInitRes.states.every(st => !st.preview && st.label.includes('HTML 注释')) &&
+    collapsedInitRes.states[3].label.startsWith('空') &&
     collapsedInitRes.inlineStillCollapsed &&
     collapsedInitRes.pMdAfterProseEdit === '新增前文<!-- 行内注释 -->后文',
     collapsedInitRes);
@@ -2174,8 +2174,8 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
       delimsVisible: !!(o && cl && getComputedStyle(o).display !== 'none' && getComputedStyle(cl).display !== 'none'),
       bodyDisplay: bodyStyle ? bodyStyle.display : '',
       bodyFontSize: bodyStyle ? parseFloat(bodyStyle.fontSize) : 0,
-      expandedPanel: cStyle.borderStyle === 'solid' && cStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
-      toggleInsideBetweenBodyAndClose: !!(tog && b && cl && b.nextSibling === tog && tog.nextSibling === cl && tr && clr && tr.right <= clr.left + 2),
+      unboxed: cStyle.borderStyle === 'none' && cStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
+      toggleAfterClose: !!(tog && cl && b.nextSibling === cl && cl.nextSibling === tog && tr && clr && tr.left >= clr.right - 2),
       toggleMinimalIcon: !!(tog && tog.textContent === '' && tr && tr.width > 8 && tr.width < 28 && togStyle && togStyle.borderTopWidth === '0px'),
       h: Math.round(r.height),
       caretInComment: !!(sel && sel.rangeCount && c.contains(sel.anchorNode)),
@@ -2220,13 +2220,13 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const collapsedAfterCommit = !a.virt.nodes.get(0).querySelector('.mf-comment').classList.contains('mf-comment-expanded');
     return { collapsedBeforeCommit, collapsedAfterCommit, md: a.readDraft() };
   });
-  rec('Collapsible Comments #2: real click expands comment into outlined annotation panel with muted editable delimiters, recessed body size, clean peek, and toggle collapse preserving edits',
+  rec('Collapsible Comments #2: real click expands comment in place with muted editable delimiters, recessed body size, clean peek, and toggle collapse preserving edits',
     standaloneAfterClick.expanded && standaloneAfterClick.ce === null &&
     standaloneAfterClick.delimsVisible && standaloneAfterClick.bodyDisplay !== 'none' &&
-    standaloneBeforeClick.fontSize < standaloneBeforeClick.proseFontSize &&
+    standaloneBeforeClick.fontSize <= standaloneBeforeClick.proseFontSize &&
     standaloneAfterClick.bodyFontSize < standaloneBeforeClick.proseFontSize &&
-    standaloneAfterClick.expandedPanel &&
-    standaloneAfterClick.toggleInsideBetweenBodyAndClose &&
+    standaloneAfterClick.unboxed &&
+    standaloneAfterClick.toggleAfterClose &&
     standaloneAfterClick.toggleMinimalIcon &&
     standaloneAfterClick.h > standaloneBeforeClick.h * 2 &&
     standaloneAfterClick.caretInComment && !standaloneAfterClick.dirtyOnPeek &&
@@ -2294,7 +2294,7 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     findCommentRes.beforeFind === false && findCommentRes.duringFind === true && findCommentRes.afterClose === false,
     findCommentRes);
 
-  // 21e. Hovering collapsed/expanded comments displays a sleek single-line side floating hint identifying HTML comment & expand/collapse action
+  // 21e. Hover is quiet, including on the collapse control.
   const commentHoverTipRes = await call(async () => {
     const a = window.__app;
     await a.openText('前文<!-- 单行注 -->后文\n\n<!-- 第一行\n第二行\n第三行 -->\n\n<!---->\n', 'collapsible-hover-tip.md', null);
@@ -2302,22 +2302,15 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     const comments = Array.from(a.dom.content.querySelectorAll('.mf-comment'));
     function probeHover(el) {
       el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-      const tr = tip.getBoundingClientRect();
-      const er = el.getBoundingClientRect();
-      const shown = tip.classList.contains('show');
-      const text = tip.textContent.trim();
-      const sideGap = Math.round(tr.left - er.right);
-      const singleLine = tr.height > 12 && tr.height < 32;
-      const verticallyAligned = Math.abs((tr.top + tr.height / 2) - (er.top + er.height / 2)) < 4;
+      const quiet = !tip.classList.contains('show') && !el.hasAttribute('title');
       el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
-      const hiddenAfterOut = !tip.classList.contains('show');
-      return { shown, text, sideGap, singleLine, verticallyAligned, hiddenAfterOut };
+      return quiet && !tip.classList.contains('show');
     }
     const inlineHover = probeHover(comments[0]);
     const multiHover = probeHover(comments[1]);
     const emptyHover = probeHover(comments[2]);
 
-    // Expand comment 0 and hover its collapse toggle -> should show collapse hint
+    // Opening a comment is an explicit action.
     a.editor.enter(0, { atStart: true });
     const liveC0 = a.editor.activeView().querySelector('.mf-comment');
     a.editor.expandComment(liveC0, { focus: true });
@@ -2338,15 +2331,9 @@ module.exports = async function ({ run, rec, sendKey, sendChars, sendMouseClick,
     a.editor.commit(false);
     return { inlineHover, multiHover, emptyHover, hiddenOnExpand, toggleHover, arrowRightIntoClose, toggleSurvivedBs, bodyAfterBs };
   });
-  rec('Collapsible Comments #5: hovering collapsed comment or internal collapse toggle floats single-line side hint and keys glide safely over internal toggle',
-    commentHoverTipRes.inlineHover.shown && commentHoverTipRes.inlineHover.text === 'HTML 注释·点击展开' &&
-    commentHoverTipRes.inlineHover.sideGap >= 4 && commentHoverTipRes.inlineHover.singleLine &&
-    commentHoverTipRes.inlineHover.verticallyAligned && commentHoverTipRes.inlineHover.hiddenAfterOut &&
-    commentHoverTipRes.multiHover.shown && commentHoverTipRes.multiHover.text === 'HTML 注释（3 行）·点击展开' &&
-    commentHoverTipRes.emptyHover.shown && commentHoverTipRes.emptyHover.text === '空 HTML 注释·点击展开' &&
-    commentHoverTipRes.hiddenOnExpand &&
-    commentHoverTipRes.toggleHover.shown && commentHoverTipRes.toggleHover.text === 'HTML 注释·点击收起' &&
-    commentHoverTipRes.toggleHover.hiddenAfterOut &&
+  rec('Collapsible Comments #5: moving the pointer shows no extra UI and keyboard editing preserves the control',
+    commentHoverTipRes.inlineHover && commentHoverTipRes.multiHover && commentHoverTipRes.emptyHover &&
+    commentHoverTipRes.hiddenOnExpand && commentHoverTipRes.toggleHover &&
     commentHoverTipRes.arrowRightIntoClose && commentHoverTipRes.toggleSurvivedBs &&
     commentHoverTipRes.bodyAfterBs === ' 单行注',
     commentHoverTipRes);

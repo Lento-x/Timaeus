@@ -321,6 +321,7 @@
         return;
       }
       if (self.ui.getSettings().clickMode === 'double') {
+        if (e.target.closest('.mf-html:not(.mf-html-source)')) return editHtmlBlock(self,e);
         var i = self.blockIndexFrom(e.target);
         if (i >= 0) { e.preventDefault(); self.enter(i, { range: self.currentRange() }); }
       }
@@ -529,6 +530,20 @@
   /* ====================================================================== *
    * Clicks, Footnote jumps, Task checkboxes, Table toolbar actions
    * ====================================================================== */
+  function editHtmlBlock(editor,e) {
+    const idx = editor.blockIndexFrom(e.target);
+    if (idx < 0 || editor.hasDocSelection()) return;
+    const field = e.target.closest('.mf-comment,[data-mf-anchor]');
+    let hit;
+    if (field) {
+      hit = document.createRange();
+      hit.selectNodeContents(field.querySelector('.mf-comment-body') || field);
+      hit.collapse(true);
+    } else hit = editor.caretRangeAtPoint(e.clientX,e.clientY);
+    e.preventDefault();
+    editor.toggleBlockSource(idx,hit);
+  }
+
   Editor.prototype.onClick = function (e) {
     const rawBlock = e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.target.closest('.mf-view');
     const rule = !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey &&
@@ -583,6 +598,13 @@
     }
 
     if (e.target.closest('.mf-html details > summary') && !e.target.closest('a.mf-link')) return;
+    const nestedHtml = e.target.closest('.mf-html');
+    if (nestedHtml && !e.ctrlKey && !e.metaKey && !e.shiftKey && !this.dragged &&
+        !e.target.closest('button,.mf-fnref,.mf-fn-back,[data-copy]') &&
+        (this.ui.getSettings().clickMode==='single' || e.target.closest('.mf-comment,[data-mf-anchor]')) &&
+        (!nestedHtml.classList.contains('mf-html-source') || !nestedHtml.matches('.mf-block-html > .mf-view > *'))) {
+      return editHtmlBlock(this,e);
+    }
     var summary = e.target.closest('.mf-frontmatter > summary');
     if (summary) {
       var fIdx = this.blockIndexFrom(summary);

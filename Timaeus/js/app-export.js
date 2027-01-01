@@ -52,7 +52,20 @@ th,td{border:var(--table-border-w) solid var(--border);padding:.38em .75em;overf
 thead tr{background:var(--table-head-bg)}
 th{font-weight:650}
 tbody tr:nth-child(even){background:var(--table-stripe)}
-img,.mf-mermaid svg{max-width:100%;height:auto}
+img,.mf-mermaid svg{max-width:100%}
+img:not([height]),.mf-mermaid svg{height:auto}
+.mf-inline-html-raw,pre.mf-html-source-code{font:400 .86em/1.55 var(--mono-font);letter-spacing:normal;color:var(--syntax-ink);background:none;border:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.mf-html{margin:.65em 0 .75em}
+.mf-html :is(details,dl,figure){margin:0}
+.mf-html summary{cursor:pointer;font-weight:550}
+.mf-html summary::marker{font-size:.76em;color:var(--syntax-ink)}
+.mf-html details[open]>:not(summary),.mf-html dd{margin-inline-start:1.32em}
+.mf-html dt{font-weight:600}
+.mf-html figure{break-inside:avoid}
+.mf-html figure img{display:block;margin:.75em auto}
+.mf-html figcaption{margin:.4em 0;color:var(--ui-muted);font-size:.9em;line-height:1.6;text-align:center}
+sup,sub{font-size:.78em;line-height:0}
+ruby rt{font-size:.57em}
 .mf-image-missing{font-size:.9em;color:var(--muted);border:1px dashed currentColor;border-radius:.3em;padding:.1em .45em}
 .mf-mermaid{text-align:center;margin:1em 0}
 .mf-mermaid pre{text-align:left}

@@ -216,7 +216,7 @@
     const sharing = opts?.forExport || opts?.forClipboard || opts?.forPlainText;
     if (b.isComment) {
       const cm = MF.containers.commentParts(raw.replace(/\r\n?/g,'\n'),b);
-      if (!cm) return sharing ? '' : literalBlock(raw);
+      if (!cm) return sharing ? '' : literalBlock(raw,opts);
       let tail = cm[3] ? inline.render(cm[3],opts) : '';
       if (cm.unclosed) tail += inline.incompleteComment(cm.unclosed,opts);
       return live ? '<p class="mf-p mf-comment-block">'+esc(cm[1])+inline.render(cm[2],opts)+tail+'</p>' : tail;
@@ -225,7 +225,11 @@
       const lines = new MF.LineIndex(raw);
       const group = MF.htmlSyntax.structure(lines,0,lines.count);
       if (group && !group.invalid && group.end === lines.count) {
-        if (group.name === 'hr') return opts?.forPlainText ? '---' : '<hr class="mf-hr">';
+        const source = live && depth ? ' data-mf-block-html="'+esc(JSON.stringify(raw))+'"' : '';
+        if (group.name === 'hr') {
+          const rule = '<hr class="mf-hr">';
+          return opts?.forPlainText ? '---' : source ? '<div class="mf-html"'+source+'>'+rule+'</div>' : rule;
+        }
         const {name,attrs,parts} = group;
         const open = name === 'details' && (attrs.open || opts?.expandDetails) ? ' open' : '';
         const result = parts.map(({from,to,tag,markdown})=>{
@@ -238,16 +242,14 @@
           } else content = inline.render(body,opts);
           return tag ? '<'+tag+'>'+content+'</'+tag+'>' : content;
         });
-        const source = live && depth ? ' data-mf-block-html="'+esc(JSON.stringify(raw))+'"' : '';
         return '<div class="mf-html"'+source+'><'+name+open+'>'+result.join('\n')+'</'+name+'></div>';
       }
     }
-    if (sharing && raw.includes('<!--')) raw = MF.htmlSyntax.withoutComments(raw,opts);
-    return literalBlock(raw);
+    return literalBlock(raw,opts);
   }
 
-  function literalBlock(raw) {
-    return '<div class="mf-html mf-html-source"><pre class="mf-html-source-code">'+esc(raw)+'</pre></div>';
+  function literalBlock(raw,opts) {
+    return '<div class="mf-html mf-html-source"><pre class="mf-html-source-code">'+MF.htmlSyntax.literal(raw,opts)+'</pre></div>';
   }
 
   /* ----------------------------- frontmatter ---------------------------- */
@@ -539,7 +541,9 @@
       case 'paragraph': {
         if (b.empty) return '<p class="mf-p"><br></p>';
         const {text,attrs,options} = prose(li,b,opts);
-        return '<p class="mf-p"'+attrs+'>' + inline.render(text, options) + '</p>';
+        const body = inline.render(text,options);
+        if (opts?.forExport && (!body.trim() || /^(?:\s*<a id="[^"]+"><\/a>)+\s*$/.test(body))) return body;
+        return '<p class="mf-p"'+attrs+'>' + body + '</p>';
       }
       case 'code':        return renderCode(li, b, opts, depth);
       case 'refdef':      return renderRefDef(li, b, opts);

@@ -11,10 +11,10 @@
   MF.clipboardTypes = Object.freeze({TIMAEUS_MARKDOWN,TIMAEUS_INLINE_MARKDOWN});
 
   function fragmentToPlainText(root) {
-    const inlineOnly = tag => MF.inline.isWrapper(tag) || /^(SPAN|FONT|SMALL|ABBR|CITE|Q|IMG|BR)$/.test(tag);
+    const inlineOnly = tag => MF.inline.isWrapper(tag) || /^(SPAN|FONT|SMALL|ABBR|CITE|Q|IMG|BR|RUBY|RT|RP|INS)$/.test(tag);
     function walkBlock(node) {
       if (node.nodeType === 3) return node.nodeValue || '';
-      if (node.nodeType !== 1 || isEditorChromeElement(node) || (node.classList && (node.classList.contains('mf-inline-html-raw') || node.classList.contains('mf-html-source') || node.classList.contains('mf-comment')))) return '';
+      if (node.nodeType !== 1 || isEditorChromeElement(node) || node.classList.contains('mf-comment')) return '';
       var tag = node.tagName;
       if (tag === 'BR') return '\n';
       if (tag === 'HR') return '---';
@@ -70,7 +70,9 @@
     var stop = this.viewport.getContent();
     div.appendChild(MF.editContent.cloneRangeWithInlineAncestors(range, stop));
 
-    var drop = div.querySelectorAll(DOC_SELECTION_SKIP + ', .mf-block-blank, .mf-refdef, .mf-inline-html-raw, .mf-html-source, .mf-comment');
+    for (const br of div.querySelectorAll('[data-mf-html-kind="break"]')) br.replaceWith(document.createElement('br'));
+    var drop = div.querySelectorAll(DOC_SELECTION_SKIP +
+      ', .mf-block-blank, .mf-refdef, [data-mf-anchor], .mf-comment, .mf-html-comment-source, [data-mf-html-kind^="comment"]');
     for (var i = 0; i < drop.length; i++) drop[i].remove();
 
     // Discard editing pads before decoding an authored zero-width entity.
@@ -110,20 +112,14 @@
       if (!space.dataset.mfSpacing.includes('\n')) space.replaceWith(...space.childNodes);
     }
 
-    var stripAttrs = ['data-mf-prefix','data-mf-indents','data-mf-box','data-mf-number','data-mf-gap','data-mf-list-gap','data-mf-before',
-      'data-mf-quote-empty','data-mf-quote-tight','data-mf-quote-source','data-mf-quote-baseline',
-      'data-mf-quote-before','data-mf-quote-after','data-mf-math-exit','data-mf-error','data-mf-fence',
-      'data-mf-quote-prefixes','data-mf-heading','data-mf-indent','data-mf-spacing','data-mf-relative','data-mf-tex',
-      'data-mf-style-parent', 'data-mf-break', 'data-mf-inline-id', 'data-mf-open', 'data-mf-close', 'data-mf-sep', 'data-mf-ref', 'data-mf-ref-style', 'data-mf-ref-literal', 'data-mf-ref-original', 'data-mf-link-source', 'data-mf-code-before', 'data-mf-code-after',
-      'data-mf-row', 'data-mf-delimiter', 'data-mf-fn-source', 'data-mf-fn-part', 'data-mf-fn-initial', 'data-task-at', 'data-mf-autolink', 'data-mf-url-text', 'data-mf-url-abbreviated', 'data-mf-block-html', 'data-mf-anchor', 'data-mf-html-kind', 'data-mf-raw-open', 'data-mf-raw-close', 'data-mf-raw-html', 'data-mf-raw-br', 'data-mf-entity', 'data-mf-empty-link', 'data-mf-empty-hashes', 'contenteditable', 'spellcheck'];
-    var els = div.querySelectorAll('*');
-    for (var e = 0; e < els.length; e++) {
-      var el = els[e];
-      for (var a = 0; a < stripAttrs.length; a++) el.removeAttribute(stripAttrs[a]);
-      // The live href/src already points to the actual resource. A relative
-      // spelling belongs in the Markdown payload only.
-      el.removeAttribute('data-mf-url');
-      el.removeAttribute('data-mf-alt-source');
+    // The private Markdown format carries exact spelling. The public HTML
+    // must never contain an editor snapshot, including a nested block's
+    // original source, comment text or a temporary file location.
+    for (const el of div.querySelectorAll('*')) {
+      for (const key of el.getAttributeNames()) {
+        if (key.startsWith('data-mf-') || key === 'data-task-at' ||
+            key === 'contenteditable' || key === 'spellcheck') el.removeAttribute(key);
+      }
       MF.editContent.clearEditingClasses(el,'mf-h-empty','mf-img-empty');
       var cellAlign = (el.tagName === 'TH' || el.tagName === 'TD') && el.style ? el.style.textAlign : '';
       el.removeAttribute('style');
@@ -202,7 +198,7 @@
       hasBlockMarkup = !!(fragCheck && fragCheck.querySelector && fragCheck.querySelector('p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,table,tr,hr'));
     }
     if (!payload.text && !payload.html && !mdSlice) return false;
-    return writePayload(e,{text:payload.text || (payload.html ? '' : mdSlice),html:payload.html,markdown:mdSlice},hasBlockMarkup,cut);
+    return writePayload(e,{...payload,markdown:mdSlice},hasBlockMarkup,cut);
   };
 
   Editor.prototype.extractDocSelectionPayload = function (bounds, format) {

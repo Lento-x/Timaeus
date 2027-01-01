@@ -15,19 +15,19 @@ module.exports = async function({run,rec,sendChars,sendKey}) {
     if(!n)throw Error('missing '+point);
     getSelection().collapse(n,n.data.indexOf(point)+point.length);
     e.syncRichHistoryCaret(v);
-    const warn=v.querySelector('.mf-html-source[data-mf-error]');
+    const warn=v.querySelector('.mf-inline-html-raw[data-mf-error]');
     return {exact:a.readDraft()===raw,warning:!!(warn&&warn.offsetWidth&&getComputedStyle(warn,'::before').content!=='none')};
   };
   const inspect=async (raw,want)=>{
     const a=__app,e=a.editor,got=a.readDraft();
-    const warning=!!e.activeView()?.querySelector('.mf-html-source[data-mf-error]');
+    const warning=!!e.activeView()?.querySelector('.mf-inline-html-raw[data-mf-error]');
     let n=0;
     while(n<8&&a.readDraft()!==raw&&a.undo())n++;
     const undo=n>0&&a.readDraft()===raw;
     const redo=Array.from({length:n}).every(()=>a.redo())&&a.readDraft()===want;
     await a.setMode('source');const source=a.readDraft()===want;
     await a.setMode('live');const saved=a.doc.serialize()===want;
-    const after=!!a.dom.content.querySelector('.mf-html-source[data-mf-error]');
+    const after=!!a.dom.content.querySelector('.mf-inline-html-raw[data-mf-error]');
     const body=new DOMParser().parseFromString(a.buildExportHtml({}),'text/html').body;
     const prose=body.textContent.includes('正文')&&body.textContent.includes('尾声')&&body.querySelector('a')&&
       !/私稿|保密/.test(body.textContent)&&!body.querySelector('img[alt="藏"]');
